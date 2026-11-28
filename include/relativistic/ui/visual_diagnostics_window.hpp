@@ -84,8 +84,8 @@ public:
 	void render() {
 		if (!is_open_) return;
 
-		ImGui::SetNextWindowPos(ImVec2(1480.0f, 750.0f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowSize(ImVec2(460.0f, 620.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowPos(ImVec2(28.0f, 280.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(420.0f, 460.0f), ImGuiCond_FirstUseEver);
 
 		if (!ImGui::Begin("Curvature Diagnostics & Tensor Inspector", &is_open_)) {
 			ImGui::End();

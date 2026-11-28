@@ -1000,8 +1000,8 @@ public:
 		polarization_panel_.update(orchestrator, plasma, static_cast<double>(doppler_shift_factor_));
 		interferometry_panel_.update();
 
-		ImGui::SetNextWindowPos(ImVec2(340.0f, 750.0f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowSize(ImVec2(760.0f, 620.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowPos(ImVec2(28.0f, 480.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(420.0f, 460.0f), ImGuiCond_FirstUseEver);
 
 		if (ImGui::Begin("Radiative Transfer & Spectrograph Monitor", &is_open_)) {
 			ImGui::TextWrapped("Spectral synthesis laboratory for the emissivity, absorptivity, polarization and Doppler models used by the renderer. It reads the live simulation, the ray probe of the viewport and the jet magnetosphere, never writes back into the render pipeline, and feeds the HUD readouts.");

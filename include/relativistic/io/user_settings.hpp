@@ -136,7 +136,7 @@ struct UserSettings {
 	bool window_telemetry_open{false};
 	bool window_spectrograph_open{false};
 	bool window_diagnostics_open{false};
-	bool window_body_manager_open{false};
+	bool window_body_manager_open{true};
 	bool window_performance_analysis_open{false};
 	bool window_hud_manager_open{false};
 	bool window_keybind_settings_open{false};

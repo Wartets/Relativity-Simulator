@@ -13,7 +13,7 @@ namespace Relativistic::IO {
 struct ScreenshotCaptureSettings {
 	std::string output_directory{"./screenshots"};
 	std::string filename_pattern{"relativistic_%metric%_%Y%m%d_%H%M%S"};
-	ScreenshotFormat format{ScreenshotFormat::PPM};
+	ScreenshotFormat format{ScreenshotFormat::PNG};
 	float resolution_scale{2.0f};
 	ScreenshotOverwritePolicy overwrite_policy{ScreenshotOverwritePolicy::AutoIncrement};
 	bool watermark_enabled{false};

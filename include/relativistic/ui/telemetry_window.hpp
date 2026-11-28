@@ -45,8 +45,8 @@ public:
 	void render(const Orchestrator::SimulationOrchestrator<1024>& orchestrator) {
 		if (!is_open_) return;
 
-		ImGui::SetNextWindowPos(ImVec2(15.0f, 705.0f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowSize(ImVec2(340.0f, 560.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowPos(ImVec2(28.0f, 28.0f), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(420.0f, 440.0f), ImGuiCond_FirstUseEver);
 
 		if (!ImGui::Begin("Telemetry & Invariants", &is_open_)) {
 			ImGui::End();

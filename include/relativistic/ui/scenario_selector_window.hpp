@@ -158,9 +158,16 @@ public:
 	void render() {
 		if (!is_open_) return;
 
-		ImGui::SetNextWindowPos(ImVec2(15.0f, 35.0f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowSize(ImVec2(360.0f, 660.0f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowSizeConstraints(ImVec2(320.0f, 260.0f), ImVec2(FLT_MAX, FLT_MAX));
+		const ImGuiViewport* vp = ImGui::GetMainViewport();
+		constexpr float vert_ratio = 0.75f;
+		const float init_w = std::min(950.0f, std::max(vp->WorkSize.x - 56.0f, 320.0f));
+		const float init_x = vp->WorkPos.x + vp->WorkSize.x - init_w - 28.0f;
+		const float init_y = vp->WorkPos.y + vp->WorkSize.y * vert_ratio;
+		const float max_h = std::max(vp->WorkSize.y - (init_y - vp->WorkPos.y) - 28.0f, 200.0f);
+		const float init_h = std::min(960.0f, max_h);
+		ImGui::SetNextWindowPos(ImVec2(init_x, init_y), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(init_w, init_h), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSizeConstraints(ImVec2(380.0f, 360.0f), ImVec2(FLT_MAX, FLT_MAX));
 
 		if (ImGui::Begin("Scenario Manager & Presets", &is_open_)) {
 			if (ImGui::BeginTabBar("ScenarioManagerTabs")) {

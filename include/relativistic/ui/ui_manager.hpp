@@ -449,8 +449,11 @@ public:
 		}
 
 		current_layout_ = static_cast<UiLayoutPreset>(std::min(user_settings_.last_window_layout, static_cast<uint32_t>(UiLayoutPreset::DeepAnalysis)));
-		if (user_settings_.window_chrome.geometries.empty()) {
+		std::error_code ini_ec;
+		const bool ini_exists = std::filesystem::exists(imgui_ini_path_, ini_ec);
+		if (!ini_exists || user_settings_.window_chrome.geometries.empty()) {
 			pending_layout_reset_ = true;
+			user_settings_.window_chrome.geometries.clear();
 		}
 		report_startup(Startup::StartupStage::Content, 0.6f, "Loading content", "Applying the startup scenario and restoring the session state...");
 		await_startup_content();
@@ -676,8 +679,11 @@ public:
 		}
 
 		if (pending_layout_reset_) {
-			dispatch_layout_reconfiguration();
-			pending_layout_reset_ = false;
+			const ImGuiViewport* main_vp = ImGui::GetMainViewport();
+			if (main_vp->WorkSize.y > 200.0f) {
+				dispatch_layout_reconfiguration();
+				pending_layout_reset_ = false;
+			}
 		}
 
 		show_viewport_ = true;
@@ -1395,6 +1401,28 @@ private:
 		}
 	}
 
+	void setup_default_control_cluster_docking(const ImVec2& cluster_pos, const ImVec2& cluster_size) noexcept {
+		const ImGuiID dock_node_id = ImGui::GetID("MRT_PrimaryControlClusterDockNode");
+		ImGui::DockBuilderRemoveNode(dock_node_id);
+		ImGui::DockBuilderAddNode(dock_node_id, ImGuiDockNodeFlags_None);
+		ImGui::DockBuilderSetNodePos(dock_node_id, cluster_pos);
+		ImGui::DockBuilderSetNodeSize(dock_node_id, cluster_size);
+
+		ImGui::DockBuilderDockWindow("Master Simulation Controls", dock_node_id);
+		ImGui::DockBuilderDockWindow("Performance & Engine Optimization", dock_node_id);
+		ImGui::DockBuilderDockWindow("Scenario Manager & Presets", dock_node_id);
+		ImGui::DockBuilderDockWindow("Celestial Body & N-Body Manager", dock_node_id);
+		ImGui::DockBuilderFinish(dock_node_id);
+
+		control_panel_window_.open_state() = true;
+		performance_window_.open_state() = true;
+		if (scenario_window_) scenario_window_->open_state() = true;
+		body_manager_window_.open_state() = true;
+		last_active_window_ = "Master Simulation Controls";
+		user_settings_.last_active_window = last_active_window_;
+		focus_restore_frames_ = 5;
+	}
+
 	void dispatch_layout_reconfiguration() noexcept {
 		const ImGuiViewport* main_vp = ImGui::GetMainViewport();
 		const float screen_w = main_vp->WorkSize.x;
@@ -1405,29 +1433,50 @@ private:
 		if (current_layout_ == UiLayoutPreset::MultiWindowDetached) {
 			multi_window_mode_ = true;
 
-			const float left_col_w = std::clamp(screen_w * 0.18f, 280.0f, 360.0f);
-			const float right_col_w = std::clamp(screen_w * 0.23f, 380.0f, 480.0f);
-			const float center_w = screen_w - left_col_w - right_col_w - 40.0f;
-			const float top_h = std::clamp(screen_h * 0.68f, 450.0f, 780.0f);
-			const float bottom_h = screen_h - top_h - 45.0f;
+			const float side_margin = 28.0f;
+			const float bottom_margin = 28.0f;
+			constexpr float vertical_alignment_ratio = 0.30f;
+			const float cluster_w = std::min(950.0f, std::max(screen_w - side_margin * 2.0f, 320.0f));
+			const float raw_cluster_y = offset_y + screen_h * vertical_alignment_ratio;
+			const float max_available_h = std::max(screen_h - (raw_cluster_y - offset_y) - bottom_margin, 200.0f);
+			const float cluster_h = std::min(960.0f, max_available_h);
+			const float cluster_x = offset_x + screen_w - cluster_w - side_margin;
+			const float cluster_y = raw_cluster_y;
+			const ImVec2 cluster_pos(cluster_x, cluster_y);
+			const ImVec2 cluster_size(cluster_w, cluster_h);
+
+			user_settings_.window_chrome.geometries.clear();
+			window_chrome_.place("Master Simulation Controls", WindowGeometry{cluster_pos.x, cluster_pos.y, cluster_size.x, cluster_size.y});
+			window_chrome_.place("Performance & Engine Optimization", WindowGeometry{cluster_pos.x, cluster_pos.y, cluster_size.x, cluster_size.y});
+			window_chrome_.place("Scenario Manager & Presets", WindowGeometry{cluster_pos.x, cluster_pos.y, cluster_size.x, cluster_size.y});
+			window_chrome_.place("Celestial Body & N-Body Manager", WindowGeometry{cluster_pos.x, cluster_pos.y, cluster_size.x, cluster_size.y});
+
+			setup_default_control_cluster_docking(cluster_pos, cluster_size);
 
 			auto set_window_rect = [this](const char* name, ImVec2 pos, ImVec2 size) {
 				window_chrome_.place(name, WindowGeometry{pos.x, pos.y, size.x, size.y});
 			};
 
-			set_window_rect("Scenario Manager & Presets", ImVec2(offset_x + 15.0f, offset_y + 30.0f), ImVec2(left_col_w, top_h * 0.50f));
-			set_window_rect("Celestial Body & N-Body Manager", ImVec2(offset_x + 15.0f, offset_y + 30.0f + top_h * 0.50f + 8.0f), ImVec2(left_col_w, top_h * 0.50f - 16.0f));
-			set_window_rect("Master Simulation Controls", ImVec2(offset_x + screen_w - right_col_w - 15.0f, offset_y + 30.0f), ImVec2(right_col_w, top_h));
-			set_window_rect("Telemetry & Invariants", ImVec2(offset_x + 15.0f, offset_y + top_h + 24.0f), ImVec2(left_col_w, bottom_h + 10.0f));
-			set_window_rect("Radiative Transfer & Spectrograph Monitor", ImVec2(offset_x + left_col_w + 25.0f, offset_y + top_h + 24.0f), ImVec2(center_w * 0.5f - 8.0f, bottom_h + 10.0f));
-			set_window_rect("Performance & Engine Optimization", ImVec2(offset_x + left_col_w + 25.0f + center_w * 0.5f, offset_y + top_h + 24.0f), ImVec2(center_w * 0.5f - 8.0f, bottom_h + 10.0f));
-			set_window_rect("Curvature Diagnostics & Tensor Inspector", ImVec2(offset_x + screen_w - right_col_w - 15.0f, offset_y + top_h + 24.0f), ImVec2(right_col_w, bottom_h + 10.0f));
+			set_window_rect("Master Simulation Controls", cluster_pos, cluster_size);
+			set_window_rect("Performance & Engine Optimization", cluster_pos, cluster_size);
+			set_window_rect("Scenario Manager & Presets", cluster_pos, cluster_size);
+			set_window_rect("Celestial Body & N-Body Manager", cluster_pos, cluster_size);
+
+			const float aux_w = std::clamp(screen_w * 0.22f, 320.0f, 440.0f);
+			const float aux_h = std::clamp(screen_h * 0.42f, 280.0f, 420.0f);
+			const float left_x = offset_x + side_margin;
+			const float top_margin = 28.0f;
+
+			set_window_rect("Telemetry & Invariants", ImVec2(left_x, offset_y + top_margin), ImVec2(aux_w, aux_h));
+			set_window_rect("Radiative Transfer & Spectrograph Monitor", ImVec2(left_x, offset_y + top_margin + aux_h + 12.0f), ImVec2(aux_w, aux_h));
+			set_window_rect("Curvature Diagnostics & Tensor Inspector", ImVec2(left_x, offset_y + top_margin + aux_h * 0.5f), ImVec2(aux_w, aux_h));
 		} else if (current_layout_ == UiLayoutPreset::ViewportFocused) {
 			if (scenario_window_) scenario_window_->open_state() = false;
 			telemetry_window_.open_state() = false;
 			spectrograph_window_.open_state() = false;
 			performance_window_.open_state() = false;
 			diagnostics_window_.open_state() = false;
+			body_manager_window_.open_state() = false;
 		} else {
 			multi_window_mode_ = false;
 			show_viewport_ = true;
@@ -1437,6 +1486,7 @@ private:
 			control_panel_window_.open_state() = true;
 			performance_window_.open_state() = true;
 			diagnostics_window_.open_state() = true;
+			body_manager_window_.open_state() = true;
 		}
 	}
 

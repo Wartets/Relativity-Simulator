@@ -298,7 +298,7 @@ private:
 	}
 
 	void apply_initial_geometry(ImGuiWindow* window) {
-		if (window->DockIsActive || (window->Flags & ImGuiWindowFlags_NoMove) != 0) {
+		if ((window->Flags & ImGuiWindowFlags_NoMove) != 0) {
 			return;
 		}
 		const std::string title = window->Name;
@@ -315,10 +315,13 @@ private:
 		if (source == nullptr) {
 			return;
 		}
+		if (window->DockNode != nullptr && window->DockNode->HostWindow != nullptr && window->DockNode->HostWindow != window) {
+			return;
+		}
 		const WindowGeometry fitted = WindowChromeDetail::fit_to_monitors(*source);
-		ImGui::SetWindowPos(window, ImVec2(fitted.x, fitted.y), ImGuiCond_Always);
+		ImGui::SetWindowPos(window, ImVec2(fitted.x, fitted.y), ImGuiCond_FirstUseEver);
 		if (fitted.width >= 64.0f && fitted.height >= 32.0f) {
-			ImGui::SetWindowSize(window, ImVec2(fitted.width, fitted.height), ImGuiCond_Always);
+			ImGui::SetWindowSize(window, ImVec2(fitted.width, fitted.height), ImGuiCond_FirstUseEver);
 		}
 		if (pending != pending_.end()) {
 			pending_.erase(pending);
@@ -491,7 +494,14 @@ public:
 	void capture_geometries() {
 		for (const std::string& title : known_titles_) {
 			const ImGuiWindow* window = ImGui::FindWindowByName(title.c_str());
-			if (window == nullptr || !window->WasActive || window->DockIsActive || (window->Flags & ImGuiWindowFlags_NoMove) != 0) {
+			if (window == nullptr || !window->WasActive || (window->Flags & ImGuiWindowFlags_NoMove) != 0) {
+				continue;
+			}
+			if (window->DockNode != nullptr && window->DockNode->HostWindow != nullptr && window->DockNode->HostWindow != window) {
+				const ImGuiWindow* host = window->DockNode->HostWindow;
+				if (host->SizeFull.x >= 8.0f && host->SizeFull.y >= 8.0f) {
+					settings_.geometries[title] = WindowGeometry{host->Pos.x, host->Pos.y, host->SizeFull.x, host->SizeFull.y};
+				}
 				continue;
 			}
 			if (window->SizeFull.x < 8.0f || window->SizeFull.y < 8.0f) {

@@ -2478,15 +2478,19 @@ public:
 				break;
 			case ParameterType::DiskTemperatureScale:
 				params_.disk_temperature_scale_k = std::clamp(val, 1000.0, 60000.0);
+				params_.primary_disk.peak_temperature_k = static_cast<float>(params_.disk_temperature_scale_k);
 				break;
 			case ParameterType::DiskTemperatureFloor:
 				params_.disk_temperature_floor_k = std::clamp(val, 0.0, 20000.0);
+				params_.primary_disk.floor_temperature_k = static_cast<float>(params_.disk_temperature_floor_k);
 				break;
 			case ParameterType::DiskDopplerBeamingExponent:
 				params_.disk_doppler_beaming_exponent = std::clamp(val, -2.0, 8.0);
+				params_.primary_disk.extra_beaming_exponent = static_cast<float>(params_.disk_doppler_beaming_exponent);
 				break;
 			case ParameterType::DiskColorSaturation:
 				params_.disk_color_saturation = std::clamp(val, 0.0, 3.0);
+				params_.primary_disk.color_saturation = static_cast<float>(params_.disk_color_saturation);
 				break;
 			case ParameterType::LightSourceMode:
 				params_.light_source_mode = std::min<uint32_t>(static_cast<uint32_t>(std::max(val, 0.0)), Relativistic::Render::kLightSourceModeCount - 1U);
@@ -2663,9 +2667,11 @@ public:
 				break;
 			case ParameterType::JetLength:
 				params_.jet.outer_radius_mass_units = static_cast<float>(std::clamp(val, 1.0, 2000.0));
+				params_.jet.acceleration_radius_mass_units = static_cast<float>(std::clamp(val * 0.25, 1.0, 500.0));
 				break;
 			case ParameterType::JetOpeningAngle:
 				params_.jet.footpoint_edge_deg = static_cast<float>(std::clamp(val, 0.5, 90.0));
+				params_.jet.footpoint_softness_deg = static_cast<float>(std::clamp(val * 0.2, 0.1, 15.0));
 				break;
 			case ParameterType::JetLorentzFactor:
 				params_.jet.lorentz_factor_max = static_cast<float>(std::clamp(val, 1.0, 100.0));
@@ -2674,36 +2680,48 @@ public:
 				params_.jet.horizon_field_tesla = static_cast<float>(std::clamp(val, 0.0, 1.0e9));
 				break;
 			case ParameterType::JetPrecessionAngle:
+				params_.jet.angular_velocity_variation = static_cast<float>(std::clamp(val, 0.0, 1.0));
 				break;
 			case ParameterType::DiskInnerRadius:
 				params_.primary_disk.inner_radius_scale = static_cast<float>(std::clamp(val, 0.5, 20.0));
+				params_.hydro_disk.torus_inner_radius = params_.primary_disk.inner_radius_scale * 6.0f;
 				break;
 			case ParameterType::DiskOuterRadius:
 				params_.primary_disk.outer_radius_mass_units = static_cast<float>(std::clamp(val, 2.0, 500.0));
+				params_.hydro_disk.torus_center_radius = params_.primary_disk.outer_radius_mass_units * 0.5f;
 				break;
 			case ParameterType::DarkMatterEnabled:
 				params_.dark_matter.enabled = (val > 0.5);
 				break;
 			case ParameterType::DarkMatterLensing:
 				params_.dark_matter.lensing_enabled = (val > 0.5);
+				nbody_system_.set_external_field(resolve_dark_matter_field(nbody_system_.time()));
 				break;
 			case ParameterType::DarkMatterVisualization:
 				params_.dark_matter.visualization_enabled = (val > 0.5);
+				nbody_system_.set_external_field(resolve_dark_matter_field(nbody_system_.time()));
 				break;
 			case ParameterType::DarkMatterVizMode:
 				params_.dark_matter.visualization_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 3.0));
+				nbody_system_.set_external_field(resolve_dark_matter_field(nbody_system_.time()));
 				break;
 			case ParameterType::DarkMatterAffectsBodies:
 				params_.dark_matter.affects_bodies = (val > 0.5);
+				nbody_system_.set_external_field(resolve_dark_matter_field(nbody_system_.time()));
 				break;
 			case ParameterType::CosmologyVoidRadius:
 				params_.cosmology.ltb.void_radius = std::clamp(val, 1.0, 1.0e6);
+				params_.cosmology.ltb.sanitize();
+				cosmology_cache_.valid = false;
 				break;
 			case ParameterType::CosmologyVoidWidth:
 				params_.cosmology.ltb.void_width = std::clamp(val, 0.1, 1.0e5);
+				params_.cosmology.ltb.sanitize();
+				cosmology_cache_.valid = false;
 				break;
 			case ParameterType::CosmologyHubble0:
 				params_.cosmology.ltb.hubble0 = std::clamp(val, 0.001, 10.0);
+				cosmology_cache_.valid = false;
 				break;
 			case ParameterType::CosmologyEvaporationEnabled:
 				params_.cosmology.evaporation.enabled = (val > 0.5);
@@ -3332,6 +3350,10 @@ public:
 		params_.disk_temperature_floor_k = push.disk_temperature_floor_k;
 		params_.disk_doppler_beaming_exponent = push.disk_doppler_beaming_exponent;
 		params_.disk_color_saturation = push.disk_color_saturation;
+		params_.primary_disk.peak_temperature_k = static_cast<float>(push.disk_temperature_scale_k);
+		params_.primary_disk.floor_temperature_k = static_cast<float>(push.disk_temperature_floor_k);
+		params_.primary_disk.extra_beaming_exponent = static_cast<float>(push.disk_doppler_beaming_exponent);
+		params_.primary_disk.color_saturation = static_cast<float>(push.disk_color_saturation);
 		params_.body_render_lod_pixel_threshold = push.body_render_lod_pixel_threshold;
 		params_.body_render_low_power_mode = (push.body_render_low_power_mode != 0U);
 		params_.body_noise_octaves = push.body_noise_octaves;

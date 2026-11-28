@@ -22,12 +22,11 @@
 
 #include "relativistic/distributed/cluster_telemetry.hpp"
 
+#include "relativistic/render/embedded_shaders.hpp"
+
 #if defined(RELATIVISTIC_DISTRIBUTED_COMPUTE) && RELATIVISTIC_DISTRIBUTED_COMPUTE
 #include "relativistic/distributed/cluster_orchestrator.hpp"
 #include "relativistic/distributed/gpu_nbody_executor.hpp"
-#if defined(RELATIVISTIC_PIPELINE_TILE_SPIRV)
-#include "relativistic/shaders/cluster_tile_tracer_fp64.spv.hpp"
-#endif
 #endif
 
 namespace Relativistic::Distributed {
@@ -427,7 +426,7 @@ private:
 					return false;
 				}
 				[[fallthrough]];
-			case 0U: case 1U: case 2U: case 4U: case 5U: case 7U: case 8U: case 9U:
+			case 0U: case 1U: case 2U: case 3U: case 4U: case 5U: case 7U: case 8U: case 9U:
 			case 10U: case 11U: case 12U: case 13U: case 14U: case 15U: case 16U:
 				return true;
 			default:
@@ -486,10 +485,13 @@ private:
 		if (!bodies.empty() && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U) {
 			return false;
 		}
-		if (precision_mode_.load(std::memory_order_relaxed) != PrecisionMode::NativeFloat64) {
+		if (precision_mode_.load(std::memory_order_relaxed) != PrecisionMode::NativeFloat64 && context_.supports_fp64()) {
 			return false;
 		}
 		if (!is_metric_gpu_accelerable(params)) {
+			return false;
+		}
+		if (!context_.supports_fp64() && params.metric_type >= 6U) {
 			return false;
 		}
 		if (params.interlace_mode != 0U) {
@@ -813,10 +815,8 @@ public:
 		try {
 			auto candidate = std::make_unique<VulkanComputeExecutor>();
 			VulkanComputeExecutor::ShaderSource source{};
-			source.file_name = "cluster_tile_tracer_fp64.comp.spv";
-#if defined(RELATIVISTIC_PIPELINE_TILE_SPIRV)
-			source.embedded = std::span<const uint32_t>(::cluster_tile_tracer_fp64_spv);
-#endif
+			source.file_name = context_.supports_fp64() ? "cluster_tile_tracer_fp64.comp.spv" : "cluster_tile_tracer_fp32.comp.spv";
+			source.embedded = context_.supports_fp64() ? embedded_cluster_tile_tracer_fp64() : embedded_cluster_tile_tracer_fp32();
 			source.tile_dispatch = true;
 			if (candidate->initialize(context_, source)) {
 				tile_executor_ = std::move(candidate);
@@ -991,14 +991,14 @@ public:
 		return cluster_extension_;
 	}
 
-	[[nodiscard]] static bool gpu_path_supported(const GpuCameraPushConstants& params, size_t body_count) noexcept {
+	[[nodiscard]] static bool gpu_path_supported(const GpuCameraPushConstants& params, size_t body_count, bool supports_fp64) noexcept {
 		if (body_count > 0U && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U) {
 			return false;
 		}
-		if (params.precision_mode != static_cast<uint32_t>(PrecisionMode::NativeFloat64)) {
+		if (!is_metric_gpu_accelerable(params)) {
 			return false;
 		}
-		if (!is_metric_gpu_accelerable(params)) {
+		if (!supports_fp64 && params.metric_type >= 6U) {
 			return false;
 		}
 		if (params.interlace_mode != 0U) {
@@ -1008,6 +1008,10 @@ public:
 			return false;
 		}
 		return !(params.jet.enabled > 0.5f && params.jet.emission_model > 0.5f);
+	}
+
+	[[nodiscard]] bool gpu_path_supported(const GpuCameraPushConstants& params, size_t body_count) const noexcept {
+		return gpu_path_supported(params, body_count, context_.supports_fp64());
 	}
 
 	[[nodiscard]] bool render_tile(

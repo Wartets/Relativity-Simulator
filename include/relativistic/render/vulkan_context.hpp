@@ -12,6 +12,12 @@
 #include <vector>
 #include <optional>
 #include <algorithm>
+#include <cstring>
+#include <filesystem>
+#if defined(__APPLE__)
+#include <unistd.h>
+#include <mach-o/dyld.h>
+#endif
 
 namespace Relativistic::Render {
 
@@ -45,18 +51,104 @@ private:
 	int preferred_device_index_{-1};
 
 	[[nodiscard]] bool bring_up_vulkan_device(bool prefer_fp64) noexcept {
-		Startup::note("Creating the Vulkan instance (API 1.2)...");
+#if defined(__APPLE__)
+		if (std::getenv("VK_ICD_FILENAMES") == nullptr && std::getenv("VK_DRIVER_FILES") == nullptr) {
+			const char* sdk_env = std::getenv("VULKAN_SDK");
+			std::string sdk_candidate;
+			if (sdk_env != nullptr) {
+				sdk_candidate = std::string(sdk_env) + "/share/vulkan/icd.d/MoltenVK_icd.json";
+				if (access(sdk_candidate.c_str(), R_OK) != 0) {
+					sdk_candidate = std::string(sdk_env) + "/macOS/share/vulkan/icd.d/MoltenVK_icd.json";
+				}
+			}
+			char exec_buf[1024];
+			uint32_t exec_buf_size = sizeof(exec_buf);
+			std::string bundle_icd_candidate;
+			if (_NSGetExecutablePath(exec_buf, &exec_buf_size) == 0) {
+				std::error_code ec;
+				const auto exe_dir = std::filesystem::path(exec_buf).parent_path();
+				const auto cand1 = exe_dir / "MoltenVK_icd.json";
+				const auto cand2 = exe_dir / "../Resources/MoltenVK_icd.json";
+				const auto cand3 = exe_dir / "../Resources/vulkan/icd.d/MoltenVK_icd.json";
+				const auto cand4 = exe_dir / "../Frameworks/MoltenVK_icd.json";
+				if (std::filesystem::exists(cand1, ec)) bundle_icd_candidate = cand1.string();
+				else if (std::filesystem::exists(cand2, ec)) bundle_icd_candidate = cand2.string();
+				else if (std::filesystem::exists(cand3, ec)) bundle_icd_candidate = cand3.string();
+				else if (std::filesystem::exists(cand4, ec)) bundle_icd_candidate = cand4.string();
+			}
+			static constexpr const char* kMoltenVkIcdCandidates[] = {
+				"/opt/homebrew/share/vulkan/icd.d/MoltenVK_icd.json",
+				"/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json",
+				"/opt/homebrew/opt/molten-vk/share/vulkan/icd.d/MoltenVK_icd.json",
+				"/opt/homebrew/opt/molten-vk/etc/vulkan/icd.d/MoltenVK_icd.json",
+				"/usr/local/share/vulkan/icd.d/MoltenVK_icd.json",
+				"/usr/local/etc/vulkan/icd.d/MoltenVK_icd.json",
+				"/usr/local/opt/molten-vk/share/vulkan/icd.d/MoltenVK_icd.json",
+				"/usr/local/opt/molten-vk/etc/vulkan/icd.d/MoltenVK_icd.json",
+				"/opt/local/share/vulkan/icd.d/MoltenVK_icd.json",
+				"/Library/Frameworks/MoltenVK.framework/Resources/MoltenVK_icd.json"
+			};
+			if (!bundle_icd_candidate.empty() && access(bundle_icd_candidate.c_str(), R_OK) == 0) {
+				setenv("VK_ICD_FILENAMES", bundle_icd_candidate.c_str(), 0);
+				setenv("VK_DRIVER_FILES", bundle_icd_candidate.c_str(), 0);
+			} else if (!sdk_candidate.empty() && access(sdk_candidate.c_str(), R_OK) == 0) {
+				setenv("VK_ICD_FILENAMES", sdk_candidate.c_str(), 0);
+				setenv("VK_DRIVER_FILES", sdk_candidate.c_str(), 0);
+			} else {
+				for (const char* icd_path : kMoltenVkIcdCandidates) {
+					if (access(icd_path, R_OK) == 0) {
+						setenv("VK_ICD_FILENAMES", icd_path, 0);
+						setenv("VK_DRIVER_FILES", icd_path, 0);
+						break;
+					}
+				}
+			}
+		}
+#endif
+		Startup::note("Creating the Vulkan instance...");
+		uint32_t loader_version = VK_API_VERSION_1_0;
+		using PFN_vkEnumerateInstanceVersion_t = VkResult (*)(uint32_t*);
+		auto pfn_enum_ver = reinterpret_cast<PFN_vkEnumerateInstanceVersion_t>(reinterpret_cast<void*>(vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion")));
+		if (pfn_enum_ver != nullptr) {
+			static_cast<void>(pfn_enum_ver(&loader_version));
+		}
+
 		VkApplicationInfo app_info{};
 		app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 		app_info.pApplicationName = "RelativisticEngine";
 		app_info.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
 		app_info.pEngineName = "RelativisticEngineCompute";
 		app_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-		app_info.apiVersion = VK_API_VERSION_1_2;
+		app_info.apiVersion = (loader_version >= VK_API_VERSION_1_2) ? VK_API_VERSION_1_2 : ((loader_version >= VK_API_VERSION_1_1) ? VK_API_VERSION_1_1 : VK_API_VERSION_1_0);
+
+		uint32_t instance_extension_count = 0;
+		vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, nullptr);
+		std::vector<VkExtensionProperties> available_instance_extensions(instance_extension_count);
+		if (instance_extension_count > 0U) {
+			vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, available_instance_extensions.data());
+		}
+
+		std::vector<const char*> enabled_instance_extensions;
+		bool has_portability_enumeration = false;
+		for (const auto& ext : available_instance_extensions) {
+			if (std::strcmp(ext.extensionName, "VK_KHR_portability_enumeration") == 0) {
+				has_portability_enumeration = true;
+				enabled_instance_extensions.push_back("VK_KHR_portability_enumeration");
+			} else if (std::strcmp(ext.extensionName, "VK_KHR_get_physical_device_properties2") == 0) {
+				enabled_instance_extensions.push_back("VK_KHR_get_physical_device_properties2");
+			}
+		}
 
 		VkInstanceCreateInfo instance_info{};
 		instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 		instance_info.pApplicationInfo = &app_info;
+		if (has_portability_enumeration) {
+			instance_info.flags |= 0x00000001;
+		}
+		if (!enabled_instance_extensions.empty()) {
+			instance_info.enabledExtensionCount = static_cast<uint32_t>(enabled_instance_extensions.size());
+			instance_info.ppEnabledExtensionNames = enabled_instance_extensions.data();
+		}
 
 		const VkResult instance_result = vkCreateInstance(&instance_info, nullptr, &instance_);
 		if (instance_result != VK_SUCCESS) {
@@ -92,15 +184,45 @@ private:
 
 			VkPhysicalDeviceFeatures2 supported_features{};
 			supported_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-			supported_features.pNext = &supported_12;
-
-			vkGetPhysicalDeviceFeatures2(candidate, &supported_features);
-			Core::log_trace(std::string("Vulkan device candidate: ") + properties.deviceName + " | type " + std::to_string(static_cast<int>(properties.deviceType)) + " | fp64 " + ((supported_features.features.shaderFloat64 != VK_FALSE) ? "yes" : "no") + " | scalar block layout " + ((supported_12.scalarBlockLayout != VK_FALSE) ? "yes" : "no"));
-
-			if (prefer_fp64 && supported_features.features.shaderFloat64 == VK_FALSE) {
-				continue;
+			if (properties.apiVersion >= VK_API_VERSION_1_2) {
+				supported_features.pNext = &supported_12;
 			}
-			if (supported_12.scalarBlockLayout == VK_FALSE) {
+
+			using PFN_vkGetPhysicalDeviceFeatures2_t = void (*)(VkPhysicalDevice, VkPhysicalDeviceFeatures2*);
+			auto pfn_get_features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2_t>(
+				reinterpret_cast<void*>(vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2"))
+			);
+			if (pfn_get_features2 == nullptr) {
+				pfn_get_features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2_t>(
+					reinterpret_cast<void*>(vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2KHR"))
+				);
+			}
+
+			if (pfn_get_features2 != nullptr) {
+				pfn_get_features2(candidate, &supported_features);
+			} else {
+				vkGetPhysicalDeviceFeatures(candidate, &supported_features.features);
+			}
+
+			uint32_t cand_ext_count = 0;
+			vkEnumerateDeviceExtensionProperties(candidate, nullptr, &cand_ext_count, nullptr);
+			std::vector<VkExtensionProperties> cand_exts(cand_ext_count);
+			if (cand_ext_count > 0U) {
+				vkEnumerateDeviceExtensionProperties(candidate, nullptr, &cand_ext_count, cand_exts.data());
+			}
+
+			bool cand_has_scalar_ext = false;
+			for (const auto& ext : cand_exts) {
+				if (std::strcmp(ext.extensionName, "VK_EXT_scalar_block_layout") == 0) {
+					cand_has_scalar_ext = true;
+					break;
+				}
+			}
+
+			const bool has_scalar_layout = (supported_12.scalarBlockLayout != VK_FALSE) || cand_has_scalar_ext;
+			Core::log_trace(std::string("Vulkan device candidate: ") + properties.deviceName + " | type " + std::to_string(static_cast<int>(properties.deviceType)) + " | fp64 " + ((supported_features.features.shaderFloat64 != VK_FALSE) ? "yes" : "no") + " | scalar block layout " + (has_scalar_layout ? "yes" : "no"));
+
+			if (!has_scalar_layout) {
 				continue;
 			}
 
@@ -124,13 +246,20 @@ private:
 			if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
 				score += 50000;
 			} else if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
-				score += 100;
+				score += 10000;
 			}
 			if (properties.vendorID == 0x10DE) {
 				score += 20000;
+			} else if (properties.vendorID == 0x106B) {
+				score += 25000;
+			} else if (properties.vendorID == 0x1002) {
+				score += 18000;
 			}
 			if (supported_features.features.shaderFloat64 == VK_TRUE) {
-				score += 5000;
+				score += (prefer_fp64 ? 40000 : 5000);
+			}
+			if (supported_12.scalarBlockLayout == VK_TRUE) {
+				score += 15000;
 			}
 
 			if (score > best_score) {
@@ -165,6 +294,30 @@ private:
 
 		VulkanDeviceReport::publish(instance_, physical_device_);
 
+		VkPhysicalDeviceVulkan12Features selected_supported_12{};
+		selected_supported_12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+		VkPhysicalDeviceFeatures2 selected_supported_features2{};
+		selected_supported_features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+		if (selected_properties.apiVersion >= VK_API_VERSION_1_2) {
+			selected_supported_features2.pNext = &selected_supported_12;
+		}
+
+		using PFN_vkGetPhysicalDeviceFeatures2_t = void (*)(VkPhysicalDevice, VkPhysicalDeviceFeatures2*);
+		auto pfn_get_features2_sel = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2_t>(
+			reinterpret_cast<void*>(vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2"))
+		);
+		if (pfn_get_features2_sel == nullptr) {
+			pfn_get_features2_sel = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2_t>(
+				reinterpret_cast<void*>(vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2KHR"))
+			);
+		}
+
+		if (pfn_get_features2_sel != nullptr) {
+			pfn_get_features2_sel(physical_device_, &selected_supported_features2);
+		} else {
+			vkGetPhysicalDeviceFeatures(physical_device_, &selected_supported_features2.features);
+		}
+
 		const float queue_priority = 1.0f;
 		VkDeviceQueueCreateInfo queue_info{};
 		queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -172,21 +325,58 @@ private:
 		queue_info.queueCount = 1;
 		queue_info.pQueuePriorities = &queue_priority;
 
+		uint32_t device_extension_count = 0;
+		vkEnumerateDeviceExtensionProperties(physical_device_, nullptr, &device_extension_count, nullptr);
+		std::vector<VkExtensionProperties> available_device_extensions(device_extension_count);
+		if (device_extension_count > 0U) {
+			vkEnumerateDeviceExtensionProperties(physical_device_, nullptr, &device_extension_count, available_device_extensions.data());
+		}
+
+		std::vector<const char*> enabled_device_extensions;
+		bool has_ext_scalar = false;
+		for (const auto& ext : available_device_extensions) {
+			if (std::strcmp(ext.extensionName, "VK_KHR_portability_subset") == 0) {
+				enabled_device_extensions.push_back("VK_KHR_portability_subset");
+			} else if (std::strcmp(ext.extensionName, "VK_EXT_scalar_block_layout") == 0) {
+				enabled_device_extensions.push_back("VK_EXT_scalar_block_layout");
+				has_ext_scalar = true;
+			}
+		}
+
 		VkPhysicalDeviceFeatures enabled_features{};
 		enabled_features.shaderFloat64 = (prefer_fp64 && supported_device_features.shaderFloat64 == VK_TRUE) ? VK_TRUE : VK_FALSE;
 		enabled_features.shaderInt64 = supported_device_features.shaderInt64;
-		enabled_features.robustBufferAccess = supported_device_features.robustBufferAccess;
+		enabled_features.robustBufferAccess = VK_FALSE;
 
 		VkPhysicalDeviceVulkan12Features enabled_12{};
 		enabled_12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 		enabled_12.scalarBlockLayout = VK_TRUE;
 
+		struct VkPhysicalDeviceScalarBlockLayoutFeaturesEXTCompat {
+			VkStructureType sType;
+			void* pNext;
+			VkBool32 scalarBlockLayout;
+		};
+
+		VkPhysicalDeviceScalarBlockLayoutFeaturesEXTCompat scalar_ext_features{};
+		scalar_ext_features.sType = static_cast<VkStructureType>(1000221000);
+		scalar_ext_features.pNext = nullptr;
+		scalar_ext_features.scalarBlockLayout = VK_TRUE;
+
 		VkDeviceCreateInfo device_ci{};
 		device_ci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-		device_ci.pNext = &enabled_12;
+		if (selected_properties.apiVersion >= VK_API_VERSION_1_2 && selected_supported_12.scalarBlockLayout != VK_FALSE) {
+			device_ci.pNext = &enabled_12;
+		} else if (has_ext_scalar) {
+			device_ci.pNext = &scalar_ext_features;
+		}
 		device_ci.queueCreateInfoCount = 1;
 		device_ci.pQueueCreateInfos = &queue_info;
 		device_ci.pEnabledFeatures = &enabled_features;
+		if (!enabled_device_extensions.empty()) {
+			device_ci.enabledExtensionCount = static_cast<uint32_t>(enabled_device_extensions.size());
+			device_ci.ppEnabledExtensionNames = enabled_device_extensions.data();
+		}
 
 		const VkResult device_result = vkCreateDevice(physical_device_, &device_ci, nullptr, &device_);
 		if (device_result != VK_SUCCESS) {
@@ -215,8 +405,8 @@ private:
 		device_info_.driver_version = props.driverVersion;
 		device_info_.vendor_id = props.vendorID;
 		device_info_.device_id = props.deviceID;
-		device_info_.has_shader_float64 = true;
-		device_info_.has_shader_int64 = true;
+		device_info_.has_shader_float64 = (supported_device_features.shaderFloat64 == VK_TRUE);
+		device_info_.has_shader_int64 = (supported_device_features.shaderInt64 == VK_TRUE);
 		device_info_.max_workgroup_size_x = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[0]);
 		device_info_.max_workgroup_size_y = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[1]);
 		device_info_.max_workgroup_size_z = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[2]);
@@ -269,7 +459,7 @@ public:
 
 		if (!bring_up_vulkan_device(prefer_fp64)) {
 			device_info_ = VulkanDeviceInfo{};
-			device_info_.has_shader_float64 = prefer_fp64;
+			device_info_.has_shader_float64 = false;
 		}
 
 		initialized_ = true;

@@ -106,7 +106,7 @@ private:
 		}
 
 		if (selected == VK_NULL_HANDLE) {
-			append_format(text, "  No device was selected: none satisfied the compute queue, scalar block layout and FP64 requirements.\n");
+			append_format(text, "  No device was selected: none satisfied the compute queue and scalar block layout requirements.\n");
 			Core::Diagnostics::publish_vulkan_snapshot(text);
 			return;
 		}

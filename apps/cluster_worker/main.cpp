@@ -5,6 +5,7 @@
 #include "relativistic/distributed/slurm_interface.hpp"
 #include "relativistic/distributed/tile_renderer.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/vulkan_context.hpp"
 #include "relativistic/core/engine_log.hpp"
 #include <atomic>
 #include <chrono>
@@ -12,9 +13,7 @@
 #include <iostream>
 #include <thread>
 
-#ifdef RELATIVISTIC_EMBEDDED_TILE_SPIRV
-#include "relativistic/shaders/cluster_tile_tracer_fp64.spv.hpp"
-#endif
+#include "relativistic/render/embedded_shaders.hpp"
 
 namespace {
 	std::atomic<bool> global_stop_flag{false};
@@ -46,9 +45,24 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 
-#ifdef RELATIVISTIC_EMBEDDED_TILE_SPIRV
-	options.embedded_tile_shader = cluster_tile_tracer_fp64_spv;
-#endif
+{
+		Relativistic::Render::VulkanContext probe_ctx;
+		if (probe_ctx.initialize(true, true) && probe_ctx.has_compute_device()) {
+			if (probe_ctx.supports_fp64()) {
+				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp64();
+			}
+			if (options.embedded_tile_shader.empty()) {
+				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp32();
+			}
+			probe_ctx.shutdown();
+		}
+		if (options.embedded_tile_shader.empty()) {
+			options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp64();
+			if (options.embedded_tile_shader.empty()) {
+				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp32();
+			}
+		}
+	}
 
 	std::signal(SIGINT, handle_signal);
 	std::signal(SIGTERM, handle_signal);

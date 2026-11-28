@@ -54,8 +54,13 @@ struct alignas(8) DoubleSingle {
 
 	[[nodiscard]] static constexpr DoubleSingle two_prod(float a, float b) noexcept {
 		const float p = a * b;
-		const float e = std::fma(a, b, -p);
-		return DoubleSingle(p, e);
+		if consteval {
+			const float e = static_cast<float>(static_cast<double>(a) * static_cast<double>(b) - static_cast<double>(p));
+			return DoubleSingle(p, e);
+		} else {
+			const float e = std::fma(a, b, -p);
+			return DoubleSingle(p, e);
+		}
 	}
 
 	[[nodiscard]] constexpr DoubleSingle operator+() const noexcept {
@@ -81,7 +86,12 @@ struct alignas(8) DoubleSingle {
 
 	[[nodiscard]] constexpr DoubleSingle operator*(const DoubleSingle& rhs) const noexcept {
 		const DoubleSingle p = two_prod(hi, rhs.hi);
-		const float c = std::fma(hi, rhs.lo, std::fma(lo, rhs.hi, p.lo));
+		float c = 0.0f;
+		if consteval {
+			c = static_cast<float>(static_cast<double>(hi) * static_cast<double>(rhs.lo) + (static_cast<double>(lo) * static_cast<double>(rhs.hi) + static_cast<double>(p.lo)));
+		} else {
+			c = std::fma(hi, rhs.lo, std::fma(lo, rhs.hi, p.lo));
+		}
 		return two_sum(p.hi, c);
 	}
 

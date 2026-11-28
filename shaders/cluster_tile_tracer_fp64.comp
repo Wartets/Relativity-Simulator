@@ -222,6 +222,10 @@ struct GpuBodyGpuLayout {
 	double spin_axis_y;
 	double spin_axis_z;
 	double spin_axis_reserved;
+	double orientation_w;
+	double orientation_x;
+	double orientation_y;
+	double orientation_z;
 	uint surface_layer_count;
 	uint earth_map_quality;
 	float earth_terminator_softness;

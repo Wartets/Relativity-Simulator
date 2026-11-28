@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <chrono>
 #include <iomanip>
+#include <numbers>
 
 namespace fs = std::filesystem;
 
@@ -58,7 +59,7 @@ static bool run_analytical_benchmarks() {
 	using namespace Relativistic;
 
 	std::cout << "========================================================================\n"
-	          << "          FORMAL ANALYTICAL VALIDATION SUITE (GOLDEN MASTER)            \n"
+	          << "           FORMAL ANALYTICAL VALIDATION SUITE (GOLDEN MASTER)           \n"
 	          << "========================================================================\n";
 
 	bool all_passed = true;
@@ -306,22 +307,55 @@ int main(int argc, char* argv[]) {
 		Render::GeodesicComputePipeline pipeline(pipe_cfg);
 
 		Render::GpuCameraPushConstants cam_consts;
+		const double central_m = std::max(scenario.central_mass, 1e-4);
+		const double central_a = scenario.central_spin;
 		cam_consts.screen_width = options.width;
 		cam_consts.screen_height = options.height;
-		cam_consts.metric_mass = scenario.central_mass;
-		cam_consts.metric_spin = scenario.central_spin;
-		cam_consts.horizon_radius = 2.0 * scenario.central_mass;
-		cam_consts.escape_radius = 100.0 * scenario.central_mass;
-		cam_consts.field_of_view_rad = 60.0 * std::numbers::pi / 180.0;
-		cam_consts.observer_position = {0.0, 50.0 * scenario.central_mass, std::numbers::pi * 0.5, 0.0};
+		cam_consts.metric_type = (scenario.metric_type == "Kerr") ? 2U : 1U;
+		cam_consts.metric_mass = central_m;
+		cam_consts.metric_spin = central_a;
+		cam_consts.horizon_radius = central_m + std::sqrt(std::max(central_m * central_m - central_a * central_a, 0.0));
+		cam_consts.escape_radius = 100.0 * central_m;
+		cam_consts.initial_step_size = -0.05;
+		cam_consts.min_step_size = 0.004;
+		cam_consts.max_step_size = 3.5;
+		cam_consts.step_size_factor = 0.5;
+		cam_consts.max_integration_steps = 2048;
+		cam_consts.sky.enabled = 1;
+		cam_consts.sky_star_density = 0.78;
+		cam_consts.sky_star_brightness = 1.0;
+		cam_consts.render_flags = Render::RenderFlags::SKYBOX_STARS;
+
+		if (!scenario.observers.empty()) {
+			const auto& obs = scenario.observers[0];
+			cam_consts.field_of_view_rad = obs.field_of_view_deg * (std::numbers::pi / 180.0);
+			cam_consts.observer_position = {0.0, obs.position[1], obs.position[2], obs.position[3]};
+		} else {
+			cam_consts.field_of_view_rad = 60.0 * std::numbers::pi / 180.0;
+			cam_consts.observer_position = {0.0, 50.0 * central_m, std::numbers::pi * 0.5, 0.0};
+		}
 		cam_consts.tetrad_e0 = {1.0, 0.0, 0.0, 0.0};
-		cam_consts.tetrad_e1 = {0.0, 1.0, 0.0, 0.0};
-		cam_consts.tetrad_e2 = {0.0, 0.0, 1.0 / (50.0 * scenario.central_mass), 0.0};
-		cam_consts.tetrad_e3 = {0.0, 0.0, 0.0, 1.0 / (50.0 * scenario.central_mass)};
+		cam_consts.tetrad_e1 = {0.0, 0.0, 1.0, 0.0};
+		cam_consts.tetrad_e2 = {0.0, -1.0, 0.0, 0.0};
+		cam_consts.tetrad_e3 = {0.0, 0.0, 0.0, 1.0};
+
+		std::vector<Render::GpuBodyData> gpu_bodies;
+		gpu_bodies.reserve(scenario.bodies.size());
+		for (const auto& b : scenario.bodies) {
+			Render::GpuBodyData gb{};
+			gb.body_id = b.body_id;
+			gb.mass = b.mass;
+			gb.radius = b.radius;
+			gb.position = {0.0, b.initial_position[1], b.initial_position[2], b.initial_position[3]};
+			gb.velocity = {0.0, b.initial_velocity[1], b.initial_velocity[2], b.initial_velocity[3]};
+			gb.color_primary = {b.color[0], b.color[1], b.color[2], 1.0};
+			gb.color_secondary = {b.color_secondary[0], b.color_secondary[1], b.color_secondary[2], 1.0};
+			gpu_bodies.push_back(gb);
+		}
 
 		std::cout << "Rendering geodesic image (" << options.width << "x" << options.height << ")... " << std::flush;
 		const auto t_start = std::chrono::high_resolution_clock::now();
-		pipeline.dispatch(cam_consts);
+		pipeline.dispatch(cam_consts, gpu_bodies);
 		const auto t_end = std::chrono::high_resolution_clock::now();
 		const double render_ms = std::chrono::duration<double, std::milli>(t_end - t_start).count();
 		std::cout << "Done in " << render_ms << " ms.\n";

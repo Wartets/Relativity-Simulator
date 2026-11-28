@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.1.000
+	VERSION 0.5.1.001
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -42,6 +42,26 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if (APPLE)
+	add_compile_definitions(_LIBCPP_DISABLE_AVAILABILITY GL_SILENCE_DEPRECATION)
+	set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+	set(CMAKE_INSTALL_RPATH
+		"@executable_path"
+		"@executable_path/../Frameworks"
+		"@executable_path/../lib"
+		"@loader_path"
+		"/opt/homebrew/lib"
+		"/opt/homebrew/opt/llvm/lib/c++"
+		"/opt/homebrew/opt/molten-vk/lib"
+		"/usr/local/lib"
+		"/usr/local/opt/llvm/lib/c++"
+		"/usr/local/opt/molten-vk/lib"
+	)
+elseif (UNIX AND NOT WIN32)
+	set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+	set(CMAKE_INSTALL_RPATH "$ORIGIN" "$ORIGIN/../lib")
+endif()
+
 if (WIN32)
 	enable_language(RC)
 endif()
@@ -50,6 +70,65 @@ option(ENGINE_PORTABLE_EXE "Build engine_cli as a self-contained Windows executa
 
 if (WIN32 AND MINGW AND ENGINE_PORTABLE_EXE)
 	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static -static-libgcc -static-libstdc++")
+endif()
+
+if (APPLE)
+	if (NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+		if (CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+			set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
+		else()
+			set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version")
+		endif()
+	endif()
+	option(ENGINE_UNIVERSAL_MACOS "Build Universal Binary (arm64 and x86_64) for macOS" OFF)
+	if (ENGINE_UNIVERSAL_MACOS AND NOT CMAKE_OSX_ARCHITECTURES)
+		set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS target architectures")
+	endif()
+	list(APPEND CMAKE_PREFIX_PATH
+		"/opt/homebrew"
+		"/opt/homebrew/opt/molten-vk"
+		"/opt/homebrew/opt/vulkan-headers"
+		"/opt/homebrew/opt/glslang"
+		"/usr/local"
+		"/usr/local/opt/molten-vk"
+		"/usr/local/opt/vulkan-headers"
+		"/usr/local/opt/glslang"
+		"$ENV{VULKAN_SDK}"
+		"$ENV{VULKAN_SDK}/macOS"
+		"/Library/Frameworks"
+	)
+	list(APPEND CMAKE_PROGRAM_PATH
+		"/opt/homebrew/bin"
+		"/opt/homebrew/opt/glslang/bin"
+		"/usr/local/bin"
+		"/usr/local/opt/glslang/bin"
+		"$ENV{VULKAN_SDK}/bin"
+		"$ENV{VULKAN_SDK}/macOS/bin"
+	)
+	if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+		if (EXISTS "/opt/homebrew/opt/llvm/include/c++/v1")
+			include_directories(SYSTEM "/opt/homebrew/opt/llvm/include/c++/v1")
+		endif()
+		if (EXISTS "/usr/local/opt/llvm/include/c++/v1")
+			include_directories(SYSTEM "/usr/local/opt/llvm/include/c++/v1")
+		endif()
+		if (EXISTS "/opt/homebrew/opt/llvm/lib/c++")
+			link_directories("/opt/homebrew/opt/llvm/lib/c++")
+			add_link_options("-Wl,-rpath,/opt/homebrew/opt/llvm/lib/c++")
+		endif()
+		if (EXISTS "/opt/homebrew/opt/llvm/lib")
+			link_directories("/opt/homebrew/opt/llvm/lib")
+			add_link_options("-Wl,-rpath,/opt/homebrew/opt/llvm/lib")
+		endif()
+		if (EXISTS "/usr/local/opt/llvm/lib/c++")
+			link_directories("/usr/local/opt/llvm/lib/c++")
+			add_link_options("-Wl,-rpath,/usr/local/opt/llvm/lib/c++")
+		endif()
+		if (EXISTS "/usr/local/opt/llvm/lib")
+			link_directories("/usr/local/opt/llvm/lib")
+			add_link_options("-Wl,-rpath,/usr/local/opt/llvm/lib")
+		endif()
+	endif()
 endif()
 
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -65,14 +144,24 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		-Woverloaded-virtual
 		-Wdouble-promotion
 		-Wformat=2
-		-frounding-math
 		-fno-math-errno
 	)
+	if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+		list(APPEND STRICT_CXX_FLAGS -frounding-math)
+	endif()
 	if (WIN32)
 		list(APPEND STRICT_CXX_FLAGS -Wa,-mbig-obj)
+		if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND (CMAKE_BUILD_TYPE STREQUAL "Debug" OR NOT CMAKE_BUILD_TYPE))
+			set(CMAKE_CXX_FLAGS_DEBUG "-Og -g1" CACHE STRING "" FORCE)
+			set(CMAKE_C_FLAGS_DEBUG "-Og -g1" CACHE STRING "" FORCE)
+		endif()
 	endif()
-	if (NOT MSVC)
+	option(ENGINE_NATIVE_OPTIMIZATION "Enable CPU architecture native tuning (-march=native)" OFF)
+	if (NOT MSVC AND NOT APPLE AND ENGINE_NATIVE_OPTIMIZATION)
 		list(APPEND STRICT_CXX_FLAGS -march=native)
+	endif()
+	if (APPLE)
+		list(APPEND STRICT_CXX_FLAGS -D_LIBCPP_DISABLE_AVAILABILITY)
 	endif()
 elseif (MSVC)
 	set(STRICT_CXX_FLAGS
@@ -185,6 +274,9 @@ find_package(OpenGL REQUIRED)
 target_link_libraries(imgui_lib PUBLIC glfw OpenGL::GL)
 if (WIN32)
 	target_link_libraries(imgui_lib PUBLIC opengl32)
+elseif (APPLE)
+	target_link_libraries(imgui_lib PUBLIC "-framework OpenGL" "-framework Cocoa" "-framework IOKit" "-framework CoreVideo")
+	target_compile_definitions(imgui_lib PRIVATE _LIBCPP_DISABLE_AVAILABILITY)
 endif()
 
 include_directories(
@@ -195,19 +287,48 @@ include_directories(
 )
 
 find_package(Vulkan REQUIRED)
+if (NOT Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
+	find_program(Vulkan_GLSLANG_VALIDATOR_EXECUTABLE
+		NAMES glslangValidator glslang
+		HINTS
+			"$ENV{VULKAN_SDK}/Bin"
+			"$ENV{VULKAN_SDK}/bin"
+			"$ENV{VULKAN_SDK}/macOS/bin"
+			"/opt/homebrew/bin"
+			"/opt/homebrew/opt/glslang/bin"
+			"/usr/local/bin"
+			"/usr/local/opt/glslang/bin"
+			"/usr/bin"
+			"C:/VulkanSDK/*/Bin"
+			"C:/msys64/mingw64/bin"
+			"C:/msys64/ucrt64/bin"
+	)
+endif()
 
-add_library(relativistic_core INTERFACE)
-target_include_directories(relativistic_core INTERFACE
+add_library(relativistic_core STATIC
+	src/render/embedded_shaders.cpp
+)
+target_include_directories(relativistic_core PUBLIC
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/tests>
 	$<INSTALL_INTERFACE:include>
 )
-target_compile_features(relativistic_core INTERFACE cxx_std_23)
-target_compile_options(relativistic_core INTERFACE $<$<COMPILE_LANGUAGE:CXX>:${STRICT_CXX_FLAGS}>)
-target_compile_definitions(relativistic_core INTERFACE RELATIVISTIC_EMBEDDED_SHADERS=1)
-target_link_libraries(relativistic_core INTERFACE Vulkan::Vulkan)
+target_compile_features(relativistic_core PUBLIC cxx_std_23)
+target_compile_options(relativistic_core PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${STRICT_CXX_FLAGS}>)
+target_compile_definitions(relativistic_core PUBLIC RELATIVISTIC_EMBEDDED_SHADERS=1)
+if (APPLE)
+	target_compile_definitions(relativistic_core PUBLIC _LIBCPP_DISABLE_AVAILABILITY)
+endif()
+target_link_libraries(relativistic_core PUBLIC Vulkan::Vulkan)
+if (WIN32)
+	target_link_libraries(relativistic_core PUBLIC ws2_32 winmm)
+elseif (UNIX AND NOT APPLE)
+	target_link_libraries(relativistic_core PUBLIC pthread dl m)
+elseif (APPLE)
+	target_link_libraries(relativistic_core PUBLIC "-framework Foundation")
+endif()
 
 option(ENGINE_ENABLE_DISTRIBUTED "Build Relativistic Engine with distributed cluster compute support" ON)
 
@@ -279,17 +400,27 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	)
 	target_compile_features(relativistic_distributed PUBLIC cxx_std_23)
 	target_compile_options(relativistic_distributed PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${STRICT_CXX_FLAGS}>)
-	target_compile_definitions(relativistic_distributed PUBLIC RELATIVISTIC_DISTRIBUTED_COMPUTE=1 LZ4_VISIBILITY_ATTRIBUTE=0)
-	target_link_libraries(relativistic_distributed PUBLIC lz4_static enet Vulkan::Vulkan)
+	target_compile_definitions(relativistic_distributed PUBLIC
+		RELATIVISTIC_DISTRIBUTED_COMPUTE=1
+		LZ4_VISIBILITY_ATTRIBUTE=0
+		RELATIVISTIC_EMBEDDED_TILE_SPIRV=1
+		RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1
+		RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1
+	)
+	target_link_libraries(relativistic_distributed PUBLIC lz4_static enet Vulkan::Vulkan relativistic_core)
 	if (WIN32)
 		target_link_libraries(relativistic_distributed PUBLIC ws2_32 winmm)
 	endif()
 
-	target_include_directories(relativistic_core SYSTEM INTERFACE
+	if (UNIX AND NOT APPLE)
+		target_link_libraries(relativistic_distributed PUBLIC pthread dl)
+	endif()
+
+	target_include_directories(relativistic_core SYSTEM PUBLIC
 		${lz4_SOURCE_DIR}/lib
 		${enet_SOURCE_DIR}/include
 	)
-	target_link_libraries(relativistic_core INTERFACE relativistic_distributed)
+	target_link_libraries(relativistic_core PUBLIC relativistic_distributed)
 endif()
 
 if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
@@ -305,7 +436,22 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMENT "Compiling geodesic_tracer_fp64.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
-	add_custom_target(relativistic_compute_shaders ALL DEPENDS ${RELATIVISTIC_COMPUTE_SHADER_SPV} ${RELATIVISTIC_COMPUTE_SHADER_HPP})
+	set(RELATIVISTIC_COMPUTE_FP32_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp32.comp)
+	set(RELATIVISTIC_COMPUTE_FP32_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp32.comp.spv)
+	set(RELATIVISTIC_COMPUTE_FP32_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/geodesic_tracer_fp32.spv.hpp)
+	add_custom_command(
+		OUTPUT ${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV} ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
+		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_COMPUTE_FP32_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV}
+		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn geodesic_tracer_fp32_spv ${RELATIVISTIC_COMPUTE_FP32_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
+		DEPENDS ${RELATIVISTIC_COMPUTE_FP32_SHADER_SRC}
+		COMMENT "Compiling geodesic_tracer_fp32.comp to SPIR-V and embedded C++ header"
+		VERBATIM
+	)
+	add_custom_target(relativistic_compute_shaders ALL DEPENDS
+		${RELATIVISTIC_COMPUTE_SHADER_SPV} ${RELATIVISTIC_COMPUTE_SHADER_HPP}
+		${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV} ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
+	)
 
 	if (ENGINE_ENABLE_DISTRIBUTED)
 		set(RELATIVISTIC_TILE_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp64.comp)
@@ -322,6 +468,20 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		)
 		add_custom_target(relativistic_cluster_tile_shaders ALL DEPENDS ${RELATIVISTIC_TILE_SHADER_SPV} ${RELATIVISTIC_TILE_SHADER_HPP})
 
+		set(RELATIVISTIC_TILE_FP32_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp32.comp)
+		set(RELATIVISTIC_TILE_FP32_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_tile_tracer_fp32.comp.spv)
+		set(RELATIVISTIC_TILE_FP32_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/cluster_tile_tracer_fp32.spv.hpp)
+		add_custom_command(
+			OUTPUT ${RELATIVISTIC_TILE_FP32_SHADER_SPV} ${RELATIVISTIC_TILE_FP32_SHADER_HPP}
+			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
+			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE ${RELATIVISTIC_TILE_FP32_SHADER_SRC} -o ${RELATIVISTIC_TILE_FP32_SHADER_SPV}
+			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE --vn cluster_tile_tracer_fp32_spv ${RELATIVISTIC_TILE_FP32_SHADER_SRC} -o ${RELATIVISTIC_TILE_FP32_SHADER_HPP}
+			DEPENDS ${RELATIVISTIC_TILE_FP32_SHADER_SRC}
+			COMMENT "Compiling cluster_tile_tracer_fp32.comp to SPIR-V and embedded C++ header"
+			VERBATIM
+		)
+		add_custom_target(relativistic_cluster_tile_fp32_shaders ALL DEPENDS ${RELATIVISTIC_TILE_FP32_SHADER_SPV} ${RELATIVISTIC_TILE_FP32_SHADER_HPP})
+
 		set(RELATIVISTIC_NBODY_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nbody_accel_fp64.comp)
 		set(RELATIVISTIC_NBODY_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nbody_accel_fp64.comp.spv)
 		set(RELATIVISTIC_NBODY_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/nbody_accel_fp64.spv.hpp)
@@ -335,7 +495,13 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			VERBATIM
 		)
 		add_custom_target(relativistic_nbody_shaders ALL DEPENDS ${RELATIVISTIC_NBODY_SHADER_SPV} ${RELATIVISTIC_NBODY_SHADER_HPP})
-		add_dependencies(relativistic_distributed relativistic_cluster_tile_shaders relativistic_nbody_shaders)
+		add_dependencies(relativistic_distributed relativistic_cluster_tile_shaders relativistic_cluster_tile_fp32_shaders relativistic_nbody_shaders)
+		add_dependencies(relativistic_core
+			relativistic_compute_shaders
+			relativistic_cluster_tile_shaders
+			relativistic_cluster_tile_fp32_shaders
+			relativistic_nbody_shaders
+		)
 	endif()
 endif()
 
@@ -692,10 +858,14 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	add_test(NAME test_cluster_scheduler_stealing COMMAND test_cluster_scheduler_stealing)
 
 	add_executable(test_cluster_worker_execution tests/test_cluster_worker_execution.cpp)
-	target_link_libraries(test_cluster_worker_execution PRIVATE relativistic_core)
+	target_link_libraries(test_cluster_worker_execution PRIVATE relativistic_distributed relativistic_core)
 	if (TARGET relativistic_cluster_tile_shaders)
 		add_dependencies(test_cluster_worker_execution relativistic_cluster_tile_shaders)
 		target_compile_definitions(test_cluster_worker_execution PRIVATE RELATIVISTIC_EMBEDDED_TILE_SPIRV=1)
+	endif()
+	if (TARGET relativistic_cluster_tile_fp32_shaders)
+		add_dependencies(test_cluster_worker_execution relativistic_cluster_tile_fp32_shaders)
+		target_compile_definitions(test_cluster_worker_execution PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
 	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(test_cluster_worker_execution relativistic_nbody_shaders)
@@ -709,6 +879,10 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		add_dependencies(test_distributed_geodesic_pipeline relativistic_cluster_tile_shaders)
 		target_compile_definitions(test_distributed_geodesic_pipeline PRIVATE RELATIVISTIC_EMBEDDED_TILE_SPIRV=1)
 	endif()
+	if (TARGET relativistic_cluster_tile_fp32_shaders)
+		add_dependencies(test_distributed_geodesic_pipeline relativistic_cluster_tile_fp32_shaders)
+		target_compile_definitions(test_distributed_geodesic_pipeline PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
+	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(test_distributed_geodesic_pipeline relativistic_nbody_shaders)
 		target_compile_definitions(test_distributed_geodesic_pipeline PRIVATE RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1)
@@ -716,10 +890,14 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	add_test(NAME test_distributed_geodesic_pipeline COMMAND test_distributed_geodesic_pipeline)
 
 	add_executable(benchmark_cluster_throughput tests/benchmark_cluster_throughput.cpp)
-	target_link_libraries(benchmark_cluster_throughput PRIVATE relativistic_core)
+	target_link_libraries(benchmark_cluster_throughput PRIVATE relativistic_distributed relativistic_core)
 	if (TARGET relativistic_cluster_tile_shaders)
 		add_dependencies(benchmark_cluster_throughput relativistic_cluster_tile_shaders)
 		target_compile_definitions(benchmark_cluster_throughput PRIVATE RELATIVISTIC_EMBEDDED_TILE_SPIRV=1)
+	endif()
+	if (TARGET relativistic_cluster_tile_fp32_shaders)
+		add_dependencies(benchmark_cluster_throughput relativistic_cluster_tile_fp32_shaders)
+		target_compile_definitions(benchmark_cluster_throughput PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
 	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(benchmark_cluster_throughput relativistic_nbody_shaders)
@@ -772,6 +950,33 @@ target_link_libraries(RelativisticEngine PRIVATE relativistic_core imgui_lib)
 target_compile_definitions(RelativisticEngine PRIVATE "RELATIVISTIC_VERSION_STRING=\"${ENGINE_VERSION_STRING}\"")
 set_target_properties(RelativisticEngine PROPERTIES OUTPUT_NAME "RelativisticEngine")
 
+if (APPLE)
+	set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+	set(CMAKE_INSTALL_RPATH
+		"@executable_path"
+		"@executable_path/../Frameworks"
+		"@executable_path/../lib"
+		"@loader_path"
+		"/opt/homebrew/lib"
+		"/opt/homebrew/opt/llvm/lib/c++"
+		"/opt/homebrew/opt/molten-vk/lib"
+		"/usr/local/lib"
+		"/usr/local/opt/llvm/lib/c++"
+		"/usr/local/opt/molten-vk/lib"
+	)
+	set_target_properties(RelativisticEngine PROPERTIES
+		BUILD_WITH_INSTALL_RPATH TRUE
+		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+	)
+elseif (UNIX AND NOT WIN32)
+	set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+	set(CMAKE_INSTALL_RPATH "$ORIGIN" "$ORIGIN/../lib")
+	set_target_properties(RelativisticEngine PROPERTIES
+		BUILD_WITH_INSTALL_RPATH TRUE
+		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+	)
+endif()
+
 if (WIN32)
 	target_compile_definitions(RelativisticEngine PRIVATE UNICODE _UNICODE)
 	target_link_libraries(RelativisticEngine PRIVATE dwmapi msimg32 shell32 gdi32 user32 ws2_32 winmm)
@@ -785,6 +990,10 @@ if (WIN32)
 			target_link_options(RelativisticEngine PRIVATE /MANIFEST:NO)
 		endif()
 	endif()
+elseif (APPLE)
+	target_link_libraries(RelativisticEngine PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
+elseif (UNIX AND NOT WIN32)
+	target_link_libraries(RelativisticEngine PRIVATE pthread dl)
 endif()
 
 if (WIN32 AND MINGW AND ENGINE_PORTABLE_EXE)
@@ -796,30 +1005,75 @@ if (MSVC)
 	target_link_options(RelativisticEngine PRIVATE /DEBUG /OPT:REF /OPT:ICF)
 elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	target_compile_options(RelativisticEngine PRIVATE -g1 -fno-omit-frame-pointer)
-	if (NOT WIN32)
+	if (NOT WIN32 AND NOT APPLE)
 		target_link_options(RelativisticEngine PRIVATE -rdynamic)
 	endif()
 endif()
 
 add_executable(headless_exporter apps/headless_exporter/main.cpp)
 target_link_libraries(headless_exporter PRIVATE relativistic_core)
+if (MSVC)
+	target_compile_options(headless_exporter PRIVATE /bigobj)
+elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	target_compile_options(headless_exporter PRIVATE -g1 -fno-omit-frame-pointer)
+endif()
+if (WIN32)
+	target_link_libraries(headless_exporter PRIVATE ws2_32 winmm)
+	if (MINGW AND ENGINE_PORTABLE_EXE)
+		target_link_options(headless_exporter PRIVATE -static -static-libgcc -static-libstdc++)
+	endif()
+endif()
+if (APPLE)
+	target_link_libraries(headless_exporter PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
+	set_target_properties(headless_exporter PROPERTIES
+		BUILD_WITH_INSTALL_RPATH TRUE
+		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+	)
+elseif (UNIX AND NOT WIN32)
+	target_link_libraries(headless_exporter PRIVATE pthread dl)
+	set_target_properties(headless_exporter PROPERTIES
+		BUILD_WITH_INSTALL_RPATH TRUE
+		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+	)
+endif()
 
 add_executable(startup_preview apps/startup_preview/main.cpp)
 target_link_libraries(startup_preview PRIVATE relativistic_core)
 if (WIN32)
 	target_compile_definitions(startup_preview PRIVATE UNICODE _UNICODE)
-	target_link_libraries(startup_preview PRIVATE dwmapi shell32 gdi32 user32)
+	target_link_libraries(startup_preview PRIVATE dwmapi msimg32 shell32 gdi32 user32 ws2_32 winmm)
 	if (MSVC)
 		target_compile_options(startup_preview PRIVATE /bigobj)
+	elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+		target_compile_options(startup_preview PRIVATE -g1 -fno-omit-frame-pointer)
 	endif()
+	if (MINGW AND ENGINE_PORTABLE_EXE)
+		target_link_options(startup_preview PRIVATE -static -static-libgcc -static-libstdc++)
+	endif()
+elseif (APPLE)
+	target_link_libraries(startup_preview PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Foundation")
+	set_target_properties(startup_preview PROPERTIES
+		BUILD_WITH_INSTALL_RPATH TRUE
+		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+	)
+elseif (UNIX AND NOT WIN32)
+	target_link_libraries(startup_preview PRIVATE pthread dl)
+	set_target_properties(startup_preview PROPERTIES
+		BUILD_WITH_INSTALL_RPATH TRUE
+		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+	)
 endif()
 
 if (ENGINE_ENABLE_DISTRIBUTED)
 	add_executable(cluster_worker apps/cluster_worker/main.cpp)
-	target_link_libraries(cluster_worker PRIVATE relativistic_core)
+	target_link_libraries(cluster_worker PRIVATE relativistic_distributed relativistic_core)
 	if (TARGET relativistic_cluster_tile_shaders)
 		add_dependencies(cluster_worker relativistic_cluster_tile_shaders)
 		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_TILE_SPIRV=1)
+	endif()
+	if (TARGET relativistic_cluster_tile_fp32_shaders)
+		add_dependencies(cluster_worker relativistic_cluster_tile_fp32_shaders)
+		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
 	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(cluster_worker relativistic_nbody_shaders)
@@ -828,7 +1082,22 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	if (WIN32 AND MINGW AND ENGINE_PORTABLE_EXE)
 		target_link_options(cluster_worker PRIVATE -static -static-libgcc -static-libstdc++)
 	endif()
-	if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	if (APPLE)
+		target_link_libraries(cluster_worker PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
+		set_target_properties(cluster_worker PROPERTIES
+			BUILD_WITH_INSTALL_RPATH TRUE
+			INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+		)
+	elseif (UNIX AND NOT WIN32)
+		target_link_libraries(cluster_worker PRIVATE pthread dl)
+		set_target_properties(cluster_worker PROPERTIES
+			BUILD_WITH_INSTALL_RPATH TRUE
+			INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
+		)
+	endif()
+	if (MSVC)
+		target_compile_options(cluster_worker PRIVATE /bigobj)
+	elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		target_compile_options(cluster_worker PRIVATE -g1 -fno-omit-frame-pointer)
 	endif()
 endif()
@@ -841,13 +1110,16 @@ endif()
 if (TARGET relativistic_cluster_tile_shaders)
 	add_dependencies(RelativisticEngine relativistic_cluster_tile_shaders)
 	add_dependencies(headless_exporter relativistic_cluster_tile_shaders)
-	target_compile_definitions(RelativisticEngine PRIVATE RELATIVISTIC_PIPELINE_TILE_SPIRV=1)
+endif()
+
+if (TARGET relativistic_cluster_tile_fp32_shaders)
+	add_dependencies(RelativisticEngine relativistic_cluster_tile_fp32_shaders)
+	add_dependencies(headless_exporter relativistic_cluster_tile_fp32_shaders)
 endif()
 
 if (TARGET relativistic_nbody_shaders)
 	add_dependencies(RelativisticEngine relativistic_nbody_shaders)
 	add_dependencies(headless_exporter relativistic_nbody_shaders)
-	target_compile_definitions(RelativisticEngine PRIVATE RELATIVISTIC_PIPELINE_NBODY_SPIRV=1)
 endif()
 
 include(GNUInstallDirs)
@@ -922,9 +1194,11 @@ if (WIN32)
 	set(CPACK_NSIS_PACKAGE_NAME "RelativisticEngine")
 	set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
 	set(CPACK_NSIS_MODIFY_PATH ON)
+elseif (APPLE)
+	set(CPACK_GENERATOR "DragNDrop;TGZ;ZIP")
+	set(CPACK_DMG_VOLUME_NAME "Relativistic Engine")
 else()
 	set(CPACK_GENERATOR "TGZ;DEB;RPM")
-	# set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Relativistic Engine Maintainers <contact@relativistic-engine.org>") # no existing maintainer email
 	set(CPACK_DEBIAN_PACKAGE_SECTION "science")
 	set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 	set(CPACK_RPM_PACKAGE_GROUP "Applications/Engineering")

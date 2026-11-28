@@ -86,7 +86,8 @@ bool TileRenderer::render_on_gpu(
 	if (!gpu_available()) {
 		return false;
 	}
-	if (!Render::GeodesicComputePipeline::gpu_path_supported(constants, bodies.size())) {
+	const bool supports_fp64 = (context_ != nullptr) && context_->supports_fp64();
+	if (!Render::GeodesicComputePipeline::gpu_path_supported(constants, bodies.size(), supports_fp64)) {
 		return false;
 	}
 	std::unique_lock<std::mutex> lock(gpu_mutex_, std::defer_lock);

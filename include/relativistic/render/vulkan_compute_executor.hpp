@@ -10,6 +10,8 @@
 #include "relativistic/core/engine_log.hpp"
 #include "relativistic/core/diagnostics/diagnostics_registry.hpp"
 #include <vulkan/vulkan.h>
+
+#include "relativistic/render/embedded_shaders.hpp"
 #include <memory>
 #include <vector>
 #include <array>
@@ -23,6 +25,24 @@
 #include <span>
 #include <atomic>
 #include <chrono>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#elif defined(__FreeBSD__)
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
+#elif defined(__linux__) || defined(__unix__)
+#include <unistd.h>
+#endif
 
 namespace Relativistic::Render {
 
@@ -104,14 +124,61 @@ private:
 	bool device_lost_{false};
 	uint32_t slow_band_warnings_{0};
 
+	[[nodiscard]] static std::optional<std::filesystem::path> executable_directory() noexcept {
+		try {
+#if defined(_WIN32)
+			wchar_t buffer[MAX_PATH];
+			const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+			if (length > 0 && length < MAX_PATH) {
+				return std::filesystem::path(buffer).parent_path();
+			}
+#elif defined(__APPLE__)
+			char buffer[1024];
+			uint32_t size = sizeof(buffer);
+			if (_NSGetExecutablePath(buffer, &size) == 0) {
+				std::error_code ec;
+				auto canonical_dir = std::filesystem::canonical(buffer, ec);
+				return ec ? std::filesystem::path(buffer).parent_path() : canonical_dir.parent_path();
+			}
+#elif defined(__FreeBSD__)
+			int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
+			char buffer[1024];
+			size_t cb = sizeof(buffer);
+			if (sysctl(mib, 4, buffer, &cb, nullptr, 0) == 0) {
+				std::error_code ec;
+				return std::filesystem::canonical(buffer, ec).parent_path();
+			}
+#elif defined(__linux__) || defined(__unix__)
+			std::error_code ec;
+			const auto canonical_path = std::filesystem::canonical("/proc/self/exe", ec);
+			if (!ec) {
+				return canonical_path.parent_path();
+			}
+#endif
+		} catch (...) {
+		}
+		return std::nullopt;
+	}
+
 	[[nodiscard]] static std::optional<std::filesystem::path> find_named_spirv_path(std::string_view file_name) {
 		static constexpr const char* directories[] = {
-			"shaders",
-			"../shaders",
-			"./shaders",
-			"../../shaders",
-			"../share/relativistic-engine/shaders"
+			"shaders", "../shaders", "./shaders", "../../shaders", "build/shaders", "build-release/shaders", "bin/shaders",
+			"../Resources", "../Resources/shaders", "../../Resources/shaders", "Resources/shaders",
+			"../share/relativistic-engine/shaders", "../share/relativistic/shaders",
+			"/opt/homebrew/share/relativistic-engine/shaders",
+			"/usr/local/share/relativistic-engine/shaders",
+			"/usr/share/relativistic-engine/shaders"
 		};
+		const auto exe_dir = executable_directory();
+		if (exe_dir.has_value()) {
+			for (const char* directory : directories) {
+				const std::filesystem::path candidate = *exe_dir / std::filesystem::path(directory) / std::filesystem::path(std::string(file_name));
+				std::error_code ec;
+				if (std::filesystem::exists(candidate, ec)) {
+					return candidate;
+				}
+			}
+		}
 		for (const char* directory : directories) {
 			const std::filesystem::path candidate = std::filesystem::path(directory) / std::filesystem::path(std::string(file_name));
 			std::error_code ec;
@@ -995,18 +1062,31 @@ public:
 		command_pool_ = context.command_pool();
 		vkGetPhysicalDeviceMemoryProperties(physical_device_, &memory_properties_);
 
-		Startup::note("Locating the compute shader bytecode (" + std::string(source.file_name) + ")...");
+		std::string selected_shader_name(source.file_name);
 		std::optional<std::vector<uint32_t>> embedded_bytecode;
 		if (!source.embedded.empty()) {
 			embedded_bytecode = std::vector<uint32_t>(source.embedded.begin(), source.embedded.end());
+		} else if (!context.supports_fp64() && selected_shader_name == "geodesic_tracer_fp64.comp.spv") {
+			selected_shader_name = "geodesic_tracer_fp32.comp.spv";
+			const auto fp32_spv = embedded_geodesic_tracer_fp32();
+			if (!fp32_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());
+			}
+		} else if (selected_shader_name == "geodesic_tracer_fp64.comp.spv") {
+			const auto fp64_spv = embedded_geodesic_tracer_fp64();
+			if (!fp64_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(fp64_spv.begin(), fp64_spv.end());
+			}
 		}
-		const auto spirv_path = embedded_bytecode.has_value()
-			? std::optional<std::filesystem::path>(std::filesystem::path{})
-			: find_named_spirv_path(source.file_name);
-		if (!spirv_path.has_value()) {
-			return false;
+		Startup::note("Locating the compute shader bytecode (" + selected_shader_name + ")...");
+		const auto spirv_path = find_named_spirv_path(selected_shader_name);
+		std::optional<std::vector<uint32_t>> bytecode;
+		if (spirv_path.has_value()) {
+			bytecode = load_spirv_bytecode(*spirv_path);
 		}
-		const auto bytecode = embedded_bytecode.has_value() ? embedded_bytecode : load_spirv_bytecode(*spirv_path);
+		if (!bytecode.has_value() && embedded_bytecode.has_value() && embedded_bytecode->size() >= 64U && embedded_bytecode->front() == 0x07230203U) {
+			bytecode = embedded_bytecode;
+		}
 		if (!bytecode.has_value()) {
 			return false;
 		}
@@ -1082,7 +1162,7 @@ public:
 		stage_info.module = shader_module_;
 		stage_info.pName = "main";
 
-		create_pipeline_cache(source.file_name);
+		create_pipeline_cache(selected_shader_name);
 
 		Startup::note("Describing the compute stage (entry point main, workgroup 16x16)...");
 		VkComputePipelineCreateInfo pipeline_info{};
@@ -1093,7 +1173,7 @@ public:
 		if (build_compute_pipeline(pipeline_info) != VK_SUCCESS) {
 			return false;
 		}
-		store_pipeline_cache(source.file_name);
+		store_pipeline_cache(selected_shader_name);
 
 		Startup::note("Creating the descriptor pool (1 uniform buffer, 3 storage buffers, 3 samplers)...");
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
@@ -1248,6 +1328,20 @@ public:
 		for (size_t index = 0; index < earth_slots_.size(); ++index) {
 			write_earth_descriptor(index, earth_placeholder_.view);
 		}
+
+		VkDescriptorImageInfo b6_info{};
+		b6_info.sampler = earth_sampler_;
+		b6_info.imageView = earth_placeholder_.view;
+		b6_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+		VkWriteDescriptorSet b6_write{};
+		b6_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		b6_write.dstSet = descriptor_set_;
+		b6_write.dstBinding = 6;
+		b6_write.descriptorCount = 1;
+		b6_write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		b6_write.pImageInfo = &b6_info;
+		vkUpdateDescriptorSets(device_, 1, &b6_write, 0, nullptr);
 
 		tile_dispatch_ = source.tile_dispatch;
 		ready_ = true;

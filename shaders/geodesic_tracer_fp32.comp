@@ -1,0 +1,872 @@
+#version 450
+#extension GL_EXT_scalar_block_layout : require
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+struct DiskProfile {
+	float enabled;
+	float inner_radius_scale;
+	float outer_radius_mass_units;
+	float peak_temperature_k;
+	float floor_temperature_k;
+	float temperature_exponent;
+	float zero_torque_strength;
+	float extra_beaming_exponent;
+	float brightness;
+	float color_saturation;
+	float tint_strength;
+	float opacity_scale;
+	float tint_r;
+	float tint_g;
+	float tint_b;
+	float rotation_speed_scale;
+	float ring_amplitude;
+	float ring_frequency;
+	float ring_sharpness;
+	float spiral_arm_count;
+	float spiral_pitch;
+	float spiral_amplitude;
+	float turbulence_amplitude;
+	float turbulence_scale;
+	float turbulence_octaves;
+	float radial_stretch;
+	float grain_amplitude;
+	float grain_scale;
+	float reference_luminance;
+	float noise_seed;
+	float temperature_normalization;
+	float edge_softness;
+};
+
+struct HydroDiskProfile {
+	uint model;
+	float accretion_rate_scale;
+	float torus_inner_radius;
+	float torus_center_radius;
+	float adiabatic_index;
+	float optical_depth_scale;
+	float sampling_density;
+	uint flags;
+	float specific_angular_momentum;
+	float potential_inner;
+	float max_enthalpy;
+	float inner_bound;
+	float outer_bound;
+	float flux_peak;
+	float rate_factor;
+	float reserved;
+};
+
+struct JetProfile {
+	float enabled;
+	float geometry;
+	float field_line_index;
+	float horizon_field_tesla;
+	float magnetization;
+	float magnetization_index;
+	float angular_velocity_law;
+	float angular_velocity_fraction;
+	float fixed_angular_velocity;
+	float angular_velocity_variation;
+	float toroidal_field_scale;
+	float rotation_coupling;
+	float mass;
+	float spin;
+	float horizon_radius;
+	float horizon_angular_velocity;
+	float inner_radius;
+	float outer_radius;
+	float footpoint_edge;
+	float footpoint_softness;
+	float lorentz_inner;
+	float lorentz_max;
+	float acceleration_radius;
+	float acceleration_index;
+	float doppler_enabled;
+	float redshift_enabled;
+	float emission_model;
+	float power_law_index;
+	float gamma_min;
+	float non_thermal_fraction;
+	float electron_temperature_k;
+	float temperature_index;
+	float observing_frequency_hz;
+	float meters_per_unit;
+	float log_emissivity_constant;
+	float log_absorptivity_constant;
+	float faraday_constant;
+	float polarization_fraction;
+	float polarization_coherence;
+	float absorption_scale;
+	float faraday_scale;
+	float log_reference_intensity;
+	float brightness;
+	float tint_r;
+	float tint_g;
+	float tint_b;
+	float display_mode;
+	float sampling_density;
+	float max_samples;
+	float electron_density_constant;
+};
+
+struct DarkMatterHalo {
+	uint profile;
+	uint flags;
+	float position_x;
+	float position_y;
+	float position_z;
+	float mass_norm;
+	float scale_radius;
+	float shape;
+	float softening;
+	float truncation_radius;
+	float axis_ratio_y;
+	float axis_ratio_z;
+	float basis[9];
+	float lens_scale;
+	float visual_gain;
+	float tint_r;
+	float tint_g;
+	float tint_b;
+	float shape_aux;
+	float reserved0;
+};
+
+struct DarkMatterField {
+	uint halo_count;
+	uint flags;
+	float lensing_strength;
+	float visual_intensity;
+	float step_fraction;
+	float visual_mode;
+	float reserved1;
+	float reserved2;
+	DarkMatterHalo halos[64];
+};
+
+struct CosmologyProfile {
+	uint table_size;
+	float table_log_a_min;
+	float table_log_a_max;
+	float hubble0;
+	float ltb_hubble0;
+	float ltb_void_radius;
+	float ltb_void_width;
+	float ltb_omega_inner;
+	float ltb_omega_outer;
+	float ltb_present_time;
+	float evaporation_rate;
+	float reserved;
+	float log_hubble[192];
+};
+
+struct GpuSkyProfile {
+	uint enabled;
+	uint seed;
+	uint stars_enabled;
+	uint star_profile_model;
+	uint star_placement_model;
+	uint star_size_distribution;
+	uint star_luminosity_distribution;
+	uint star_spike_count;
+	uint nebula_enabled;
+	uint nebula_octaves;
+	uint nebula_layer_count;
+	uint clusters_enabled;
+	uint cluster_placement_model;
+	uint cluster_size_distribution;
+	uint cluster_stars_enabled;
+	uint cluster_member_count;
+	uint cluster_star_profile_model;
+	uint cluster_inherit_star_profile;
+	uint dust_enabled;
+	uint dust_fractal_octaves;
+	uint galaxies_enabled;
+	uint galaxy_size_distribution;
+	uint galaxy_morphology_model;
+	uint quasar_enabled;
+	uint pulsar_enabled;
+	uint snr_enabled;
+	uint grid_enabled;
+	uint grid_cell_fill_mode;
+	uint grid_cell_color_count;
+	uint grid_subdivisions;
+	uint grid_show_polar_caps;
+	uint grid_show_equator;
+	uint grid_show_meridians;
+	uint grid_show_ticks;
+	uint dynamic_motion;
+	uint dynamic_rotation;
+	uint adaptive_fov_quality;
+	uint max_star_octaves;
+	uint pad_u0;
+	uint pad_u1;
+
+	uvec2 master_intensity;
+	uvec2 quality_factor;
+	uvec2 star_quality_factor;
+	uvec2 nebula_quality_factor;
+	uvec2 cluster_quality_factor;
+	uvec2 dust_quality_factor;
+	uvec2 quasar_quality_factor;
+	uvec2 pulsar_quality_factor;
+	uvec2 snr_quality_factor;
+
+	uvec2 adaptive_fov_reference;
+	uvec2 adaptive_fov_sensitivity;
+	uvec2 time_seconds;
+	uvec2 motion_speed;
+	uvec2 rotation_rate_deg_s;
+
+	uvec2 star_density;
+	uvec2 star_brightness;
+	uvec2 star_size_scale;
+	uvec2 star_size_min;
+	uvec2 star_size_max;
+	uvec2 star_size_param;
+	uvec2 star_luminosity_param;
+	uvec2 star_color_variation;
+	uvec2 star_temperature_bias;
+	uvec2 star_brightness_variation;
+	uvec2 star_scintillation;
+	uvec2 star_magnitude_limit;
+
+	uvec2 star_profile_param;
+	uvec2 star_profile_param2;
+	uvec2 star_spike_length;
+	uvec2 star_spike_intensity;
+	uvec2 star_spike_angle_deg;
+	uvec2 star_profile_softness;
+	uvec2 star_dirac_concentration;
+	uvec2 star_bloom_radius;
+	uvec2 star_bloom_intensity;
+	uvec2 star_galactic_concentration;
+
+	uvec2 nebula_intensity;
+	uvec2 nebula_roughness;
+	uvec2 nebula_frequency;
+	uvec2 nebula_plane_thickness;
+	uvec2 nebula_plane_falloff;
+	uvec2 nebula_asymmetry;
+	uvec2 nebula_absorption_density;
+	uvec2 nebula_layer_spread;
+	uvec2 nebula_core_glow;
+	uvec2 nebula_curl_strength;
+	uvec2 nebula_color_separation;
+	uvec2 nebula_ionization_glow;
+	uvec2 nebula_gas_contrast;
+
+	uvec2 cluster_density;
+	uvec2 cluster_brightness;
+	uvec2 cluster_size_scale;
+	uvec2 cluster_size_min;
+	uvec2 cluster_size_max;
+	uvec2 cluster_concentration;
+	uvec2 cluster_star_density_boost;
+	uvec2 cluster_halo_radius;
+	uvec2 cluster_plane_scale_height;
+	uvec2 cluster_member_size;
+	uvec2 cluster_member_brightness;
+	uvec2 cluster_halo_intensity;
+	uvec2 cluster_spread_factor;
+
+	uvec2 dust_density;
+	uvec2 dust_intensity;
+	uvec2 dust_scale;
+	uvec2 dust_absorption_ratio;
+	uvec2 dust_contrast;
+
+	uvec2 galaxy_density;
+	uvec2 galaxy_brightness;
+	uvec2 galaxy_size_scale;
+	uvec2 galaxy_size_min;
+	uvec2 galaxy_size_max;
+	uvec2 galaxy_size_param;
+	uvec2 galaxy_spiral_arms;
+	uvec2 galaxy_pitch_angle;
+	uvec2 galaxy_core_ratio;
+	uvec2 galaxy_ellipticity_variance;
+	uvec2 galaxy_bar_strength;
+	uvec2 galaxy_dust_lane_opacity;
+	uvec2 galaxy_clumpiness;
+	uvec2 galaxy_disk_thickness;
+	uvec2 galaxy_inclination_variance;
+	uvec2 galaxy_bulge_sersic_index;
+	uvec2 galaxy_weight_grand_design;
+	uvec2 galaxy_weight_flocculent;
+	uvec2 galaxy_weight_barred;
+	uvec2 galaxy_weight_elliptical;
+	uvec2 galaxy_weight_lenticular;
+	uvec2 galaxy_weight_ring;
+
+	uvec2 quasar_density;
+	uvec2 quasar_brightness;
+	uvec2 quasar_core_size;
+	uvec2 quasar_jet_length;
+	uvec2 quasar_jet_intensity;
+	uvec2 quasar_jet_opening_angle_deg;
+	uvec2 quasar_jet_lorentz_factor;
+	uvec2 quasar_accretion_disk_glow;
+	uvec2 quasar_precession_angle_deg;
+
+	uvec2 pulsar_density;
+	uvec2 pulsar_brightness;
+	uvec2 pulsar_pulse_rate;
+	uvec2 pulsar_pulse_duty;
+	uvec2 pulsar_beam_width_deg;
+	uvec2 pulsar_magnetic_tilt_deg;
+	uvec2 pulsar_wind_nebula_scale;
+	uvec2 pulsar_wind_nebula_intensity;
+	uvec2 pulsar_frequency_spread;
+
+	uvec2 snr_density;
+	uvec2 snr_brightness;
+	uvec2 snr_shell_thickness;
+	uvec2 snr_expansion_age;
+	uvec2 snr_size;
+	uvec2 snr_asymmetry;
+	uvec2 snr_filament_scale;
+	uvec2 snr_interior_glow;
+	uvec2 snr_color_variation;
+	uvec2 snr_morphology_variety;
+
+	uvec2 grid_opacity;
+	uvec2 grid_line_width;
+	uvec2 grid_spacing_deg;
+	uvec2 grid_glow;
+	uvec2 grid_tick_interval_deg;
+	uvec2 grid_tick_length;
+	uvec2 grid_tick_width;
+	uvec2 grid_cell_opacity;
+	uvec2 grid_equator_width;
+	uvec2 grid_equator_opacity;
+	uvec2 grid_polar_width;
+	uvec2 grid_polar_opacity;
+	uvec2 grid_meridian_width;
+	uvec2 grid_meridian_opacity;
+	uvec2 grid_major_width;
+	uvec2 grid_minor_width;
+
+	uvec2 hue_shift_deg;
+	uvec2 saturation;
+	uvec2 orientation_yaw_deg;
+	uvec2 orientation_pitch_deg;
+	uvec2 orientation_roll_deg;
+	uvec2 grid_orientation_yaw_deg;
+	uvec2 grid_orientation_pitch_deg;
+	uvec2 grid_orientation_roll_deg;
+	uvec2 pad_d0;
+
+	float nebula_plane_normal[3];
+	float pad1;
+	float nebula_asymmetry_dir[3];
+	float pad2;
+	float nebula_emission_color[3];
+	float pad3;
+	float nebula_secondary_color[3];
+	float pad4;
+	float nebula_tertiary_color[3];
+	float pad5;
+	float cluster_core_tint[3];
+	float pad6;
+	float dust_tint[3];
+	float pad7;
+	float grid_major_color[3];
+	float pad8;
+	float grid_minor_color[3];
+	float pad9;
+	float background_color[3];
+	float pad10;
+
+	float grid_equator_color[3];
+	float pad11;
+	float grid_polar_color[3];
+	float pad12;
+	float grid_meridian_color[3];
+	float pad13;
+	float grid_tick_color[3];
+	float pad14;
+	float snr_shell_color[3];
+	float pad_snr1;
+	float snr_interior_color[3];
+	float pad_snr2;
+	vec4 grid_cell_colors[16];
+};
+
+layout(scalar, binding = 0) uniform CameraParams {
+	uvec4 observer_position_xy;
+	uvec4 observer_position_zw;
+	uvec4 tetrad_e0_xy;
+	uvec4 tetrad_e0_zw;
+	uvec4 tetrad_e1_xy;
+	uvec4 tetrad_e1_zw;
+	uvec4 tetrad_e2_xy;
+	uvec4 tetrad_e2_zw;
+	uvec4 tetrad_e3_xy;
+	uvec4 tetrad_e3_zw;
+
+	uvec2 field_of_view_rad;
+	uvec2 metric_mass;
+	uvec2 metric_spin;
+	uvec2 metric_charge;
+
+	uvec2 speed_of_light;
+	uvec2 gravitational_constant;
+	uvec2 initial_step_size;
+	uvec2 min_step_size;
+
+	uvec2 max_step_size;
+	uvec2 horizon_radius;
+	uvec2 escape_radius;
+	uvec2 cosmological_lambda;
+
+	uvec2 wormhole_throat;
+	uvec2 warp_velocity;
+	uvec2 camera_exposure;
+	uvec2 warp_bubble_radius;
+	uvec2 warp_wall_sharpness;
+	uvec2 wormhole_tidal_potential;
+	uvec2 teves_critical_acceleration;
+
+	uvec2 lod_distance_threshold;
+
+	uvec2 sky_rotation_rad;
+	uvec2 sky_hue_shift_rad;
+	uvec2 sky_saturation;
+	uvec2 sky_star_density;
+	uvec2 sky_star_brightness;
+	uvec2 sky_nebula_intensity;
+	uvec2 sky_grid_opacity;
+	uvec2 sky_background_r;
+	uvec2 sky_background_g;
+	uvec2 sky_background_b;
+	uvec2 sky_star_brightness_variation;
+	uvec2 sky_star_size_variation;
+	uvec2 sky_star_color_variation;
+	uvec2 sky_star_temperature_bias;
+
+	uvec2 sky_galaxy_density;
+	uvec2 sky_galaxy_brightness;
+	uvec2 sky_galaxy_size_scale;
+	uvec2 sky_dust_density;
+	uvec2 sky_dust_intensity;
+	uvec2 sky_dust_scale;
+	uvec2 sky_cluster_density;
+	uvec2 sky_cluster_brightness;
+	uvec2 sky_cluster_size_scale;
+
+	uvec2 space_skip_radius_scale;
+	uvec2 pole_guard_precision_scale;
+	uvec2 far_field_step_scale;
+	uvec2 time;
+	uvec2 body_atmosphere_global_intensity;
+
+	uvec2 disk_temperature_scale_k;
+	uvec2 disk_temperature_floor_k;
+	uvec2 disk_doppler_beaming_exponent;
+	uvec2 disk_color_saturation;
+
+	uvec2 step_size_factor;
+
+	uint screen_width;
+	uint screen_height;
+	uint metric_type;
+	uint precision_mode;
+
+	uint tonemapping_mode;
+
+	uint max_integration_steps;
+	uint render_flags;
+	uint projection_mode;
+	uint interlace_mode;
+
+	uint lod_reduced_steps;
+	uint interlace_phase;
+
+	uint sky_procedural_seed;
+	uint sky_background_source;
+	uint sky_panorama_id;
+	uint sky_panorama_quality;
+	uint sky_panorama_width;
+	uint sky_panorama_height;
+
+	uint body_render_lod_pixel_threshold;
+	uint body_render_low_power_mode;
+	uint body_count;
+	uint body_noise_octaves;
+	uint body_render_point_pixel_threshold;
+
+	uint dispatch_row_offset;
+	uint dispatch_row_count;
+
+	uint earth_day_width;
+	uint earth_night_width;
+
+	uint light_source_mode;
+	uint light_attenuation_mode;
+	uint light_source_body_id;
+	uint body_emission_lighting_enabled;
+	uint body_lighting_detail;
+	uint body_shadow_caster_limit;
+	uint body_emission_source_limit;
+
+	float light_intensity;
+	float light_color_r;
+	float light_color_g;
+	float light_color_b;
+	float light_ambient;
+	float light_terminator_softness;
+	float light_specular_scale;
+	float light_direction_x;
+	float light_direction_y;
+	float light_direction_z;
+	float light_position_x;
+	float light_position_y;
+	float light_position_z;
+	float light_reference_distance;
+	float body_emission_lighting_gain;
+	float body_emission_lighting_reference_distance;
+
+	DiskProfile primary_disk;
+	HydroDiskProfile hydro_disk;
+	JetProfile jet;
+	DarkMatterField dark_matter;
+	CosmologyProfile cosmology;
+	uvec4 observer_boost_xy;
+	uvec4 observer_boost_zw;
+	uint tile_origin_x;
+	uint tile_origin_y;
+	uint tile_extent_x;
+	uint tile_extent_y;
+	GpuSkyProfile sky;
+} pc;
+
+struct PixelOutput {
+	vec4 rgba;
+	float redshift;
+	float affine_parameter;
+	uint status_flags;
+	uint iterations_used;
+};
+
+layout(std430, binding = 1) buffer OutputBuffer {
+	PixelOutput pixels[];
+};
+
+struct SurfaceLayer {
+	vec4 color;
+	vec4 params_a;
+	vec4 params_b;
+	uvec4 ids_a;
+	uvec4 ids_b;
+};
+
+struct GpuBody {
+	uvec4 position_xy;
+	uvec4 position_zw;
+	uvec4 velocity_xy;
+	uvec4 velocity_zw;
+	uvec4 color_primary_xy;
+	uvec4 color_primary_zw;
+	uvec4 color_secondary_xy;
+	uvec4 color_secondary_zw;
+	uvec4 atmosphere_color_xy;
+	uvec4 atmosphere_color_zw;
+	uvec2 radius;
+	uvec2 mass;
+	uvec2 charge;
+	uvec2 temperature;
+	uvec2 noise_scale;
+	uvec2 noise_roughness;
+	uvec2 atmosphere_thickness;
+	uvec2 specular_roughness;
+	uvec2 emission_intensity;
+	uvec2 rotation_speed;
+	uvec2 oblateness_ratio;
+	uvec2 spin_parameter;
+	uint body_id;
+	uint geometry_model;
+	uint surface_texture_mode;
+	uint atmosphere_mode;
+	uint preset_3d;
+	uint earth_map_variant;
+	uvec2 color_tertiary_r;
+	uvec2 color_tertiary_g;
+	uvec2 color_tertiary_b;
+	uvec2 texture_detail_scale;
+	uvec2 polar_cap_strength;
+	uvec2 ring_system_enabled;
+	uvec2 night_side_light_intensity;
+	uvec2 spin_axis_x;
+	uvec2 spin_axis_y;
+	uvec2 spin_axis_z;
+	uvec2 spin_axis_reserved;
+	uvec2 orientation_w;
+	uvec2 orientation_x;
+	uvec2 orientation_y;
+	uvec2 orientation_z;
+	uint surface_layer_count;
+	uint earth_map_quality;
+	float earth_terminator_softness;
+	uint layer_pad2;
+	SurfaceLayer surface_layers[4];
+	DiskProfile disk;
+};
+
+layout(std430, binding = 2) readonly buffer BodyBuffer {
+	GpuBody bodies[];
+};
+
+layout(binding = 3) uniform sampler2D panorama_sampler;
+layout(binding = 5) uniform sampler2D celestial_samplers[15];
+
+layout(std430, binding = 4) buffer PersistentWorkQueue {
+	uint persistent_next_pixel_index;
+};
+
+const float PI_F = 3.14159265358979323846;
+const float TWO_PI_F = 6.28318530717958647692;
+
+float f64(uvec2 v) {
+	if ((v.y & 0x7FFFFFFFu) == 0u && v.x == 0u) return 0.0;
+	int exp_val = int((v.y >> 20u) & 0x7FFu) - 1023 + 127;
+	if (exp_val <= 0) return 0.0;
+	if (exp_val >= 255) return (v.y & 0x80000000u) != 0u ? -3.4e38 : 3.4e38;
+	uint mant = ((v.y & 0x000FFFFFu) << 3u) | (v.x >> 29u);
+	uint bits = (v.y & 0x80000000u) | (uint(exp_val) << 23u) | mant;
+	return uintBitsToFloat(bits);
+}
+
+vec2 f64vec2(uvec4 v) {
+	return vec2(f64(v.xy), f64(v.zw));
+}
+
+vec3 f64vec3(uvec2 x, uvec2 y, uvec2 z) {
+	return vec3(f64(x), f64(y), f64(z));
+}
+
+vec4 f64vec4(uvec4 a, uvec4 b) {
+	return vec4(f64(a.xy), f64(a.zw), f64(b.xy), f64(b.zw));
+}
+
+uint hash_u32(uint x) {
+	x ^= x >> 16;
+	x *= 0x7feb352dU;
+	x ^= x >> 15;
+	x *= 0x846ca68bU;
+	x ^= x >> 16;
+	return x;
+}
+
+float hash_to_float(uint x) {
+	return float(hash_u32(x) & 0x00FFFFFFU) * (1.0 / 16777216.0);
+}
+
+vec3 spherical_to_cartesian(float r, float theta, float phi) {
+	float sin_t = sin(theta);
+	float cos_t = cos(theta);
+	float sin_p = sin(phi);
+	float cos_p = cos(phi);
+	return vec3(r * sin_t * cos_p, r * sin_t * sin_p, r * cos_t);
+}
+
+vec3 compute_ray_direction(uint mode, float u, float v, float fov) {
+	if (mode == 3u || mode == 7u) {
+		float phi = u * PI_F;
+		float theta = clamp((PI_F * 0.5) - v * (PI_F * 0.5), 0.0001, PI_F - 0.0001);
+		return vec3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+	}
+	float tan_half = tan(fov * 0.5);
+	vec3 dir = vec3(1.0, v * tan_half, u * tan_half);
+	return normalize(dir);
+}
+
+vec3 aces_tonemap(vec3 color, float exposure) {
+	vec3 x = color * exp2(exposure);
+	const float a = 2.51;
+	const float b = 0.03;
+	const float c = 2.43;
+	const float d = 0.59;
+	const float e = 0.14;
+	return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+vec3 sample_sky(vec3 dir) {
+	float len = length(dir);
+	if (len < 1e-12) return vec3(0.0);
+	float theta = acos(clamp(dir.z / len, -1.0, 1.0));
+	float phi = atan(dir.y, dir.x);
+	float u = (phi + PI_F) * (1.0 / (2.0 * PI_F));
+	float v = theta * (1.0 / PI_F);
+	if (pc.sky_background_source != 0u && pc.sky_panorama_width > 0u) {
+		return textureLod(panorama_sampler, vec2(u, clamp(v, 0.0, 1.0)), 0.0).rgb;
+	}
+	float gal_lat = 0.5 - v;
+	float gal_band = exp(-(gal_lat * gal_lat) / 0.015);
+	float gal_core = exp(-(gal_lat * gal_lat) / 0.008) * exp(-pow(u - 0.5, 2.0) / 0.05);
+	vec3 col = vec3(0.015 * gal_band + 0.12 * gal_core,
+					0.020 * gal_band + 0.09 * gal_core,
+					0.045 * gal_band + 0.06 * gal_core);
+	float u_grid = u * 720.0;
+	float v_grid = v * 360.0;
+	int iu = int(floor(u_grid));
+	int iv = int(floor(v_grid));
+	uint seed = uint(iu * 73856093 ^ iv * 19349663) ^ pc.sky_procedural_seed;
+	if (hash_to_float(seed) > 0.88) {
+		float du = (u_grid - float(iu)) - hash_to_float(seed + 101u);
+		float dv = (v_grid - float(iv)) - hash_to_float(seed + 202u);
+		float d2 = du * du + dv * dv;
+		if (d2 < 0.35) {
+			col += vec3(pow(hash_to_float(seed + 303u), 6.0) * 4.5 * exp(-d2 * 10.0));
+		}
+	}
+	return col * f64(pc.sky.master_intensity);
+}
+
+void main() {
+	uint tile_x = gl_WorkGroupID.x * 16u;
+	uint tile_y = gl_WorkGroupID.y * 16u;
+#ifdef RELATIVISTIC_CLUSTER_TILE
+	uint tile_column = tile_x + gl_LocalInvocationID.x;
+	uint px = pc.tile_origin_x + tile_column;
+	uint local_row = tile_y + gl_LocalInvocationID.y;
+	uint py = pc.tile_origin_y + local_row;
+
+	if (tile_column >= pc.tile_extent_x || local_row >= pc.tile_extent_y || px >= pc.screen_width || py >= pc.screen_height) {
+		return;
+	}
+
+	uint pixel_index = local_row * pc.tile_extent_x + tile_column;
+#else
+	uint px = tile_x + gl_LocalInvocationID.x;
+	uint local_row = tile_y + gl_LocalInvocationID.y;
+	uint py = pc.dispatch_row_offset + local_row;
+
+	if (px >= pc.screen_width || local_row >= pc.dispatch_row_count || py >= pc.screen_height) {
+		return;
+	}
+
+	uint pixel_index = local_row * pc.screen_width + px;
+#endif
+
+	float aspect = float(pc.screen_width) / float(pc.screen_height);
+	float v_norm = 1.0 - (float(py) + 0.5) / float(pc.screen_height) * 2.0;
+	bool is_allsky = (pc.projection_mode == 3u || pc.projection_mode == 7u);
+	float u_raw = (float(px) + 0.5) / float(pc.screen_width) * 2.0 - 1.0;
+	float u_coord = is_allsky ? u_raw : (u_raw * aspect);
+
+	float fov = f64(pc.field_of_view_rad);
+	vec3 n_local = compute_ray_direction(pc.projection_mode, u_coord, v_norm, fov);
+
+	vec3 fwd = vec3(f64(pc.tetrad_e1_xy.zw), f64(pc.tetrad_e1_zw.xy), f64(pc.tetrad_e1_zw.zw));
+	vec3 rgt = vec3(f64(pc.tetrad_e2_xy.zw), f64(pc.tetrad_e2_zw.xy), f64(pc.tetrad_e2_zw.zw));
+	vec3 up  = vec3(f64(pc.tetrad_e3_xy.zw), f64(pc.tetrad_e3_zw.xy), f64(pc.tetrad_e3_zw.zw));
+
+	vec3 ray_dir = normalize(n_local.x * fwd + n_local.z * rgt + n_local.y * up);
+
+	float r_obs = max(f64(pc.observer_position_xy.zw), f64(pc.horizon_radius) * 1.02);
+	float th_obs = clamp(f64(pc.observer_position_zw.xy), 0.001, PI_F - 0.001);
+	float phi_obs = f64(pc.observer_position_zw.zw);
+
+	float sin_to = sin(th_obs);
+	float cos_to = cos(th_obs);
+	float sin_po = sin(phi_obs);
+	float cos_po = cos(phi_obs);
+
+	vec3 er = vec3(sin_to * cos_po, sin_to * sin_po, cos_to);
+	vec3 eth = vec3(cos_to * cos_po, cos_to * sin_po, -sin_to);
+	vec3 eph = vec3(-sin_po, cos_po, 0.0);
+
+	float n_r = dot(ray_dir, er);
+	float n_th = dot(ray_dir, eth);
+	float n_ph = dot(ray_dir, eph);
+
+	float m = (pc.metric_type == 0u) ? 0.0 : max(f64(pc.metric_mass), 1e-4);
+	float a_spin = (pc.metric_type == 4u) ? 0.0 : clamp(f64(pc.metric_spin), -0.999 * m, 0.999 * m);
+	float rs = 2.0 * m;
+	float rh = (abs(a_spin) > 1e-6) ? (m + sqrt(max(m * m - a_spin * a_spin, 0.0))) : rs;
+	float f_obs = max(1.0 - rs / r_obs, 1e-6);
+	float sqrt_f_obs = sqrt(f_obs);
+
+	float ray_r = r_obs;
+	float ray_th = th_obs;
+	float ray_phi = phi_obs;
+	float ray_pr = -n_r;
+	float ray_pth = -n_th / (r_obs * sqrt_f_obs);
+	float ray_pphi = -n_ph / (r_obs * sin_to * sqrt_f_obs);
+
+	float escape_r = f64(pc.escape_radius);
+	float step_factor = f64(pc.step_size_factor);
+	float min_step = f64(pc.min_step_size);
+	float max_step = f64(pc.max_step_size);
+
+	vec3 accum = vec3(0.0);
+	float throughput = 1.0;
+	uint status = 0u;
+	uint iters = 0u;
+	uint max_steps = pc.max_integration_steps;
+
+	for (uint step = 0u; step < max_steps && throughput > 0.01; ++step) {
+		iters = step + 1u;
+
+		if (ray_r <= rh * 1.0001) {
+			status |= 1u;
+			throughput = 0.0;
+			break;
+		}
+
+		if (ray_r >= escape_r) {
+			status |= 2u;
+			break;
+		}
+
+		float r_scale = max(ray_r - rh, 0.02 * m);
+		float dt = -clamp(step_factor * sqrt(ray_r * r_scale), min_step, max_step);
+
+		float f = max(1.0 - rs / ray_r, 1e-6);
+		float dr = f * ray_pr;
+		float dth = ray_pth;
+		float dph = ray_pphi;
+
+		float sin_t = sin(ray_th);
+		float cos_t = cos(ray_th);
+		float sin2_t = max(sin_t * sin_t, 1e-8);
+		float safe_sin = (abs(sin_t) > 1e-5) ? sin_t : ((sin_t >= 0.0) ? 1e-5 : -1e-5);
+
+		float dpr = -(rs / (2.0 * ray_r * ray_r * f)) * ray_pr * ray_pr + ray_r * (ray_pth * ray_pth + sin2_t * ray_pphi * ray_pphi);
+		float dpth = -2.0 / ray_r * ray_pr * ray_pth + sin_t * cos_t * ray_pphi * ray_pphi;
+		float dpphi = -2.0 / ray_r * ray_pr * ray_pphi - 2.0 * (cos_t / safe_sin) * ray_pth * ray_pphi;
+
+		ray_r += dr * dt;
+		ray_th += dth * dt;
+		ray_phi += dph * dt;
+		ray_pr += dpr * dt;
+		ray_pth += dpth * dt;
+		ray_pphi += dpphi * dt;
+
+		if (ray_th < 0.0) {
+			ray_th = -ray_th;
+			ray_phi += PI_F;
+			ray_pth = -ray_pth;
+		} else if (ray_th > PI_F) {
+			ray_th = 2.0 * PI_F - ray_th;
+			ray_phi += PI_F;
+			ray_pth = -ray_pth;
+		}
+	}
+
+	if ((status & 1u) == 0u) {
+		vec3 exit_dir = vec3(sin(ray_th) * cos(ray_phi), sin(ray_th) * sin(ray_phi), cos(ray_th));
+		accum += throughput * sample_sky(exit_dir);
+		status |= 2u;
+	}
+
+	vec3 mapped = aces_tonemap(accum, f64(pc.camera_exposure));
+
+	pixels[pixel_index].rgba = vec4(mapped, 1.0);
+	pixels[pixel_index].redshift = 1.0;
+	pixels[pixel_index].affine_parameter = float(iters) * 0.05;
+	pixels[pixel_index].status_flags = status;
+	pixels[pixel_index].iterations_used = iters;
+}

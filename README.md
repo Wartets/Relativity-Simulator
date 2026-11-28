@@ -64,7 +64,7 @@ Primary references:
   - [Operating-system platform bootstrap](docs/ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem): per-monitor v2 DPI scaling, explicit Application User Model ID registration, heap corruption termination, and asset path normalization across ancestor directories ([Technical Manual](docs/TECHNICAL_MANUAL.md#214-application-lifecycle-platform-bootstrap--startup-window-subsystem)).
   - [Single-instance mutual exclusion](docs/ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem): Win32 named mutex and POSIX advisory lockfile with existing window detection, unminimizing, and foreground activation.
   - [Staged startup progress monitoring](docs/ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem): 9 sequential range stages (`StartupStage`), asymptotic creep limit smoothing, cooperative cancellation, and live shader compilation tracking.
-  - [Autonomous native Win32 splash window](docs/TECHNICAL_MANUAL.md#214-application-lifecycle-platform-bootstrap--startup-window-subsystem): background worker thread with `std::promise` synchronization, flicker-free GDI double-buffering, 8 dynamic typography fonts, 15 ms progress bar easing, 100 ms elapsed timer, interactive controls (Minimize, Cancel, Docs, License, GitHub), and Windows 11 DWM rounded corners.
+  - [Autonomous native Win32 splash window](docs/TECHNICAL_MANUAL.md#214-application-lifecycle-platform-bootstrap--startup-window-subsystem): background worker thread with `std::promise` synchronization, flicker-free GDI double-buffering.
 
 - **Relativistic Hydrodynamics and Compact Objects**
   - [GRHD/GRMHD 3+1 conservative formulation](docs/MATHEMATICAL_FORMULATION.md#4-relativistic-hydrodynamics-grhdgrmhd) with [WENO5-JS, WENO5-Z, and MP5 reconstructions](docs/DESCRIPTION.md#61-curved-spacetime-hydrodynamics) and [TVD slope limiters](docs/MATHEMATICAL_FORMULATION.md#45-high-order-spatial-reconstruction-schemes).
@@ -162,57 +162,376 @@ The visual renders and trajectory sequences below were recorded and generated us
 
 ## Building and Installation
 
-### Prerequisites
-- C++23 compiler: GCC 13+, Clang 16+, or MSVC 2022 (v19.36+).
-- CMake 3.25+.
-- OpenGL and GLFW (via CMake FetchContent).
-- Vulkan headers and loader (the compute context includes `vulkan/vulkan.h`); when no compute-capable device is present at run time, the CPU renderer is used.
-- `glslangValidator` (optional): used by CMake to compile the primary geodesic tracer, cluster tile tracer, and N-body acceleration compute shaders to SPIR-V.
-- Network and compression libraries (via CMake FetchContent when `ENGINE_ENABLE_DISTRIBUTED=ON`, enabled by default): ENet and LZ4.
-- `ffmpeg` (optional, run time): video assembly in the Capture Studio.
+### Toolchain & Platform Requirements
 
-### Standard Build (Release with LTO)
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO=ON
-cmake --build build --config Release -j $(nproc)
+- ISO C++23 compliant compiler:
+  - GCC 13 or newer (Linux x86_64, aarch64, Windows MinGW-w64)
+  - Clang 16 or newer / Homebrew LLVM (Linux, FreeBSD, macOS Intel & Apple Silicon)
+  - Apple Clang 15+ (Xcode 15+ on macOS 14 Sonoma / Xcode 16+ on macOS 15 Sequoia)
+  - MSVC 2022 v19.36+ (Windows 11 x64)
+  - MinGW-w64 GCC 13+ (Windows 11 portable static builds)
+- CMake 3.25 or newer
+- Ninja or Make build system
+- Vulkan headers & loader (1.2+):
+  - Linux: `libvulkan-dev` (Debian/Ubuntu) or `vulkan-loader-devel` (Fedora/RHEL)
+  - macOS: MoltenVK runtime (`brew install molten-vk vulkan-headers vulkan-loader` or LunarG Vulkan SDK)
+  - Windows: LunarG Vulkan SDK
+- `glslangValidator` (recommended for compiling compute shaders to SPIR-V bytecode):
+  - Linux: `glslang-tools` / `glslang`
+  - macOS: `brew install glslang`
+  - Windows: included in LunarG Vulkan SDK
+- OpenGL and GLFW (automatically fetched and built via CMake FetchContent)
+- ENet and LZ4 (automatically fetched and built via CMake FetchContent when `ENGINE_ENABLE_DISTRIBUTED=ON`, enabled by default)
+- `ffmpeg` (optional run-time dependency for automated video assembly in Capture Studio)
+
+### CMake Configuration Options
+
+| CMake Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `CMAKE_BUILD_TYPE` | String | `Release` | Build profile: `Release`, `Debug`, `RelWithDebInfo`, `MinSizeRel`. |
+| `ENABLE_LTO` | Boolean | `OFF` | Interprocedural / Link-Time Optimization (`-flto=auto` on GCC, `/GL` on MSVC). |
+| `ENABLE_PGO_GENERATE` | Boolean | `OFF` | Instrument binary for Profile-Guided Optimization generation. |
+| `ENABLE_PGO_USE` | Boolean | `OFF` | Utilize recorded profiling data to produce optimized binary. |
+| `ENGINE_ENABLE_DISTRIBUTED` | Boolean | `ON` | Compile distributed computing subsystem, network codecs, and cluster worker. |
+| `ENGINE_PORTABLE_EXE` | Boolean | `OFF` | Produce standalone portable executable with static runtime on Windows MinGW. |
+| `ENGINE_UNIVERSAL_MACOS` | Boolean | `OFF` | Build macOS Universal 2 binary supporting both `arm64` and `x86_64`. |
+| `ENGINE_NATIVE_OPTIMIZATION` | Boolean | `OFF` | Tune CPU instructions for the host compilation architecture (`-march=native`). |
+| `CMAKE_OSX_DEPLOYMENT_TARGET` | String | `11.0`/`10.15` | Minimum target macOS deployment version. |
+
+---
+
+### Windows 11 (MSVC 2022 & MinGW-w64)
+
+
+#### Prerequisites
+
+Install Visual Studio 2022 Community/Professional with the "Desktop development with C++" workload, CMake 3.25+, and the Vulkan SDK from LunarG.
+
+#### Development Build (MSVC 2022)
+
+```powershell
+cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
 ```
 
-### Profile-Guided Optimization (PGO) Build
+#### Release Build (MinGW-w64 Portable Static Binary)
 
-#### Instrumented build
+```powershell
+cmake -S . -B build-release -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO=ON -DENGINE_PORTABLE_EXE=ON
+cmake --build build-release --target RelativisticEngine -j $env:NUMBER_OF_PROCESSORS
+```
+
+---
+
+### macOS (Apple Silicon & Intel)
+
+#### Compatibility Matrix
+
+| Hardware Architecture | Minimum OS | Supported Compilers | Vulkan Driver Implementation |
+| :--- | :--- | :--- | :--- |
+| Apple Silicon (M1 / M2 / M3 / M4) | macOS 14.0 (Sonoma) / 15.0 (Sequoia) | Apple Clang (Xcode 15+) or Homebrew LLVM (`clang++` 16+) | MoltenVK (`libMoltenVK.dylib`) via Metal |
+| Apple Silicon (M1 / M2 / M3 / M4) | macOS 11.0 (Big Sur) / 12.0 (Monterey) / 13.0 (Ventura) | Homebrew LLVM (`clang++` 16+) | MoltenVK (`libMoltenVK.dylib`) via Metal |
+| Intel x86_64 | macOS 14.0 (Sonoma) / 15.0 (Sequoia) | Apple Clang (Xcode 15+) or Homebrew LLVM (`clang++` 16+) | MoltenVK (`libMoltenVK.dylib`) via Metal |
+| Intel x86_64 | macOS 11.0 (Big Sur) / 12.0 (Monterey) / 13.0 (Ventura) | Homebrew LLVM (`clang++` 16+) | MoltenVK (`libMoltenVK.dylib`) via Metal |
+| Intel x86_64 (macOS Catalina 10.15.7) | macOS 10.15.7 | Homebrew LLVM (`clang++` 16+) | MoltenVK (`libMoltenVK.dylib`) via Metal |
+
+#### Apple Silicon Setup & Build (macOS 14+ Sonoma / macOS 15+ Sequoia)
+
+```bash
+xcode-select --install
+brew install cmake ninja vulkan-headers vulkan-loader molten-vk glslang
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(sysctl -n hw.ncpu)
+```
+
+#### Apple Silicon & Intel Setup with Homebrew LLVM (macOS 11 through 15)
+
+```bash
+export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER="/opt/homebrew/opt/llvm/bin/clang" \
+  -DCMAKE_CXX_COMPILER="/opt/homebrew/opt/llvm/bin/clang++" \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(sysctl -n hw.ncpu)
+```
+
+#### macOS Catalina 10.15.7 (Legacy Intel x86_64)
+
+```bash
+xcode-select --install
+brew install llvm cmake ninja vulkan-headers vulkan-loader molten-vk glslang
+export PATH="/usr/local/opt/llvm/bin:$PATH"
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER="/usr/local/opt/llvm/bin/clang" \
+  -DCMAKE_CXX_COMPILER="/usr/local/opt/llvm/bin/clang++" \
+  -DENABLE_LTO=OFF \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+
+cmake --build build -j $(sysctl -n hw.ncpu)
+```
+
+#### macOS Universal 2 Binary (arm64 + x86_64)
+
+```bash
+cmake -B build-universal -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DENGINE_UNIVERSAL_MACOS=ON \
+  -DENABLE_LTO=OFF \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+
+cmake --build build-universal -j $(sysctl -n hw.ncpu)
+```
+
+---
+
+### Linux Distributions
+
+#### Ubuntu 24.04 LTS & Debian 12
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
+  libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc-13 \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### Ubuntu 22.04 LTS
+
+```bash
+sudo apt update
+sudo apt install -y software-properties-common
+sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
+  libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc-13 \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### Ubuntu 20.04 LTS
+
+```bash
+sudo apt update
+sudo apt install -y software-properties-common wget gpg
+wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
+echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ focal main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
+sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
+  libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc-13 \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### Fedora 39 / 40 / 41
+
+```bash
+sudo dnf install -y gcc gcc-c++ cmake ninja-build \
+  vulkan-loader-devel vulkan-tools glslang mesa-libGL-devel \
+  libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### RHEL 8 / 9, Rocky Linux & AlmaLinux
+
+```bash
+sudo dnf --enablerepo=crb install -y gcc-toolset-13-gcc gcc-toolset-13-gcc-c++ cmake ninja-build \
+  vulkan-loader-devel mesa-libGL-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel
+source /opt/rh/gcc-toolset-13/enable
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### Arch Linux & Manjaro
+
+```bash
+sudo pacman -Syu --needed base-devel cmake ninja gcc vulkan-devel vulkan-tools glslang \
+  mesa libx11 libxrandr libxinerama libxcursor libxi libxext
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### openSUSE (Tumbleweed & Leap)
+
+```bash
+sudo zypper install -y gcc13 gcc13-c++ cmake ninja \
+  vulkan-loader-devel vulkan-tools glslang Mesa-libGL-devel \
+  libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc-13 \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### Alpine Linux (v3.19+ / Edge)
+
+```bash
+apk add build-base cmake ninja g++ gcc vulkan-loader-dev glslang mesa-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev linux-headers
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### Linux ARM64 / AArch64 (Raspberry Pi 5, Ampere, AWS Graviton)
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
+  libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc-13 \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(nproc)
+```
+
+#### Headless Server & Slurm HPC Compute Nodes
+
+```bash
+cmake -B build-server -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_LTO=ON \
+  -DENGINE_ENABLE_DISTRIBUTED=ON
+
+cmake --build build-server --target headless_exporter cluster_worker -j $(nproc)
+```
+
+---
+
+### FreeBSD 13 / 14
+
+```bash
+pkg install -y llvm17 cmake ninja vulkan-loader vulkan-headers glslang libglvnd glfw lz4 enet
+
+cmake -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=clang17 \
+  -DCMAKE_CXX_COMPILER=clang++17 \
+  -DENABLE_LTO=ON
+
+cmake --build build -j $(sysctl -n hw.ncpu)
+```
+
+---
+
+### Verification & Analytical Validation
+
+#### 1. CTest Test Suite
+```bash
+ctest --test-dir build --output-on-failure -j $(nproc 2>/dev/null || sysctl -n hw.ncpu)
+```
+
+#### 2. Golden Master Analytical Benchmarks
+```bash
+./build/headless_exporter --validate-benchmarks
+```
+
+#### 3. Headless Verification Loop
+```bash
+./build/RelativisticEngine --headless
+```
+
+#### 4. Cluster Worker Operational Probe
+
+```bash
+./build/cluster_worker --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --backend auto
+```
+
+---
+
+### Profile-Guided Optimization (PGO) Workflow
+
+#### Step 1: Generate Instrument Profile Binary
+
 ```bash
 cmake -B build-pgo -DCMAKE_BUILD_TYPE=Release -DENABLE_PGO_GENERATE=ON
-cmake --build build-pgo --config Release -j $(nproc)
+cmake --build build-pgo --config Release -j $(nproc 2>/dev/null || sysctl -n hw.ncpu)
 ./build-pgo/headless_exporter --validate-benchmarks
 ```
 
-#### Optimized build using profile data
+#### Step 2: Compile Final Optimized Binary
+
 ```bash
 cmake -B build-opt -DCMAKE_BUILD_TYPE=Release -DENABLE_PGO_USE=ON
-cmake --build build-opt --config Release -j $(nproc)
+cmake --build build-opt --config Release -j $(nproc 2>/dev/null || sysctl -n hw.ncpu)
 ```
 
-### Running Test Suite
-```bash
-ctest --test-dir build --output-on-failure
-```
+---
 
-### Generating Installation Packages (CPack)
+### Installation & Packaging (CPack)
+
 ```bash
 cd build
 cpack -G TGZ
-cpack -G DEB  # Linux Debian/Ubuntu
-cpack -G RPM  # Linux Fedora/RHEL
-cpack -G NSIS # Windows Installer
+cpack -G DEB   # Linux Debian/Ubuntu
+cpack -G RPM   # Linux Fedora/RHEL/openSUSE
+cpack -G NSIS  # Windows Nullsoft Installer
+cpack -G DragNDrop # macOS DMG
 ```
 
 ---
 
 ## Quickstart
 
-### Interactive REPL Mode
+### Interactive Workspace & REPL Mode
 ```bash
-./build/engine_cli
+./build/RelativisticEngine
 ```
 Available interactive commands (`warp`, `step`, `set mass`, `status`, etc.) are documented in the [Interactive Terminal Commands (REPL)](docs/CLI_REFERENCE.md#2-interactive-terminal-commands-repl) and navigation keybindings in [Navigation & Viewport Keybindings](docs/CLI_REFERENCE.md#31-navigation--viewport-keybindings).
 

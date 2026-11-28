@@ -2,6 +2,13 @@
 
 This directory contains the formal technical documentation for the Relativity-Simulator.
 
+## Build & Platform Configuration Guides
+
+Complete multi-platform build instructions, OS-specific package manager commands, and compiler requirements are documented in the primary project repository:
+- Build Procedures & Toolchain Setup: [README.md#building-and-installation](../README.md#building-and-installation)
+- Platform Compatibility & CMake Configuration Matrix: [TECHNICAL_MANUAL.md#12-platform-compatibility-toolchain--cmake-configuration-matrix](TECHNICAL_MANUAL.md#12-platform-compatibility-toolchain--cmake-configuration-matrix)
+- Platform Bootstrap & OS Integration Architecture: [ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem](ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem)
+
 ## Core Documents
 
 - [DESCRIPTION.md](DESCRIPTION.md)  

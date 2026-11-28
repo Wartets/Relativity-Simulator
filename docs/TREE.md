@@ -642,6 +642,7 @@ Relativity-Simulator/
 │       │   │   └── jet_settings.hpp
 │       │   │
 │       │   ├── double_single.hpp
+│       │   ├── embedded_shaders.hpp
 │       │   ├── geodesic_compute_pipeline.hpp
 │       │   ├── gpu_types.hpp
 │       │   ├── render_diagnostics.hpp
@@ -653,6 +654,9 @@ Relativity-Simulator/
 │       │
 │       ├── semiclassical/
 │       │   └── hawking_unruh.hpp
+│       │
+│       ├── shaders/
+│       │   └── geodesic_tracer_fp32.spv.hpp
 │       │
 │       ├── startup/
 │       │   ├── application_info.hpp
@@ -798,6 +802,7 @@ Relativity-Simulator/
 ├── shaders/
 │   ├── cluster_tile_tracer_fp64.comp
 │   ├── geodesic_tracer_ds.comp
+│   ├── geodesic_tracer_fp32.comp
 │   ├── geodesic_tracer_fp64.comp
 │   ├── monte_carlo_shadow.comp
 │   ├── nbody_accel_fp64.comp
@@ -805,24 +810,27 @@ Relativity-Simulator/
 │   └── spacetime_teves_metric.glsl
 │
 ├── src/
-│   └── distributed/
-│       ├── body_catalog.cpp
-│       ├── cluster_master_service.cpp
-│       ├── cluster_node.cpp
-│       ├── cluster_orchestrator.cpp
-│       ├── compression_codecs.cpp
-│       ├── compute_kernels.cpp
-│       ├── crypto_channel.cpp
-│       ├── discovery_service.cpp
-│       ├── distribution_scheduler.cpp
-│       ├── gpu_nbody_executor.cpp
-│       ├── network_transport.cpp
-│       ├── packet_protocol.cpp
-│       ├── slurm_interface.cpp
-│       ├── task_payloads.cpp
-│       ├── tile_renderer.cpp
-│       ├── worker_options.cpp
-│       └── worker_service.cpp
+│   ├── distributed/
+│   │   ├── body_catalog.cpp
+│   │   ├── cluster_master_service.cpp
+│   │   ├── cluster_node.cpp
+│   │   ├── cluster_orchestrator.cpp
+│   │   ├── compression_codecs.cpp
+│   │   ├── compute_kernels.cpp
+│   │   ├── crypto_channel.cpp
+│   │   ├── discovery_service.cpp
+│   │   ├── distribution_scheduler.cpp
+│   │   ├── gpu_nbody_executor.cpp
+│   │   ├── network_transport.cpp
+│   │   ├── packet_protocol.cpp
+│   │   ├── slurm_interface.cpp
+│   │   ├── task_payloads.cpp
+│   │   ├── tile_renderer.cpp
+│   │   ├── worker_options.cpp
+│   │   └── worker_service.cpp
+│   │
+│   └── render/
+│       └── embedded_shaders.cpp
 │   
 │
 ├── tests/

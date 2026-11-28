@@ -2,10 +2,11 @@
 
 ## 1. Executable Binaries
 
-The engine provides three standalone executables:
-1. `engine_cli`: Master simulation host containing the non-blocking command interpreter & the graphical multi-window instrumentation workspace.
-2. `headless_exporter`: Non-interactive batch processor for cluster execution, parameter sweeps, & validation benchmarks.
-3. `cluster_worker`: Lightweight headless compute node daemon for network cluster rendering and parallel physical evaluations.
+The engine provides four standalone executables (configured via CMake build targets):
+1. `RelativisticEngine` (CMake target `RelativisticEngine`, alias `engine_cli`): Master simulation host containing the non-blocking command interpreter & the graphical multi-window instrumentation workspace.
+2. `headless_exporter` (CMake target `headless_exporter`): Non-interactive batch processor for cluster execution, parameter sweeps, & formal analytical validation benchmarks.
+3. `cluster_worker` (CMake target `cluster_worker`): Lightweight headless compute node daemon for network cluster rendering and parallel physical evaluations.
+4. `startup_preview` (CMake target `startup_preview`): Standalone testing and validation harness for the native platform startup progress and splash window subsystem.
 
 ---
 

@@ -11,6 +11,39 @@ The Relativistic Engine is written in ISO C++23. It is structured around data-or
 - Strict Numerical Determinism: Trajectory calculations, N-body evolutions, & stochastic sampling use explicit-state PCG64 generators (`PCG64Engine`). Floating-point arithmetic rounding behavior is preserved to maintain identical results across runs. Procedural sky and body surface patterns are integer hash functions of the ray direction or surface coordinates and a user-controlled seed. Randomized body creation in `BodyManagerWindow` uses `std::mt19937_64` seeded from `std::random_device` and is not reproducible.
 - Continuous Multi-Paradigm Uncertainty: Variables support uncertainty tracking via interval bounds (IEEE 1788), order-reduced zonotopes, Jacobi-Lyapunov covariance matrices, & generalized polynomial chaos expansions (gPCE).
 
+### 1.2. Platform Compatibility, Toolchain & CMake Configuration Matrix
+
+The simulation and raytracing engine compiles and executes across major desktop, workstation, cloud instance, and high-performance computing operating systems.
+
+#### Host Compiler Standards & Optimization Directives
+- **Dialect Requirement**: Strictly enforced ISO C++23 standard (`CMAKE_CXX_STANDARD 23`, `CMAKE_CXX_STANDARD_REQUIRED ON`, `CMAKE_CXX_EXTENSIONS OFF`).
+- **GCC / Clang Compiler Directives**:
+  ```text
+  -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wnon-virtual-dtor -Wold-style-cast
+  -Wcast-align -Woverloaded-virtual -Wdouble-promotion -Wformat=2 -fno-math-errno
+  ```
+  GNU GCC targets append `-frounding-math`. Windows MinGW targets append `-Wa,-mbig-obj` to manage large translation units.
+- **MSVC Compiler Directives**:
+  ```text
+  /W4 /permissive- /fp:strict /Zc:__cplusplus /utf-8 /bigobj
+  ```
+- **Link-Time Optimization (LTO / IPO)**: Activated via `-DENABLE_LTO=ON`, setting `CMAKE_INTERPROCEDURAL_OPTIMIZATION ON` with `-flto=auto` on GNU/Clang toolchains or `/GL` and `/LTCG` on MSVC. Third-party fetched libraries (GLFW, ImGui, LZ4, ENet) compile with `-fno-lto` to safeguard symbol boundaries.
+- **Profile-Guided Optimization (PGO)**: Dual-phase optimization workflow configured via `-DENABLE_PGO_GENERATE=ON` (`-fprofile-generate` / `/LTCG:PGINSTRUMENT`) followed by `-DENABLE_PGO_USE=ON` (`-fprofile-use -fprofile-correction` / `/LTCG:PGOPTIMIZE`).
+
+#### Runtime Linker & Dynamic Loader Resolution (RPATH)
+- **Linux & BSD Platforms**: Binaries embed `$ORIGIN` and `$ORIGIN/../lib` via `CMAKE_INSTALL_RPATH` to achieve portable relocation.
+- **macOS Frameworks & MoltenVK**: RPATH embeds `@executable_path`, `@executable_path/../Frameworks`, `@executable_path/../lib`, `@loader_path`, and Homebrew directories (`/opt/homebrew/lib`, `/opt/homebrew/opt/molten-vk/lib`, `/usr/local/lib`, `/usr/local/opt/molten-vk/lib`).
+- **Windows Runtime Libraries**: `ENGINE_PORTABLE_EXE=ON` instructs MinGW to link runtime libraries statically (`-static -static-libgcc -static-libstdc++`), producing self-contained single-file binaries.
+
+#### CMake Target Architecture
+- `relativistic_core`: Static physics, tensor algebra, spacetime metrics, integrators, optics, hydrodynamics, and uncertainty library.
+- `relativistic_distributed`: Static cluster networking, cryptographic channel, LZ4/QOI compression, scheduling, and remote worker execution library.
+- `imgui_lib`: Static GUI and plotting engine combining Dear ImGui (docking branch), ImPlot, GLFW, and OpenGL backends.
+- `RelativisticEngine` (alias `engine_cli`): Master interactive simulation application with full multi-window GUI, REPL loop, and rendering pipeline.
+- `headless_exporter`: Automated batch processor and verification benchmark harness without windowing dependencies.
+- `cluster_worker`: Lightweight headless compute node daemon for LAN/Slurm network compute offload.
+- `startup_preview`: Standalone testing harness for the platform bootstrap and splash window subsystem.
+
 ---
 
 ## 2. Core Subsystems & Components

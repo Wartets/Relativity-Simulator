@@ -270,6 +270,10 @@ layout(std430, binding = 0) uniform CameraUniforms {
 	double warp_wall_sharpness;
 	double wormhole_tidal_potential;
 	double teves_critical_acceleration;
+	double quantum_gamma0;
+	double quantum_alpha_loop;
+	double quantum_chi_anom;
+	double quantum_l_planck;
 	double lod_distance_threshold;
 	double sky_rotation_rad;
 	double sky_hue_shift_rad;
@@ -387,6 +391,58 @@ const uint kPixelHorizon = 1u;
 const uint kPixelCelestial = 2u;
 const uint kPixelDisk = 4u;
 
+void evaluate_null_cone_quantum_potentials(
+	double r, double mass, double gamma_0, double alpha_loop, double chi_anom, double l_planck,
+	out double A, out double B, out double dA_dr, out double dB_dr, out double r0
+) {
+	double r_safe = max(r, 1.0e-12);
+	double lp = max(l_planck, 1.0e-8);
+	double lp2 = lp * lp;
+	r0 = sqrt(max(2.0 * gamma_0, 1.0e-6)) * lp;
+	double r0_3 = r0 * r0 * r0;
+	double r0_5 = r0_3 * (r0 * r0);
+
+	double r2 = r_safe * r_safe;
+	double r3 = r2 * r_safe;
+	double r4 = r2 * r2;
+	double r5 = r4 * r_safe;
+
+	double denom0 = r3 + r0_3;
+	double f0 = 1.0 - (2.0 * mass * r2) / denom0;
+	double df0_dr = -(2.0 * mass * r_safe * (2.0 * r0_3 - r3)) / (denom0 * denom0);
+
+	double denom5 = r5 + r0_5;
+	double term_log = log(float(1.0 + r2 / lp2));
+
+	double c_loop = alpha_loop * lp2;
+	double c_log = (212.0 / (45.0 * kPi)) * mass * lp2;
+	double c_anom = chi_anom * mass * lp2;
+
+	double psi_A = -c_loop * (r3 / denom5) + c_log * (r2 * term_log / denom5);
+	double psi_B = psi_A + c_anom * (r2 / denom5);
+
+	double dpsi_A_dr = -c_loop * (r2 * (3.0 * r0_5 - 2.0 * r5) / (denom5 * denom5))
+		+ c_log * (r_safe / denom5) * ( ((2.0 * r0_5 - 3.0 * r5) / denom5) * term_log + (2.0 * r2 / (lp2 + r2)) );
+	double dpsi_B_dr = dpsi_A_dr + c_anom * (r_safe * (2.0 * r0_5 - 3.0 * r5) / (denom5 * denom5));
+
+	A = f0 * (1.0 + psi_A);
+	B = f0 * (1.0 + psi_B);
+	dA_dr = df0_dr * (1.0 + psi_A) + f0 * dpsi_A_dr;
+	dB_dr = df0_dr * (1.0 + psi_B) + f0 * dpsi_B_dr;
+}
+
+double quantum_black_hole_outer_horizon(double mass, double gamma_0, double l_planck) {
+	double r0 = sqrt(max(2.0 * gamma_0, 1.0e-6)) * max(l_planck, 1.0e-8);
+	double r0_3 = r0 * r0 * r0;
+	double rs = 2.0 * max(mass, 1.0e-9);
+	double rs_3 = rs * rs * rs;
+	double discr = r0_3 * (4.0 * rs_3 - 27.0 * r0_3);
+	if (discr <= 0.0) return 0.0;
+	double arg = clamp(1.0 - (27.0 * r0_3) / (2.0 * rs_3), -1.0, 1.0);
+	double phi = double(acos(float(arg)));
+	return (rs / 3.0) * (1.0 + 2.0 * double(cos(float(phi / 3.0))));
+}
+
 dvec3 compute_ray_direction(uint px, uint py) {
 	double aspect = double(pc.screen_width) / double(pc.screen_height);
 	double u = (double(px) + 0.5) / double(pc.screen_width) * 2.0 - 1.0;
@@ -453,64 +509,192 @@ void main() {
 	double n_th = dot(world_dir, eth);
 	double n_ph = dot(world_dir, eph);
 
-	double rs = 2.0 * max(pc.metric_mass, 1e-6);
-	double rh = pc.horizon_radius;
-	double f_obs = max(1.0 - rs / r, 1e-6);
-	double sqrt_f_obs = sqrt(f_obs);
-
-	double pr = -n_r;
-	double ptheta = -n_th / (r * sqrt_f_obs);
-	double pphi = -n_ph / (r * sin_t * sqrt_f_obs);
-
 	vec3 accumulated_radiance = vec3(0.0f);
 	float throughput = 1.0f;
 	uint status = 0u;
 	uint iters = 0u;
 
-	uint max_steps = pc.max_integration_steps;
-	for (uint step = 0u; step < max_steps && throughput > 0.01f; ++step) {
-		iters = step + 1u;
+	if (pc.metric_type == 17u) {
+		double mass = max(pc.metric_mass, 1.0e-9);
+		double gamma_0 = max(pc.quantum_gamma0, 1.0e-6);
+		double alpha_loop = max(pc.quantum_alpha_loop, 0.0);
+		double chi_anom = pc.quantum_chi_anom;
+		double l_planck = max(pc.quantum_l_planck, 1.0e-8);
+		double rh_q = quantum_black_hole_outer_horizon(mass, gamma_0, l_planck);
+		bool has_horiz = (rh_q > 0.0);
 
-		if (r <= rh * 1.0001) {
-			status |= kPixelHorizon;
+		double a_init, b_init, da_init, db_init, r0_init;
+		evaluate_null_cone_quantum_potentials(r, mass, gamma_0, alpha_loop, chi_anom, l_planck, a_init, b_init, da_init, db_init, r0_init);
+
+		double tangential = sqrt(max(n_th * n_th + n_ph * n_ph, 0.0));
+		double L_orbit = r * tangential / sqrt(max(a_init, 1.0e-12));
+		double p_r = -n_r / sqrt(max(a_init * b_init, 1.0e-12));
+		double psi = 0.0;
+		dvec3 e_tangent = eth;
+		if (tangential > 1.0e-12) {
+			e_tangent = (n_th * eth + n_ph * eph) / tangential;
+		}
+
+		uint max_steps = pc.max_integration_steps;
+		for (uint step = 0u; step < max_steps && throughput > 0.01f; ++step) {
+			iters = step + 1u;
+
+			if (has_horiz && r <= rh_q * 1.0001) {
+				status |= kPixelHorizon;
+				throughput = 0.0f;
+				break;
+			}
+			if (!has_horiz && r <= r0_init * 0.1) {
+				status |= kPixelHorizon;
+				throughput = 0.0f;
+				break;
+			}
+			if (r >= pc.escape_radius) {
+				status |= kPixelCelestial;
+				break;
+			}
+
+			double r_ref = has_horiz ? rh_q : r0_init;
+			double r_scale = max(r - r_ref, 0.02 * mass);
+			double far_factor = 1.0 + (pc.far_field_step_scale - 1.0) * clamp((r - 20.0 * r_ref) / max(80.0 * r_ref, 1.0e-9), 0.0, 1.0);
+			double dt = -clamp(pc.step_size_factor * sqrt(r * r_scale) * far_factor, pc.min_step_size, pc.max_step_size * far_factor);
+
+			double A_eval, B_eval, dA_eval, dB_eval, r0_eval;
+			evaluate_null_cone_quantum_potentials(r, mass, gamma_0, alpha_loop, chi_anom, l_planck, A_eval, B_eval, dA_eval, dB_eval, r0_eval);
+
+			double safe_A1 = (abs(A_eval) > 1.0e-12) ? A_eval : ((A_eval >= 0.0) ? 1.0e-12 : -1.0e-12);
+			double safe_r1 = max(r, 1.0e-9);
+			double r2_1 = safe_r1 * safe_r1;
+			double r3_1 = r2_1 * safe_r1;
+			double k1_r = B_eval * p_r;
+			double k1_psi = L_orbit / r2_1;
+			double k1_p = -0.5 * ( (dA_eval / (safe_A1 * safe_A1)) + dB_eval * (p_r * p_r) - (2.0 * L_orbit * L_orbit) / r3_1 );
+
+			double r2 = max(r + 0.5 * dt * k1_r, 1.0e-9);
+			double p2 = p_r + 0.5 * dt * k1_p;
+			evaluate_null_cone_quantum_potentials(r2, mass, gamma_0, alpha_loop, chi_anom, l_planck, A_eval, B_eval, dA_eval, dB_eval, r0_eval);
+			double safe_A2 = (abs(A_eval) > 1.0e-12) ? A_eval : ((A_eval >= 0.0) ? 1.0e-12 : -1.0e-12);
+			double r2_2 = r2 * r2;
+			double r3_2 = r2_2 * r2;
+			double k2_r = B_eval * p2;
+			double k2_psi = L_orbit / r2_2;
+			double k2_p = -0.5 * ( (dA_eval / (safe_A2 * safe_A2)) + dB_eval * (p2 * p2) - (2.0 * L_orbit * L_orbit) / r3_2 );
+
+			double r3 = max(r + 0.5 * dt * k2_r, 1.0e-9);
+			double p3 = p_r + 0.5 * dt * k2_p;
+			evaluate_null_cone_quantum_potentials(r3, mass, gamma_0, alpha_loop, chi_anom, l_planck, A_eval, B_eval, dA_eval, dB_eval, r0_eval);
+			double safe_A3 = (abs(A_eval) > 1.0e-12) ? A_eval : ((A_eval >= 0.0) ? 1.0e-12 : -1.0e-12);
+			double r2_3 = r3 * r3;
+			double r3_3 = r2_3 * r3;
+			double k3_r = B_eval * p3;
+			double k3_psi = L_orbit / r2_3;
+			double k3_p = -0.5 * ( (dA_eval / (safe_A3 * safe_A3)) + dB_eval * (p3 * p3) - (2.0 * L_orbit * L_orbit) / r3_3 );
+
+			double r4 = max(r + dt * k3_r, 1.0e-9);
+			double p4 = p_r + dt * k3_p;
+			evaluate_null_cone_quantum_potentials(r4, mass, gamma_0, alpha_loop, chi_anom, l_planck, A_eval, B_eval, dA_eval, dB_eval, r0_eval);
+			double safe_A4 = (abs(A_eval) > 1.0e-12) ? A_eval : ((A_eval >= 0.0) ? 1.0e-12 : -1.0e-12);
+			double r2_4 = r4 * r4;
+			double r3_4 = r2_4 * r4;
+			double k4_r = B_eval * p4;
+			double k4_psi = L_orbit / r2_4;
+			double k4_p = -0.5 * ( (dA_eval / (safe_A4 * safe_A4)) + dB_eval * (p4 * p4) - (2.0 * L_orbit * L_orbit) / r3_4 );
+
+			double sixth = dt / 6.0;
+			r += sixth * (k1_r + 2.0 * k2_r + 2.0 * k3_r + k4_r);
+			psi += sixth * (k1_psi + 2.0 * k2_psi + 2.0 * k3_psi + k4_psi);
+			p_r += sixth * (k1_p + 2.0 * k2_p + 2.0 * k3_p + k4_p);
+
+			if (isnan(r) || isinf(r) || isnan(p_r) || isinf(p_r)) {
+				status |= kPixelHorizon;
+				throughput = 0.0f;
+				break;
+			}
+
+			if (r < 0.0) {
+				r = -r;
+				p_r = -p_r;
+				psi += kPi;
+			}
+		}
+
+		if ((status & (kPixelHorizon | kPixelCelestial)) == 0u && has_horiz && r < 3.0 * (2.0 * mass)) {
 			throughput = 0.0f;
-			break;
 		}
 
-		if (r >= pc.escape_radius) {
+		if ((status & kPixelHorizon) == 0u && throughput > 0.01f) {
+			double cos_psi = cos(float(psi));
+			double sin_psi = sin(float(psi));
+			dvec3 radial_hat = cos_psi * er + sin_psi * e_tangent;
+			dvec3 tangent_hat = -sin_psi * er + cos_psi * e_tangent;
+
+			double A_exit, B_exit, da_exit, db_exit, r0_exit;
+			evaluate_null_cone_quantum_potentials(r, mass, gamma_0, alpha_loop, chi_anom, l_planck, A_exit, B_exit, da_exit, db_exit, r0_exit);
+			dvec3 exit_dir = -(B_exit * p_r * radial_hat + (L_orbit / max(r, 1.0e-9)) * tangent_hat);
+			double exit_len = length(exit_dir);
+			dvec3 norm_exit = (exit_len > 1.0e-12) ? (exit_dir / exit_len) : dvec3(0.0, 0.0, 1.0);
+
+			float u_sky = float((atan(float(norm_exit.y), float(norm_exit.x)) + kPi) / (2.0 * kPi));
+			float v_sky = float(acos(float(clamp(norm_exit.z, -1.0, 1.0))) / kPi);
+			vec3 sky = texture(sky_panorama, vec2(u_sky, v_sky)).rgb;
+			accumulated_radiance += throughput * sky;
 			status |= kPixelCelestial;
-			break;
+		}
+	} else {
+		double rs = 2.0 * max(pc.metric_mass, 1e-6);
+		double rh = pc.horizon_radius;
+		double f_obs = max(1.0 - rs / r, 1e-6);
+		double sqrt_f_obs = sqrt(f_obs);
+
+		double pr = -n_r;
+		double ptheta = -n_th / (r * sqrt_f_obs);
+		double pphi = -n_ph / (r * sin_t * sqrt_f_obs);
+
+		uint max_steps = pc.max_integration_steps;
+		for (uint step = 0u; step < max_steps && throughput > 0.01f; ++step) {
+			iters = step + 1u;
+
+			if (r <= rh * 1.0001) {
+				status |= kPixelHorizon;
+				throughput = 0.0f;
+				break;
+			}
+
+			if (r >= pc.escape_radius) {
+				status |= kPixelCelestial;
+				break;
+			}
+
+			double r_scale = max(r - rh, 0.02 * pc.metric_mass);
+			double dt = -clamp(pc.step_size_factor * sqrt(r * r_scale), pc.min_step_size, pc.max_step_size);
+
+			double f = 1.0 - rs / r;
+			double dr = f * pr;
+			double dtheta = ptheta;
+			double dphi = pphi;
+
+			double dpr = -(rs / (2.0 * r * r * f)) * pr * pr + r * (ptheta * ptheta + sin_t * sin_t * pphi * pphi);
+			double dptheta = -2.0 / r * pr * ptheta + sin_t * cos_t * pphi * pphi;
+			double dpphi = -2.0 / r * pr * pphi - 2.0 * (cos_t / max(sin_t, 1e-6)) * ptheta * pphi;
+
+			r += dr * dt;
+			theta += dtheta * dt;
+			phi += dphi * dt;
+			pr += dpr * dt;
+			ptheta += dptheta * dt;
+			pphi += dpphi * dt;
+
+			sin_t = double(sin(float(theta)));
+			cos_t = double(cos(float(theta)));
 		}
 
-		double r_scale = max(r - rh, 0.02 * pc.metric_mass);
-		double dt = -clamp(pc.step_size_factor * sqrt(r * r_scale), pc.min_step_size, pc.max_step_size);
-
-		double f = 1.0 - rs / r;
-		double dr = f * pr;
-		double dtheta = ptheta;
-		double dphi = pphi;
-
-		double dpr = -(rs / (2.0 * r * r * f)) * pr * pr + r * (ptheta * ptheta + sin_t * sin_t * pphi * pphi);
-		double dptheta = -2.0 / r * pr * ptheta + sin_t * cos_t * pphi * pphi;
-		double dpphi = -2.0 / r * pr * pphi - 2.0 * (cos_t / max(sin_t, 1e-6)) * ptheta * pphi;
-
-		r += dr * dt;
-		theta += dtheta * dt;
-		phi += dphi * dt;
-		pr += dpr * dt;
-		ptheta += dptheta * dt;
-		pphi += dpphi * dt;
-
-		sin_t = double(sin(float(theta)));
-		cos_t = double(cos(float(theta)));
-	}
-
-	if ((status & kPixelHorizon) == 0u) {
-		float u_sky = float((phi + kPi) / (2.0 * kPi));
-		float v_sky = float(theta / kPi);
-		vec3 sky = texture(sky_panorama, vec2(u_sky, v_sky)).rgb;
-		accumulated_radiance += throughput * sky;
-		status |= kPixelCelestial;
+		if ((status & kPixelHorizon) == 0u) {
+			float u_sky = float((phi + kPi) / (2.0 * kPi));
+			float v_sky = float(theta / kPi);
+			vec3 sky = texture(sky_panorama, vec2(u_sky, v_sky)).rgb;
+			accumulated_radiance += throughput * sky;
+			status |= kPixelCelestial;
+		}
 	}
 
 	vec3 mapped = aces_tonemap(accumulated_radiance, float(pc.camera_exposure));

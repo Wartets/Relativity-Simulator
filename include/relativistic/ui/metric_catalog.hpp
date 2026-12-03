@@ -21,7 +21,8 @@ inline constexpr const char* kMetricCatalog[] = {
 	"Evaporating Vaidya Black Hole",
 	"Eddington-Finkelstein Black Hole",
 	"Painleve-Gullstrand Black Hole",
-	"TeVeS Tensor-Vector-Scalar Gravity"
+	"TeVeS Tensor-Vector-Scalar Gravity",
+	"Null-Cone Quantum Black Hole"
 };
 
 inline constexpr size_t kMetricCatalogSize = sizeof(kMetricCatalog) / sizeof(kMetricCatalog[0]);

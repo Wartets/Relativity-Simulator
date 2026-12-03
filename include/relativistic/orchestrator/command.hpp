@@ -285,7 +285,11 @@ enum class ParameterType : uint32_t {
 	UnitMagneticSelect = 188,
 	UnitVoltageSelect = 189,
 	UnitFrameRateSelect = 190,
-	CoordDefaultSelect = 191
+	CoordDefaultSelect = 191,
+	QuantumGamma0 = 192,
+	QuantumAlphaLoop = 193,
+	QuantumChiAnom = 194,
+	QuantumLPlanck = 195
 };
 
 struct Command {
@@ -1212,6 +1216,35 @@ public:
 			}
 		}
 
+		if (iequals_sv(token1, "gamma0") || iequals_sv(token1, "quantum_gamma0")) {
+			const auto vtok = extract_token(remaining);
+			double v = 0.0;
+			if (!parse_dbl(vtok, v)) { set_msg(result_out, false, "Invalid gamma0 value"); return std::nullopt; }
+			set_msg(result_out, true, "Quantum gamma0 set");
+			return Command::make_set_param(ParameterType::QuantumGamma0, v);
+		}
+		if (iequals_sv(token1, "alpha_loop") || iequals_sv(token1, "quantum_alpha")) {
+			const auto vtok = extract_token(remaining);
+			double v = 0.0;
+			if (!parse_dbl(vtok, v)) { set_msg(result_out, false, "Invalid alpha_loop value"); return std::nullopt; }
+			set_msg(result_out, true, "Quantum alpha_loop set");
+			return Command::make_set_param(ParameterType::QuantumAlphaLoop, v);
+		}
+		if (iequals_sv(token1, "chi_anom") || iequals_sv(token1, "quantum_chi")) {
+			const auto vtok = extract_token(remaining);
+			double v = 0.0;
+			if (!parse_dbl(vtok, v)) { set_msg(result_out, false, "Invalid chi_anom value"); return std::nullopt; }
+			set_msg(result_out, true, "Quantum chi_anom set");
+			return Command::make_set_param(ParameterType::QuantumChiAnom, v);
+		}
+		if (iequals_sv(token1, "l_planck") || iequals_sv(token1, "quantum_l_planck")) {
+			const auto vtok = extract_token(remaining);
+			double v = 0.0;
+			if (!parse_dbl(vtok, v)) { set_msg(result_out, false, "Invalid Planck length value"); return std::nullopt; }
+			set_msg(result_out, true, "Effective Planck length set");
+			return Command::make_set_param(ParameterType::QuantumLPlanck, v);
+		}
+
 		if (iequals_sv(token1, "cosmology") || iequals_sv(token1, "cosmo")) {
 			const std::string_view sub = extract_token(remaining);
 			if (iequals_sv(sub, "evaporation")) {
@@ -1590,6 +1623,10 @@ public:
 			else if (iequals_sv(token2, "warp_sharpness") || iequals_sv(token2, "wall_sharpness")) ptype = ParameterType::WarpWallSharpness;
 			else if (iequals_sv(token2, "tidal_potential") || iequals_sv(token2, "wormhole_tidal")) ptype = ParameterType::WormholeTidalPotential;
 			else if (iequals_sv(token2, "teves_a0") || iequals_sv(token2, "critical_acceleration")) ptype = ParameterType::TevesCriticalAcceleration;
+			else if (iequals_sv(token2, "gamma0") || iequals_sv(token2, "quantum_gamma0")) ptype = ParameterType::QuantumGamma0;
+			else if (iequals_sv(token2, "alpha_loop") || iequals_sv(token2, "quantum_alpha_loop") || iequals_sv(token2, "quantum_alpha")) ptype = ParameterType::QuantumAlphaLoop;
+			else if (iequals_sv(token2, "chi_anom") || iequals_sv(token2, "quantum_chi_anom") || iequals_sv(token2, "quantum_chi")) ptype = ParameterType::QuantumChiAnom;
+			else if (iequals_sv(token2, "l_planck") || iequals_sv(token2, "quantum_l_planck") || iequals_sv(token2, "lplanck")) ptype = ParameterType::QuantumLPlanck;
 			else if (iequals_sv(token2, "constants_preset") || iequals_sv(token2, "const_preset")) ptype = ParameterType::ConstantsPresetSelect;
 			else if (iequals_sv(token2, "constant_c") || iequals_sv(token2, "const_c")) ptype = ParameterType::ConstantSimC;
 			else if (iequals_sv(token2, "constant_g") || iequals_sv(token2, "const_g")) ptype = ParameterType::ConstantSimG;

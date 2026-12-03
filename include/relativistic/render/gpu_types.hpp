@@ -26,7 +26,8 @@ enum class MetricId : uint32_t {
 	EvaporatingBlackHole = 13,
 	EddingtonFinkelstein = 14,
 	PainleveGullstrand = 15,
-	TeVeS = 16
+	TeVeS = 16,
+	NullConeQuantum = 17
 };
 
 enum class PrecisionMode : uint32_t {
@@ -992,6 +993,10 @@ struct alignas(16) GpuCameraPushConstants {
 	double warp_wall_sharpness{0.4};
 	double wormhole_tidal_potential{0.0};
 	double teves_critical_acceleration{1.0e-3};
+	double quantum_gamma0{1.0};
+	double quantum_alpha_loop{1.0};
+	double quantum_chi_anom{0.0};
+	double quantum_l_planck{0.2};
 
 	double lod_distance_threshold{0.0};
 

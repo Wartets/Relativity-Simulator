@@ -20,6 +20,7 @@
 #include "relativistic/ui/cluster_panel.hpp"
 #include "relativistic/ui/metric_catalog.hpp"
 #include "relativistic/ui/multi_row_tab_bar.hpp"
+#include "relativistic/metrics/null_cone_quantum.hpp"
 #include "relativistic/ui/horizon_zone_strip.hpp"
 #include "relativistic/metrics/horizon_regime.hpp"
 #include "relativistic/units/unit_system.hpp"
@@ -167,6 +168,7 @@ public:
 		else if (active_m.find("Eddington") != std::string::npos) metric_selection_ = 14;
 		else if (active_m.find("Painleve") != std::string::npos) metric_selection_ = 15;
 		else if (active_m.find("TeVeS") != std::string::npos) metric_selection_ = 16;
+		else if (active_m.find("Null-Cone") != std::string::npos || active_m.find("Quantum") != std::string::npos) metric_selection_ = 17;
 
 		const std::string& active_i = orchestrator_.active_integrator_name();
 		if (active_i.find("Cash") != std::string::npos) integrator_selection_ = 1;
@@ -449,7 +451,8 @@ private:
 		const bool needs_throat = (metric_selection_ == 7);
 		const bool needs_warp_velocity = (metric_selection_ == 8);
 		const bool needs_teves = (metric_selection_ == 16);
-		const bool has_any_param = needs_mass || needs_spin || needs_charge || needs_lambda || needs_throat || needs_warp_velocity || needs_teves;
+		const bool needs_quantum = (metric_selection_ == 17);
+		const bool has_any_param = needs_mass || needs_spin || needs_charge || needs_lambda || needs_throat || needs_warp_velocity || needs_teves || needs_quantum;
 		const Metrics::HorizonConstraintSet horizon_constraints = Metrics::HorizonConstraintSet::from_metric_name(orchestrator_.active_metric_name());
 		SpacetimeSourceValues source_values{static_cast<double>(mass_), static_cast<double>(spin_), static_cast<double>(charge_), static_cast<double>(lambda_)};
 		SpacetimeSourcePanelOptions source_opts;
@@ -557,6 +560,77 @@ private:
 			const double teves_transition = std::sqrt(static_cast<double>(mass_) / std::max(static_cast<double>(teves_a0), 1e-12));
 			const std::string r0_str = Units::format_distance(teves_transition * orchestrator_.constants_engine().length_scale(), orchestrator_.unit_preferences().distance, 2);
 			ImGui::TextDisabled("Scalar transition radius r0 = %.2f [%s]", teves_transition, r0_str.c_str());
+		}
+
+		if (needs_quantum) {
+			ImGui::Spacing();
+			ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Null-Cone Quantum Black Hole Parameters (arXiv:2611.34924):");
+
+			float q_lp = static_cast<float>(orchestrator_.parameters().quantum_l_planck);
+			const std::string lp_label = "Effective Planck Length (ell_P) (" + std::string(Units::distance_unit_suffix(orchestrator_.unit_preferences().distance)) + ")";
+			if (slider_float_with_input(lp_label.c_str(), &q_lp, 1.0e-4f, 2.0f, "%.4f")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::QuantumLPlanck, static_cast<double>(q_lp))));
+			}
+			render_setting_tooltip("Scale of the effective Planck length in simulation length units. Sets the minimum area eigenvalue and boundary regularisation scale r0.");
+
+			float q_gamma0 = static_cast<float>(orchestrator_.parameters().quantum_gamma0);
+			if (slider_float_with_input("Minimal Area Parameter (gamma_0)", &q_gamma0, 0.05f, 10.0f, "%.3f")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::QuantumGamma0, static_cast<double>(q_gamma0))));
+			}
+			render_setting_tooltip("Dimensionless parameter governing the area spectrum gap A_min = 8 pi gamma_0 ell_P^2. Sets the regular core radius r0 = sqrt(2 gamma_0) ell_P.");
+
+			float q_alpha = static_cast<float>(orchestrator_.parameters().quantum_alpha_loop);
+			if (slider_float_with_input("1-Loop Graviton Vacuum Polarization (alpha_loop)", &q_alpha, 0.0f, 10.0f, "%.3f")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::QuantumAlphaLoop, static_cast<double>(q_alpha))));
+			}
+			render_setting_tooltip("Dimensionless graviton 1-loop vacuum polarization amplitude governing the 1/r^2 exterior quantum correction potential.");
+
+			float q_chi = static_cast<float>(orchestrator_.parameters().quantum_chi_anom);
+			if (slider_float_with_input("Trace Anomaly Mismatch (chi_anom)", &q_chi, -5.0f, 5.0f, "%.3f")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::QuantumChiAnom, static_cast<double>(q_chi))));
+			}
+			render_setting_tooltip("Trace anomaly mismatch coefficient inducing metric deviation A(r) != B(r) between temporal and radial gravitational potentials.");
+
+			const double m_d = static_cast<double>(mass_);
+			const Metrics::NullConeQuantumMetric<double> q_metric(
+				m_d,
+				static_cast<double>(q_gamma0),
+				static_cast<double>(q_alpha),
+				static_cast<double>(q_chi),
+				static_cast<double>(q_lp),
+				orchestrator_.constants_engine().sim_speed_of_light(),
+				orchestrator_.constants_engine().sim_gravitational_constant()
+			);
+			const double r0_d = q_metric.core_radius();
+			const double rs_d = q_metric.schwarzschild_radius();
+			const bool has_horiz = q_metric.has_horizon();
+			const double r_h_d = has_horiz ? q_metric.outer_horizon_radius() : r0_d;
+			const double r_ph_d = q_metric.photon_sphere_radius();
+			const double b_crit_d = q_metric.critical_impact_parameter();
+			const double r_isco_d = q_metric.isco_radius();
+			const double lambda_eff_d = q_metric.central_effective_cosmological_constant();
+			const double k_zero_d = q_metric.central_kretschmann_limit();
+
+			const double len_scale = orchestrator_.constants_engine().length_scale();
+			const std::string r0_str = Units::format_distance(r0_d * len_scale, orchestrator_.unit_preferences().distance, 3);
+			const std::string rh_str = Units::format_distance(r_h_d * len_scale, orchestrator_.unit_preferences().distance, 3);
+			const std::string rph_str = Units::format_distance(r_ph_d * len_scale, orchestrator_.unit_preferences().distance, 3);
+			const std::string bcrit_str = Units::format_distance(b_crit_d * len_scale, orchestrator_.unit_preferences().distance, 3);
+			const std::string isco_str = Units::format_distance(r_isco_d * len_scale, orchestrator_.unit_preferences().distance, 3);
+
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.4f, 1.0f), "Quantum Analytic Invariants & Characteristic Scales:");
+			ImGui::BulletText("Regular Core Radius (r0): %.4f [%s]", r0_d, r0_str.c_str());
+			if (has_horiz) {
+				ImGui::BulletText("Quantum Trapping Horizon (rH): %.4f [%s] (Schwarzschild: %.4f)", r_h_d, rh_str.c_str(), rs_d);
+			} else {
+				ImGui::BulletText("Horizon State: Non-singular Horizonless Core (4 rs^3 <= 27 r0^3)");
+			}
+			ImGui::BulletText("Photon Sphere Radius (r_ph): %.4f [%s]", r_ph_d, rph_str.c_str());
+			ImGui::BulletText("Critical Impact Parameter (b_crit): %.4f [%s]", b_crit_d, bcrit_str.c_str());
+			ImGui::BulletText("ISCO Radius (r_ISCO): %.4f [%s]", r_isco_d, isco_str.c_str());
+			ImGui::BulletText("Central Kretschmann Scalar K(r->0): %.4e (STRICTLY FINITE)", k_zero_d);
+			ImGui::BulletText("Effective Central Cosmological Constant Lambda_eff: %.4e", lambda_eff_d);
 		}
 		if (metric_selection_ >= 10 && metric_selection_ <= 12) {
 			ImGui::TextDisabled("Cosmological parameters of this spacetime are edited in the Cosmology & Evaporation tab.");

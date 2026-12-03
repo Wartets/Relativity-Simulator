@@ -61,7 +61,9 @@ namespace Relativistic::UI {
 		|| metric_name.find("Eddington") != std::string_view::npos
 		|| metric_name.find("Painleve") != std::string_view::npos
 		|| metric_name.find("Vaidya") != std::string_view::npos
-		|| metric_name.find("TeVeS") != std::string_view::npos;
+		|| metric_name.find("TeVeS") != std::string_view::npos
+		|| metric_name.find("Null-Cone") != std::string_view::npos
+		|| metric_name.find("Quantum") != std::string_view::npos;
 }
 
 [[nodiscard]] inline std::string_view dark_matter_metric_regime_note(std::string_view metric_name) noexcept {
@@ -79,6 +81,9 @@ namespace Relativistic::UI {
 	}
 	if (metric_name.find("TeVeS") != std::string_view::npos) {
 		return "Rays follow geodesics of the conformally rescaled TeVeS metric; halo kicks stack on top of the scalar-field deflection, which already mimics an extended halo around the central mass.";
+	}
+	if (metric_name.find("Null-Cone") != std::string_view::npos || metric_name.find("Quantum") != std::string_view::npos) {
+		return "Rays follow null geodesics in the regularized quantum metric with de Sitter-like core; halo kicks are superposed along the trajectory.";
 	}
 	if (metric_name.find("Schwarzschild") != std::string_view::npos) {
 		return "Halo deflection is superposed on exact Schwarzschild null geodesics; the central mass is included in all rotation curves.";
@@ -106,7 +111,9 @@ namespace Relativistic::UI {
 		|| metric_name.find("Reissner") != std::string_view::npos
 		|| metric_name.find("Eddington") != std::string_view::npos
 		|| metric_name.find("Painleve") != std::string_view::npos
-		|| metric_name.find("TeVeS") != std::string_view::npos;
+		|| metric_name.find("TeVeS") != std::string_view::npos
+		|| metric_name.find("Null-Cone") != std::string_view::npos
+		|| metric_name.find("Quantum") != std::string_view::npos;
 	if (!has_horizon) {
 		return "This spacetime has no central horizon, so evaporation only changes the central mass parameter and has no visible geometric effect.";
 	}

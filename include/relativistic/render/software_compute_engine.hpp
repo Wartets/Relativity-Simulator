@@ -36,6 +36,7 @@
 #include "relativistic/metrics/eddington_finkelstein.hpp"
 #include "relativistic/metrics/painleve_gullstrand.hpp"
 #include "relativistic/modified_gravity/teves.hpp"
+#include "relativistic/metrics/null_cone_quantum.hpp"
 #include "relativistic/cosmology/dark_energy_models.hpp"
 #include "relativistic/observer/direction_projection.hpp"
 #include "relativistic/observer/observer_aberration.hpp"
@@ -1028,7 +1029,8 @@ public:
 		const bool is_charge_family = (params.metric_type == 4U || params.metric_type == 5U);
 		const bool has_significant_charge = is_charge_family && std::abs(params.metric_charge) > 1e-9 * mass_scale;
 		const bool has_cosmological_term = (params.metric_type == 6U) && (std::abs(params.cosmological_lambda) > 1e-18);
-		return has_significant_spin || has_significant_charge || has_cosmological_term;
+		const bool is_quantum_metric = (params.metric_type == 17U);
+		return has_significant_spin || has_significant_charge || has_cosmological_term || is_quantum_metric;
 	}
 
 private:
@@ -1432,9 +1434,10 @@ private:
 			}
 
 			const double cur_r = x(1);
+			const double rh_scale = std::max(rh, 0.02 * m);
 			const double r_scale = std::max(cur_r - rh, 0.02 * m);
 			const double pole_guard = std::clamp(std::abs(std::sin(x(2))) * 12.0 * params.pole_guard_precision_scale, 0.02, 1.0);
-			const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((cur_r - 20.0 * rh) / (80.0 * rh), 0.0, 1.0);
+			const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((cur_r - 20.0 * rh_scale) / (80.0 * rh_scale), 0.0, 1.0);
 			double dt_magnitude = std::clamp(params.step_size_factor * std::sqrt(cur_r * r_scale) * far_field_factor, params.min_step_size, params.max_step_size * params.far_field_step_scale) * pole_guard;
 			if (DarkMatter::DarkMatterLensing::is_active(params.dark_matter)) {
 				dt_magnitude = std::min(dt_magnitude, DarkMatter::DarkMatterLensing::step_limit(params.dark_matter, spherical_to_cartesian(x(1), x(2), x(3))));
@@ -1575,7 +1578,7 @@ private:
 			}
 		}
 
-		if ((status & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && x(1) < 3.0 * rs) {
+		if (rh > 0.0 && (status & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && x(1) < 3.0 * rs) {
 			throughput = 0.0;
 		}
 
@@ -1888,7 +1891,12 @@ private:
 			const auto g = metric.metric_tensor(Core::FourVector<double>(0.0, state.r, half_pi, 0.0));
 			const double lapse = -g(0, 0);
 
-			if (state.r <= rh * 1.0001) {
+			if (rh > 0.0 && state.r <= rh * 1.0001) {
+				status = PixelFlags::HORIZON_ABSORBED;
+				throughput = 0.0;
+				break;
+			}
+			if (rh <= 0.0 && state.r <= 1e-4 * m) {
 				status = PixelFlags::HORIZON_ABSORBED;
 				throughput = 0.0;
 				break;
@@ -1907,8 +1915,9 @@ private:
 				break;
 			}
 
+			const double rh_scale = std::max(rh, 0.02 * m);
 			const double r_scale = std::max(state.r - rh, 0.02 * m);
-			const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((state.r - 20.0 * rh) / (80.0 * rh), 0.0, 1.0);
+			const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((state.r - 20.0 * rh_scale) / (80.0 * rh_scale), 0.0, 1.0);
 			double dt_magnitude = std::clamp(params.step_size_factor * std::sqrt(state.r * r_scale) * far_field_factor, params.min_step_size, params.max_step_size * params.far_field_step_scale);
 			if (DarkMatter::DarkMatterLensing::is_active(params.dark_matter)) {
 				dt_magnitude = std::min(dt_magnitude, DarkMatter::DarkMatterLensing::step_limit(params.dark_matter, position_at(state.r, state.psi)));
@@ -2014,7 +2023,7 @@ private:
 			}
 		}
 
-		if ((status & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && state.r < 3.0 * rs) {
+		if (rh > 0.0 && (status & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && state.r < 3.0 * rs) {
 			throughput = 0.0;
 		}
 
@@ -3384,6 +3393,21 @@ private:
 				de_sitter_horizon = rs;
 			}
 			return trace_planar_photon(de_sitter_metric, n1, n2, n3, r_obs, theta_obs, phi_obs, m, rs, de_sitter_horizon, kerr_isco_radius(m, 0.0), escape_radius, max_steps, false, turbulence_aa_factor, disk_profile, params, bodies, body_candidates);
+		}
+		if (metric_type == 17U) {
+			const Metrics::NullConeQuantumMetric<double> quantum_metric(
+				m,
+				params.quantum_gamma0,
+				params.quantum_alpha_loop,
+				params.quantum_chi_anom,
+				params.quantum_l_planck,
+				params.speed_of_light,
+				params.gravitational_constant,
+				1.0
+			);
+			const double rh_quantum = quantum_metric.has_horizon() ? quantum_metric.outer_horizon_radius() : (0.1 * quantum_metric.core_radius());
+			const double isco_quantum = quantum_metric.isco_radius();
+			return trace_planar_photon(quantum_metric, n1, n2, n3, r_obs, theta_obs, phi_obs, m, rs, rh_quantum, isco_quantum, escape_radius, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates);
 		}
 		const Metrics::KerrMetric<double> metric(m, a_spin, 1.0, 1.0);
 		const double rh = metric.outer_horizon_radius();

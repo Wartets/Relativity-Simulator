@@ -150,6 +150,10 @@ struct UserSettings {
 	double constants_na{Core::SIReferenceConstants::AVOGADRO_CONSTANT};
 	double constants_ke{1.0};
 	double constants_kcd{1.0};
+	double quantum_gamma0{1.0};
+	double quantum_alpha_loop{1.0};
+	double quantum_chi_anom{0.0};
+	double quantum_l_planck{0.2};
 	bool interaction_electricity_enabled{false};
 	bool interaction_magnetism_enabled{false};
 	double interaction_vacuum_permittivity{8.8541878128e-12};
@@ -783,6 +787,10 @@ struct UserSettings {
 		constants_na = get_dbl(kv, "constants_na", constants_na);
 		constants_ke = get_dbl(kv, "constants_ke", constants_ke);
 		constants_kcd = get_dbl(kv, "constants_kcd", constants_kcd);
+		quantum_gamma0 = get_dbl(kv, "quantum_gamma0", quantum_gamma0);
+		quantum_alpha_loop = get_dbl(kv, "quantum_alpha_loop", quantum_alpha_loop);
+		quantum_chi_anom = get_dbl(kv, "quantum_chi_anom", quantum_chi_anom);
+		quantum_l_planck = get_dbl(kv, "quantum_l_planck", quantum_l_planck);
 		interaction_electricity_enabled = get_bool(kv, "interaction_electricity_enabled", interaction_electricity_enabled);
 		interaction_magnetism_enabled = get_bool(kv, "interaction_magnetism_enabled", interaction_magnetism_enabled);
 		interaction_vacuum_permittivity = get_dbl(kv, "interaction_vacuum_permittivity", interaction_vacuum_permittivity);
@@ -1308,6 +1316,10 @@ struct UserSettings {
 		out << "constants_na=" << constants_na << "\n";
 		out << "constants_ke=" << constants_ke << "\n";
 		out << "constants_kcd=" << constants_kcd << "\n";
+		out << "quantum_gamma0=" << quantum_gamma0 << "\n";
+		out << "quantum_alpha_loop=" << quantum_alpha_loop << "\n";
+		out << "quantum_chi_anom=" << quantum_chi_anom << "\n";
+		out << "quantum_l_planck=" << quantum_l_planck << "\n";
 		out << "interaction_electricity_enabled=" << (interaction_electricity_enabled ? 1 : 0) << "\n";
 		out << "interaction_magnetism_enabled=" << (interaction_magnetism_enabled ? 1 : 0) << "\n";
 		out << "interaction_vacuum_permittivity=" << interaction_vacuum_permittivity << "\n";
@@ -1451,6 +1463,12 @@ struct UserSettings {
 				result.unit_preferences.mass = Units::MassUnit::SolarMasses;
 				result.unit_preferences.distance = Units::DistanceUnit::Kilometers;
 				result.unit_preferences.velocity = Units::VelocityUnit::KilometersPerSecond;
+			}
+			if (legacy_file_version < 7) {
+				result.quantum_gamma0 = 1.0;
+				result.quantum_alpha_loop = 1.0;
+				result.quantum_chi_anom = 0.0;
+				result.quantum_l_planck = 0.2;
 			}
 			result.format_version = USER_SETTINGS_FORMAT_VERSION;
 			if (result.load_policy == SettingsLoadPolicy::AlwaysResetToDefaults) {

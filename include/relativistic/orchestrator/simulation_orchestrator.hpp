@@ -25,6 +25,7 @@
 #include "relativistic/units/unit_system.hpp"
 #include "relativistic/observer/coordinate_systems.hpp"
 #include "relativistic/dynamics/bulk_body_actions.hpp"
+#include "relativistic/metrics/null_cone_quantum.hpp"
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -58,6 +59,10 @@ struct PhysicalParameters {
 	double warp_wall_sharpness{0.4};
 	double wormhole_tidal_potential{0.0};
 	double teves_critical_acceleration{1.0e-3};
+	double quantum_gamma0{1.0};
+	double quantum_alpha_loop{1.0};
+	double quantum_chi_anom{0.0};
+	double quantum_l_planck{0.2};
 	uint32_t projection_mode{3};
 	uint32_t time_flow_mode{0};
 	double camera_speed{10.0};
@@ -393,9 +398,23 @@ private:
 
 		bool primary_absorbed_any = false;
 		if (params_.mass > 0.0) {
-			const double r_g = params_.mass;
-			const double a = std::clamp(params_.spin, -0.999 * params_.mass, 0.999 * params_.mass);
-			const double r_h = r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0));
+			double r_h = 0.0;
+			if (active_metric_name_ == "NullConeQuantum" || active_metric_name_.find("Null-Cone") != std::string::npos || active_metric_name_.find("Quantum") != std::string::npos) {
+				const Metrics::NullConeQuantumMetric<double> qm(
+					params_.mass,
+					params_.quantum_gamma0,
+					params_.quantum_alpha_loop,
+					params_.quantum_chi_anom,
+					params_.quantum_l_planck,
+					constants_engine_.sim_speed_of_light(),
+					constants_engine_.sim_gravitational_constant()
+				);
+				r_h = qm.has_horizon() ? qm.outer_horizon_radius() : qm.core_radius();
+			} else {
+				const double r_g = params_.mass;
+				const double a = std::clamp(params_.spin, -0.999 * params_.mass, 0.999 * params_.mass);
+				r_h = r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0));
+			}
 			for (auto& b : bodies_copy) {
 				if (!b.enabled || b.is_spacetime_source) continue;
 				const double r = std::sqrt(b.position[0] * b.position[0] + b.position[1] * b.position[1] + b.position[2] * b.position[2]);
@@ -2201,6 +2220,18 @@ public:
 			case ParameterType::TevesCriticalAcceleration:
 				params_.teves_critical_acceleration = std::clamp(val, 1.0e-9, 1.0);
 				break;
+			case ParameterType::QuantumGamma0:
+				params_.quantum_gamma0 = std::clamp(val, 1.0e-4, 100.0);
+				break;
+			case ParameterType::QuantumAlphaLoop:
+				params_.quantum_alpha_loop = std::clamp(val, 0.0, 50.0);
+				break;
+			case ParameterType::QuantumChiAnom:
+				params_.quantum_chi_anom = std::clamp(val, -50.0, 50.0);
+				break;
+			case ParameterType::QuantumLPlanck:
+				params_.quantum_l_planck = std::clamp(val, 1.0e-6, 10.0);
+				break;
 			case ParameterType::ProjectionMode:
 				params_.projection_mode = static_cast<uint32_t>(val);
 				break;
@@ -3011,6 +3042,7 @@ public:
 		if (name == "EddingtonFinkelstein") return static_cast<uint32_t>(Relativistic::Render::MetricId::EddingtonFinkelstein);
 		if (name == "PainleveGullstrand") return static_cast<uint32_t>(Relativistic::Render::MetricId::PainleveGullstrand);
 		if (name == "TeVeS") return static_cast<uint32_t>(Relativistic::Render::MetricId::TeVeS);
+		if (name == "NullConeQuantum" || name == "Null-Cone Quantum Black Hole" || name == "NullConeQuantumBlackHole") return static_cast<uint32_t>(Relativistic::Render::MetricId::NullConeQuantum);
 		const auto contains = [name](std::string_view token) constexpr noexcept -> bool {
 			return name.find(token) != std::string_view::npos;
 		};
@@ -3032,6 +3064,7 @@ public:
 		if (contains("Eddington")) return static_cast<uint32_t>(Id::EddingtonFinkelstein);
 		if (contains("Painleve")) return static_cast<uint32_t>(Id::PainleveGullstrand);
 		if (contains("TeVeS") || contains("Tensor-Vector")) return static_cast<uint32_t>(Id::TeVeS);
+		if (contains("Null-Cone") || contains("Quantum Black Hole") || contains("NullCone")) return static_cast<uint32_t>(Id::NullConeQuantum);
 		return static_cast<uint32_t>(Id::Schwarzschild);
 	}
 
@@ -3159,6 +3192,7 @@ public:
 		push.tetrad_e3 = {0.0, basis.up[0], basis.up[1], basis.up[2]};
 
 		push.field_of_view_rad = camera_.fov_deg * (std::numbers::pi_v<double> / 180.0);
+		push.metric_type = metric_name_to_id(active_metric_name_);
 		push.metric_mass = params_.mass;
 		push.metric_spin = params_.spin;
 		push.metric_charge = params_.charge;
@@ -3172,7 +3206,20 @@ public:
 		push.step_size_factor = params_.integration_step_factor;
 		const double r_g = params_.mass;
 		const double a = std::clamp(params_.spin, -0.9999 * params_.mass, 0.9999 * params_.mass);
-		push.horizon_radius = (params_.mass > 0.0) ? (r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0))) : 0.0;
+		if (push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::NullConeQuantum)) {
+			const Metrics::NullConeQuantumMetric<double> qm(
+				params_.mass,
+				params_.quantum_gamma0,
+				params_.quantum_alpha_loop,
+				params_.quantum_chi_anom,
+				params_.quantum_l_planck,
+				constants_engine_.sim_speed_of_light(),
+				constants_engine_.sim_gravitational_constant()
+			);
+			push.horizon_radius = qm.outer_horizon_radius();
+		} else {
+			push.horizon_radius = (params_.mass > 0.0) ? (r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0))) : 0.0;
+		}
 		push.escape_radius = params_.escape_radius;
 		push.cosmological_lambda = params_.cosmological_lambda;
 
@@ -3182,6 +3229,10 @@ public:
 		push.warp_wall_sharpness = params_.warp_wall_sharpness;
 		push.wormhole_tidal_potential = params_.wormhole_tidal_potential;
 		push.teves_critical_acceleration = params_.teves_critical_acceleration;
+		push.quantum_gamma0 = params_.quantum_gamma0;
+		push.quantum_alpha_loop = params_.quantum_alpha_loop;
+		push.quantum_chi_anom = params_.quantum_chi_anom;
+		push.quantum_l_planck = params_.quantum_l_planck;
 		push.camera_exposure = params_.camera_exposure;
 
 		push.lod_distance_threshold = params_.lod_distance_scale;
@@ -3255,7 +3306,6 @@ public:
 
 		push.screen_width = screen_width;
 		push.screen_height = screen_height;
-		push.metric_type = metric_name_to_id(active_metric_name_);
 		push.precision_mode = static_cast<uint32_t>(Relativistic::Render::PrecisionMode::NativeFloat64);
 
 		push.tonemapping_mode = params_.tonemapping_mode;
@@ -3304,6 +3354,10 @@ public:
 		params_.cosmological_lambda = push.cosmological_lambda;
 		params_.wormhole_throat = push.wormhole_throat;
 		params_.warp_velocity = push.warp_velocity;
+		params_.quantum_gamma0 = push.quantum_gamma0;
+		params_.quantum_alpha_loop = push.quantum_alpha_loop;
+		params_.quantum_chi_anom = push.quantum_chi_anom;
+		params_.quantum_l_planck = push.quantum_l_planck;
 		params_.camera_exposure = push.camera_exposure;
 		params_.tonemapping_mode = push.tonemapping_mode;
 		params_.initial_step_size = push.initial_step_size;

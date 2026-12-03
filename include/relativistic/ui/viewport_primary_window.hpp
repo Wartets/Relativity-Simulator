@@ -375,7 +375,26 @@ public:
 		constants.metric_mass = params.mass;
 		constants.metric_spin = params.spin;
 		constants.metric_charge = params.charge;
-		constants.horizon_radius = 2.0 * params.mass;
+		constants.quantum_gamma0 = params.quantum_gamma0;
+		constants.quantum_alpha_loop = params.quantum_alpha_loop;
+		constants.quantum_chi_anom = params.quantum_chi_anom;
+		constants.quantum_l_planck = params.quantum_l_planck;
+		if (constants.metric_type == static_cast<uint32_t>(Render::MetricId::NullConeQuantum)) {
+			const Metrics::NullConeQuantumMetric<double> qm(
+				params.mass,
+				params.quantum_gamma0,
+				params.quantum_alpha_loop,
+				params.quantum_chi_anom,
+				params.quantum_l_planck,
+				orchestrator_.constants_engine().sim_speed_of_light(),
+				orchestrator_.constants_engine().sim_gravitational_constant()
+			);
+			constants.horizon_radius = qm.outer_horizon_radius();
+		} else {
+			const double r_g = params.mass;
+			const double a = std::clamp(params.spin, -0.9999 * params.mass, 0.9999 * params.mass);
+			constants.horizon_radius = (params.mass > 0.0) ? (r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0))) : 0.0;
+		}
 		constants.time = orchestrator_.scheduler().snapshot().logical_time;
 		orchestrator_.apply_dark_matter_constants(constants);
 		orchestrator_.apply_cosmology_constants(constants);
@@ -802,9 +821,28 @@ public:
 			cam_consts.warp_wall_sharpness = params.warp_wall_sharpness;
 			cam_consts.wormhole_tidal_potential = params.wormhole_tidal_potential;
 			cam_consts.teves_critical_acceleration = params.teves_critical_acceleration;
+			cam_consts.quantum_gamma0 = params.quantum_gamma0;
+			cam_consts.quantum_alpha_loop = params.quantum_alpha_loop;
+			cam_consts.quantum_chi_anom = params.quantum_chi_anom;
+			cam_consts.quantum_l_planck = params.quantum_l_planck;
 			cam_consts.camera_exposure = params.camera_exposure;
 			cam_consts.tonemapping_mode = params.tonemapping_mode;
-			cam_consts.horizon_radius = 2.0 * params.mass;
+			if (cam_consts.metric_type == static_cast<uint32_t>(Render::MetricId::NullConeQuantum)) {
+				const Metrics::NullConeQuantumMetric<double> qm(
+					params.mass,
+					params.quantum_gamma0,
+					params.quantum_alpha_loop,
+					params.quantum_chi_anom,
+					params.quantum_l_planck,
+					orchestrator_.constants_engine().sim_speed_of_light(),
+					orchestrator_.constants_engine().sim_gravitational_constant()
+				);
+				cam_consts.horizon_radius = qm.outer_horizon_radius();
+			} else {
+				const double r_g = params.mass;
+				const double a = std::clamp(params.spin, -0.9999 * params.mass, 0.9999 * params.mass);
+				cam_consts.horizon_radius = (params.mass > 0.0) ? (r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0))) : 0.0;
+			}
 			{
 				constexpr double kUnboundedRenderDistance = 1.0e7;
 				const double configured_distance = (params.render_distance_scale > 0.0) ? (params.render_distance_scale * params.mass) : kUnboundedRenderDistance;
@@ -1294,6 +1332,16 @@ public:
 			add_target("Warp Bubble Center", {0.0, 0.0, 0.0}, 30.0);
 			add_target("Forward Contraction Boundary", {15.0, 0.0, 0.0}, 25.0);
 			add_target("Rear Expansion Boundary", {-15.0, 0.0, 0.0}, 25.0);
+		} else if (metric.find("Null-Cone") != std::string::npos || metric.find("Quantum") != std::string::npos) {
+			const double r0 = std::sqrt(std::max(2.0 * p.quantum_gamma0, 1.0e-6)) * std::max(p.quantum_l_planck, 1.0e-8);
+			add_target("Quantum Regular Core (r0)", {0.0, r0 * 1.1, 0.0}, r0 * 4.0);
+			const double r0_3 = r0 * r0 * r0;
+			const double rs_3 = 8.0 * m * m * m;
+			if (4.0 * rs_3 > 27.0 * r0_3) {
+				const double phi_q = std::acos(std::clamp(1.0 - (27.0 * r0_3) / (2.0 * rs_3), -1.0, 1.0));
+				const double r_h_q = (2.0 * m / 3.0) * (1.0 + 2.0 * std::cos(phi_q / 3.0));
+				add_target("Quantum Trapping Horizon", {0.0, r_h_q * 1.05, 0.0}, r_h_q * 2.2);
+			}
 		} else {
 			add_target("Event Horizon", {0.0, r_h * 1.05, 0.0}, r_h * 2.2);
 		}

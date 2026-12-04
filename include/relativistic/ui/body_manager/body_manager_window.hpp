@@ -1,19 +1,19 @@
 #pragma once
 
 #include <imgui.h>
-#include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/io/user_settings.hpp"
-#include "relativistic/ui/body_manager/body_manager_types.hpp"
-#include "relativistic/ui/body_manager/body_manager_context.hpp"
-#include "relativistic/ui/body_manager/body_randomizer_config.hpp"
-#include "relativistic/ui/body_manager/system_presets.hpp"
+#include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/ui/body_manager/body_catalog_tab.hpp"
-#include "relativistic/ui/body_manager/source_catalog_tab.hpp"
 #include "relativistic/ui/body_manager/body_creation_tab.hpp"
+#include "relativistic/ui/body_manager/body_manager_context.hpp"
+#include "relativistic/ui/body_manager/body_manager_types.hpp"
+#include "relativistic/ui/body_manager/body_randomizer_config.hpp"
+#include "relativistic/ui/body_manager/interactions_tab.hpp"
+#include "relativistic/ui/body_manager/source_catalog_tab.hpp"
 #include "relativistic/ui/body_manager/source_creation_tab.hpp"
 #include "relativistic/ui/body_manager/system_dynamics_tab.hpp"
-#include "relativistic/ui/body_manager/interactions_tab.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/body_manager/system_presets.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <algorithm>
 #include <cfloat>
 #include <cstddef>

@@ -3,7 +3,7 @@
 #include "relativistic/core/engine_log.hpp"
 #include "relativistic/core/system_console.hpp"
 #include "relativistic/core/diagnostics/diagnostics_session.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>

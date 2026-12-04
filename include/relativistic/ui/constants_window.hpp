@@ -3,9 +3,9 @@
 #include "relativistic/core/physical_constants_engine.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/orchestrator/command.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
 #include <imgui.h>
 #include <cmath>
 #include <algorithm>

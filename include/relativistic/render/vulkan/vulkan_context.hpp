@@ -4,7 +4,7 @@
 #include "relativistic/core/diagnostics/diagnostics_registry.hpp"
 #include <cstdio>
 #include "relativistic/startup/startup_progress.hpp"
-#include "relativistic/render/vulkan_device_report.hpp"
+#include "relativistic/render/vulkan/vulkan_device_report.hpp"
 #include <vulkan/vulkan.h>
 #include <cstdint>
 #include <cstddef>

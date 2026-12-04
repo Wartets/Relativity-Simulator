@@ -1,6 +1,6 @@
 #pragma once
 
-#include "relativistic/render/vulkan_context.hpp"
+#include "relativistic/render/vulkan/vulkan_context.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/optics/textures/sky_panorama_image.hpp"
 #include "relativistic/optics/textures/earth_texture_image.hpp"

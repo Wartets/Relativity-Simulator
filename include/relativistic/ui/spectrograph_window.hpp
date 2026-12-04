@@ -10,7 +10,7 @@
 #include "relativistic/optics/disk_thermal_profile.hpp"
 #include "relativistic/optics/geodesic_ray_probe.hpp"
 #include "relativistic/core/constants.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/ui/hud/hud_linked_readouts.hpp"
 #include "relativistic/ui/ray_probe_panel.hpp"
 #include "relativistic/ui/polarization_panel.hpp"

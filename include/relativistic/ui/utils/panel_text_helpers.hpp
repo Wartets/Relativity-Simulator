@@ -1,7 +1,7 @@
 #pragma once
 
 #include <imgui.h>
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 
 namespace Relativistic::UI {
 

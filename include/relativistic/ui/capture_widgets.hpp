@@ -2,7 +2,7 @@
 
 #include "relativistic/capture/easing.hpp"
 #include "relativistic/capture/expression.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <array>

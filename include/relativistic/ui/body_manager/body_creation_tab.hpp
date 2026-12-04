@@ -5,9 +5,9 @@
 #include "relativistic/ui/body_manager/body_property_editor.hpp"
 #include "relativistic/ui/body_manager/body_randomizer_config.hpp"
 #include "relativistic/ui/body_manager/system_presets.hpp"
-#include "relativistic/ui/split_pane_layout.hpp"
-#include "relativistic/ui/panel_text_helpers.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/split_pane_layout.hpp"
+#include "relativistic/ui/utils/panel_text_helpers.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <algorithm>
 #include <cmath>

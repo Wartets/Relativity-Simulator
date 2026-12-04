@@ -3,8 +3,8 @@
 #include <imgui.h>
 #include "relativistic/observer/coordinate_systems.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
-#include "relativistic/ui/coordinate_display.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/coordinate_display.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_aware_widgets.hpp"
 #include <algorithm>
 #include <array>

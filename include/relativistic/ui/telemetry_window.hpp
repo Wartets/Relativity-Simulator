@@ -6,7 +6,7 @@
 #include "relativistic/metrics/kerr.hpp"
 #include "relativistic/metrics/kerr_invariants.hpp"
 #include "relativistic/metrics/bardeen_shadow.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <cmath>
 #include <numbers>

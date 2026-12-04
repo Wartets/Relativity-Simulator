@@ -7,7 +7,7 @@
 #include "relativistic/optics/polarization_spectrum.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/ui/hud/hud_linked_readouts.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>

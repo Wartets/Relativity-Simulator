@@ -652,6 +652,11 @@ Relativity-Simulator/
 │       │   ├── jet/
 │       │   │   └── jet_settings.hpp
 │       │   │
+│       │   ├── vulkan/
+│       │   │   ├── vulkan_compute_executor.hpp
+│       │   │   ├── vulkan_context.hpp
+│       │   │   └── vulkan_device_report.hpp
+│       │   │
 │       │   ├── double_single.hpp
 │       │   ├── embedded_shaders.hpp
 │       │   ├── geodesic_compute_pipeline.hpp
@@ -659,10 +664,7 @@ Relativity-Simulator/
 │       │   ├── render_diagnostics.hpp
 │       │   ├── skybox_renderer.hpp
 │       │   ├── software_compute_engine.hpp
-│       │   ├── viewport_display_config.hpp
-│       │   ├── vulkan_compute_executor.hpp
-│       │   ├── vulkan_context.hpp
-│       │   └── vulkan_device_report.hpp
+│       │   └── viewport_display_config.hpp
 │       │
 │       ├── semiclassical/
 │       │   └── hawking_unruh.hpp
@@ -686,6 +688,7 @@ Relativity-Simulator/
 │       │   │   ├── body_creation_tab.hpp
 │       │   │   ├── body_manager_context.hpp
 │       │   │   ├── body_manager_types.hpp
+│       │   │   ├── body_manager_window.hpp
 │       │   │   ├── body_preset_library.hpp
 │       │   │   ├── body_property_editor.hpp
 │       │   │   ├── body_randomizer_config.hpp
@@ -702,6 +705,11 @@ Relativity-Simulator/
 │       │   │   ├── hud_manager_window.hpp
 │       │   │   └── hud_preferences.hpp
 │       │   │
+│       │   ├── input/
+│       │   │   ├── gamepad_input.hpp
+│       │   │   ├── input_actions.hpp
+│       │   │   └── keybind_settings_window.hpp
+│       │   │
 │       │   ├── schematic/
 │       │   │   ├── schematic_primary_source_overlay.hpp
 │       │   │   ├── schematic_view_config.hpp
@@ -712,57 +720,57 @@ Relativity-Simulator/
 │       │   │   ├── spatial_reference_editor.hpp
 │       │   │   └── spatial_reference_renderer.hpp
 │       │   │
+│       │   ├── utils/
+│       │   │   ├── compatibility_notes.hpp
+│       │   │   ├── coordinate_aware_widgets.hpp
+│       │   │   ├── coordinate_display.hpp
+│       │   │   ├── interface_persistence.hpp
+│       │   │   ├── multi_row_tab_bar.hpp
+│       │   │   ├── numeric_slider_utils.hpp
+│       │   │   ├── panel_text_helpers.hpp
+│       │   │   ├── split_pane_layout.hpp
+│       │   │   ├── tooltip_utils.hpp
+│       │   │   └── window_chrome.hpp
+│       │   │
+│       │   ├── viewport/
+│       │   │   ├── secondary_view_roles.hpp
+│       │   │   ├── secondary_view_window.hpp
+│       │   │   ├── secondary_viewport_manager.hpp
+│       │   │   ├── viewport_display_editor.hpp
+│       │   │   ├── viewport_display_resampler.hpp
+│       │   │   └── viewport_primary_window.hpp
+│       │   │
 │       │   ├── accretion_disk_editor.hpp
 │       │   ├── benchmark_workbench.hpp
-│       │   ├── body_manager_window.hpp
 │       │   ├── camera_control_config.hpp
 │       │   ├── capture_studio_window.hpp
 │       │   ├── capture_widgets.hpp
 │       │   ├── cluster_panel.hpp
-│       │   ├── compatibility_notes.hpp
 │       │   ├── constants_window.hpp
 │       │   ├── control_panel_window.hpp
-│       │   ├── coordinate_aware_widgets.hpp
-│       │   ├── coordinate_display.hpp
 │       │   ├── cosmology_panel.hpp
 │       │   ├── dark_matter_panel.hpp
-│       │   ├── gamepad_input.hpp
 │       │   ├── gpu_quality_evaluator.hpp
 │       │   ├── horizon_zone_strip.hpp
-│       │   ├── input_actions.hpp
 │       │   ├── interactive_camera_controller.hpp
-│       │   ├── interface_persistence.hpp
 │       │   ├── interferometry_panel.hpp
 │       │   ├── jet_magnetosphere_editor.hpp
-│       │   ├── keybind_settings_window.hpp
 │       │   ├── log_console_window.hpp
 │       │   ├── metric_catalog.hpp
 │       │   ├── motion_script_editor.hpp
-│       │   ├── multi_row_tab_bar.hpp
-│       │   ├── numeric_slider_utils.hpp
-│       │   ├── panel_text_helpers.hpp
 │       │   ├── performance_analysis_window.hpp
 │       │   ├── performance_settings_window.hpp
 │       │   ├── performance_tuner_ui.hpp
 │       │   ├── polarization_panel.hpp
 │       │   ├── ray_probe_panel.hpp
 │       │   ├── scenario_selector_window.hpp
-│       │   ├── secondary_view_roles.hpp
-│       │   ├── secondary_view_window.hpp
-│       │   ├── secondary_viewport_manager.hpp
 │       │   ├── skybox_editor.hpp
 │       │   ├── spacetime_source_panel.hpp
 │       │   ├── spacetime_source_state.hpp
 │       │   ├── spectrograph_window.hpp
-│       │   ├── split_pane_layout.hpp
 │       │   ├── telemetry_window.hpp
-│       │   ├── tooltip_utils.hpp
 │       │   ├── ui_manager.hpp
-│       │   ├── viewport_display_editor.hpp
-│       │   ├── viewport_display_resampler.hpp
-│       │   ├── viewport_primary_window.hpp
-│       │   ├── visual_diagnostics_window.hpp
-│       │   └── window_chrome.hpp
+│       │   └── visual_diagnostics_window.hpp
 │       │
 │       ├── uncertainty/
 │       │   ├── covariance.hpp

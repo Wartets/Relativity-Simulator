@@ -1,10 +1,10 @@
 #pragma once
 
-#include "relativistic/ui/secondary_view_window.hpp"
-#include "relativistic/ui/secondary_view_roles.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/viewport/secondary_view_roles.hpp"
+#include "relativistic/ui/viewport/secondary_view_window.hpp"
 #include <imgui.h>
 #include <vector>
 #include <memory>

@@ -2,9 +2,9 @@
 
 #include <imgui.h>
 #include "relativistic/ui/body_manager/body_manager_context.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
-#include "relativistic/ui/panel_text_helpers.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/utils/panel_text_helpers.hpp"
 #include "relativistic/orchestrator/command.hpp"
 #include "relativistic/dynamics/interaction_compatibility.hpp"
 #include "relativistic/units/unit_system.hpp"

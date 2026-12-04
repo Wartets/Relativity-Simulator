@@ -2,11 +2,11 @@
 
 #include <imgui.h>
 #include <implot.h>
-#include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/orchestrator/performance_auto_tuner.hpp"
+#include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

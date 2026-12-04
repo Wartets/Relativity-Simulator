@@ -7,7 +7,7 @@
 #include <cstring>
 #include <limits>
 #include "relativistic/units/unit_system.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
 #include <imgui.h>
 
 namespace Relativistic::UI {

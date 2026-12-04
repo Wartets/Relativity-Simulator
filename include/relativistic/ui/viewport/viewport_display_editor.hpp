@@ -3,7 +3,7 @@
 #include <imgui.h>
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/viewport_display_config.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <algorithm>
 #include <cstdint>
 

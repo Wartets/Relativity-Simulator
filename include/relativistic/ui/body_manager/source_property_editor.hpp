@@ -3,9 +3,9 @@
 #include <imgui.h>
 #include "relativistic/ui/body_manager/body_manager_context.hpp"
 #include "relativistic/ui/spacetime_source_panel.hpp"
-#include "relativistic/ui/panel_text_helpers.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
-#include "relativistic/ui/coordinate_aware_widgets.hpp"
+#include "relativistic/ui/utils/panel_text_helpers.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/utils/coordinate_aware_widgets.hpp"
 #include "relativistic/ui/accretion_disk_editor.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include "relativistic/units/unit_aware_widgets.hpp"

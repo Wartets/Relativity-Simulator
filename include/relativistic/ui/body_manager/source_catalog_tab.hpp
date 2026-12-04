@@ -7,10 +7,10 @@
 #include "relativistic/ui/spacetime_source_panel.hpp"
 #include "relativistic/ui/accretion_disk_editor.hpp"
 #include "relativistic/ui/jet_magnetosphere_editor.hpp"
-#include "relativistic/ui/compatibility_notes.hpp"
-#include "relativistic/ui/split_pane_layout.hpp"
-#include "relativistic/ui/panel_text_helpers.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/compatibility_notes.hpp"
+#include "relativistic/ui/utils/split_pane_layout.hpp"
+#include "relativistic/ui/utils/panel_text_helpers.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/orchestrator/command.hpp"
 #include <algorithm>
 #include <cstdint>

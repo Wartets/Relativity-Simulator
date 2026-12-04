@@ -4,7 +4,7 @@
 #include <implot.h>
 #include "relativistic/orchestrator/benchmark_metrics.hpp"
 #include "relativistic/orchestrator/performance_profiler.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>

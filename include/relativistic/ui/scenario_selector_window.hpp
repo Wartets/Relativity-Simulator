@@ -7,7 +7,7 @@
 #include "relativistic/io/user_settings.hpp"
 #include "relativistic/dynamics/pn/pn_body.hpp"
 #include "relativistic/ui/interactive_camera_controller.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <imgui.h>
 #include <vector>
 #include <string>

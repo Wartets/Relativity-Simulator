@@ -4,8 +4,8 @@
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/semiclassical/hawking_unruh.hpp"
 #include "relativistic/cosmology/cosmology_settings.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
-#include "relativistic/ui/compatibility_notes.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/utils/compatibility_notes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>

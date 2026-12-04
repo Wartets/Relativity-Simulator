@@ -1,5 +1,5 @@
 #include "relativistic/distributed/gpu_nbody_executor.hpp"
-#include "relativistic/render/vulkan_context.hpp"
+#include "relativistic/render/vulkan/vulkan_context.hpp"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>

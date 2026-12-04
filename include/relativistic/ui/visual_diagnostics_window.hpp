@@ -2,13 +2,13 @@
 
 #include <imgui.h>
 #include <implot.h>
-#include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/core/math/riemann.hpp"
 #include "relativistic/core/math/tensor_ops.hpp"
+#include "relativistic/metrics/bardeen_shadow.hpp"
 #include "relativistic/metrics/kerr.hpp"
 #include "relativistic/metrics/null_cone_quantum.hpp"
-#include "relativistic/metrics/bardeen_shadow.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/orchestrator/simulation_orchestrator.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <array>
 #include <cmath>

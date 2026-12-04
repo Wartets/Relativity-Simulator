@@ -1,15 +1,15 @@
 #pragma once
 
 #include <imgui.h>
-#include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/orchestrator/command.hpp"
-#include "relativistic/render/gpu_types.hpp"
+#include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
-#include "relativistic/ui/compatibility_notes.hpp"
-#include "relativistic/ui/viewport_display_editor.hpp"
+#include "relativistic/render/gpu_types.hpp"
 #include "relativistic/ui/performance_tuner_ui.hpp"
+#include "relativistic/ui/utils/compatibility_notes.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/viewport/viewport_display_editor.hpp"
 #include <algorithm>
 #include <functional>
 #include <array>

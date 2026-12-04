@@ -8,8 +8,8 @@
 #include <string>
 #include "relativistic/units/unit_system.hpp"
 #include "relativistic/optics/disk_thermal_profile.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/orchestrator/command.hpp"
 #include <algorithm>

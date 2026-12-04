@@ -1,9 +1,9 @@
 #pragma once
 
 #include "relativistic/ui/camera_control_config.hpp"
-#include "relativistic/ui/gamepad_input.hpp"
+#include "relativistic/ui/input/gamepad_input.hpp"
 #include "relativistic/ui/hud/hud_layout_config.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <imgui.h>
 #include <GLFW/glfw3.h>
 #include <string>

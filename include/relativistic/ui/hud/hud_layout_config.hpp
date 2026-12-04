@@ -1,7 +1,7 @@
 #pragma once
 
 #include <imgui.h>
-#include "relativistic/ui/input_actions.hpp"
+#include "relativistic/ui/input/input_actions.hpp"
 #include "relativistic/observer/coordinate_systems.hpp"
 #include <array>
 #include <cstdint>

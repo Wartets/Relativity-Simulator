@@ -10,7 +10,7 @@
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/ui/benchmark_workbench.hpp"
 #include "relativistic/ui/performance_tuner_ui.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <functional>
 #include <vector>
 #include <string>

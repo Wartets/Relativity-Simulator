@@ -3,8 +3,8 @@
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/software_compute_engine.hpp"
-#include "relativistic/ui/secondary_view_roles.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/viewport/secondary_view_roles.hpp"
 #include "relativistic/units/unit_aware_widgets.hpp"
 #include <imgui.h>
 #if defined(__APPLE__)

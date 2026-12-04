@@ -1,12 +1,12 @@
-#include "relativistic/distributed/worker_options.hpp"
-#include "relativistic/distributed/worker_service.hpp"
+#include "relativistic/core/engine_log.hpp"
 #include "relativistic/distributed/cluster_config.hpp"
 #include "relativistic/distributed/cluster_orchestrator.hpp"
 #include "relativistic/distributed/slurm_interface.hpp"
 #include "relativistic/distributed/tile_renderer.hpp"
+#include "relativistic/distributed/worker_options.hpp"
+#include "relativistic/distributed/worker_service.hpp"
 #include "relativistic/render/gpu_types.hpp"
-#include "relativistic/render/vulkan_context.hpp"
-#include "relativistic/core/engine_log.hpp"
+#include "relativistic/render/vulkan/vulkan_context.hpp"
 #include <atomic>
 #include <chrono>
 #include <csignal>

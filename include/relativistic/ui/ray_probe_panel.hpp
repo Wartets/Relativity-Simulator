@@ -4,7 +4,7 @@
 #include <implot.h>
 #include "relativistic/optics/geodesic_ray_probe.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <algorithm>
 #include <cmath>

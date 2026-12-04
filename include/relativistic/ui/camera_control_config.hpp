@@ -1,7 +1,7 @@
 #pragma once
 
-#include "relativistic/ui/input_actions.hpp"
-#include "relativistic/ui/gamepad_input.hpp"
+#include "relativistic/ui/input/input_actions.hpp"
+#include "relativistic/ui/input/gamepad_input.hpp"
 #include "relativistic/observer/surface_walker.hpp"
 #include "relativistic/observer/planet_orbit.hpp"
 #include <cstdint>

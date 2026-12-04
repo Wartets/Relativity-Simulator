@@ -1,13 +1,13 @@
 #pragma once
 
-#include "relativistic/render/gpu_types.hpp"
-#include "relativistic/render/vulkan_context.hpp"
-#include "relativistic/render/vulkan_compute_executor.hpp"
-#include "relativistic/render/software_compute_engine.hpp"
-#include "relativistic/render/bodies/body_render_guard.hpp"
-#include "relativistic/render/render_diagnostics.hpp"
-#include "relativistic/core/thread_pool.hpp"
 #include "relativistic/core/engine_log.hpp"
+#include "relativistic/core/thread_pool.hpp"
+#include "relativistic/render/bodies/body_render_guard.hpp"
+#include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/render_diagnostics.hpp"
+#include "relativistic/render/software_compute_engine.hpp"
+#include "relativistic/render/vulkan/vulkan_compute_executor.hpp"
+#include "relativistic/render/vulkan/vulkan_context.hpp"
 #include <vector>
 #include <span>
 #include <memory>

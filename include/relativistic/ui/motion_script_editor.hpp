@@ -1,13 +1,13 @@
 #pragma once
 
-#include "relativistic/capture/motion_script.hpp"
 #include "relativistic/capture/motion_script_file.hpp"
-#include "relativistic/capture/path_preview.hpp"
+#include "relativistic/capture/motion_script.hpp"
 #include "relativistic/capture/path_preview_builder.hpp"
+#include "relativistic/capture/path_preview.hpp"
 #include "relativistic/capture/script_events.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/ui/capture_widgets.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <imgui.h>
 #include <implot.h>
 #include <algorithm>

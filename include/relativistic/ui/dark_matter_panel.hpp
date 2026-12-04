@@ -7,9 +7,9 @@
 #include "relativistic/dynamics/pn/pn_nbody_system.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
-#include "relativistic/ui/compatibility_notes.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
+#include "relativistic/ui/utils/compatibility_notes.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <algorithm>
 #include <array>

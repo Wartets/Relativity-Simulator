@@ -4,8 +4,8 @@
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/ui/spatial_reference/spatial_reference_config.hpp"
 #include "relativistic/ui/spatial_reference/spatial_reference_renderer.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
-#include "relativistic/ui/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/utils/numeric_slider_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include "relativistic/units/unit_aware_widgets.hpp"
 #include <algorithm>

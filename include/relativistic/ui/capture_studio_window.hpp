@@ -13,8 +13,8 @@
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/ui/capture_widgets.hpp"
 #include "relativistic/ui/motion_script_editor.hpp"
-#include "relativistic/ui/tooltip_utils.hpp"
-#include "relativistic/ui/viewport_primary_window.hpp"
+#include "relativistic/ui/utils/tooltip_utils.hpp"
+#include "relativistic/ui/viewport/viewport_primary_window.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <array>

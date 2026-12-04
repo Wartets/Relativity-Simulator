@@ -116,6 +116,25 @@ private:
 		return angle - kTwoPi * std::floor(angle / kTwoPi);
 	}
 
+	[[nodiscard]] static double reduce_product_cycles(double rate_cycles_per_unit, double duration, double& cycle_index_wrapped) noexcept {
+		const double product = rate_cycles_per_unit * duration;
+		if (!std::isfinite(product)) {
+			cycle_index_wrapped = 0.0;
+			return 0.0;
+		}
+		const double whole = std::floor(product);
+		const double residual = std::fma(rate_cycles_per_unit, duration, -whole);
+		const double frac_floor = std::floor(residual);
+		double frac = residual - frac_floor;
+		double wrapped_whole = std::fmod(whole, 256.0) + frac_floor;
+		if (frac >= 1.0) {
+			frac -= 1.0;
+			wrapped_whole += 1.0;
+		}
+		cycle_index_wrapped = wrapped_whole - 256.0 * std::floor(wrapped_whole / 256.0);
+		return frac;
+	}
+
 	[[nodiscard]] static constexpr uint32_t hash_u32(uint32_t x) noexcept {
 		x ^= x >> 16;
 		x *= 0x7feb352dU;
@@ -258,8 +277,36 @@ public:
 		const double envelope = smooth_unit((radius - inner) / (0.8 * softness * mass)) * smooth_unit((outer - radius) / (1.5 * softness * mass));
 
 		const double rotation = static_cast<double>(profile.rotation_speed_scale) * point.time;
-		const double shear_phase = reduce_angle(point.azimuth - orbital_frame(mass, point.spin, radius).angular_velocity * rotation);
-		const double pattern_phase = reduce_angle(point.azimuth - orbital_frame(mass, point.spin, std::sqrt(inner * outer)).angular_velocity * rotation);
+		const double reference_radius = std::sqrt(inner * outer);
+		const double omega_r = orbital_frame(mass, point.spin, radius).angular_velocity;
+		const double omega_ref = orbital_frame(mass, point.spin, reference_radius).angular_velocity;
+		const double omega_in = std::max(std::abs(orbital_frame(mass, point.spin, inner).angular_velocity), 1e-12);
+
+		double unused_pattern_cycle = 0.0;
+		const double pattern_cycles = reduce_product_cycles(omega_ref / kTwoPi, rotation, unused_pattern_cycle);
+		const double pattern_phase = reduce_angle(point.azimuth - pattern_cycles * kTwoPi);
+
+		const double shear_period = std::numbers::pi_v<double> / omega_in;
+		const double shear_omega = omega_r - omega_ref;
+		double cycle0 = 0.0;
+		const double phase0 = reduce_product_cycles(1.0 / shear_period, rotation, cycle0);
+		double phase1 = phase0 + 0.5;
+		double cycle1 = cycle0;
+		if (phase1 >= 1.0) {
+			phase1 -= 1.0;
+			cycle1 += 1.0;
+			if (cycle1 >= 256.0) {
+				cycle1 -= 256.0;
+			}
+		}
+
+		constexpr double kGoldenAngle = 2.39996322972865332;
+		const double theta0 = reduce_angle(pattern_phase - shear_omega * (phase0 - 0.5) * shear_period + cycle0 * kGoldenAngle);
+		const double theta1 = reduce_angle(pattern_phase - shear_omega * (phase1 - 0.5) * shear_period + cycle1 * kGoldenAngle);
+
+		const float w0 = 0.5f - 0.5f * std::cos(static_cast<float>(kTwoPi * phase0));
+		const float w1 = 1.0f - w0;
+		const float blend_norm = 1.0f / std::max(std::sqrt(w0 * w0 + w1 * w1), 1e-5f);
 
 		const float log_ratio = static_cast<float>(std::log(std::max(radius / inner, 1.0)));
 		const float log_span = std::max(static_cast<float>(std::log(std::max(outer / inner, 1.0001))), 1e-4f);
@@ -275,28 +322,51 @@ public:
 			? std::max(1.0f + profile.spiral_amplitude * std::cos(arms * (static_cast<float>(pattern_phase) - profile.spiral_pitch * log_ratio)), 0.0f)
 			: 1.0f;
 
-		const float shear_cos = std::cos(static_cast<float>(shear_phase));
-		const float shear_sin = std::sin(static_cast<float>(shear_phase));
+		const float shear_cos0 = std::cos(static_cast<float>(theta0));
+		const float shear_sin0 = std::sin(static_cast<float>(theta0));
+		const float shear_cos1 = std::cos(static_cast<float>(theta1));
+		const float shear_sin1 = std::sin(static_cast<float>(theta1));
 		const int octaves = std::clamp(static_cast<int>(profile.turbulence_octaves + 0.5f), 1, 6);
 		const uint32_t seed = static_cast<uint32_t>(std::max(profile.noise_seed, 0.0f));
 		const float detail = static_cast<float>(std::clamp(point.detail_scale, 0.0, 1.0));
 
-		const float turbulence_noise = fractal_noise(
-			log_ratio * profile.turbulence_scale * profile.radial_stretch,
-			shear_cos * profile.turbulence_scale,
-			shear_sin * profile.turbulence_scale,
-			octaves,
-			seed
-		);
-		const float turbulence = std::exp(1.5f * profile.turbulence_amplitude * detail * turbulence_noise);
+		float turbulence = 1.0f;
+		if (profile.turbulence_amplitude * detail > 1e-6f) {
+			const float turb0 = (w0 > 1e-5f) ? fractal_noise(
+				log_ratio * profile.turbulence_scale * profile.radial_stretch,
+				shear_cos0 * profile.turbulence_scale,
+				shear_sin0 * profile.turbulence_scale,
+				octaves,
+				seed
+			) : 0.0f;
+			const float turb1 = (w1 > 1e-5f) ? fractal_noise(
+				log_ratio * profile.turbulence_scale * profile.radial_stretch,
+				shear_cos1 * profile.turbulence_scale,
+				shear_sin1 * profile.turbulence_scale,
+				octaves,
+				seed
+			) : 0.0f;
+			const float turbulence_noise = (w0 * turb0 + w1 * turb1) * blend_norm;
+			turbulence = std::exp(1.5f * profile.turbulence_amplitude * detail * turbulence_noise);
+		}
 
-		const float grain_noise = value_noise(
-			log_ratio * profile.grain_scale * profile.radial_stretch,
-			shear_cos * profile.grain_scale,
-			shear_sin * profile.grain_scale,
-			seed + 104729U
-		);
-		const float grain = std::max(1.0f + profile.grain_amplitude * detail * grain_noise, 0.0f);
+		float grain = 1.0f;
+		if (profile.grain_amplitude * detail > 1e-6f) {
+			const float grain0 = (w0 > 1e-5f) ? value_noise(
+				log_ratio * profile.grain_scale * profile.radial_stretch,
+				shear_cos0 * profile.grain_scale,
+				shear_sin0 * profile.grain_scale,
+				seed + 104729U
+			) : 0.0f;
+			const float grain1 = (w1 > 1e-5f) ? value_noise(
+				log_ratio * profile.grain_scale * profile.radial_stretch,
+				shear_cos1 * profile.grain_scale,
+				shear_sin1 * profile.grain_scale,
+				seed + 104729U
+			) : 0.0f;
+			const float grain_noise = (w0 * grain0 + w1 * grain1) * blend_norm;
+			grain = std::max(1.0f + profile.grain_amplitude * detail * grain_noise, 0.0f);
+		}
 
 		const float flux_modulation = std::clamp(ring * spiral * turbulence * grain, 0.0f, 8.0f);
 

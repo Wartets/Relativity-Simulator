@@ -478,8 +478,23 @@ private:
 		}
 	}
 
+	[[nodiscard]] static bool has_subsidiary_sources_without_primary(const GpuCameraPushConstants& params, std::span<const GpuBodyData> bodies) noexcept {
+		if (params.metric_type != 0U && params.metric_mass > 0.0) {
+			return false;
+		}
+		for (const auto& body : bodies) {
+			if (body.preset_3d == 8U) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	[[nodiscard]] bool try_gpu_dispatch(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyData> bodies, const std::atomic<bool>* cancel = nullptr) noexcept {
 		if (gpu_executor_ == nullptr || !gpu_executor_->is_ready()) {
+			return false;
+		}
+		if (has_subsidiary_sources_without_primary(params, bodies)) {
 			return false;
 		}
 		if (!bodies.empty() && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 17U) {
@@ -893,7 +908,8 @@ public:
 		const bool gpu_ready = use_gpu_compute_.load(std::memory_order_relaxed)
 			&& tile_executor_ != nullptr
 			&& tile_executor_->is_ready()
-			&& gpu_path_supported(constants, bodies.size());
+			&& gpu_path_supported(constants, bodies.size())
+			&& !has_subsidiary_sources_without_primary(constants, bodies);
 		if (!gpu_ready) {
 			return Distributed::ClusterOrchestrator::render_tiles_software(constants, sorted, bodies, sink, cancel);
 		}
@@ -1028,7 +1044,7 @@ public:
 			ensure_tile_executor();
 		}
 #endif
-		if (use_gpu_compute_.load(std::memory_order_relaxed) && tile_executor_ != nullptr && tile_executor_->is_ready()) {
+		if (use_gpu_compute_.load(std::memory_order_relaxed) && tile_executor_ != nullptr && tile_executor_->is_ready() && !has_subsidiary_sources_without_primary(camera_constants, bodies)) {
 			if (gpu_path_supported(camera_constants, bodies.size())) {
 				std::lock_guard<std::mutex> gpu_lock(gpu_mutex_);
 				GpuCameraPushConstants tile_params = camera_constants;

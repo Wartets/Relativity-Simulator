@@ -416,7 +416,11 @@ public:
 			size_t enabled_sources = 0;
 			ctx.count_bodies(objects, enabled_objects, sources, enabled_sources);
 			ImGui::TextColored(ImVec4(0.95f, 0.5f, 0.5f, 1.0f), "Primary Metric Source");
-			ImGui::Text("Mass=%.6e  Spin a=%.4f  Position=(0,0,0)", orchestrator.parameters().mass, orchestrator.parameters().spin);
+			if (orchestrator.has_primary_black_hole()) {
+				ImGui::Text("Mass=%.6e  Spin a=%.4f  Position=(0,0,0)", orchestrator.parameters().mass, orchestrator.parameters().spin);
+			} else {
+				ImGui::TextDisabled("Disabled (No primary black hole; background is flat)");
+			}
 			render_setting_tooltip("The single spacetime source that curves the rendered background metric and lensing. It is always fixed at the coordinate origin; use the Source Catalog or Spacetime & Metrics to change its mass and spin.");
 			ImGui::Spacing();
 			ImGui::TextColored(ImVec4(0.95f, 0.5f, 0.5f, 1.0f), "Independent N-Body Spacetime Sources: %zu (%zu enabled)", sources, enabled_sources);
@@ -480,12 +484,14 @@ public:
 		render_setting_tooltip("Quadrupole-formula gravitational-wave luminosity computed from the current body configuration.");
 
 		double dominant_f_orb = 0.0;
-		const double central_m = std::max(orchestrator.parameters().mass, 1e-12);
+		const bool primary_active = orchestrator.has_primary_black_hole();
 		for (const auto& b : sys.bodies()) {
 			if (!b.enabled) continue;
-			const auto el = ctx.compute_keplerian_elements(b.position, b.velocity, central_m + (b.is_spacetime_source ? b.mass : 0.0));
-			if (el.valid && el.is_bound && el.period_seconds > 1e-6) {
-				const double f = 1.0 / el.period_seconds;
+			const int ref_id = primary_active ? BodyManagerContext::kCentralSourceId : ctx.find_dominant_parent_id(b);
+			if (!primary_active && ref_id == BodyManagerContext::kCentralSourceId) continue;
+			const auto rel_st = ctx.compute_relative_orbital_plane_state(b, ref_id);
+			if (rel_st.valid && rel_st.is_bound && rel_st.orbital_period_seconds > 1e-6) {
+				const double f = 1.0 / rel_st.orbital_period_seconds;
 				if (f > dominant_f_orb) dominant_f_orb = f;
 			}
 		}

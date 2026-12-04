@@ -335,7 +335,7 @@ private:
 	}
 
 	void sync_central_body_with_system() noexcept {
-		if (params_.mass <= 0.0) {
+		if (!has_primary_black_hole()) {
 			nbody_system_.clear_central_body();
 			return;
 		}
@@ -402,7 +402,7 @@ private:
 		}
 
 		bool primary_absorbed_any = false;
-		if (params_.mass > 0.0) {
+		if (has_primary_black_hole()) {
 			double r_h = 0.0;
 			if (active_metric_name_ == "NullConeQuantum" || active_metric_name_.find("Null-Cone") != std::string::npos || active_metric_name_.find("Quantum") != std::string::npos) {
 				const Metrics::NullConeQuantumMetric<double> qm(
@@ -534,7 +534,7 @@ private:
 
 	void advance_evaporation(double dt) noexcept {
 		const auto& evaporation = params_.cosmology.evaporation;
-		if (!evaporation.enabled || !(params_.mass > 0.0)) return;
+		if (!evaporation.enabled || !has_primary_black_hole()) return;
 		const double mass_scale = constants_engine_.mass_scale();
 		const double time_scale = constants_engine_.time_scale();
 		if (!(mass_scale > 0.0) || !(time_scale > 0.0)) return;
@@ -554,16 +554,37 @@ private:
 			if (!nbody_system_.bodies()[i].enabled) disabled_bodies.emplace_back(i, nbody_system_.bodies()[i]);
 		}
 
-		double min_r = 1e30;
-		for (const auto& b : nbody_system_.bodies()) {
+		double max_omega = 0.0;
+		bool any_enabled = false;
+		const double g_sim = constants_engine_.sim_gravitational_constant();
+		const bool primary_active = has_primary_black_hole();
+		const auto& bodies_ref = nbody_system_.bodies();
+		for (size_t i = 0; i < bodies_ref.size(); ++i) {
+			const auto& b = bodies_ref[i];
 			if (!b.enabled) continue;
-			const double r = std::sqrt(b.position[0] * b.position[0] + b.position[1] * b.position[1] + b.position[2] * b.position[2]);
-			if (r < min_r) min_r = r;
+			any_enabled = true;
+			if (primary_active) {
+				const double r = std::sqrt(b.position[0] * b.position[0] + b.position[1] * b.position[1] + b.position[2] * b.position[2]);
+				const double omega = std::sqrt(g_sim * (params_.mass + b.mass) / std::max(r * r * r, 1e-6));
+				if (omega > max_omega) max_omega = omega;
+			}
+			for (size_t j = i + 1; j < bodies_ref.size(); ++j) {
+				const auto& other = bodies_ref[j];
+				if (!other.enabled) continue;
+				const double mu = g_sim * (b.mass + other.mass);
+				if (mu <= 0.0) continue;
+				const double dx = b.position[0] - other.position[0];
+				const double dy = b.position[1] - other.position[1];
+				const double dz = b.position[2] - other.position[2];
+				const double d = std::sqrt(dx * dx + dy * dy + dz * dz);
+				const double d_min = std::max(d, std::max(b.radius + other.radius, 1e-2));
+				const double omega = std::sqrt(mu / std::max(d_min * d_min * d_min, 1e-6));
+				if (omega > max_omega) max_omega = omega;
+			}
 		}
 
-		if (min_r == 1e30) return;
-		const double max_omega = std::sqrt(std::max(params_.mass, 1e-4) / std::max(min_r * min_r * min_r, 1e-6));
-		const double safe_sub_dt = (max_omega > 0.0) ? (0.05 / max_omega) : dt;
+		if (!any_enabled) return;
+		const double safe_sub_dt = (max_omega > 1e-12) ? (0.05 / max_omega) : dt;
 		const size_t sub_steps = std::clamp(static_cast<size_t>(std::ceil(dt / std::max(safe_sub_dt, 1e-6))), size_t{1}, size_t{500});
 		const double sub_dt = dt / static_cast<double>(sub_steps);
 
@@ -823,6 +844,7 @@ public:
 			case CommandType::SetMetric:
 				if (cmd.text_payload[0] != '\0') {
 					active_metric_name_ = cmd.text_payload;
+					sync_central_body_with_system();
 				}
 				std::strncpy(res.message, "Metric set", sizeof(res.message) - 1);
 				break;
@@ -2202,7 +2224,8 @@ public:
 	void set_physical_param(ParameterType param, double val, const char* custom_name = nullptr) noexcept {
 		switch (param) {
 			case ParameterType::Mass:
-				params_.mass = val;
+				params_.mass = std::max(val, 0.0);
+				sync_central_body_with_system();
 				break;
 			case ParameterType::Spin:
 				params_.spin = val;
@@ -3093,6 +3116,21 @@ public:
 		return constants_engine_.sim_gravitational_constant();
 	}
 
+	[[nodiscard]] bool has_primary_black_hole() const noexcept {
+		if (params_.mass <= 0.0) {
+			return false;
+		}
+		const uint32_t id = metric_name_to_id(active_metric_name_);
+		using Id = Relativistic::Render::MetricId;
+		return id != static_cast<uint32_t>(Id::FlatMinkowski)
+			&& id != static_cast<uint32_t>(Id::FLRW)
+			&& id != static_cast<uint32_t>(Id::MorrisThorne)
+			&& id != static_cast<uint32_t>(Id::Alcubierre)
+			&& id != static_cast<uint32_t>(Id::LemaitreTolmanBondi)
+			&& id != static_cast<uint32_t>(Id::QuintessenceCosmology)
+			&& id != static_cast<uint32_t>(Id::ChaplyginCosmology);
+	}
+
 	[[nodiscard]] const std::string& active_metric_name() const noexcept {
 		return active_metric_name_;
 	}
@@ -3195,6 +3233,10 @@ public:
 		push.hydro_disk = params_.hydro_disk.to_gpu_profile();
 		Relativistic::Render::HydroDiskShader::resolve_gpu_profile(push);
 		push.jet = params_.jet.to_gpu_profile(params_.mass, params_.spin, constants_engine_.length_scale());
+		if (!has_primary_black_hole()) {
+			push.primary_disk.enabled = 0.0f;
+			push.jet.enabled = 0.0f;
+		}
 	}
 
 	[[nodiscard]] DarkMatter::ResolvedDarkMatterField resolve_dark_matter_field(double time) const {
@@ -3238,7 +3280,7 @@ public:
 
 	[[nodiscard]] double evaporation_loss_coefficient() const noexcept {
 		const auto& evaporation = params_.cosmology.evaporation;
-		if (!evaporation.enabled || !(params_.mass > 0.0)) return 0.0;
+		if (!evaporation.enabled || !has_primary_black_hole()) return 0.0;
 		const double mass_scale = constants_engine_.mass_scale();
 		const double time_scale = constants_engine_.time_scale();
 		if (!(mass_scale > 0.0) || !(time_scale > 0.0)) return 0.0;
@@ -3314,9 +3356,13 @@ public:
 
 		push.field_of_view_rad = camera_.fov_deg * (std::numbers::pi_v<double> / 180.0);
 		push.metric_type = metric_name_to_id(active_metric_name_);
-		push.metric_mass = params_.mass;
-		push.metric_spin = params_.spin;
-		push.metric_charge = params_.charge;
+		const bool primary_bh = has_primary_black_hole();
+		if (!primary_bh && push.metric_type != 7U && push.metric_type != 8U && push.metric_type != 9U && push.metric_type != 10U && push.metric_type != 11U && push.metric_type != 12U) {
+			push.metric_type = static_cast<uint32_t>(Relativistic::Render::MetricId::FlatMinkowski);
+		}
+		push.metric_mass = primary_bh ? params_.mass : 0.0;
+		push.metric_spin = primary_bh ? params_.spin : 0.0;
+		push.metric_charge = primary_bh ? params_.charge : 0.0;
 
 		push.speed_of_light = constants_engine_.sim_speed_of_light();
 		push.gravitational_constant = constants_engine_.sim_gravitational_constant();
@@ -3325,11 +3371,13 @@ public:
 
 		push.max_step_size = params_.integration_max_step;
 		push.step_size_factor = params_.integration_step_factor;
-		const double r_g = params_.mass;
-		const double a = std::clamp(params_.spin, -0.9999 * params_.mass, 0.9999 * params_.mass);
-		if (push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::NullConeQuantum)) {
+		const double r_g = push.metric_mass;
+		const double a = std::clamp(push.metric_spin, -0.9999 * push.metric_mass, 0.9999 * push.metric_mass);
+		if (!primary_bh) {
+			push.horizon_radius = 0.0;
+		} else if (push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::NullConeQuantum)) {
 			const Metrics::NullConeQuantumMetric<double> qm(
-				params_.mass,
+				push.metric_mass,
 				params_.quantum_gamma0,
 				params_.quantum_alpha_loop,
 				params_.quantum_chi_anom,
@@ -3339,7 +3387,7 @@ public:
 			);
 			push.horizon_radius = qm.outer_horizon_radius();
 		} else {
-			push.horizon_radius = (params_.mass > 0.0) ? (r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0))) : 0.0;
+			push.horizon_radius = r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0));
 		}
 		push.escape_radius = params_.escape_radius;
 		push.cosmological_lambda = params_.cosmological_lambda;

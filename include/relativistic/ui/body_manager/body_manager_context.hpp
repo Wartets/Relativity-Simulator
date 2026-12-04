@@ -1393,9 +1393,35 @@ public:
 
 	[[nodiscard]] BinarySourceConfiguration compute_binary_configuration(const Dynamics::PostNewtonianBody& secondary) const noexcept {
 		BinarySourceConfiguration conf;
-		const double m1 = std::max(orchestrator_.parameters().mass, 1e-9);
+		double m1 = orchestrator_.parameters().mass;
+		std::array<double, 3> p1{0.0, 0.0, 0.0};
+		std::array<double, 3> v1{0.0, 0.0, 0.0};
+		std::array<double, 3> s1_hat{0.0, 0.0, (orchestrator_.parameters().spin >= 0.0) ? 1.0 : -1.0};
+
+		if (!orchestrator_.has_primary_black_hole()) {
+			const Dynamics::PostNewtonianBody* partner = nullptr;
+			auto& sys = orchestrator_.nbody_system();
+			std::lock_guard<std::recursive_mutex> lock(sys.bodies_mutex());
+			for (const auto& candidate : sys.bodies()) {
+				if (!candidate.enabled || !candidate.is_spacetime_source || candidate.id == secondary.id) continue;
+				if (partner == nullptr || candidate.mass > partner->mass) {
+					partner = &candidate;
+				}
+			}
+			if (partner == nullptr || partner->mass <= 0.0) {
+				return conf;
+			}
+			m1 = partner->mass;
+			p1 = partner->position;
+			v1 = partner->velocity;
+			s1_hat = partner->spin_axis_unit();
+		}
+
+		m1 = std::max(m1, 1e-9);
 		const double m2 = std::max(secondary.mass, 1e-9);
-		const double d = distance_from_center(secondary);
+		const std::array<double, 3> r_rel{secondary.position[0] - p1[0], secondary.position[1] - p1[1], secondary.position[2] - p1[2]};
+		const std::array<double, 3> v_rel{secondary.velocity[0] - v1[0], secondary.velocity[1] - v1[1], secondary.velocity[2] - v1[2]};
+		const double d = std::sqrt(r_rel[0] * r_rel[0] + r_rel[1] * r_rel[1] + r_rel[2] * r_rel[2]);
 		if (d < 1e-9) return conf;
 
 		conf.valid = true;
@@ -1408,9 +1434,9 @@ public:
 		conf.separation_rg = d / m1;
 
 		const std::array<double, 3> l_vec{
-			secondary.position[1] * secondary.velocity[2] - secondary.position[2] * secondary.velocity[1],
-			secondary.position[2] * secondary.velocity[0] - secondary.position[0] * secondary.velocity[2],
-			secondary.position[0] * secondary.velocity[1] - secondary.position[1] * secondary.velocity[0]
+			r_rel[1] * v_rel[2] - r_rel[2] * v_rel[1],
+			r_rel[2] * v_rel[0] - r_rel[0] * v_rel[2],
+			r_rel[0] * v_rel[1] - r_rel[1] * v_rel[0]
 		};
 		const double l_norm = std::sqrt(l_vec[0] * l_vec[0] + l_vec[1] * l_vec[1] + l_vec[2] * l_vec[2]);
 		const std::array<double, 3> s2_hat = secondary.spin_axis_unit();
@@ -1420,14 +1446,12 @@ public:
 			conf.spin_orbit_misalignment_deg = std::acos(std::clamp(dot_ls, -1.0, 1.0)) * (180.0 / std::numbers::pi);
 		}
 
-		const double s1_val = orchestrator_.parameters().spin;
-		const std::array<double, 3> s1_hat{0.0, 0.0, (s1_val >= 0.0) ? 1.0 : -1.0};
 		const double dot_s1_s2 = s1_hat[0] * s2_hat[0] + s1_hat[1] * s2_hat[1] + s1_hat[2] * s2_hat[2];
 		conf.mutual_spin_angle_deg = std::acos(std::clamp(dot_s1_s2, -1.0, 1.0)) * (180.0 / std::numbers::pi);
 
 		const double g_sim = simulation_g();
 		const double c_sim = simulation_c();
-		const auto el = compute_keplerian_elements(secondary.position, secondary.velocity, m_tot);
+		const auto el = compute_keplerian_elements(r_rel, v_rel, m_tot);
 		const double a_orb = (el.valid && el.is_bound && el.semi_major_axis > 0.0) ? el.semi_major_axis : d;
 		const double a4 = a_orb * a_orb * a_orb * a_orb;
 		const double denom = 256.0 * (g_sim * g_sim * g_sim) * m1 * m2 * m_tot;
@@ -1455,6 +1479,27 @@ public:
 		const double safe_central_mass = std::max(orchestrator_.parameters().mass, 1e-12);
 		const double safe_g = std::max(orchestrator_.physical_gravitational_constant(), 1e-14);
 		const double m_i = std::max(target.mass, 0.0);
+
+		if (!orchestrator_.has_primary_black_hole()) {
+			int best_id = kCentralSourceId;
+			double best_pull = 0.0;
+			for (const auto& b_j : all_bodies) {
+				if (b_j.id == target.id || !b_j.enabled) continue;
+				const double m_j = std::max(b_j.mass, 0.0);
+				if (m_j <= 0.0) continue;
+				if (m_i > 1e-9 && m_j < m_i * 1.05) continue;
+				const double dx = target.position[0] - b_j.position[0];
+				const double dy = target.position[1] - b_j.position[1];
+				const double dz = target.position[2] - b_j.position[2];
+				const double d2 = std::max(dx * dx + dy * dy + dz * dz, 1e-12);
+				const double pull = safe_g * m_j / d2;
+				if (pull > best_pull) {
+					best_pull = pull;
+					best_id = static_cast<int>(b_j.id);
+				}
+			}
+			return best_id;
+		}
 
 		int best_parent = kCentralSourceId;
 		double best_hill_ratio = 1e30;
@@ -2354,24 +2399,56 @@ public:
 	}
 
 	void spawn_companion_source() noexcept {
-		const double primary_mass = std::max(orchestrator_.parameters().mass, 1e-6);
-		const double companion_mass = primary_mass * 0.5;
-		const double orbit_radius = std::max(primary_mass * 40.0, 20.0);
-		const double theta = random_real(std::numbers::pi * 0.35, std::numbers::pi * 0.65);
-		const double phi = random_real(0.0, 2.0 * std::numbers::pi);
-		const std::array<double, 3> position{
-			orbit_radius * std::sin(theta) * std::cos(phi),
-			orbit_radius * std::sin(theta) * std::sin(phi),
-			orbit_radius * std::cos(theta)
-		};
-		const auto velocity = compute_circular_orbit_velocity(position, primary_mass + companion_mass);
+		const bool has_primary = orchestrator_.has_primary_black_hole();
+		double anchor_mass = orchestrator_.parameters().mass;
+		std::array<double, 3> anchor_pos{0.0, 0.0, 0.0};
+		std::array<double, 3> anchor_vel{0.0, 0.0, 0.0};
+		bool has_anchor = has_primary;
+
+		if (!has_primary) {
+			auto& sys = orchestrator_.nbody_system();
+			std::lock_guard<std::recursive_mutex> lock(sys.bodies_mutex());
+			const Dynamics::PostNewtonianBody* heaviest = nullptr;
+			for (const auto& candidate : sys.bodies()) {
+				if (!candidate.enabled || !candidate.is_spacetime_source) continue;
+				if (heaviest == nullptr || candidate.mass > heaviest->mass) {
+					heaviest = &candidate;
+				}
+			}
+			if (heaviest != nullptr) {
+				has_anchor = true;
+				anchor_mass = std::max(heaviest->mass, 1e-6);
+				anchor_pos = heaviest->position;
+				anchor_vel = heaviest->velocity;
+			}
+		}
+
+		std::array<double, 3> position{0.0, 0.0, 0.0};
+		std::array<double, 3> velocity{0.0, 0.0, 0.0};
+		double companion_mass = 1.0;
+
+		if (has_anchor) {
+			anchor_mass = std::max(anchor_mass, 1e-6);
+			companion_mass = anchor_mass * 0.5;
+			const double orbit_radius = std::max(anchor_mass * 40.0, 20.0);
+			const double theta = random_real(std::numbers::pi * 0.35, std::numbers::pi * 0.65);
+			const double phi = random_real(0.0, 2.0 * std::numbers::pi);
+			const std::array<double, 3> offset{
+				orbit_radius * std::sin(theta) * std::cos(phi),
+				orbit_radius * std::sin(theta) * std::sin(phi),
+				orbit_radius * std::cos(theta)
+			};
+			position = {anchor_pos[0] + offset[0], anchor_pos[1] + offset[1], anchor_pos[2] + offset[2]};
+			const auto rel_vel = compute_circular_orbit_velocity(offset, anchor_mass + companion_mass);
+			velocity = {anchor_vel[0] + rel_vel[0], anchor_vel[1] + rel_vel[1], anchor_vel[2] + rel_vel[2]};
+		}
 
 		Dynamics::PostNewtonianBody body(
 			0, companion_mass, companion_mass * 2.0,
 			position, velocity,
 			{0.0, 0.0, companion_mass * 0.3}
 		);
-		body.set_name("Companion Black Hole");
+		body.set_name(has_anchor ? "Companion Black Hole" : "Independent Black Hole");
 		body.is_spacetime_source = true;
 		apply_body_appearance_preset(body, Dynamics::Body3DPreset::BlackHole);
 		const uint32_t id = spawn_body(body, Dynamics::BodySurfaceLayerSet{});

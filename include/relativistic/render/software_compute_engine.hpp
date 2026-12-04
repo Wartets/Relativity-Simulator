@@ -1023,6 +1023,9 @@ public:
 	}
 
 	[[nodiscard]] static bool requires_exact_metric_path(const GpuCameraPushConstants& params) noexcept {
+		if (params.metric_mass <= 0.0) {
+			return false;
+		}
 		const double mass_scale = std::max(params.metric_mass, 1e-4);
 		const bool is_spin_family = (params.metric_type == 2U || params.metric_type == 3U || params.metric_type == 5U);
 		const bool has_significant_spin = is_spin_family && std::abs(params.metric_spin) > 1e-9 * mass_scale;
@@ -2749,24 +2752,27 @@ private:
 		std::span<const GpuBodyData> bodies
 	) noexcept {
 		MultiSourceData ms;
-		if (pc.metric_type != 1U && pc.metric_type != 2U && pc.metric_type != 3U) {
+		const bool primary_allowed = (pc.metric_type == 1U || pc.metric_type == 2U || pc.metric_type == 3U);
+		if (pc.metric_type != 0U && !primary_allowed) {
 			return ms;
 		}
-		double m = std::max(pc.metric_mass, 1e-4);
-		double a = (pc.metric_type == 1U) ? 0.0 : std::clamp(pc.metric_spin, -0.999 * m, 0.999 * m);
-		double rh = m + std::sqrt(std::max(m * m - a * a, 0.0));
-		double isco = kerr_isco_radius(m, a);
-		double inner = isco * static_cast<double>(std::max(pc.primary_disk.inner_radius_scale, 1.0f));
-		double outer = std::max(static_cast<double>(pc.primary_disk.outer_radius_mass_units) * m, inner * 1.05);
-		bool primary_disk_on = pc.primary_disk.enabled > 0.5f && pc.hydro_disk.model != 2U;
-		
-		ms.position_mass[0] = {0.0, 0.0, 0.0, m};
-		ms.axis_spin[0] = {0.0, 0.0, 1.0, a};
-		ms.frame_x_horizon[0] = {1.0, 0.0, 0.0, rh};
-		ms.frame_y_equatorial[0] = {0.0, 1.0, 0.0, std::sqrt(rh * rh + a * a)};
-		ms.disk_range[0] = primary_disk_on ? std::array<double, 2>{inner, outer} : std::array<double, 2>{-1.0, -1.0};
-		ms.body_slot[0] = 0xFFFFFFFFU;
-		ms.count = 1;
+		if (primary_allowed && pc.metric_mass > 0.0) {
+			const double m = pc.metric_mass;
+			const double a = (pc.metric_type == 1U) ? 0.0 : std::clamp(pc.metric_spin, -0.999 * m, 0.999 * m);
+			const double rh = m + std::sqrt(std::max(m * m - a * a, 0.0));
+			const double isco = kerr_isco_radius(m, a);
+			const double inner = isco * static_cast<double>(std::max(pc.primary_disk.inner_radius_scale, 1.0f));
+			const double outer = std::max(static_cast<double>(pc.primary_disk.outer_radius_mass_units) * m, inner * 1.05);
+			const bool primary_disk_on = pc.primary_disk.enabled > 0.5f && pc.hydro_disk.model != 2U;
+
+			ms.position_mass[0] = {0.0, 0.0, 0.0, m};
+			ms.axis_spin[0] = {0.0, 0.0, 1.0, a};
+			ms.frame_x_horizon[0] = {1.0, 0.0, 0.0, rh};
+			ms.frame_y_equatorial[0] = {0.0, 1.0, 0.0, std::sqrt(rh * rh + a * a)};
+			ms.disk_range[0] = primary_disk_on ? std::array<double, 2>{inner, outer} : std::array<double, 2>{-1.0, -1.0};
+			ms.body_slot[0] = 0xFFFFFFFFU;
+			ms.count = 1;
+		}
 
 		for (size_t bi = 0; bi < bodies.size() && ms.count < MultiSourceData::kMaxSources; ++bi) {
 			if (bodies[bi].preset_3d != 8U) continue;
@@ -3187,7 +3193,7 @@ private:
 				};
 				
 				DiskShadingResult shaded;
-				if (pick == 0) {
+				if (ms.body_slot[pick] == 0xFFFFFFFFU) {
 					shaded = AccretionDiskModel::shade(disk_profile, dsp);
 				} else {
 					shaded = AccretionDiskModel::shade(bodies[ms.body_slot[pick]].disk, dsp);
@@ -3337,7 +3343,7 @@ private:
 		const MultiSourceData* multi_sources = nullptr
 	) noexcept {
 		if (multi_sources != nullptr) {
-			if (multi_sources->count > 1) {
+			if (multi_sources->count > 1 || (multi_sources->count == 1 && multi_sources->body_slot[0] != 0xFFFFFFFFU)) {
 				const double sin_to = std::sin(theta_obs);
 				const double cos_to = std::cos(theta_obs);
 				const double sin_po = std::sin(phi_obs);
@@ -3351,7 +3357,7 @@ private:
 			}
 		} else {
 			MultiSourceData ms = build_multi_source_data(params, bodies);
-			if (ms.count > 1) {
+			if (ms.count > 1 || (ms.count == 1 && ms.body_slot[0] != 0xFFFFFFFFU)) {
 				const double sin_to = std::sin(theta_obs);
 				const double cos_to = std::cos(theta_obs);
 				const double sin_po = std::sin(phi_obs);
@@ -3820,8 +3826,8 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0);
-		const bool has_accretion_disk = (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
 		const double m = is_flat ? 0.0 : std::max(params.metric_mass, 1e-4);
@@ -4346,8 +4352,8 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0);
-		const bool has_accretion_disk = (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
 		const double m = is_flat ? 0.0 : std::max(params.metric_mass, 1e-4);
@@ -4804,11 +4810,11 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0);
-		const bool has_accretion_disk = (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
-		const float m = static_cast<float>(std::max(params.metric_mass, 1e-4));
+		const float m = is_flat ? 0.0f : static_cast<float>(std::max(params.metric_mass, 1e-4));
 		const float a_spin = static_cast<float>(std::clamp(params.metric_spin, -0.999 * params.metric_mass, 0.999 * params.metric_mass));
 		const float rs = 2.0f * m;
 		const float rh = (std::abs(a_spin) > 1e-6f) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin, 0.0f))) : rs;
@@ -5218,11 +5224,11 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0);
-		const bool has_accretion_disk = (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
-		const float m = static_cast<float>(std::max(params.metric_mass, 1e-4));
+		const float m = is_flat ? 0.0f : static_cast<float>(std::max(params.metric_mass, 1e-4));
 		const float a_spin = static_cast<float>(std::clamp(params.metric_spin, -0.999 * params.metric_mass, 0.999 * params.metric_mass));
 		const float rs = 2.0f * m;
 		const float rh = (std::abs(a_spin) > 1e-6f) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin, 0.0f))) : rs;

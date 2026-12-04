@@ -38,9 +38,31 @@ private:
 			central_synced_version_ = version;
 		}
 
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Primary Metric Source");
+		const bool primary_active = orchestrator.has_primary_black_hole();
+		ImGui::TextColored(primary_active ? ImVec4(1.0f, 0.8f, 0.2f, 1.0f) : ImVec4(0.55f, 0.75f, 0.85f, 1.0f), primary_active ? "Primary Metric Source" : "Primary Metric Source (Disabled)");
 		ImGui::TextDisabled("Metric: %s", orchestrator.active_metric_name().c_str());
-		render_hint_text("The primary spacetime source curves the rendered background and the lensing, and is always fixed at the coordinate origin. Its parameters are the same ones edited in the Spacetime & Metrics tab of the Master Simulation Controls.");
+		render_hint_text(primary_active
+			? "The primary spacetime source curves the rendered background and the lensing, and is always fixed at the coordinate origin. Disable it to run solely with independent subsidiary black holes."
+			: "No primary central black hole is active at the origin. Independent subsidiary black hole sources continue to curve spacetime and render their horizons.");
+
+		if (primary_active) {
+			if (ImGui::Button("Disable Primary Black Hole (Subsidiary Only)", ImVec2(320.0f, 24.0f))) {
+				central_lock_ = false;
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Spin, 0.0)));
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Charge, 0.0)));
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Mass, 0.0)));
+			}
+			render_setting_tooltip("Sets the primary central black hole mass to zero while keeping all independent subsidiary black hole sources active.");
+		} else {
+			if (ImGui::Button("Enable Primary Black Hole (M = 1)", ImVec2(240.0f, 24.0f))) {
+				if (orchestrator.active_metric_name().find("Minkowski") != std::string::npos) {
+					orchestrator.set_active_metric_name("Schwarzschild");
+					static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_metric("Schwarzschild")));
+				}
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Mass, 1.0)));
+			}
+			render_setting_tooltip("Restores a central primary black hole at the origin.");
+		}
 
 		if (ImGui::Button("Look At", ImVec2(70.0f, 24.0f))) {
 			ctx.look_at({0.0, 0.0, 0.0});
@@ -70,13 +92,13 @@ private:
 			|| active_metric.find("FLRW") != std::string::npos
 			|| active_metric.find("Quintessence") != std::string::npos
 			|| active_metric.find("Chaplygin") != std::string::npos;
-		options.mass_slider_minimum = 0.001;
+		options.mass_slider_minimum = 0.0;
 		options.mass_slider_maximum = 1.0e6;
 		options.mass_log_minimum = 1e-12;
 		options.mass_log_maximum = 1e60;
 		const SpacetimeSourcePanelResult panel = render_spacetime_source_panel(orchestrator, central_edit_, central_values_, options);
 		if (panel.mass_changed) {
-			static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Mass, std::max(0.01, central_values_.mass))));
+			static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Mass, std::max(0.0, central_values_.mass))));
 		}
 		if (panel.spin_changed) {
 			static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Spin, central_values_.spin)));
@@ -105,15 +127,17 @@ private:
 			render_hint_text("Throat, bubble and scalar-field parameters of the active spacetime are edited in the Spacetime & Metrics tab.");
 		}
 
-		ImGui::Spacing();
-		if (ImGui::CollapsingHeader("Accretion Disk", ImGuiTreeNodeFlags_DefaultOpen)) {
-			render_primary_accretion_disk_editor(orchestrator);
+		if (orchestrator.has_primary_black_hole()) {
+			ImGui::Spacing();
+			if (ImGui::CollapsingHeader("Accretion Disk", ImGuiTreeNodeFlags_DefaultOpen)) {
+				render_primary_accretion_disk_editor(orchestrator);
+			}
+			if (ImGui::CollapsingHeader("Blandford-Znajek Jet Magnetosphere")) {
+				render_jet_magnetosphere_editor(orchestrator);
+			}
+			render_group_title("Primary Geometric Landmarks", ImVec4(1.0f, 0.75f, 0.35f, 1.0f));
+			render_primary_geometric_landmarks(orchestrator);
 		}
-		if (ImGui::CollapsingHeader("Blandford-Znajek Jet Magnetosphere")) {
-			render_jet_magnetosphere_editor(orchestrator);
-		}
-		render_group_title("Primary Geometric Landmarks", ImVec4(1.0f, 0.75f, 0.35f, 1.0f));
-		render_primary_geometric_landmarks(orchestrator);
 	}
 
 	void render_source_detail(BodyManagerContext& ctx, Dynamics::PostNewtonianSystem& sys, Dynamics::PostNewtonianBody& b, CatalogListResult& pending) noexcept {
@@ -203,7 +227,9 @@ public:
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Primary Metric Source");
 		const auto& params = ctx.orchestrator().parameters();
 		const bool central_tracked = ctx.is_tracking(BodyManagerContext::kCentralSourceId);
-		std::string primary_label = "Central Object  (M " + Units::format_mass(params.mass * ctx.mass_scale(), ctx.orchestrator().unit_preferences().mass, 3) + ", a " + std::to_string(params.spin).substr(0, 5) + ")";
+		std::string primary_label = ctx.orchestrator().has_primary_black_hole()
+			? ("Central Object  (M " + Units::format_mass(params.mass * ctx.mass_scale(), ctx.orchestrator().unit_preferences().mass, 3) + ", a " + std::to_string(params.spin).substr(0, 5) + ")")
+			: std::string("Central Object: None (Disabled / Flat Background)");
 		if (central_tracked) {
 			primary_label += "  [TRK]";
 		}

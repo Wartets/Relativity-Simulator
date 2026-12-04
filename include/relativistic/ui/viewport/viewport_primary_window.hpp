@@ -387,16 +387,22 @@ public:
 		constants.tetrad_e3 = {0.0, orientation.up[0], orientation.up[1], orientation.up[2]};
 		constants.field_of_view_rad = cam.fov_deg * (std::numbers::pi / 180.0);
 		constants.camera_exposure = params.camera_exposure;
-		constants.metric_mass = params.mass;
-		constants.metric_spin = params.spin;
-		constants.metric_charge = params.charge;
+		const bool primary_bh = orchestrator_.has_primary_black_hole();
+		if (!primary_bh && constants.metric_type != 7U && constants.metric_type != 8U && constants.metric_type != 9U && constants.metric_type != 10U && constants.metric_type != 11U && constants.metric_type != 12U) {
+			constants.metric_type = static_cast<uint32_t>(Render::MetricId::FlatMinkowski);
+		}
+		constants.metric_mass = primary_bh ? params.mass : 0.0;
+		constants.metric_spin = primary_bh ? params.spin : 0.0;
+		constants.metric_charge = primary_bh ? params.charge : 0.0;
 		constants.quantum_gamma0 = params.quantum_gamma0;
 		constants.quantum_alpha_loop = params.quantum_alpha_loop;
 		constants.quantum_chi_anom = params.quantum_chi_anom;
 		constants.quantum_l_planck = params.quantum_l_planck;
-		if (constants.metric_type == static_cast<uint32_t>(Render::MetricId::NullConeQuantum)) {
+		if (!primary_bh) {
+			constants.horizon_radius = 0.0;
+		} else if (constants.metric_type == static_cast<uint32_t>(Render::MetricId::NullConeQuantum)) {
 			const Metrics::NullConeQuantumMetric<double> qm(
-				params.mass,
+				constants.metric_mass,
 				params.quantum_gamma0,
 				params.quantum_alpha_loop,
 				params.quantum_chi_anom,
@@ -406,9 +412,9 @@ public:
 			);
 			constants.horizon_radius = qm.outer_horizon_radius();
 		} else {
-			const double r_g = params.mass;
-			const double a = std::clamp(params.spin, -0.9999 * params.mass, 0.9999 * params.mass);
-			constants.horizon_radius = (params.mass > 0.0) ? (r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0))) : 0.0;
+			const double r_g = constants.metric_mass;
+			const double a = std::clamp(constants.metric_spin, -0.9999 * constants.metric_mass, 0.9999 * constants.metric_mass);
+			constants.horizon_radius = r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0));
 		}
 		constants.time = orchestrator_.scheduler().snapshot().logical_time;
 		orchestrator_.apply_dark_matter_constants(constants);
@@ -421,9 +427,31 @@ public:
 		constants.disk_color_saturation = params.disk_color_saturation;
 		orchestrator_.apply_primary_disk_constants(constants);
 
+		double source_mass_scale = 0.0;
+		double source_extent = 0.0;
+		if (!primary_bh) {
+			std::lock_guard<std::recursive_mutex> lock(orchestrator_.nbody_system().bodies_mutex());
+			for (const auto& b : orchestrator_.nbody_system().bodies()) {
+				if (!b.enabled) continue;
+				const double dist = std::sqrt(b.position[0] * b.position[0] + b.position[1] * b.position[1] + b.position[2] * b.position[2]);
+				const double extent = dist + std::max(b.effective_radius(), b.is_spacetime_source ? (static_cast<double>(b.accretion_disk.outer_radius_mass_units) * std::max(b.mass, 1e-6)) : 0.0);
+				source_extent = std::max(source_extent, extent);
+				if (b.is_spacetime_source) {
+					source_mass_scale += b.mass;
+				}
+			}
+		}
+
 		constexpr double kUnboundedRenderDistance = 1.0e7;
-		const double configured_distance = (params.render_distance_scale > 0.0) ? (params.render_distance_scale * params.mass) : kUnboundedRenderDistance;
-		constants.escape_radius = std::max(configured_distance, obs_sph[0] * 2.0);
+		double configured_distance = kUnboundedRenderDistance;
+		if (params.render_distance_scale > 0.0) {
+			if (primary_bh) {
+				configured_distance = params.render_distance_scale * params.mass;
+			} else if (source_mass_scale > 0.0) {
+				configured_distance = std::max(params.render_distance_scale * source_mass_scale, source_extent * 2.5);
+			}
+		}
+		constants.escape_radius = std::max({configured_distance, obs_sph[0] * 2.0, source_extent * 2.0});
 		return constants;
 	}
 
@@ -900,10 +928,14 @@ public:
 			cam_consts.screen_width = current_width_;
 			cam_consts.screen_height = current_height_;
 			cam_consts.field_of_view_rad = vp_layout.effective_fov_rad;
+			const bool primary_bh = orchestrator_.has_primary_black_hole();
 			cam_consts.metric_type = get_metric_id_from_name(orchestrator_.active_metric_name());
-			cam_consts.metric_mass = params.mass;
-			cam_consts.metric_spin = params.spin;
-			cam_consts.metric_charge = params.charge;
+			if (!primary_bh && cam_consts.metric_type != 7U && cam_consts.metric_type != 8U && cam_consts.metric_type != 9U && cam_consts.metric_type != 10U && cam_consts.metric_type != 11U && cam_consts.metric_type != 12U) {
+				cam_consts.metric_type = static_cast<uint32_t>(Render::MetricId::FlatMinkowski);
+			}
+			cam_consts.metric_mass = primary_bh ? params.mass : 0.0;
+			cam_consts.metric_spin = primary_bh ? params.spin : 0.0;
+			cam_consts.metric_charge = primary_bh ? params.charge : 0.0;
 			cam_consts.cosmological_lambda = params.cosmological_lambda;
 			cam_consts.wormhole_throat = params.wormhole_throat;
 			cam_consts.warp_velocity = params.warp_velocity;
@@ -917,9 +949,11 @@ public:
 			cam_consts.quantum_l_planck = params.quantum_l_planck;
 			cam_consts.camera_exposure = params.camera_exposure;
 			cam_consts.tonemapping_mode = params.tonemapping_mode;
-			if (cam_consts.metric_type == static_cast<uint32_t>(Render::MetricId::NullConeQuantum)) {
+			if (!primary_bh) {
+				cam_consts.horizon_radius = 0.0;
+			} else if (cam_consts.metric_type == static_cast<uint32_t>(Render::MetricId::NullConeQuantum)) {
 				const Metrics::NullConeQuantumMetric<double> qm(
-					params.mass,
+					cam_consts.metric_mass,
 					params.quantum_gamma0,
 					params.quantum_alpha_loop,
 					params.quantum_chi_anom,
@@ -929,14 +963,34 @@ public:
 				);
 				cam_consts.horizon_radius = qm.outer_horizon_radius();
 			} else {
-				const double r_g = params.mass;
-				const double a = std::clamp(params.spin, -0.9999 * params.mass, 0.9999 * params.mass);
-				cam_consts.horizon_radius = (params.mass > 0.0) ? (r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0))) : 0.0;
+				const double r_g = cam_consts.metric_mass;
+				const double a = std::clamp(cam_consts.metric_spin, -0.9999 * cam_consts.metric_mass, 0.9999 * cam_consts.metric_mass);
+				cam_consts.horizon_radius = r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0));
+			}
+			double live_source_mass_scale = 0.0;
+			double live_source_extent = 0.0;
+			if (!primary_bh) {
+				for (const auto& b : orchestrator_.nbody_system().bodies()) {
+					if (!b.enabled) continue;
+					const double dist = std::sqrt(b.position[0] * b.position[0] + b.position[1] * b.position[1] + b.position[2] * b.position[2]);
+					const double extent = dist + std::max(b.effective_radius(), b.is_spacetime_source ? (static_cast<double>(b.accretion_disk.outer_radius_mass_units) * std::max(b.mass, 1e-6)) : 0.0);
+					live_source_extent = std::max(live_source_extent, extent);
+					if (b.is_spacetime_source) {
+						live_source_mass_scale += b.mass;
+					}
+				}
 			}
 			{
 				constexpr double kUnboundedRenderDistance = 1.0e7;
-				const double configured_distance = (params.render_distance_scale > 0.0) ? (params.render_distance_scale * params.mass) : kUnboundedRenderDistance;
-				cam_consts.escape_radius = std::max(configured_distance, obs_sph[0] * 2.0);
+				double configured_distance = kUnboundedRenderDistance;
+				if (params.render_distance_scale > 0.0) {
+					if (primary_bh) {
+						configured_distance = params.render_distance_scale * params.mass;
+					} else if (live_source_mass_scale > 0.0) {
+						configured_distance = std::max(params.render_distance_scale * live_source_mass_scale, live_source_extent * 2.5);
+					}
+				}
+				cam_consts.escape_radius = std::max({configured_distance, obs_sph[0] * 2.0, live_source_extent * 2.0});
 			}
 			cam_consts.projection_mode = params.projection_mode;
 			cam_consts.max_integration_steps = params.max_ray_steps;
@@ -950,7 +1004,7 @@ public:
 			if (params.adaptive_tile_prepass_enabled) {
 				cam_consts.render_flags |= Render::RenderFlags::ADAPTIVE_TILE_PREPASS;
 			}
-			cam_consts.lod_distance_threshold = params.lod_distance_scale * params.mass;
+			cam_consts.lod_distance_threshold = params.lod_distance_scale * (primary_bh ? params.mass : std::max(live_source_mass_scale, 1.0));
 			cam_consts.lod_reduced_steps = params.lod_reduced_ray_steps;
 			if (params.space_skipping_enabled) {
 				cam_consts.render_flags |= Render::RenderFlags::SPACE_SKIP_ENABLED;
@@ -1060,7 +1114,14 @@ public:
 			if ((params.visual_overlays_flags & Render::RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U) {
 				const auto& nbody_sys = orchestrator_.nbody_system().bodies();
 				gpu_bodies.reserve(nbody_sys.size());
-				const bool lensing_present = params.mass > 0.0 && cam_consts.metric_type != 0U;
+				bool has_subsidiary_sources = false;
+				for (const auto& b : nbody_sys) {
+					if (b.enabled && b.is_spacetime_source) {
+						has_subsidiary_sources = true;
+						break;
+					}
+				}
+				const bool lensing_present = (orchestrator_.has_primary_black_hole() && cam_consts.metric_type != 0U) || has_subsidiary_sources;
 				const bool perspective_view = (params.projection_mode == 0U || params.projection_mode == 1U);
 				const bool lighting_needs_all_bodies = params.body_shadows_enabled
 					|| params.body_emission_lighting_enabled
@@ -1519,17 +1580,19 @@ public:
 				const double r_h_q = (2.0 * m / 3.0) * (1.0 + 2.0 * std::cos(phi_q / 3.0));
 				add_target("Quantum Trapping Horizon", {0.0, r_h_q * 1.05, 0.0}, r_h_q * 2.2);
 			}
-		} else {
+		} else if (orchestrator_.has_primary_black_hole()) {
 			add_target("Event Horizon", {0.0, r_h * 1.05, 0.0}, r_h * 2.2);
 		}
 
-		const double r_ph = (std::abs(a) > 1e-6) ? (2.0 * m * (1.0 + std::cos(2.0 / 3.0 * std::acos(-std::clamp(a / m, -1.0, 1.0))))) : (3.0 * m);
-		add_target("Photon Sphere", {0.0, r_ph, 0.0}, r_ph * 2.0);
+		if (orchestrator_.has_primary_black_hole()) {
+			const double r_ph = (std::abs(a) > 1e-6) ? (2.0 * m * (1.0 + std::cos(2.0 / 3.0 * std::acos(-std::clamp(a / m, -1.0, 1.0))))) : (3.0 * m);
+			add_target("Photon Sphere", {0.0, r_ph, 0.0}, r_ph * 2.0);
 
-		const double r_isco = (std::abs(a) > 1e-6) ? std::max(r_h * 1.05, 6.0 * m - 4.0 * a) : (6.0 * m);
-		add_target("Accretion ISCO", {0.0, r_isco, 0.0}, r_isco * 1.8);
+			const double r_isco = (std::abs(a) > 1e-6) ? std::max(r_h * 1.05, 6.0 * m - 4.0 * a) : (6.0 * m);
+			add_target("Accretion ISCO", {0.0, r_isco, 0.0}, r_isco * 1.8);
 
-		add_target("Accretion Outer Edge", {0.0, 24.0 * m, 0.0}, 35.0 * m);
+			add_target("Accretion Outer Edge", {0.0, 24.0 * m, 0.0}, 35.0 * m);
+		}
 		add_target("North Polar Axis (+Z)", {0.0, 0.001, 20.0 * m}, 30.0 * m);
 		add_target("South Polar Axis (-Z)", {0.0, 0.001, -20.0 * m}, 30.0 * m);
 
@@ -2264,7 +2327,7 @@ private:
 
 		{
 			const auto& style = hud_layout_.element(HudElementId::SpectrographQuickReadout);
-			const bool on_disk = Optics::DiskThermalProfile::radius_within_disk(params.mass, params.spin, cam.radius);
+			const bool on_disk = orchestrator_.has_primary_black_hole() && Optics::DiskThermalProfile::radius_within_disk(params.mass, params.spin, cam.radius);
 			const double g_link = on_disk ? Optics::DiskThermalProfile::circular_orbit_redshift_factor(params.mass, cam.radius) : 1.0;
 			char buf[144];
 			if (style.display_mode == HudDisplayMode::Extended) {

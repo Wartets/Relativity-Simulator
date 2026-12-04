@@ -38,13 +38,40 @@ private:
 		const size_t index = static_cast<size_t>(preset) - 1U;
 		if (index >= kSourceTemplateSpecs.size()) return;
 		const auto& spec = kSourceTemplateSpecs[index];
-		apply_source_template_preset(draft_, preset, ctx.mass_scale(), ctx.orchestrator().parameters().mass);
-		const double central_mass = std::max(ctx.orchestrator().parameters().mass, 1.0);
-		const double orbit_radius = central_mass * spec.orbit_in_central_masses;
-		const double inclination = spec.inclination_rad;
-		const double theta = std::numbers::pi * 0.5 - inclination;
-		draft_.position = {orbit_radius * std::sin(theta), 0.0, orbit_radius * std::cos(theta)};
-		draft_.velocity = ctx.compute_circular_orbit_velocity(draft_.position, central_mass + draft_.mass);
+		const bool has_primary = ctx.orchestrator().has_primary_black_hole();
+		double anchor_mass = ctx.orchestrator().parameters().mass;
+		std::array<double, 3> anchor_pos{0.0, 0.0, 0.0};
+		std::array<double, 3> anchor_vel{0.0, 0.0, 0.0};
+		bool has_anchor = has_primary;
+		if (!has_primary) {
+			auto& sys = ctx.orchestrator().nbody_system();
+			std::lock_guard<std::recursive_mutex> lock(sys.bodies_mutex());
+			const Dynamics::PostNewtonianBody* heaviest = nullptr;
+			for (const auto& candidate : sys.bodies()) {
+				if (candidate.enabled && candidate.is_spacetime_source && (heaviest == nullptr || candidate.mass > heaviest->mass)) {
+					heaviest = &candidate;
+				}
+			}
+			if (heaviest != nullptr) {
+				has_anchor = true;
+				anchor_mass = heaviest->mass;
+				anchor_pos = heaviest->position;
+				anchor_vel = heaviest->velocity;
+			}
+		}
+		const double base_mass = std::max(anchor_mass, 1.0);
+		apply_source_template_preset(draft_, preset, ctx.mass_scale(), base_mass);
+		if (has_anchor) {
+			const double orbit_radius = base_mass * spec.orbit_in_central_masses;
+			const double theta = std::numbers::pi * 0.5 - spec.inclination_rad;
+			const std::array<double, 3> offset{orbit_radius * std::sin(theta), 0.0, orbit_radius * std::cos(theta)};
+			draft_.position = {anchor_pos[0] + offset[0], anchor_pos[1] + offset[1], anchor_pos[2] + offset[2]};
+			const auto rel_v = ctx.compute_circular_orbit_velocity(offset, base_mass + draft_.mass);
+			draft_.velocity = {anchor_vel[0] + rel_v[0], anchor_vel[1] + rel_v[1], anchor_vel[2] + rel_v[2]};
+		} else {
+			draft_.position = {0.0, 0.0, 0.0};
+			draft_.velocity = {0.0, 0.0, 0.0};
+		}
 		draft_.set_name(ctx.unique_name(spec.name));
 		ctx.resolve_source_placement(draft_);
 		pristine_ = false;
@@ -135,13 +162,21 @@ private:
 		ImGui::SameLine();
 		ImGui::TextUnformatted("Name");
 
-		render_wrapped_disabled_format("Mass Ratio (M2 / M1): %.5f (%.3f%% of primary)", mass_ratio, mass_ratio * 100.0);
+		if (ctx.orchestrator().has_primary_black_hole()) {
+			render_wrapped_disabled_format("Mass Ratio (M2 / M1): %.5f (%.3f%% of primary)", mass_ratio, mass_ratio * 100.0);
+		} else {
+			render_hint_text("Primary Source: None (Independent Source Mode)");
+		}
 		render_wrapped_disabled_format("Astrophysical Mass: %.3e M_sun", mass_kg / 1.98847e30);
-		render_wrapped_disabled_format("Outer Horizon: %s (%.4f M)", Units::format_distance(horizon * length_scale_m, prefs.distance, 3).c_str(), horizon / draft_.mass);
+		render_wrapped_disabled_format("Outer Horizon: %s (%.4f M)", Units::format_distance(horizon * length_scale_m, prefs.distance, 3).c_str(), horizon / std::max(draft_.mass, 1e-12));
 		if (primary_h > 0.0) {
 			render_wrapped_disabled_format("Horizon Scale Ratio (r_h,2 / r_h,1): %.4f", horizon / primary_h);
 		}
-		render_wrapped_disabled_format("Orbital Separation: %s (%.2f r_g,1)", Units::format_distance(draft_dist * length_scale_m, prefs.distance, 3).c_str(), draft_dist / central_m);
+		if (ctx.orchestrator().has_primary_black_hole()) {
+			render_wrapped_disabled_format("Orbital Separation: %s (%.2f r_g,1)", Units::format_distance(draft_dist * length_scale_m, prefs.distance, 3).c_str(), draft_dist / central_m);
+		} else {
+			render_wrapped_disabled_format("Distance From Origin: %s", Units::format_distance(draft_dist * length_scale_m, prefs.distance, 3).c_str());
+		}
 		render_wrapped_disabled_format("Coordinate Speed: %s", Units::format_velocity(draft_.speed() * ctx.speed_scale(), prefs.velocity).c_str());
 
 		const auto draft_binary = ctx.compute_binary_configuration(draft_);
@@ -276,7 +311,9 @@ private:
 			}
 			if (ImGui::Button("Move to Safe Separation", ImVec2(-1.0f, 26.0f))) {
 				ctx.resolve_safe_placement(draft_.position, horizon, true);
-				draft_.velocity = ctx.compute_circular_orbit_velocity(draft_.position, central_m + draft_.mass);
+				if (ctx.orchestrator().has_primary_black_hole()) {
+					draft_.velocity = ctx.compute_circular_orbit_velocity(draft_.position, central_m + draft_.mass);
+				}
 				pristine_ = false;
 			}
 			render_setting_tooltip("Pushes the black hole outward until its horizon is completely separated from the primary source and every other body by a safe margin, and recomputes Keplerian circular velocity.");
@@ -342,19 +379,47 @@ public:
 		auto& d = draft_;
 		d = Dynamics::PostNewtonianBody{};
 		const auto& rnd = ctx.randomizer_config();
-		const double central_mass = std::max(ctx.orchestrator().parameters().mass, 1.0);
+		const bool has_primary = ctx.orchestrator().has_primary_black_hole();
+		double anchor_mass = ctx.orchestrator().parameters().mass;
+		std::array<double, 3> anchor_pos{0.0, 0.0, 0.0};
+		std::array<double, 3> anchor_vel{0.0, 0.0, 0.0};
+		bool has_anchor = has_primary;
+		if (!has_primary) {
+			auto& sys = ctx.orchestrator().nbody_system();
+			std::lock_guard<std::recursive_mutex> lock(sys.bodies_mutex());
+			const Dynamics::PostNewtonianBody* heaviest = nullptr;
+			for (const auto& candidate : sys.bodies()) {
+				if (candidate.enabled && candidate.is_spacetime_source && (heaviest == nullptr || candidate.mass > heaviest->mass)) {
+					heaviest = &candidate;
+				}
+			}
+			if (heaviest != nullptr) {
+				has_anchor = true;
+				anchor_mass = heaviest->mass;
+				anchor_pos = heaviest->position;
+				anchor_vel = heaviest->velocity;
+			}
+		}
+		const double base_mass = std::max(anchor_mass, 1.0);
 		const double mass_ratio = ctx.sample_uniform(rnd.min_source_mass_ratio, rnd.max_source_mass_ratio);
-		d.mass = std::max(central_mass * mass_ratio, 1e-6);
+		d.mass = has_anchor ? std::max(base_mass * mass_ratio, 1e-6) : 1.0;
 		const double spin = ctx.sample_uniform(rnd.min_source_spin, rnd.max_source_spin);
 		d.charge = ctx.sample_uniform(rnd.min_source_charge, rnd.max_source_charge) * d.mass;
-		const double orbit_rg = ctx.sample_uniform(rnd.min_source_orbit_rg, rnd.max_source_orbit_rg);
-		const double orbit_r = central_mass * orbit_rg;
-		const double tilt_rad = ctx.sample_uniform(0.0, rnd.max_source_tilt_deg * (std::numbers::pi / 180.0));
-		const double theta = std::numbers::pi * 0.5 - tilt_rad;
-		const double phi = ctx.random_real(0.0, 2.0 * std::numbers::pi);
-		const double sin_t = std::sin(theta);
-		d.position = {orbit_r * sin_t * std::cos(phi), orbit_r * sin_t * std::sin(phi), orbit_r * std::cos(theta)};
-		d.velocity = ctx.compute_circular_orbit_velocity(d.position, central_mass + d.mass);
+		if (has_anchor) {
+			const double orbit_rg = ctx.sample_uniform(rnd.min_source_orbit_rg, rnd.max_source_orbit_rg);
+			const double orbit_r = base_mass * orbit_rg;
+			const double tilt_rad = ctx.sample_uniform(0.0, rnd.max_source_tilt_deg * (std::numbers::pi / 180.0));
+			const double theta = std::numbers::pi * 0.5 - tilt_rad;
+			const double phi = ctx.random_real(0.0, 2.0 * std::numbers::pi);
+			const double sin_t = std::sin(theta);
+			const std::array<double, 3> offset{orbit_r * sin_t * std::cos(phi), orbit_r * sin_t * std::sin(phi), orbit_r * std::cos(theta)};
+			d.position = {anchor_pos[0] + offset[0], anchor_pos[1] + offset[1], anchor_pos[2] + offset[2]};
+			const auto rel_vel = ctx.compute_circular_orbit_velocity(offset, base_mass + d.mass);
+			d.velocity = {anchor_vel[0] + rel_vel[0], anchor_vel[1] + rel_vel[1], anchor_vel[2] + rel_vel[2]};
+		} else {
+			d.position = {0.0, 0.0, 0.0};
+			d.velocity = {0.0, 0.0, 0.0};
+		}
 		const std::array<double, 3> spin_axis = (ctx.random_real(0.0, 1.0) < 0.7)
 			? std::array<double, 3>{0.0, 0.0, 1.0}
 			: std::array<double, 3>{ctx.random_real(-1.0, 1.0), ctx.random_real(-1.0, 1.0), ctx.random_real(0.1, 1.0)};

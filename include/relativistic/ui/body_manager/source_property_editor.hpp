@@ -550,12 +550,14 @@ namespace Relativistic::UI {
 		}
 	}
 	render_setting_tooltip("Points the spin axis along the orbital angular momentum of this black hole around the origin, producing an aligned (prograde) configuration.");
-	ImGui::SameLine();
-	if (ImGui::SmallButton("Align With Primary Spin")) {
-		b.set_spin_state(b.kerr_spin_parameter(), {0.0, 0.0, (orchestrator.parameters().spin >= 0.0) ? 1.0 : -1.0});
-		changed = true;
+	if (orchestrator.has_primary_black_hole()) {
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Align With Primary Spin")) {
+			b.set_spin_state(b.kerr_spin_parameter(), {0.0, 0.0, (orchestrator.parameters().spin >= 0.0) ? 1.0 : -1.0});
+			changed = true;
+		}
+		render_setting_tooltip("Points the spin axis along the rotation axis of the primary central source.");
 	}
-	render_setting_tooltip("Points the spin axis along the rotation axis of the primary central source.");
 	ImGui::SameLine();
 	if (ImGui::SmallButton("Reset Axis To +Z")) {
 		b.set_spin_state(b.kerr_spin_parameter(), {0.0, 0.0, 1.0});
@@ -575,15 +577,19 @@ namespace Relativistic::UI {
 	}
 	render_setting_tooltip(("Coordinate velocity of the black hole, displayed in " + std::string(Units::velocity_unit_suffix(prefs.velocity)) + ".").c_str());
 
-	const double effective_central_mass = orchestrator.parameters().mass + b.mass;
-	const auto hazard = ctx.evaluate_trajectory_hazard(b.position, b.velocity, b.mass, b.radius, effective_central_mass);
+	const bool primary_active = orchestrator.has_primary_black_hole();
+	const double effective_central_mass = (primary_active ? orchestrator.parameters().mass : 0.0) + b.mass;
+	const auto hazard = primary_active ? ctx.evaluate_trajectory_hazard(b.position, b.velocity, b.mass, b.radius, effective_central_mass) : TrajectoryHazardDiagnostic{};
 	if (hazard.plunge_hazard) {
 		render_caution_text("Plunge Trajectory: Periapsis is inside the central event horizon. This black hole will plunge and coalesce into the primary source.");
 	} else if (hazard.roche_hazard) {
 		render_caution_text("Tidal Disruption Hazard: Periapsis is inside the mutual Roche limit of the system.");
 	}
 
-	const auto orbit = ctx.compute_keplerian_elements(b.position, b.velocity, effective_central_mass);
+	const auto orbit = primary_active ? ctx.compute_keplerian_elements(b.position, b.velocity, effective_central_mass) : KeplerianOrbitElements{};
+	if (!primary_active) {
+		render_hint_text("No primary central black hole at the origin. Use the Orbital Plane & Relative Reference tool below to compute orbits relative to another source.");
+	}
 	if (orbit.valid) {
 		ImGui::Spacing();
 		ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Osculating Orbital Elements:");
@@ -642,7 +648,7 @@ namespace Relativistic::UI {
 		render_caution_text(overlap_warning.c_str());
 	}
 
-	render_group_title("Binary Configuration (Primary <-> This Source)", ImVec4(1.0f, 0.6f, 0.2f, 1.0f));
+	render_group_title(primary_active ? "Binary Configuration (Primary <-> This Source)" : "Binary Configuration (Dominant Companion <-> This Source)", ImVec4(1.0f, 0.6f, 0.2f, 1.0f));
 	const auto binary = ctx.compute_binary_configuration(b);
 	if (binary.valid) {
 		ImGui::TextDisabled("Mass Ratio q = M2/M1: %.5f | Symmetric Ratio eta: %.5f", binary.mass_ratio, binary.symmetric_mass_ratio);

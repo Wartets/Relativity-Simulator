@@ -466,7 +466,29 @@ private:
 		source_opts.show_charge = needs_charge;
 		source_opts.show_lambda = needs_lambda;
 		source_opts.render_lock_controls = horizon_constraints.any();
-		source_opts.mass_slider_minimum = 0.001;
+		if (needs_mass) {
+			if (mass_ > 0.0f) {
+				if (ImGui::Button("Disable Primary Black Hole (M = 0)", ImVec2(270.0f, 24.0f))) {
+					guarantee_horizon_ = false;
+					mass_ = 0.0f;
+					spin_ = 0.0f;
+					charge_ = 0.0f;
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Spin, 0.0)));
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Charge, 0.0)));
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Mass, 0.0)));
+				}
+				render_setting_tooltip("Sets the central black hole mass to zero so only independent subsidiary black hole sources curve spacetime.");
+			} else {
+				ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.0f, 1.0f), "Primary Black Hole Disabled (M = 0): background is flat; independent sources remain active.");
+				if (ImGui::Button("Restore Primary Black Hole (M = 1)", ImVec2(250.0f, 24.0f))) {
+					mass_ = 1.0f;
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Mass, 1.0)));
+				}
+			}
+		} else if (metric_selection_ == 0) {
+			ImGui::TextDisabled("Flat Minkowski background: no primary central black hole. Independent black hole sources added in the Body Manager remain active.");
+		}
+		source_opts.mass_slider_minimum = 0.0;
 		source_opts.mass_slider_maximum = 1.0e6;
 		source_opts.mass_log_minimum = 1.0e-6;
 		source_opts.mass_log_maximum = 1.0e9;
@@ -505,7 +527,7 @@ private:
 			render_setting_tooltip("Specific angular momentum ratio a/M. Directly scales spin parameter 'a' proportionally with mass.");
 		}
 
-		if (needs_mass) {
+		if (needs_mass && orchestrator_.has_primary_black_hole()) {
 			render_primary_geometric_landmarks(orchestrator_);
 			if (ImGui::Button("Look At Central Object", ImVec2(220.0f, 24.0f))) {
 				camera_controller_.look_at_target(std::array<double, 3>{0.0, 0.0, 0.0});
@@ -639,12 +661,14 @@ private:
 			ImGui::TextDisabled("This spacetime model exposes no adjustable parameters here.");
 		}
 
-		ImGui::Separator();
-		if (ImGui::CollapsingHeader("Primary Accretion Disk", ImGuiTreeNodeFlags_DefaultOpen)) {
-			render_primary_accretion_disk_editor(orchestrator_);
-		}
-		if (ImGui::CollapsingHeader("Blandford-Znajek Jet Magnetosphere")) {
-			render_jet_magnetosphere_editor(orchestrator_);
+		if (orchestrator_.has_primary_black_hole()) {
+			ImGui::Separator();
+			if (ImGui::CollapsingHeader("Primary Accretion Disk", ImGuiTreeNodeFlags_DefaultOpen)) {
+				render_primary_accretion_disk_editor(orchestrator_);
+			}
+			if (ImGui::CollapsingHeader("Blandford-Znajek Jet Magnetosphere")) {
+				render_jet_magnetosphere_editor(orchestrator_);
+			}
 		}
 	}
 

@@ -15,16 +15,20 @@ inline void render_caution_text(const char* text) noexcept {
 
 template <typename... Args>
 inline void render_wrapped_disabled_format(const char* fmt, Args&&... args) noexcept {
-	char buf[512];
+	if constexpr (sizeof...(Args) == 0) {
+		render_wrapped_colored_text(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), fmt);
+	} else {
+		char buf[512];
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 #endif
-	std::snprintf(buf, sizeof(buf), fmt, std::forward<Args>(args)...);
+		std::snprintf(buf, sizeof(buf), fmt, std::forward<Args>(args)...);
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
-	render_wrapped_colored_text(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), buf);
+		render_wrapped_colored_text(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), buf);
+	}
 }
 
 inline void render_group_title(const char* text, const ImVec4& color) noexcept {

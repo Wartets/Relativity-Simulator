@@ -3738,12 +3738,15 @@ private:
 			for (size_t y = y_start; y < y_end; ++y) {
 				if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 				if (y < rows.first || y >= rows.last) continue;
-				const double v_norm = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
 				const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+				const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+				const double v_raw = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
+				const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
 				for (size_t x = 0; x < width; ++x) {
+					const double u_base = (static_cast<double>(x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
 					const double u_norm = is_allsky
-						? (((static_cast<double>(x) + 0.5) / static_cast<double>(width)) * 2.0 - 1.0)
-						: (((static_cast<double>(x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0) * aspect);
+						? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+						: (u_base * aspect);
 					const auto n_local = Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, fov_rad);
 					const double dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
 					const double dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
@@ -3864,7 +3867,10 @@ public:
 				if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 				if (params.interlace_mode != 0U && (y & size_t{1}) != static_cast<size_t>(params.interlace_phase & 1U)) continue;
 				if (y < rows.first || y >= rows.last) continue;
-				const double v_norm = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
+				const bool is_allsky = (params.projection_mode == 3 || params.projection_mode == 7);
+				const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+				const double v_raw = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
+				const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
 				for (size_t x = x_start; x < x_end; ++x) {
 					const size_t pixel_idx = (y - rows.first) * width + x;
 					if (pixel_idx >= output_framebuffer.size()) continue;
@@ -3872,10 +3878,10 @@ public:
 						const size_t mask_tiles_x = (width + 31) / 32;
 						if (body_tile_mask[(y / 32) * mask_tiles_x + (x / 32)] == 0U) continue;
 					}
-					const double u_norm = ((static_cast<double>(x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0) * aspect;
-
-					const bool is_allsky = (params.projection_mode == 3 || params.projection_mode == 7);
-					const double u_coord = is_allsky ? (((static_cast<double>(x) + 0.5) / static_cast<double>(width)) * 2.0 - 1.0) : u_norm;
+					const double u_base = (static_cast<double>(x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
+					const double u_coord = is_allsky
+						? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+						: (u_base * aspect);
 					const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
 						static_cast<Observer::ProjectionMode>(params.projection_mode),
 						u_coord, v_norm, params.field_of_view_rad
@@ -4398,7 +4404,10 @@ public:
 				if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 				if (params.interlace_mode != 0U && (y & size_t{1}) != static_cast<size_t>(params.interlace_phase & 1U)) continue;
 				if (y < rows.first || y >= rows.last) continue;
-				const double v_norm = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
+				const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+				const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+				const double v_raw = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
+				const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
 
 				for (size_t x = x_start; x < x_end; x += 4) {
 					Core::GeodesicBundle4d bundle;
@@ -4415,10 +4424,10 @@ public:
 					for (size_t l = 0; l < 4; ++l) {
 						if (l < lanes) {
 							const size_t cur_x = x + l;
-							const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+							const double u_base = (static_cast<double>(cur_x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
 							const double u_norm = is_allsky
-								? (((static_cast<double>(cur_x) + 0.5) / static_cast<double>(width)) * 2.0 - 1.0)
-								: (((static_cast<double>(cur_x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0) * aspect);
+								? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+								: (u_base * aspect);
 
 							const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
 								proj_mode, u_norm, v_norm, fov_rad
@@ -4837,7 +4846,10 @@ public:
 				if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 				if (params.interlace_mode != 0U && (y & size_t{1}) != static_cast<size_t>(params.interlace_phase & 1U)) continue;
 				if (y < rows.first || y >= rows.last) continue;
-				const float v_norm = 1.0f - (static_cast<float>(y) + 0.5f) / static_cast<float>(height) * 2.0f;
+				const bool is_allsky = (params.projection_mode == 3 || params.projection_mode == 7);
+				const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+				const float v_raw = 1.0f - (static_cast<float>(y) + 0.5f) / static_cast<float>(height) * 2.0f;
+				const float v_norm = (preserve_allsky && aspect > 2.0f) ? (v_raw * (2.0f / aspect)) : v_raw;
 				for (size_t x = x_start; x < x_end; ++x) {
 					const size_t pixel_idx = (y - rows.first) * width + x;
 					if (pixel_idx >= output_framebuffer.size()) continue;
@@ -4845,10 +4857,10 @@ public:
 						const size_t mask_tiles_x = (width + 31) / 32;
 						if (body_tile_mask[(y / 32) * mask_tiles_x + (x / 32)] == 0U) continue;
 					}
-					const float u_norm = ((static_cast<float>(x) + 0.5f) / static_cast<float>(width) * 2.0f - 1.0f) * aspect;
-
-					const bool is_allsky = (params.projection_mode == 3 || params.projection_mode == 7);
-					const float u_coord = is_allsky ? (((static_cast<float>(x) + 0.5f) / static_cast<float>(width)) * 2.0f - 1.0f) : u_norm;
+					const float u_base = (static_cast<float>(x) + 0.5f) / static_cast<float>(width) * 2.0f - 1.0f;
+					const float u_coord = is_allsky
+						? ((preserve_allsky && aspect < 2.0f) ? (u_base * aspect * 0.5f) : u_base)
+						: (u_base * aspect);
 					const auto n_local = Observer::CameraProjector<float>::compute_ray_direction(
 						static_cast<Observer::ProjectionMode>(params.projection_mode),
 						u_coord, v_norm, static_cast<float>(params.field_of_view_rad)
@@ -5264,7 +5276,10 @@ public:
 				if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 				if (params.interlace_mode != 0U && (y & size_t{1}) != static_cast<size_t>(params.interlace_phase & 1U)) continue;
 				if (y < rows.first || y >= rows.last) continue;
-				const float v_norm = 1.0f - (static_cast<float>(y) + 0.5f) / static_cast<float>(height) * 2.0f;
+				const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+				const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+				const float v_raw = 1.0f - (static_cast<float>(y) + 0.5f) / static_cast<float>(height) * 2.0f;
+				const float v_norm = (preserve_allsky && aspect > 2.0f) ? (v_raw * (2.0f / aspect)) : v_raw;
 
 				for (size_t x = x_start; x < x_end; x += 8) {
 					Core::GeodesicBundle8f bundle;
@@ -5283,10 +5298,10 @@ public:
 					for (size_t l = 0; l < 8; ++l) {
 						if (l < lanes) {
 							const size_t cur_x = x + l;
-							const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+							const float u_base = (static_cast<float>(cur_x) + 0.5f) / static_cast<float>(width) * 2.0f - 1.0f;
 							const float u_norm = is_allsky
-								? (((static_cast<float>(cur_x) + 0.5f) / static_cast<float>(width)) * 2.0f - 1.0f)
-								: (((static_cast<float>(cur_x) + 0.5f) / static_cast<float>(width) * 2.0f - 1.0f) * aspect);
+								? ((preserve_allsky && aspect < 2.0f) ? (u_base * aspect * 0.5f) : u_base)
+								: (u_base * aspect);
 
 							const auto n_local = Observer::CameraProjector<float>::compute_ray_direction(
 								proj_mode, u_norm, v_norm, fov_rad

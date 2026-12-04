@@ -751,10 +751,12 @@ void main() {
 #endif
 
 	float aspect = float(pc.screen_width) / float(pc.screen_height);
-	float v_norm = 1.0 - (float(py) + 0.5) / float(pc.screen_height) * 2.0;
+	float v_raw = 1.0 - (float(py) + 0.5) / float(pc.screen_height) * 2.0;
 	bool is_allsky = (pc.projection_mode == 3u || pc.projection_mode == 7u);
+	bool preserve_allsky = is_allsky && ((pc.render_flags & (1u << 19)) != 0u);
 	float u_raw = (float(px) + 0.5) / float(pc.screen_width) * 2.0 - 1.0;
-	float u_coord = is_allsky ? u_raw : (u_raw * aspect);
+	float u_coord = is_allsky ? ((preserve_allsky && aspect < 2.0) ? (u_raw * aspect * 0.5) : u_raw) : (u_raw * aspect);
+	float v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
 
 	float fov = f64(pc.field_of_view_rad);
 	vec3 n_local = compute_ray_direction(pc.projection_mode, u_coord, v_norm, fov);

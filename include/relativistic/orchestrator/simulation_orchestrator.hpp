@@ -10,6 +10,7 @@
 #include "relativistic/io/scenario/scenario_serializer.hpp"
 #include "relativistic/io/scenario/scenario_locator.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/skybox_renderer.hpp"
 #include "relativistic/render/accretion_disk/accretion_disk_settings.hpp"
@@ -216,6 +217,7 @@ struct PhysicalParameters {
 	double light_reference_distance{50.0};
 	double body_emission_lighting_gain{1.0};
 	double body_emission_lighting_reference_distance{30.0};
+	Render::ViewportDisplayConfig viewport_display{};
 };
 
 struct CustomParameterEntry {
@@ -1112,7 +1114,7 @@ public:
 		switch (preset_index) {
 			case 0:
 				params_.resolution_scale = 0.25;
-				params_.max_ray_steps = 512;
+				params_.max_ray_steps = 768;
 				params_.integration_rtol = 1e-6;
 				params_.integration_atol = 1e-10;
 				params_.body_render_lod_pixel_threshold = 24;
@@ -1138,7 +1140,7 @@ public:
 				break;
 			case 2:
 				params_.resolution_scale = 1.00;
-				params_.max_ray_steps = 4096;
+				params_.max_ray_steps = 6144;
 				params_.integration_rtol = 1e-9;
 				params_.integration_atol = 1e-13;
 				params_.body_render_lod_pixel_threshold = 10;
@@ -1151,7 +1153,7 @@ public:
 				break;
 			case 3:
 				params_.resolution_scale = 1.25;
-				params_.max_ray_steps = 16384;
+				params_.max_ray_steps = 10240;
 				params_.integration_rtol = 1e-10;
 				params_.integration_atol = 1e-14;
 				params_.body_render_lod_pixel_threshold = 6;
@@ -1164,7 +1166,7 @@ public:
 				break;
 			case 4:
 				params_.resolution_scale = 1.50;
-				params_.max_ray_steps = 8192;
+				params_.max_ray_steps = 16384;
 				params_.integration_rtol = 1e-12;
 				params_.integration_atol = 1e-15;
 				params_.body_render_lod_pixel_threshold = 4;
@@ -1177,7 +1179,7 @@ public:
 				break;
 			case 5:
 				params_.resolution_scale = 2.00;
-				params_.max_ray_steps = 16384;
+				params_.max_ray_steps = 24576;
 				params_.integration_rtol = 1e-14;
 				params_.integration_atol = 1e-17;
 				params_.body_render_lod_pixel_threshold = 4;

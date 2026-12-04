@@ -414,6 +414,8 @@ public:
 			ic.fragmentation.tidal_stress_to_integrity_loss = user_settings_.interaction_fragmentation_tidal_stress_to_integrity_loss;
 		}
 		multi_window_mode_ = user_settings_.multi_window_mode;
+		orchestrator_.parameters().viewport_display = user_settings_.viewport_display;
+		orchestrator_.parameters().viewport_display.sanitize();
 		orchestrator_.parameters().sky = user_settings_.sky;
 		orchestrator_.parameters().sky.enabled = user_settings_.sky_rendering_enabled;
 		orchestrator_.parameters().sky.seed_locked = user_settings_.sky_seed_locked;
@@ -531,6 +533,7 @@ public:
 		user_settings_.sky_panorama_quality = orchestrator_.parameters().sky_panorama_quality;
 		user_settings_.unit_preferences = orchestrator_.unit_preferences();
 		user_settings_.coordinate_preferences = orchestrator_.coordinate_preferences();
+		user_settings_.viewport_display = orchestrator_.parameters().viewport_display;
 		user_settings_.multi_window_mode = multi_window_mode_;
 		user_settings_.last_window_layout = static_cast<uint32_t>(current_layout_);
 		user_settings_.default_camera_mode = orchestrator_.parameters().camera_mode;

@@ -8,6 +8,7 @@
 #include "relativistic/ui/hud/hud_layout_config.hpp"
 #include "relativistic/ui/schematic/schematic_view_config.hpp"
 #include "relativistic/ui/spatial_reference/spatial_reference_editor.hpp"
+#include "relativistic/ui/viewport_display_editor.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/ui/tooltip_utils.hpp"
 #include "relativistic/ui/numeric_slider_utils.hpp"
@@ -808,6 +809,9 @@ private:
 			static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::CameraCollisionClearance, static_cast<double>(collision_clearance))));
 		}
 		render_setting_tooltip("Minimum distance kept between the camera and any obstacle surface, in simulation length units.");
+
+		ImGui::Separator();
+		render_viewport_display_editor(orchestrator_);
 
 		ImGui::Separator();
 		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.6f, 1.0f), "Manual Camera Placement:");

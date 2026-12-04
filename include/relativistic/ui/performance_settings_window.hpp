@@ -8,6 +8,7 @@
 #include "relativistic/ui/tooltip_utils.hpp"
 #include "relativistic/ui/numeric_slider_utils.hpp"
 #include "relativistic/ui/compatibility_notes.hpp"
+#include "relativistic/ui/viewport_display_editor.hpp"
 #include <algorithm>
 #include <array>
 
@@ -97,17 +98,17 @@ public:
 			ImGui::Separator();
 
 			const char* presets[] = {
-				"Potato (0.25x scale, 512 steps)",
-				"Performance (0.75x scale, 1024 steps)",
-				"Balanced (1.0x scale, 2048 steps)",
-				"Quality High (1.25x scale, 4096 steps)",
-				"Ultra Fidelity (1.5x scale, 8192 steps)",
-				"Scientific Extreme (2.0x scale, 16384 steps)",
+				"Potato (0.25x scale, 768 steps)",
+				"Performance (0.5x scale, 2048 steps)",
+				"Balanced (1.0x scale, 6144 steps)",
+				"Quality High (1.25x scale, 10240 steps)",
+				"Ultra Fidelity (1.5x scale, 16384 steps)",
+				"Scientific Extreme (2.0x scale, 24576 steps)",
 				"Custom (User Defined)"
 			};
 
 			if (ImGui::Combo("Preset Profile", &preset_idx_, presets, IM_ARRAYSIZE(presets))) {
-				if (preset_idx_ < 5) {
+				if (preset_idx_ < 6) {
 					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_performance_preset(static_cast<uint32_t>(preset_idx_))));
 					sync_from_orchestrator();
 				}
@@ -140,6 +141,8 @@ public:
 				orchestrator_.set_physical_param(Orchestrator::ParameterType::Custom, static_cast<double>(precision_mode_), "precision_mode");
 			}
 			render_setting_tooltip("Select native 64-bit IEEE 754 floating point arithmetic or compensated double-single emulation.");
+
+			render_pixel_filter_editor(orchestrator_);
 
 			bool use_simd = !(orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::USE_SCALAR_PIPELINE);
 			if (ImGui::Checkbox("SIMD Vector Geodesic Bundles (4x Lanes)", &use_simd)) {

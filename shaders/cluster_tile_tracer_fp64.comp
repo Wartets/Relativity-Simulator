@@ -449,6 +449,13 @@ dvec3 compute_ray_direction(uint px, uint py) {
 	double v = 1.0 - (double(py) + 0.5) / double(pc.screen_height) * 2.0;
 
 	if (pc.projection_mode == 3u || pc.projection_mode == 7u) {
+		if ((pc.render_flags & (1u << 19)) != 0u) {
+			if (aspect < 2.0) {
+				u *= aspect * 0.5;
+			} else {
+				v *= 2.0 / aspect;
+			}
+		}
 		float lon = float(u * kPi);
 		float lat = float(v * (kPi * 0.5));
 		return dvec3(double(cos(lat) * cos(lon)), double(cos(lat) * sin(lon)), double(sin(lat)));

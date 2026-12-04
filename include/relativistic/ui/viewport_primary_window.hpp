@@ -3,6 +3,8 @@
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/orchestrator/performance_profiler.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
+#include "relativistic/render/viewport_display_config.hpp"
+#include "relativistic/ui/viewport_display_resampler.hpp"
 #include "relativistic/optics/textures/earth_texture_image.hpp"
 #include "relativistic/orchestrator/scene_diagnostics.hpp"
 #include "relativistic/ui/interactive_camera_controller.hpp"
@@ -70,6 +72,9 @@ private:
 	SchematicViewConfig& schematic_cfg_;
 	SpatialReferenceConfig& spatial_cfg_;
 	Render::GeodesicComputePipeline pipeline_;
+	ViewportDisplayResampler resampler_{};
+	double effective_fov_rad_{1.0471975511965976};
+	bool effective_allsky_preserve_aspect_{true};
 	SchematicViewRenderer schematic_renderer_{};
 	SpatialReferenceRenderer spatial_renderer_{};
 	uint32_t gl_texture_id_{0};
@@ -297,6 +302,7 @@ public:
 
 	~ViewportPrimaryWindow() {
 		capture_coordinator_.reset();
+		resampler_.shutdown();
 		if (gl_texture_id_ != 0) {
 			glDeleteTextures(1, &gl_texture_id_);
 			gl_texture_id_ = 0;
@@ -525,12 +531,15 @@ public:
 		const auto spherical = cam.spherical_coordinates();
 		const auto basis = cam.orientation_basis();
 		const double aspect = static_cast<double>(frame_w) / static_cast<double>(frame_h);
-		const double v_norm = 1.0 - (static_cast<double>(pixel_y) + 0.5) / static_cast<double>(frame_h) * 2.0;
+		const double v_raw = 1.0 - (static_cast<double>(pixel_y) + 0.5) / static_cast<double>(frame_h) * 2.0;
 		const double u_raw = (static_cast<double>(pixel_x) + 0.5) / static_cast<double>(frame_w) * 2.0 - 1.0;
 		const bool all_sky = (params.projection_mode == 3U || params.projection_mode == 7U);
+		const bool preserve_allsky = all_sky && effective_allsky_preserve_aspect_;
+		const double u_coord = all_sky ? ((preserve_allsky && aspect < 2.0) ? (u_raw * aspect * 0.5) : u_raw) : (u_raw * aspect);
+		const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
 		const auto n_local = Observer::CameraProjector<double>::compute_ray_direction(
 			static_cast<Observer::ProjectionMode>(params.projection_mode),
-			all_sky ? u_raw : (u_raw * aspect), v_norm, cam.fov_deg * (std::numbers::pi / 180.0)
+			u_coord, v_norm, effective_fov_rad_
 		);
 
 		Optics::RayProbeQuery query;
@@ -738,11 +747,18 @@ public:
 
 			const ImVec2 avail = ImGui::GetContentRegionAvail();
 			viewport_content_size_ = avail;
-			const uint32_t target_w = std::clamp(static_cast<uint32_t>(avail.x * active_scale), 64u, 3840u);
-			const uint32_t target_h = std::clamp(static_cast<uint32_t>(avail.y * active_scale), 64u, 2160u);
+			const ImVec2 fb_scale = ImGui::GetIO().DisplayFramebufferScale;
+			const auto vp_layout = Render::compute_viewport_layout(
+				avail.x, avail.y, fb_scale.x, fb_scale.y, active_scale,
+				orchestrator_.camera().fov_deg * (std::numbers::pi / 180.0),
+				params.projection_mode, params.viewport_display
+			);
+			effective_fov_rad_ = vp_layout.effective_fov_rad;
+			effective_allsky_preserve_aspect_ = vp_layout.allsky_preserve_aspect;
+			const uint32_t target_w = vp_layout.render_w;
+			const uint32_t target_h = vp_layout.render_h;
 
-			if (std::abs(static_cast<int>(target_w) - static_cast<int>(current_width_)) > 2 || 
-				std::abs(static_cast<int>(target_h) - static_cast<int>(current_height_)) > 2) {
+			if (target_w != current_width_ || target_h != current_height_) {
 				current_width_ = target_w;
 				current_height_ = target_h;
 				pipeline_.resize(current_width_, current_height_);
@@ -768,16 +784,26 @@ public:
 
 			if (params.schematic_mode_enabled) {
 				cursor_inside_ = false;
-				const ImVec2 schematic_pos = ImGui::GetCursorScreenPos();
+				const ImVec2 schematic_origin = ImGui::GetCursorScreenPos();
+				const ImVec2 schematic_pos(schematic_origin.x + vp_layout.display_pos_offset_x, schematic_origin.y + vp_layout.display_pos_offset_y);
+				const ImVec2 schematic_size(vp_layout.display_size_x, vp_layout.display_size_y);
+				if (vp_layout.has_bars) {
+					const auto& bar_col = params.viewport_display.letterbox_color;
+					ImGui::GetWindowDrawList()->AddRectFilled(
+						schematic_origin,
+						ImVec2(schematic_origin.x + avail.x, schematic_origin.y + avail.y),
+						ImGui::ColorConvertFloat4ToU32(ImVec4(bar_col[0], bar_col[1], bar_col[2], 1.0f))
+					);
+				}
 				const auto schematic_projection_mode = schematic_cfg_.human_perspective_mode
 					? Observer::ProjectionMode::Pinhole
 					: schematic_cfg_.projection_mode;
 				{
 					const auto schematic_stage_timer = orchestrator_.profiler().scoped_stage(Orchestrator::ProfilerTaskStage::SchematicOverlay);
-					schematic_renderer_.configure(cam, schematic_projection_mode, cam.fov_deg * (std::numbers::pi / 180.0), schematic_pos, avail);
+					schematic_renderer_.configure(cam, schematic_projection_mode, vp_layout.effective_fov_rad, schematic_pos, schematic_size);
 					if (schematic_cfg_.show_central_object) {
 						const double primary_horizon = Observer::CameraCollisionField::primary_horizon_radius(params, orchestrator_.active_metric_name());
-						const SchematicPrimarySourceOverlay::ViewRegion primary_region{schematic_pos, avail, schematic_projection_mode, cam.fov_deg * (std::numbers::pi / 180.0)};
+						const SchematicPrimarySourceOverlay::ViewRegion primary_region{schematic_pos, schematic_size, schematic_projection_mode, vp_layout.effective_fov_rad};
 						schematic_renderer_.set_primary_source_painter(primary_horizon, [this, primary_region](ImDrawList* list) {
 							SchematicPrimarySourceOverlay::draw(list, orchestrator_, schematic_cfg_, primary_region);
 						});
@@ -786,7 +812,7 @@ public:
 					schematic_renderer_.clear_primary_source_painter();
 				}
 				if (spatial_cfg_.show_in_schematic_view) {
-					render_spatial_reference(schematic_pos, avail, schematic_projection_mode, 0.0);
+					render_spatial_reference(schematic_pos, schematic_size, schematic_projection_mode, 0.0);
 				}
 				ImGui::Dummy(avail);
 
@@ -809,7 +835,7 @@ public:
 			const auto camera_constants_stage_timer = orchestrator_.profiler().scoped_stage(Orchestrator::ProfilerTaskStage::CameraConstantsBuild);
 			cam_consts.screen_width = current_width_;
 			cam_consts.screen_height = current_height_;
-			cam_consts.field_of_view_rad = cam.fov_deg * (std::numbers::pi / 180.0);
+			cam_consts.field_of_view_rad = vp_layout.effective_fov_rad;
 			cam_consts.metric_type = get_metric_id_from_name(orchestrator_.active_metric_name());
 			cam_consts.metric_mass = params.mass;
 			cam_consts.metric_spin = params.spin;
@@ -881,6 +907,9 @@ public:
 			}
 			if (params.body_disk_occlusion_enabled) {
 				cam_consts.render_flags |= Render::RenderFlags::ENABLE_BODY_DISK_OCCLUSION;
+			}
+			if (vp_layout.allsky_preserve_aspect) {
+				cam_consts.render_flags |= Render::RenderFlags::ALLSKY_PRESERVE_ASPECT;
 			}
 			const auto& sky = params.sky;
 			cam_consts.sky = Render::GpuSkyProfile::from(sky);
@@ -1166,50 +1195,87 @@ public:
 				}
 			}
 
-			const ImVec2 viewport_image_pos = ImGui::GetCursorScreenPos();
+			const ImVec2 viewport_cursor_local = ImGui::GetCursorPos();
+			const ImVec2 viewport_region_pos = ImGui::GetCursorScreenPos();
+			const ImVec2 display_size(vp_layout.display_size_x, vp_layout.display_size_y);
+			const ImVec2 viewport_image_pos(viewport_region_pos.x + vp_layout.display_pos_offset_x, viewport_region_pos.y + vp_layout.display_pos_offset_y);
+			if (vp_layout.has_bars) {
+				const auto& bar_col = params.viewport_display.letterbox_color;
+				ImGui::GetWindowDrawList()->AddRectFilled(
+					viewport_region_pos,
+					ImVec2(viewport_region_pos.x + avail.x, viewport_region_pos.y + avail.y),
+					ImGui::ColorConvertFloat4ToU32(ImVec4(bar_col[0], bar_col[1], bar_col[2], 1.0f))
+				);
+			}
+
 			const bool zoom_key_down = (window != nullptr) && (is_hovered_ || is_focused_) && camera_controller_.config().keybinds.is_active(InputAction::ZoomModifier, window);
 			if (!zoom_key_down) {
 				zoom_level_ = 1.0;
 			}
-			ImVec2 zoom_uv0(0.0f, 0.0f);
-			ImVec2 zoom_uv1(1.0f, 1.0f);
+			float stale_u0 = 0.0f;
+			float stale_v0 = 0.0f;
+			float stale_u1 = 1.0f;
+			float stale_v1 = 1.0f;
+			const bool preserve_stale = params.viewport_display.preserve_aspect_during_drag
+				&& params.viewport_display.resize_mode != Render::ViewportResizeMode::LegacyStretch;
+			Render::compute_stale_aspect_uvs(
+				display_frame_width_, display_frame_height_,
+				display_size.x, display_size.y, preserve_stale,
+				stale_u0, stale_v0, stale_u1, stale_v1
+			);
+
+			ImVec2 zoom_uv0(stale_u0, stale_v0);
+			ImVec2 zoom_uv1(stale_u1, stale_v1);
 			if (zoom_level_ > 1.0001) {
 				const auto& zoom_cfg = camera_controller_.config().zoom;
 				ImVec2 zoom_focus(0.5f, 0.5f);
-				if (zoom_cfg.zoom_center_on_cursor && avail.x > 0.0f && avail.y > 0.0f) {
+				if (zoom_cfg.zoom_center_on_cursor && display_size.x > 0.0f && display_size.y > 0.0f) {
 					const ImVec2 mouse_pos = ImGui::GetMousePos();
-					zoom_focus.x = (mouse_pos.x - viewport_image_pos.x) / avail.x;
-					zoom_focus.y = (mouse_pos.y - viewport_image_pos.y) / avail.y;
+					zoom_focus.x = (mouse_pos.x - viewport_image_pos.x) / display_size.x;
+					zoom_focus.y = (mouse_pos.y - viewport_image_pos.y) / display_size.y;
 				}
 				const float half_w = static_cast<float>(0.5 / zoom_level_);
 				const float half_h = static_cast<float>(0.5 / zoom_level_);
 				zoom_focus.x = std::clamp(zoom_focus.x, half_w, 1.0f - half_w);
 				zoom_focus.y = std::clamp(zoom_focus.y, half_h, 1.0f - half_h);
-				zoom_uv0 = ImVec2(zoom_focus.x - half_w, zoom_focus.y - half_h);
-				zoom_uv1 = ImVec2(zoom_focus.x + half_w, zoom_focus.y + half_h);
+				const float span_u = stale_u1 - stale_u0;
+				const float span_v = stale_v1 - stale_v0;
+				zoom_uv0 = ImVec2(stale_u0 + (zoom_focus.x - half_w) * span_u, stale_v0 + (zoom_focus.y - half_h) * span_v);
+				zoom_uv1 = ImVec2(stale_u0 + (zoom_focus.x + half_w) * span_u, stale_v0 + (zoom_focus.y + half_h) * span_v);
 			}
 
+			const uint32_t out_px_w = std::max(1U, static_cast<uint32_t>(std::lround(static_cast<double>(display_size.x) * static_cast<double>(fb_scale.x))));
+			const uint32_t out_px_h = std::max(1U, static_cast<uint32_t>(std::lround(static_cast<double>(display_size.y) * static_cast<double>(fb_scale.y))));
+			const auto presented = resampler_.present(
+				gl_texture_id_, display_frame_width_, display_frame_height_,
+				out_px_w, out_px_h, zoom_uv0.x, zoom_uv0.y, zoom_uv1.x, zoom_uv1.y,
+				params.viewport_display
+			);
+
+			ImGui::SetCursorPos(ImVec2(viewport_cursor_local.x + vp_layout.display_pos_offset_x, viewport_cursor_local.y + vp_layout.display_pos_offset_y));
 			ImGui::Image(
-				reinterpret_cast<void*>(static_cast<intptr_t>(gl_texture_id_)),
-				avail, zoom_uv0, zoom_uv1
+				reinterpret_cast<void*>(static_cast<intptr_t>(presented.texture_id)),
+				display_size,
+				ImVec2(presented.uv0_x, presented.uv0_y),
+				ImVec2(presented.uv1_x, presented.uv1_y)
 			);
 			const bool probe_image_hovered = ImGui::IsItemHovered();
-			update_ray_probe(probe_image_hovered, viewport_image_pos, avail, zoom_uv0, zoom_uv1, cam_consts.escape_radius, cam_consts.primary_disk);
-			draw_ray_probe_marker(ImGui::GetWindowDrawList(), viewport_image_pos, avail, zoom_uv0, zoom_uv1);
-			update_cursor_state(probe_image_hovered, viewport_image_pos, avail, zoom_uv0, zoom_uv1, cam_consts.escape_radius, cam_consts.primary_disk);
+			update_ray_probe(probe_image_hovered, viewport_image_pos, display_size, zoom_uv0, zoom_uv1, cam_consts.escape_radius, cam_consts.primary_disk);
+			draw_ray_probe_marker(ImGui::GetWindowDrawList(), viewport_image_pos, display_size, zoom_uv0, zoom_uv1);
+			update_cursor_state(probe_image_hovered, viewport_image_pos, display_size, zoom_uv0, zoom_uv1, cam_consts.escape_radius, cam_consts.primary_disk);
 
 			if (schematic_cfg_.show_overlay_in_raytraced_view) {
 				const auto schematic_stage_timer = orchestrator_.profiler().scoped_stage(Orchestrator::ProfilerTaskStage::SchematicOverlay);
 				const auto proj_mode = static_cast<Observer::ProjectionMode>(params.projection_mode);
 				schematic_renderer_.configure(
-					cam, proj_mode, cam.fov_deg * (std::numbers::pi / 180.0), viewport_image_pos, avail,
+					cam, proj_mode, vp_layout.effective_fov_rad, viewport_image_pos, display_size,
 					params.mass, schematic_cfg_.lens_body_overlays_in_raytraced_view
 				);
 				schematic_renderer_.render_overlay(ImGui::GetWindowDrawList(), orchestrator_, schematic_cfg_);
 			}
 
 			if (spatial_cfg_.show_in_raytraced_view) {
-				render_spatial_reference(viewport_image_pos, avail, static_cast<Observer::ProjectionMode>(params.projection_mode), params.mass);
+				render_spatial_reference(viewport_image_pos, display_size, static_cast<Observer::ProjectionMode>(params.projection_mode), params.mass);
 			}
 
 			if (hud_layout_.element(HudElementId::ViewportToolbar).enabled) {
@@ -1218,7 +1284,7 @@ public:
 			if (!schematic_cfg_.show_overlay_in_raytraced_view && schematic_renderer_.has_path_preview()) {
 				const auto preview_projection = static_cast<Observer::ProjectionMode>(params.projection_mode);
 				schematic_renderer_.configure(
-					cam, preview_projection, cam.fov_deg * (std::numbers::pi / 180.0), viewport_image_pos, avail,
+					cam, preview_projection, vp_layout.effective_fov_rad, viewport_image_pos, display_size,
 					params.mass, schematic_cfg_.lens_body_overlays_in_raytraced_view
 				);
 				schematic_renderer_.render_path_preview_only(ImGui::GetWindowDrawList());

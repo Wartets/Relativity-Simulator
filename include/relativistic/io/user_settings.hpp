@@ -5,6 +5,7 @@
 #include "relativistic/ui/hud/hud_layout_config.hpp"
 #include "relativistic/ui/schematic/schematic_view_config.hpp"
 #include "relativistic/ui/spatial_reference/spatial_reference_config.hpp"
+#include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/io/capture/capture_settings_io.hpp"
 #include "relativistic/ui/window_chrome.hpp"
 #include "relativistic/ui/interface_persistence.hpp"
@@ -124,6 +125,7 @@ struct UserSettings {
 	UI::HudLayoutConfig hud_layout{};
 	UI::SchematicViewConfig schematic_view{};
 	UI::SpatialReferenceConfig spatial_reference{};
+	Render::ViewportDisplayConfig viewport_display{};
 	Units::UnitDisplayPreferences unit_preferences{};
 	Observer::CoordinatePreferences coordinate_preferences{};
 
@@ -753,6 +755,27 @@ struct UserSettings {
 
 		const SettingsReader spatial_reader(kv);
 		spatial_reference.read_settings(spatial_reader);
+
+		viewport_display.resize_mode = static_cast<Render::ViewportResizeMode>(get_u32(kv, "vp_resize_mode", static_cast<uint32_t>(viewport_display.resize_mode)));
+		viewport_display.fov_scaling_mode = static_cast<Render::ViewportFovScalingMode>(get_u32(kv, "vp_fov_scaling_mode", static_cast<uint32_t>(viewport_display.fov_scaling_mode)));
+		viewport_display.aspect_preset = static_cast<Render::ViewportAspectPreset>(get_u32(kv, "vp_aspect_preset", static_cast<uint32_t>(viewport_display.aspect_preset)));
+		viewport_display.custom_aspect_width = static_cast<float>(get_dbl(kv, "vp_custom_aspect_w", viewport_display.custom_aspect_width));
+		viewport_display.custom_aspect_height = static_cast<float>(get_dbl(kv, "vp_custom_aspect_h", viewport_display.custom_aspect_height));
+		viewport_display.fixed_width = get_u32(kv, "vp_fixed_width", viewport_display.fixed_width);
+		viewport_display.fixed_height = get_u32(kv, "vp_fixed_height", viewport_display.fixed_height);
+		viewport_display.fixed_scale_to_fit = get_bool(kv, "vp_fixed_scale_to_fit", viewport_display.fixed_scale_to_fit);
+		viewport_display.preserve_aspect_during_drag = get_bool(kv, "vp_preserve_aspect_during_drag", viewport_display.preserve_aspect_during_drag);
+		viewport_display.allsky_preserve_aspect = get_bool(kv, "vp_allsky_preserve_aspect", viewport_display.allsky_preserve_aspect);
+		viewport_display.letterbox_color[0] = static_cast<float>(get_dbl(kv, "vp_letterbox_r", viewport_display.letterbox_color[0]));
+		viewport_display.letterbox_color[1] = static_cast<float>(get_dbl(kv, "vp_letterbox_g", viewport_display.letterbox_color[1]));
+		viewport_display.letterbox_color[2] = static_cast<float>(get_dbl(kv, "vp_letterbox_b", viewport_display.letterbox_color[2]));
+		viewport_display.pixel_filter = static_cast<Render::ViewportPixelFilterMode>(get_u32(kv, "vp_pixel_filter", static_cast<uint32_t>(viewport_display.pixel_filter)));
+		viewport_display.filter_radius = static_cast<float>(get_dbl(kv, "vp_filter_radius", viewport_display.filter_radius));
+		viewport_display.filter_sigma = static_cast<float>(get_dbl(kv, "vp_filter_sigma", viewport_display.filter_sigma));
+		viewport_display.filter_mitchell_b = static_cast<float>(get_dbl(kv, "vp_filter_mitchell_b", viewport_display.filter_mitchell_b));
+		viewport_display.filter_mitchell_c = static_cast<float>(get_dbl(kv, "vp_filter_mitchell_c", viewport_display.filter_mitchell_c));
+		viewport_display.filter_anti_ringing = get_bool(kv, "vp_filter_anti_ringing", viewport_display.filter_anti_ringing);
+		viewport_display.sanitize();
 	}
 
 	void read_units(const std::unordered_map<std::string, std::string>& kv) {
@@ -1282,6 +1305,26 @@ struct UserSettings {
 		}
 		SettingsWriter spatial_writer(out);
 		spatial_reference.write_settings(spatial_writer);
+
+		out << "vp_resize_mode=" << static_cast<uint32_t>(viewport_display.resize_mode) << "\n";
+		out << "vp_fov_scaling_mode=" << static_cast<uint32_t>(viewport_display.fov_scaling_mode) << "\n";
+		out << "vp_aspect_preset=" << static_cast<uint32_t>(viewport_display.aspect_preset) << "\n";
+		out << "vp_custom_aspect_w=" << viewport_display.custom_aspect_width << "\n";
+		out << "vp_custom_aspect_h=" << viewport_display.custom_aspect_height << "\n";
+		out << "vp_fixed_width=" << viewport_display.fixed_width << "\n";
+		out << "vp_fixed_height=" << viewport_display.fixed_height << "\n";
+		out << "vp_fixed_scale_to_fit=" << (viewport_display.fixed_scale_to_fit ? 1 : 0) << "\n";
+		out << "vp_preserve_aspect_during_drag=" << (viewport_display.preserve_aspect_during_drag ? 1 : 0) << "\n";
+		out << "vp_allsky_preserve_aspect=" << (viewport_display.allsky_preserve_aspect ? 1 : 0) << "\n";
+		out << "vp_letterbox_r=" << viewport_display.letterbox_color[0] << "\n";
+		out << "vp_letterbox_g=" << viewport_display.letterbox_color[1] << "\n";
+		out << "vp_letterbox_b=" << viewport_display.letterbox_color[2] << "\n";
+		out << "vp_pixel_filter=" << static_cast<uint32_t>(viewport_display.pixel_filter) << "\n";
+		out << "vp_filter_radius=" << viewport_display.filter_radius << "\n";
+		out << "vp_filter_sigma=" << viewport_display.filter_sigma << "\n";
+		out << "vp_filter_mitchell_b=" << viewport_display.filter_mitchell_b << "\n";
+		out << "vp_filter_mitchell_c=" << viewport_display.filter_mitchell_c << "\n";
+		out << "vp_filter_anti_ringing=" << (viewport_display.filter_anti_ringing ? 1 : 0) << "\n";
 	}
 
 	void write_units(std::ostream& out) const {

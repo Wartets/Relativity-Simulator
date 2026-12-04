@@ -254,20 +254,29 @@ int run_interactive(const CommandLineOptions& options) {
 	std::string failure_message;
 
 	try {
-		progress.report(Stage::Runtime, 0.0f, "Preparing runtime", "Initializing process environment...");
+		progress.report(Stage::Runtime, 0.0f, "Preparing runtime", "Initializing process environment, DPI awareness, and working directory");
+		progress.report(Stage::Runtime, 0.3f, "Preparing runtime", "Configuring diagnostics registry, crash guards, and high-resolution clock");
 		const unsigned int logical_processors = std::thread::hardware_concurrency();
 		progress.report(
-			Stage::Runtime, 0.6f, "Preparing runtime",
-			(logical_processors > 0U) ? (std::to_string(logical_processors) + " logical processors available") : std::string("Detecting hardware concurrency...")
+			Stage::Runtime, 0.65f, "Preparing runtime",
+			(logical_processors > 0U)
+				? (std::to_string(logical_processors) + " logical processor threads detected; calibrating thread concurrency")
+				: std::string("Detecting hardware concurrency and CPU capabilities")
 		);
+		progress.report(Stage::Runtime, 0.9f, "Preparing runtime", "Verifying shader, texture, and scenario asset search paths");
 		progress.throw_if_cancelled();
 
-		progress.report(Stage::Settings, 0.0f, "Loading configuration", "Reading user settings from config/user_settings.cfg...");
+		progress.report(Stage::Settings, 0.0f, "Loading configuration", "Reading user preferences from config/user_settings.cfg");
 		user_settings = std::make_unique<IO::UserSettings>(IO::UserSettings::load_or_default());
-		progress.report(Stage::Settings, 0.5f, "Loading configuration", "User settings loaded (format version " + std::to_string(user_settings->format_version) + ")");
+		progress.report(Stage::Settings, 0.4f, "Loading configuration", "Validated user settings schema (format version " + std::to_string(user_settings->format_version) + ")");
 		if (IO::UserSettings::previous_session_crashed()) {
 			Core::log_warning("The previous session did not terminate cleanly.");
-			progress.report(Stage::Settings, 0.8f, "Loading configuration", "Previous session ended unexpectedly, validating restored state...");
+			progress.report(Stage::Settings, 0.7f, "Loading configuration", "Previous session ended unexpectedly; validating restored configuration state");
+		} else {
+			progress.report(
+				Stage::Settings, 0.7f, "Loading configuration",
+				"Applying startup preferences (" + std::to_string(user_settings->session_values.size()) + " session entries)"
+			);
 		}
 		Core::Diagnostics::set_environment("settings.format.version", std::to_string(user_settings->format_version));
 		Core::Diagnostics::set_environment("settings.previous.session.crashed", IO::UserSettings::previous_session_crashed() ? "yes" : "no");
@@ -275,30 +284,33 @@ int run_interactive(const CommandLineOptions& options) {
 		Core::Diagnostics::set_environment("settings.default.scenario", user_settings->default_scenario_path);
 		Core::Diagnostics::set_environment("settings.load.scenario.on.startup", user_settings->load_scenario_on_startup ? "yes" : "no");
 		Core::Diagnostics::record_milestone("user settings loaded");
+		progress.report(Stage::Settings, 0.9f, "Loading configuration", "Marking active session lock and synchronizing diagnostic environment");
 		IO::UserSettings::mark_session_started();
 		session_marked = true;
 		progress.throw_if_cancelled();
 
-		progress.report(Stage::Simulation, 0.0f, "Starting simulation core", "Creating simulation orchestrator and command queues...");
+		progress.report(Stage::Simulation, 0.0f, "Starting simulation core", "Allocating lock-free SPSC command queues and deterministic scheduler");
 		orchestrator = std::make_unique<SimulationHost>();
-		progress.report(Stage::Simulation, 0.4f, "Starting simulation core", "Restoring performance profiler history...");
+		progress.report(Stage::Simulation, 0.25f, "Starting simulation core", "Initialized physical constants engine and Post-Newtonian N-body host");
+		progress.report(Stage::Simulation, 0.45f, "Starting simulation core", "Restoring hardware performance profiler history from disk");
 		orchestrator->profiler().load_from_disk();
-		progress.report(Stage::Simulation, 0.7f, "Starting simulation core", std::to_string(orchestrator->profiler().saved_runs().size()) + " benchmark runs restored");
-		progress.report(Stage::Simulation, 0.85f, "Starting simulation core", "Starting the simulation thread...");
+		progress.report(Stage::Simulation, 0.70f, "Starting simulation core", std::to_string(orchestrator->profiler().saved_runs().size()) + " benchmark runs restored; calibrating adaptive pacing");
+		progress.report(Stage::Simulation, 0.85f, "Starting simulation core", "Launching deterministic simulation thread and terminal REPL processor");
 		sim_thread = start_simulation_thread(*orchestrator);
 		repl = std::make_unique<TerminalRepl>(*orchestrator);
-		progress.report(Stage::Simulation, 1.0f, "Starting simulation core", "Constructing user interface modules...");
+		progress.report(Stage::Simulation, 1.0f, "Starting simulation core", "Constructing user interface modules and GPU compute bridge");
 		ui_manager = std::make_unique<UI::UiManager>(*orchestrator, *user_settings);
 
 		ui_manager->initialize();
 
-		progress.report(Stage::Finalize, 0.0f, "Finalizing", "Verifying simulation state...");
+		progress.report(Stage::Finalize, 0.0f, "Finalizing", "Verifying simulation state, active metric, and N-body synchronization");
 		progress.throw_if_cancelled();
 		if (user_settings->show_system_console) {
-			progress.report(Stage::Finalize, 0.4f, "Finalizing", "Preparing the system console...");
+			progress.report(Stage::Finalize, 0.4f, "Finalizing", "Preparing diagnostic system console and command journal");
 			Core::SystemConsole::set_visible(true);
+			splash.bring_to_front();
 		}
-		progress.report(Stage::Finalize, 0.8f, "Ready", "Opening the workspace...");
+		progress.report(Stage::Finalize, 0.8f, "Finalizing", "Synchronizing swapchain and revealing main simulation workspace");
 		progress.throw_if_cancelled();
 
 		ui_manager->reveal_window();

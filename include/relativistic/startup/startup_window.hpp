@@ -6,12 +6,17 @@
 #include "relativistic/startup/startup_progress.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
 #include <future>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #if defined(_WIN32)
 
@@ -30,7 +35,6 @@ namespace StartupPalette {
 	return static_cast<COLORREF>(red | (green << 8U) | (blue << 16U));
 }
 
-inline constexpr COLORREF kWindowBorder = color(255, 255, 255);
 inline constexpr COLORREF kBackground = color(14, 16, 20);
 inline constexpr COLORREF kTitleBar = color(19, 21, 27);
 inline constexpr COLORREF kPanelBackground = color(22, 25, 32);
@@ -45,6 +49,8 @@ inline constexpr COLORREF kTextMuted = color(95, 103, 120);
 inline constexpr COLORREF kTextHighlight = color(255, 255, 255);
 inline constexpr COLORREF kAccentSymbol = color(88, 166, 255);
 inline constexpr COLORREF kAccentBar = color(74, 148, 255);
+inline constexpr COLORREF kAccentCompleted = color(64, 156, 118);
+inline constexpr COLORREF kTextSuccess = color(96, 188, 146);
 inline constexpr COLORREF kTextWarning = color(245, 180, 80);
 inline constexpr COLORREF kTextError = color(255, 95, 95);
 
@@ -104,24 +110,46 @@ private:
 
 	struct Fonts {
 		HFONT title{nullptr};
-		HFONT header{nullptr};
-		HFONT section{nullptr};
-		HFONT stage{nullptr};
 		HFONT body{nullptr};
-		HFONT body_bold{nullptr};
-		HFONT small{nullptr};
-		HFONT mono{nullptr};
+		HFONT caption{nullptr};
+		HFONT caption_italic{nullptr};
 	};
 
-	static constexpr int kLogicalWidth = 600;
-	static constexpr int kLogicalHeight = 270;
+	struct SubtaskRowRects {
+		RECT title{};
+		RECT metric{};
+		RECT detail{};
+		RECT bar{};
+	};
+
+	struct VisualSubtask {
+		std::wstring id{};
+		std::wstring title{};
+		std::wstring detail{};
+		float target_fraction{0.0f};
+		float displayed_fraction{0.0f};
+		uint32_t current_step{0};
+		uint32_t total_steps{0};
+		SubtaskStatus status{SubtaskStatus::Active};
+	};
+
+	static constexpr int kLogicalWidth = 620;
+	static constexpr int kLogicalHeight = 245;
+	static constexpr size_t kMaxVisibleSubtasks = 3;
 	static constexpr UINT kMessageUpdate = WM_APP + 1U;
 	static constexpr UINT kMessageClose = WM_APP + 2U;
+	static constexpr UINT kMessageRaise = WM_APP + 3U;
 	static constexpr UINT_PTR kEaseTimerId = 1;
 	static constexpr UINT kEaseIntervalMs = 15;
 	static constexpr UINT_PTR kClockTimerId = 2;
 	static constexpr UINT kClockIntervalMs = 100;
 	static constexpr const wchar_t* kWindowClassName = L"RelativisticEngineStartupWindow";
+	static constexpr std::array<const wchar_t*, 4> kCommitMonoFiles{
+		L"assets/fonts/CommitMonoV143/CommitMono-400-Regular.otf",
+		L"assets/fonts/CommitMonoV143/CommitMono-700-Regular.otf",
+		L"assets/fonts/CommitMonoV143/CommitMono-400-Italic.otf",
+		L"assets/fonts/CommitMonoV143/CommitMono-700-Italic.otf"
+	};
 
 	StartupProgress* progress_{nullptr};
 	std::thread thread_{};
@@ -136,8 +164,10 @@ private:
 	UINT dpi_{96};
 	int client_width_{kLogicalWidth};
 	int client_height_{kLogicalHeight};
-	int title_height_{28};
-	int icon_size_{56};
+	int title_height_{34};
+	int icon_size_{48};
+	std::wstring font_family_{L"CommitMono"};
+	std::vector<HANDLE> font_handles_{};
 
 	RECT title_text_rect_{};
 	RECT minimize_rect_{};
@@ -152,6 +182,8 @@ private:
 	RECT stage_rect_{};
 	RECT detail_rect_{};
 	RECT bar_rect_{};
+	RECT subtasks_separator_rect_{};
+	std::array<SubtaskRowRects, kMaxVisibleSubtasks> subtask_rows_{};
 	RECT ease_area_{};
 
 	RECT footer_line_rect_{};
@@ -163,6 +195,10 @@ private:
 	Fonts fonts_{};
 	HICON icon_{nullptr};
 	bool icon_owned_{false};
+	HICON class_icon_{nullptr};
+	bool class_icon_owned_{false};
+	HICON class_icon_sm_{nullptr};
+	bool class_icon_sm_owned_{false};
 	Surface backdrop_{};
 	Surface frame_{};
 
@@ -171,15 +207,13 @@ private:
 	bool tracking_mouse_{false};
 	bool ease_timer_active_{false};
 	bool cancelling_{false};
-	bool compiling_shaders_{false};
-	float compilation_fraction_{0.0f};
-	std::wstring compilation_stage_text_{};
-	double compilation_elapsed_{0.0};
 	StartupPhase phase_{StartupPhase::Running};
 	float displayed_fraction_{0.0f};
 	float target_fraction_{0.0f};
 	std::wstring stage_text_{};
 	std::wstring detail_text_{};
+	std::vector<VisualSubtask> subtasks_{};
+	size_t visible_subtask_count_{0};
 
 	[[nodiscard]] int px(int logical) const noexcept {
 		return MulDiv(logical, static_cast<int>(dpi_), 96);
@@ -198,11 +232,6 @@ private:
 		const HBRUSH brush = CreateSolidBrush(border_color);
 		FrameRect(device, &area, brush);
 		DeleteObject(brush);
-	}
-
-	static void draw_panel(HDC device, const RECT& area, COLORREF background, COLORREF border) noexcept {
-		fill_solid(device, area, background);
-		draw_border(device, area, border);
 	}
 
 	static void draw_text(HDC device, const std::wstring& text, HFONT font, COLORREF value, const RECT& area, UINT flags) noexcept {
@@ -237,20 +266,191 @@ private:
 		return fallback > 0 ? static_cast<UINT>(fallback) : 96U;
 	}
 
-	[[nodiscard]] HICON load_shared_icon(int width, int height) const noexcept {
-		HICON loaded = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(IDI_APPLICATION_ICON), IMAGE_ICON, width, height, LR_SHARED));
-		if (loaded == nullptr) {
-			loaded = LoadIconW(nullptr, reinterpret_cast<LPCWSTR>(IDI_APPLICATION));
+	[[nodiscard]] static std::filesystem::path resolve_asset_path(std::wstring_view relative_path) noexcept {
+		namespace fs = std::filesystem;
+		std::error_code ec;
+		const fs::path rel(relative_path);
+		const auto probe_upwards = [&ec, &rel](fs::path base, size_t max_depth) -> fs::path {
+			for (size_t depth = 0; depth <= max_depth && !base.empty(); ++depth) {
+				const fs::path direct = base / rel;
+				ec.clear();
+				if (fs::is_regular_file(direct, ec)) {
+					return direct;
+				}
+				const fs::path shared = base / L"share" / L"relativistic-engine" / rel;
+				ec.clear();
+				if (fs::is_regular_file(shared, ec)) {
+					return shared;
+				}
+				const fs::path parent = base.parent_path();
+				if (parent == base) {
+					break;
+				}
+				base = parent;
+			}
+			return {};
+		};
+
+		ec.clear();
+		if (const fs::path from_cwd = probe_upwards(fs::current_path(ec), 4); !from_cwd.empty()) {
+			return from_cwd;
 		}
-		return loaded;
+		if (const fs::path from_exe = probe_upwards(PlatformBootstrap::executable_directory(), 4); !from_exe.empty()) {
+			return from_exe;
+		}
+		return {};
 	}
 
-	[[nodiscard]] HFONT create_font(int logical_height, int weight, const wchar_t* face_name = L"Segoe UI") const noexcept {
-		return CreateFontW(-px(logical_height), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face_name);
+	[[nodiscard]] static uint16_t read_be16(const uint8_t* ptr) noexcept {
+		return static_cast<uint16_t>((static_cast<uint16_t>(ptr[0]) << 8U) | static_cast<uint16_t>(ptr[1]));
+	}
+
+	[[nodiscard]] static uint32_t read_be32(const uint8_t* ptr) noexcept {
+		return (static_cast<uint32_t>(ptr[0]) << 24U) | (static_cast<uint32_t>(ptr[1]) << 16U) | (static_cast<uint32_t>(ptr[2]) << 8U) | static_cast<uint32_t>(ptr[3]);
+	}
+
+	[[nodiscard]] static std::wstring extract_sfnt_family_name(const std::vector<uint8_t>& data) noexcept {
+		if (data.size() < 12) {
+			return {};
+		}
+		const uint16_t num_tables = read_be16(data.data() + 4);
+		if (data.size() < 12 + static_cast<size_t>(num_tables) * 16) {
+			return {};
+		}
+		uint32_t name_offset = 0;
+		uint32_t name_length = 0;
+		for (uint16_t i = 0; i < num_tables; ++i) {
+			const uint8_t* rec = data.data() + 12 + static_cast<size_t>(i) * 16;
+			if (read_be32(rec) == 0x6E616D65U) {
+				name_offset = read_be32(rec + 8);
+				name_length = read_be32(rec + 12);
+				break;
+			}
+		}
+		if (name_offset == 0 || name_length < 6 || static_cast<size_t>(name_offset) + static_cast<size_t>(name_length) > data.size()) {
+			return {};
+		}
+		const uint8_t* table = data.data() + name_offset;
+		const uint16_t count = read_be16(table + 2);
+		const uint16_t string_offset = read_be16(table + 4);
+		if (6 + static_cast<size_t>(count) * 12 > name_length || string_offset > name_length) {
+			return {};
+		}
+		std::wstring fallback_family;
+		for (uint16_t i = 0; i < count; ++i) {
+			const uint8_t* nr = table + 6 + static_cast<size_t>(i) * 12;
+			const uint16_t platform_id = read_be16(nr);
+			const uint16_t encoding_id = read_be16(nr + 2);
+			const uint16_t language_id = read_be16(nr + 4);
+			const uint16_t name_id = read_be16(nr + 6);
+			const uint16_t str_len = read_be16(nr + 8);
+			const uint16_t str_off = read_be16(nr + 10);
+			if (platform_id != 3 || (encoding_id != 1 && encoding_id != 10) || (name_id != 1 && name_id != 16)) {
+				continue;
+			}
+			const size_t abs_off = static_cast<size_t>(string_offset) + static_cast<size_t>(str_off);
+			if (abs_off + static_cast<size_t>(str_len) > name_length || str_len < 2) {
+				continue;
+			}
+			const uint8_t* str_bytes = table + abs_off;
+			std::wstring decoded;
+			decoded.reserve(str_len / 2);
+			for (uint16_t pos = 0; pos + 1 < str_len; pos += 2) {
+				decoded.push_back(static_cast<wchar_t>(read_be16(str_bytes + pos)));
+			}
+			if (name_id == 1 && language_id == 0x0409) {
+				return decoded;
+			}
+			if (fallback_family.empty() || name_id == 1) {
+				fallback_family = std::move(decoded);
+			}
+		}
+		return fallback_family;
+	}
+
+	[[nodiscard]] static std::vector<uint8_t> read_binary_file(const std::filesystem::path& path) noexcept {
+		const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file == INVALID_HANDLE_VALUE) {
+			return {};
+		}
+		LARGE_INTEGER size{};
+		std::vector<uint8_t> buffer;
+		if (GetFileSizeEx(file, &size) != FALSE && size.QuadPart > 0 && size.QuadPart <= 16 * 1024 * 1024) {
+			buffer.resize(static_cast<size_t>(size.QuadPart));
+			DWORD bytes_read = 0;
+			if (ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &bytes_read, nullptr) == FALSE || bytes_read != buffer.size()) {
+				buffer.clear();
+			}
+		}
+		CloseHandle(file);
+		return buffer;
+	}
+
+	void load_commit_mono_fonts() noexcept {
+		std::wstring resolved_family;
+		for (const wchar_t* rel_path : kCommitMonoFiles) {
+			const std::filesystem::path path = resolve_asset_path(rel_path);
+			if (path.empty()) {
+				continue;
+			}
+			std::vector<uint8_t> bytes = read_binary_file(path);
+			if (bytes.empty()) {
+				continue;
+			}
+			if (resolved_family.empty()) {
+				resolved_family = extract_sfnt_family_name(bytes);
+			}
+			DWORD installed = 0;
+			const HANDLE handle = AddFontMemResourceEx(bytes.data(), static_cast<DWORD>(bytes.size()), nullptr, &installed);
+			if (handle != nullptr) {
+				font_handles_.push_back(handle);
+			}
+		}
+		if (!resolved_family.empty()) {
+			font_family_ = std::move(resolved_family);
+		} else if (font_handles_.empty()) {
+			font_family_ = L"Consolas";
+		} else {
+			font_family_ = L"CommitMono";
+		}
+	}
+
+	void release_font_resources() noexcept {
+		for (HANDLE handle : font_handles_) {
+			if (handle != nullptr) {
+				RemoveFontMemResourceEx(handle);
+			}
+		}
+		font_handles_.clear();
+	}
+
+	[[nodiscard]] HICON load_app_icon(int width, int height, bool& owned) const noexcept {
+		owned = false;
+		HICON loaded = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(IDI_APPLICATION_ICON), IMAGE_ICON, width, height, LR_DEFAULTCOLOR));
+		if (loaded != nullptr) {
+			owned = true;
+			return loaded;
+		}
+		for (const wchar_t* candidate : {L"resources/icon.ico", L"include/relativistic/resources/icon.ico", L"assets/icon.ico"}) {
+			const std::filesystem::path path = resolve_asset_path(candidate);
+			if (path.empty()) {
+				continue;
+			}
+			loaded = static_cast<HICON>(LoadImageW(nullptr, path.c_str(), IMAGE_ICON, width, height, LR_LOADFROMFILE));
+			if (loaded != nullptr) {
+				owned = true;
+				return loaded;
+			}
+		}
+		return LoadIconW(nullptr, reinterpret_cast<LPCWSTR>(IDI_APPLICATION));
+	}
+
+	[[nodiscard]] HFONT create_font(int logical_height, int weight, BOOL italic = FALSE) const noexcept {
+		return CreateFontW(-px(logical_height), 0, 0, 0, weight, italic, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, font_family_.c_str());
 	}
 
 	void destroy_fonts() noexcept {
-		for (HFONT* font : {&fonts_.title, &fonts_.header, &fonts_.section, &fonts_.stage, &fonts_.body, &fonts_.body_bold, &fonts_.small, &fonts_.mono}) {
+		for (HFONT* font : {&fonts_.title, &fonts_.body, &fonts_.caption, &fonts_.caption_italic}) {
 			if (*font != nullptr) {
 				DeleteObject(*font);
 				*font = nullptr;
@@ -259,14 +459,10 @@ private:
 	}
 
 	void create_fonts() noexcept {
-		fonts_.title = create_font(18, FW_BOLD);
-		fonts_.header = create_font(12, FW_SEMIBOLD);
-		fonts_.section = create_font(11, FW_BOLD, L"Segoe UI Semibold");
-		fonts_.stage = create_font(13, FW_SEMIBOLD);
-		fonts_.body = create_font(11, FW_NORMAL);
-		fonts_.body_bold = create_font(11, FW_BOLD);
-		fonts_.small = create_font(10, FW_NORMAL);
-		fonts_.mono = create_font(10, FW_NORMAL, L"Consolas");
+		fonts_.title = create_font(17, FW_BOLD, FALSE);
+		fonts_.body = create_font(12, FW_NORMAL, FALSE);
+		fonts_.caption = create_font(11, FW_NORMAL, FALSE);
+		fonts_.caption_italic = create_font(11, FW_NORMAL, TRUE);
 	}
 
 	void release_icon() noexcept {
@@ -277,53 +473,90 @@ private:
 		icon_owned_ = false;
 	}
 
+	void release_class_icons() noexcept {
+		if (class_icon_ != nullptr && class_icon_owned_) {
+			DestroyIcon(class_icon_);
+		}
+		if (class_icon_sm_ != nullptr && class_icon_sm_owned_) {
+			DestroyIcon(class_icon_sm_);
+		}
+		class_icon_ = nullptr;
+		class_icon_owned_ = false;
+		class_icon_sm_ = nullptr;
+		class_icon_sm_owned_ = false;
+	}
+
 	void release_surfaces() noexcept {
 		backdrop_.destroy();
 		frame_.destroy();
 	}
 
 	void rebuild_layout() noexcept {
+		title_height_ = px(34);
+		icon_size_ = px(48);
 		client_width_ = px(kLogicalWidth);
-		client_height_ = px(kLogicalHeight);
-		title_height_ = px(28);
-		icon_size_ = px(56);
 
 		const int pad_x = px(24);
 		const int content_width = client_width_ - 2 * pad_x;
-		const int control_width = px(36);
+		const int control_width = px(38);
+		const int title_gap = px(12);
 
-		title_text_rect_ = rect_from(pad_x, 0, client_width_ - 2 * control_width - pad_x, title_height_);
+		title_text_rect_ = rect_from(pad_x, 0, client_width_ - 2 * control_width - pad_x - title_gap, title_height_);
 		close_rect_ = rect_from(client_width_ - control_width, 0, control_width, title_height_);
 		minimize_rect_ = rect_from(client_width_ - 2 * control_width, 0, control_width, title_height_);
 
-		const int hero_top = title_height_ + px(18);
-		icon_rect_ = rect_from(pad_x, hero_top, icon_size_, icon_size_);
+		const int hero_top = title_height_ + px(19);
+		icon_rect_ = rect_from(pad_x, hero_top + px(3), icon_size_, icon_size_);
 
 		const int text_x = icon_rect_.right + px(18);
 		const int text_width = client_width_ - pad_x - text_x;
-		hero_title_rect_ = rect_from(text_x, hero_top, text_width, px(24));
-		hero_subtitle_rect_ = rect_from(text_x, hero_top + px(25), text_width, px(18));
-		hero_tags_rect_ = rect_from(text_x, hero_top + px(44), text_width, px(16));
+		hero_title_rect_ = rect_from(text_x, hero_top, text_width, px(21));
+		hero_subtitle_rect_ = rect_from(text_x, hero_top + px(24), text_width, px(16));
+		hero_tags_rect_ = rect_from(text_x, hero_top + px(43), text_width, px(14));
 
-		const int progress_top = hero_top + icon_size_ + px(44);
-		stage_rect_ = rect_from(pad_x, progress_top, content_width - px(120), px(18));
-		percent_rect_ = rect_from(client_width_ - pad_x - px(120), progress_top, px(120), px(18));
-		detail_rect_ = rect_from(pad_x, progress_top + px(20), content_width, px(16));
-		bar_rect_ = rect_from(pad_x, progress_top + px(42), content_width, px(4));
-		ease_area_ = rect_from(pad_x, progress_top, content_width, px(50));
+		const int progress_top = hero_top + px(57) + px(20);
+		const int metric_gap = px(12);
+		const int percent_width = px(140);
+		stage_rect_ = rect_from(pad_x, progress_top, content_width - percent_width - metric_gap, px(17));
+		percent_rect_ = rect_from(client_width_ - pad_x - percent_width, progress_top, percent_width, px(17));
+		detail_rect_ = rect_from(pad_x, progress_top + px(21), content_width, px(15));
+		bar_rect_ = rect_from(pad_x, progress_top + px(43), content_width, std::max(3, px(4)));
 
-		const int footer_line_y = client_height_ - px(38);
+		const int visible_rows = static_cast<int>(std::min(visible_subtask_count_, kMaxVisibleSubtasks));
+		int content_bottom = bar_rect_.bottom;
+		if (visible_rows > 0) {
+			const int sep_y = bar_rect_.bottom + px(14);
+			subtasks_separator_rect_ = rect_from(pad_x, sep_y, content_width, 1);
+			const int rows_top = sep_y + px(15);
+			const int row_stride = px(50);
+			const int sub_metric_width = px(128);
+			for (size_t i = 0; i < kMaxVisibleSubtasks; ++i) {
+				const int row_y = rows_top + static_cast<int>(i) * row_stride;
+				subtask_rows_[i].title = rect_from(pad_x, row_y, content_width - sub_metric_width - metric_gap, px(16));
+				subtask_rows_[i].metric = rect_from(pad_x + content_width - sub_metric_width, row_y, sub_metric_width, px(16));
+				subtask_rows_[i].detail = rect_from(pad_x, row_y + px(18), content_width, px(15));
+				subtask_rows_[i].bar = rect_from(pad_x, row_y + px(38), content_width, std::max(2, px(2)));
+			}
+			content_bottom = rows_top + (visible_rows - 1) * row_stride + px(40);
+		} else {
+			subtasks_separator_rect_ = RECT{};
+		}
+
+		ease_area_ = rect_from(pad_x, progress_top, content_width, content_bottom - progress_top);
+
+		const int footer_line_y = content_bottom + px(18);
 		footer_line_rect_ = rect_from(pad_x, footer_line_y, content_width, 1);
 
-		const int footer_y = footer_line_y + px(7);
-		developer_rect_ = rect_from(pad_x, footer_y, px(240), px(24));
-
-		const int button_width = px(76);
-		const int button_height = px(22);
-		const int button_gap = px(6);
+		const int footer_y = footer_line_y + px(12);
+		const int button_width = px(74);
+		const int button_height = px(24);
+		const int button_gap = px(8);
 		repository_rect_ = rect_from(client_width_ - pad_x - button_width, footer_y, button_width, button_height);
 		docs_rect_ = rect_from(repository_rect_.left - button_gap - button_width, footer_y, button_width, button_height);
 		license_rect_ = rect_from(docs_rect_.left - button_gap - button_width, footer_y, button_width, button_height);
+		developer_rect_ = rect_from(pad_x, footer_y, license_rect_.left - pad_x - metric_gap, button_height);
+
+		client_height_ = footer_y + button_height + px(14);
 	}
 
 	void apply_dpi_resources() noexcept {
@@ -331,11 +564,7 @@ private:
 		create_fonts();
 		release_icon();
 		rebuild_layout();
-		icon_ = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(IDI_APPLICATION_ICON), IMAGE_ICON, icon_size_, icon_size_, LR_DEFAULTCOLOR));
-		icon_owned_ = (icon_ != nullptr);
-		if (icon_ == nullptr) {
-			icon_ = LoadIconW(nullptr, reinterpret_cast<LPCWSTR>(IDI_APPLICATION));
-		}
+		icon_ = load_app_icon(icon_size_, icon_size_, icon_owned_);
 		release_surfaces();
 	}
 
@@ -387,7 +616,8 @@ private:
 		fill_solid(device, title_line, StartupPalette::kSeparator);
 
 		const UINT single_line = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
-		draw_text(device, widen_utf8(ApplicationInfo::kProductName), fonts_.mono, StartupPalette::kTextMuted, title_text_rect_, single_line);
+		const std::wstring bar_label = L"Initialization \u2014 " + widen_utf8(ApplicationInfo::kProjectTitle);
+		draw_text(device, bar_label, fonts_.caption, StartupPalette::kTextMuted, title_text_rect_, single_line);
 
 		if (icon_ != nullptr) {
 			DrawIconEx(device, icon_rect_.left, icon_rect_.top, icon_, icon_size_, icon_size_, 0, nullptr, DI_NORMAL);
@@ -396,14 +626,16 @@ private:
 		draw_text(device, widen_utf8(ApplicationInfo::kProductName), fonts_.title, StartupPalette::kTextHighlight, hero_title_rect_, single_line);
 		draw_text(device, widen_utf8(ApplicationInfo::kDescription), fonts_.body, StartupPalette::kTextSecondary, hero_subtitle_rect_, single_line);
 
-		const std::wstring tags = L"v" + widen_utf8(ApplicationInfo::kVersion) + L"  *  FP64 Vulkan Compute  *  AVX-512 / NEON";
-		draw_text(device, tags, fonts_.mono, StartupPalette::kAccentSymbol, hero_tags_rect_, single_line);
+		const std::wstring tags = L"Version " + widen_utf8(ApplicationInfo::kVersion) + L" \u00B7 Double-precision solver \u00B7 Vulkan compute";
+		draw_text(device, tags, fonts_.caption, StartupPalette::kAccentSymbol, hero_tags_rect_, single_line);
+
+		if (visible_subtask_count_ > 0) {
+			fill_solid(device, subtasks_separator_rect_, StartupPalette::kSeparator);
+		}
 
 		fill_solid(device, footer_line_rect_, StartupPalette::kSeparator);
 		const std::wstring footer_text = widen_utf8(ApplicationInfo::kDeveloper) + L" (" + widen_utf8(ApplicationInfo::kOrganization) + L")";
-		draw_text(device, footer_text, fonts_.small, StartupPalette::kTextMuted, developer_rect_, single_line);
-
-		draw_border(device, client, StartupPalette::kWindowBorder);
+		draw_text(device, footer_text, fonts_.caption, StartupPalette::kTextMuted, developer_rect_, single_line);
 	}
 
 	[[nodiscard]] bool is_hot(Control control) const noexcept {
@@ -457,24 +689,27 @@ private:
 		wchar_t time_buffer[32];
 		if (seconds >= 60.0) {
 			const int whole_minutes = static_cast<int>(seconds / 60.0);
-			swprintf_s(time_buffer, L"%dm %04.1fs", whole_minutes, seconds - 60.0 * static_cast<double>(whole_minutes));
+			swprintf_s(time_buffer, L"%d m %04.1f s", whole_minutes, seconds - 60.0 * static_cast<double>(whole_minutes));
 		} else {
-			swprintf_s(time_buffer, L"%.1fs", seconds);
+			swprintf_s(time_buffer, L"%.1f s", seconds);
 		}
 
-		const std::wstring metrics = std::to_wstring(percent) + L"%  " + time_buffer;
-		draw_text(device, metrics, fonts_.mono, StartupPalette::kAccentSymbol, percent_rect_, single_line | DT_RIGHT);
+		const std::wstring metrics = std::to_wstring(percent) + L"% \u00B7 " + time_buffer;
+		draw_text(device, metrics, fonts_.body, StartupPalette::kAccentSymbol, percent_rect_, single_line | DT_RIGHT);
 
-		const std::wstring stage = L"> " + (stage_text_.empty() ? std::wstring(L"Initializing") : stage_text_);
-		draw_text(device, stage, fonts_.body_bold, StartupPalette::kTextHighlight, stage_rect_, single_line | DT_LEFT);
+		const std::wstring stage = stage_text_.empty() ? std::wstring(L"Initializing") : stage_text_;
+		draw_text(device, stage, fonts_.body, StartupPalette::kTextHighlight, stage_rect_, single_line | DT_LEFT);
 
-		COLORREF detail_color = StartupPalette::kTextMuted;
+		COLORREF detail_color = StartupPalette::kTextSecondary;
+		HFONT detail_font = fonts_.caption;
 		if (phase_ == StartupPhase::Failed) {
 			detail_color = StartupPalette::kTextError;
+			detail_font = fonts_.caption_italic;
 		} else if (cancelling_) {
 			detail_color = StartupPalette::kTextWarning;
+			detail_font = fonts_.caption_italic;
 		}
-		draw_text(device, detail_text_, fonts_.mono, detail_color, detail_rect_, single_line | DT_LEFT);
+		draw_text(device, detail_text_, detail_font, detail_color, detail_rect_, single_line | DT_LEFT);
 	}
 
 	void draw_progress_bar(HDC device) const noexcept {
@@ -486,18 +721,70 @@ private:
 		if (filled > 0) {
 			RECT fill = bar_rect_;
 			fill.right = fill.left + filled;
-			fill_solid(device, fill, compiling_shaders_ ? StartupPalette::kAccentSymbol : StartupPalette::kAccentBar);
-		}
-
-		if (compiling_shaders_) {
-			wchar_t text[160];
-			const int comp_pct = static_cast<int>(std::clamp(compilation_fraction_, 0.0f, 1.0f) * 100.0f + 0.5f);
-			if (compilation_stage_text_.empty()) {
-				swprintf_s(text, L"Compiling Shaders: %d%% (%.1fs)", comp_pct, compilation_elapsed_);
-			} else {
-				swprintf_s(text, L"Compiling: %d%% - %ls (%.1fs)", comp_pct, compilation_stage_text_.c_str(), compilation_elapsed_);
+			COLORREF bar_color = StartupPalette::kAccentBar;
+			if (phase_ == StartupPhase::Failed) {
+				bar_color = StartupPalette::kTextError;
+			} else if (cancelling_) {
+				bar_color = StartupPalette::kTextWarning;
+			} else if (phase_ == StartupPhase::Completed) {
+				bar_color = StartupPalette::kAccentCompleted;
 			}
-			draw_text(device, text, fonts_.small, StartupPalette::kTextHighlight, bar_rect_, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+			fill_solid(device, fill, bar_color);
+		}
+	}
+
+	void draw_subtasks(HDC device) const noexcept {
+		if (visible_subtask_count_ == 0 || subtasks_.empty()) {
+			return;
+		}
+		const UINT left_line = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+		const UINT right_line = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+
+		const size_t count = std::min(subtasks_.size(), std::min(visible_subtask_count_, kMaxVisibleSubtasks));
+		for (size_t i = 0; i < count; ++i) {
+			const VisualSubtask& task = subtasks_[i];
+			const SubtaskRowRects& row = subtask_rows_[i];
+
+			COLORREF title_color = StartupPalette::kTextPrimary;
+			COLORREF metric_color = StartupPalette::kAccentSymbol;
+			COLORREF detail_color = StartupPalette::kTextMuted;
+			COLORREF fill_color = StartupPalette::kAccentBar;
+
+			if (task.status == SubtaskStatus::Completed) {
+				title_color = StartupPalette::kTextSecondary;
+				metric_color = StartupPalette::kTextSuccess;
+				fill_color = StartupPalette::kAccentCompleted;
+			} else if (task.status == SubtaskStatus::Failed) {
+				title_color = StartupPalette::kTextError;
+				metric_color = StartupPalette::kTextError;
+				detail_color = StartupPalette::kTextError;
+				fill_color = StartupPalette::kTextError;
+			}
+
+			const int task_percent = static_cast<int>(std::clamp(task.displayed_fraction, 0.0f, 1.0f) * 100.0f + 0.5f);
+			std::wstring metric_text;
+			if (task.status == SubtaskStatus::Failed) {
+				metric_text = L"Failed";
+			} else if (task.total_steps > 0) {
+				metric_text = std::to_wstring(task.current_step) + L"/" + std::to_wstring(task.total_steps) + L" \u00B7 " + std::to_wstring(task_percent) + L"%";
+			} else {
+				metric_text = std::to_wstring(task_percent) + L"%";
+			}
+
+			draw_text(device, task.title, fonts_.body, title_color, row.title, left_line);
+			draw_text(device, metric_text, fonts_.caption, metric_color, row.metric, right_line);
+			HFONT sub_detail_font = (task.status == SubtaskStatus::Failed) ? fonts_.caption_italic : fonts_.caption;
+			draw_text(device, task.detail, sub_detail_font, detail_color, row.detail, left_line);
+
+			fill_solid(device, row.bar, StartupPalette::kPanelInset);
+			const float sub_fraction = std::clamp(task.displayed_fraction, 0.0f, 1.0f);
+			const int total_width = row.bar.right - row.bar.left;
+			const int filled = static_cast<int>(static_cast<float>(total_width) * sub_fraction + 0.5f);
+			if (filled > 0) {
+				RECT fill = row.bar;
+				fill.right = fill.left + filled;
+				fill_solid(device, fill, fill_color);
+			}
 		}
 	}
 
@@ -510,7 +797,7 @@ private:
 
 		fill_solid(device, rect, fill);
 		draw_border(device, rect, border);
-		draw_text(device, label, fonts_.mono, text_color, rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		draw_text(device, label, fonts_.caption, text_color, rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 	}
 
 	void draw_footer_actions(HDC device) const noexcept {
@@ -529,6 +816,7 @@ private:
 				draw_window_controls(frame_.device);
 				draw_status(frame_.device);
 				draw_progress_bar(frame_.device);
+				draw_subtasks(frame_.device);
 				draw_footer_actions(frame_.device);
 				BitBlt(device, 0, 0, client_width_, client_height_, frame_.device, 0, 0, SRCCOPY);
 			}
@@ -622,35 +910,114 @@ private:
 				freeze_clock(hwnd);
 			}
 			cancelling_ = snapshot.cancel_requested;
-			compiling_shaders_ = snapshot.compiling_shaders;
-			compilation_fraction_ = snapshot.compilation_fraction;
-			compilation_stage_text_ = widen_utf8(snapshot.compilation_stage);
-			compilation_elapsed_ = snapshot.compilation_elapsed;
 			stage_text_ = widen_utf8(snapshot.stage);
 			if (cancelling_) {
-				detail_text_ = L"Cancelling startup, finishing the current operation...";
+				detail_text_ = L"Cancelling startup, finishing current operation";
 			} else if (phase_ == StartupPhase::Failed) {
 				detail_text_ = widen_utf8(snapshot.error);
 			} else {
 				detail_text_ = widen_utf8(snapshot.detail);
 			}
+
+			bool has_active_or_failed = false;
+			for (const auto& src : snapshot.subtasks) {
+				if (src.status == SubtaskStatus::Active || src.status == SubtaskStatus::Failed) {
+					has_active_or_failed = true;
+					break;
+				}
+			}
+
+			std::vector<VisualSubtask> updated;
+			if (has_active_or_failed) {
+				std::vector<const StartupSubtask*> ordered;
+				ordered.reserve(snapshot.subtasks.size());
+				for (const auto& src : snapshot.subtasks) {
+					if (src.status == SubtaskStatus::Failed) {
+						ordered.push_back(&src);
+					}
+				}
+				for (const auto& src : snapshot.subtasks) {
+					if (src.status == SubtaskStatus::Active) {
+						ordered.push_back(&src);
+					}
+				}
+				for (auto it = snapshot.subtasks.rbegin(); it != snapshot.subtasks.rend(); ++it) {
+					if (it->status == SubtaskStatus::Completed) {
+						ordered.push_back(&(*it));
+					}
+				}
+
+				const size_t limit = std::min(ordered.size(), kMaxVisibleSubtasks);
+				updated.reserve(limit);
+				for (size_t i = 0; i < limit; ++i) {
+					const StartupSubtask& src = *ordered[i];
+					VisualSubtask item;
+					item.id = widen_utf8(src.id);
+					item.title = widen_utf8(src.title);
+					item.detail = widen_utf8(src.detail);
+					item.target_fraction = std::clamp(src.fraction, 0.0f, 1.0f);
+					item.displayed_fraction = 0.0f;
+					item.current_step = src.current_step;
+					item.total_steps = src.total_steps;
+					item.status = src.status;
+					for (const auto& prev : subtasks_) {
+						if (prev.id == item.id) {
+							item.displayed_fraction = prev.displayed_fraction;
+							break;
+						}
+					}
+					updated.push_back(std::move(item));
+				}
+			}
+			subtasks_ = std::move(updated);
+			if (subtasks_.size() != visible_subtask_count_) {
+				visible_subtask_count_ = subtasks_.size();
+				rebuild_layout();
+				release_surfaces();
+				SetWindowPos(hwnd, nullptr, 0, 0, client_width_, client_height_, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+			}
 		} catch (...) {
 			return;
 		}
-		if (!ease_timer_active_ && std::abs(target_fraction_ - displayed_fraction_) > 0.0005f) {
+
+		bool needs_ease = std::abs(target_fraction_ - displayed_fraction_) > 0.0005f;
+		if (!needs_ease) {
+			for (const auto& task : subtasks_) {
+				if (std::abs(task.target_fraction - task.displayed_fraction) > 0.0005f) {
+					needs_ease = true;
+					break;
+				}
+			}
+		}
+		if (!ease_timer_active_ && needs_ease) {
 			ease_timer_active_ = (SetTimer(hwnd, kEaseTimerId, kEaseIntervalMs, nullptr) != 0);
 		}
 		InvalidateRect(hwnd, nullptr, FALSE);
 	}
 
 	void advance_ease(HWND hwnd) noexcept {
+		bool still_moving = false;
 		const float delta = target_fraction_ - displayed_fraction_;
 		if (std::abs(delta) < 0.0008f) {
 			displayed_fraction_ = target_fraction_;
-			KillTimer(hwnd, kEaseTimerId);
-			ease_timer_active_ = false;
 		} else {
 			displayed_fraction_ += delta * 0.2f + std::copysign(0.0004f, delta);
+			still_moving = true;
+		}
+
+		for (auto& task : subtasks_) {
+			const float sub_delta = task.target_fraction - task.displayed_fraction;
+			if (std::abs(sub_delta) < 0.0008f) {
+				task.displayed_fraction = task.target_fraction;
+			} else {
+				task.displayed_fraction += sub_delta * 0.24f + std::copysign(0.0005f, sub_delta);
+				still_moving = true;
+			}
+		}
+
+		if (!still_moving) {
+			KillTimer(hwnd, kEaseTimerId);
+			ease_timer_active_ = false;
 		}
 		InvalidateRect(hwnd, &ease_area_, FALSE);
 	}
@@ -768,9 +1135,35 @@ private:
 					DestroyWindow(hwnd);
 					return 0;
 				}
+				if (message == kMessageRaise) {
+					raise_to_foreground(hwnd);
+					return 0;
+				}
 				break;
 		}
 		return DefWindowProcW(hwnd, message, wparam, lparam);
+	}
+
+	static void raise_to_foreground(HWND hwnd) noexcept {
+		if (hwnd == nullptr) {
+			return;
+		}
+		const DWORD current_thread = GetCurrentThreadId();
+		const HWND foreground = GetForegroundWindow();
+		const DWORD foreground_thread = (foreground != nullptr) ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+		bool attached = false;
+		if (foreground_thread != 0 && foreground_thread != current_thread) {
+			attached = (AttachThreadInput(foreground_thread, current_thread, TRUE) != FALSE);
+		}
+		ShowWindow(hwnd, SW_SHOWNORMAL);
+		SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+		SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+		BringWindowToTop(hwnd);
+		SetForegroundWindow(hwnd);
+		SetActiveWindow(hwnd);
+		if (attached) {
+			AttachThreadInput(foreground_thread, current_thread, FALSE);
+		}
 	}
 
 	static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -801,6 +1194,9 @@ private:
 	void run() {
 		start_time_ = std::chrono::steady_clock::now();
 		instance_ = GetModuleHandleW(nullptr);
+		load_commit_mono_fonts();
+		class_icon_ = load_app_icon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), class_icon_owned_);
+		class_icon_sm_ = load_app_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), class_icon_sm_owned_);
 
 		WNDCLASSEXW window_class{};
 		window_class.cbSize = sizeof(window_class);
@@ -808,10 +1204,12 @@ private:
 		window_class.lpfnWndProc = &StartupWindow::window_procedure;
 		window_class.hInstance = instance_;
 		window_class.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
-		window_class.hIcon = load_shared_icon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
-		window_class.hIconSm = load_shared_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+		window_class.hIcon = class_icon_;
+		window_class.hIconSm = class_icon_sm_;
 		window_class.lpszClassName = kWindowClassName;
 		if (RegisterClassExW(&window_class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+			release_class_icons();
+			release_font_resources();
 			ready_.set_value(false);
 			return;
 		}
@@ -820,10 +1218,14 @@ private:
 		const HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, kWindowClassName, title.c_str(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, 0, 0, kLogicalWidth, kLogicalHeight, nullptr, nullptr, instance_, this);
 		if (hwnd == nullptr) {
 			UnregisterClassW(kWindowClassName, instance_);
+			release_class_icons();
+			release_font_resources();
 			ready_.set_value(false);
 			return;
 		}
 		hwnd_.store(hwnd, std::memory_order_release);
+		SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(class_icon_));
+		SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(class_icon_sm_));
 
 		dpi_ = query_window_dpi(hwnd);
 		apply_dpi_resources();
@@ -831,10 +1233,11 @@ private:
 
 		const DWORD corner_preference = 1;
 		DwmSetWindowAttribute(hwnd, 33, &corner_preference, sizeof(corner_preference));
+		const COLORREF no_border = 0xFFFFFFFEU;
+		DwmSetWindowAttribute(hwnd, 34, &no_border, sizeof(no_border));
 
-		ShowWindow(hwnd, SW_SHOWNORMAL);
+		raise_to_foreground(hwnd);
 		UpdateWindow(hwnd);
-		SetForegroundWindow(hwnd);
 
 		clock_running_ = true;
 		SetTimer(hwnd, kClockTimerId, kClockIntervalMs, nullptr);
@@ -855,6 +1258,8 @@ private:
 		destroy_fonts();
 		release_icon();
 		UnregisterClassW(kWindowClassName, instance_);
+		release_class_icons();
+		release_font_resources();
 	}
 
 public:
@@ -885,6 +1290,13 @@ public:
 		return thread_.joinable();
 	}
 
+	void bring_to_front() noexcept {
+		const HWND hwnd = hwnd_.load(std::memory_order_acquire);
+		if (hwnd != nullptr) {
+			PostMessageW(hwnd, kMessageRaise, 0, 0);
+		}
+	}
+
 	void close() noexcept {
 		if (!thread_.joinable()) {
 			return;
@@ -912,6 +1324,9 @@ public:
 
 	[[nodiscard]] bool is_open() const noexcept {
 		return false;
+	}
+
+	void bring_to_front() noexcept {
 	}
 
 	void close() noexcept {

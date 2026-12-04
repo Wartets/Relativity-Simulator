@@ -71,27 +71,20 @@ void print_usage() {
 [[nodiscard]] std::vector<PreviewStep> build_steps() {
 	namespace Stage = Startup::StartupStage;
 	return {
-		{Stage::Runtime, "Preparing runtime", {"Initializing process environment...", "8 logical processors available"}, 0.5},
-		{Stage::Settings, "Loading configuration", {"Reading user settings from config/user_settings.cfg...", "User settings loaded (format version 5)"}, 0.5},
-		{Stage::Simulation, "Starting simulation core", {"Creating simulation orchestrator and command queues...", "Restoring performance profiler history...", "Starting the simulation thread..."}, 0.7},
-		{Stage::WindowSystem, "Creating window system", {"Initializing GLFW...", "Creating the main window (hidden until startup completes)..."}, 0.5},
-		{Stage::GraphicsContext, "Initializing graphics", {"OpenGL context ready", "Creating the Dear ImGui and ImPlot contexts...", "Initializing the GLFW and OpenGL 3.3 platform backends..."}, 0.6},
+		{Stage::Runtime, "Preparing runtime", {"Initializing process environment", "8 logical processors detected"}, 0.45},
+		{Stage::Settings, "Loading configuration", {"Reading user settings from config/user_settings.cfg", "User settings validated (format version 5)"}, 0.45},
+		{Stage::Simulation, "Starting simulation core", {"Creating simulation orchestrator and command queues", "Restoring performance profiler history", "Launching deterministic simulation thread"}, 0.65},
+		{Stage::WindowSystem, "Creating window system", {"Initializing GLFW display backend", "Creating primary simulation window"}, 0.45},
+		{Stage::GraphicsContext, "Initializing graphics", {"Creating OpenGL 3.3 core context", "Initializing Dear ImGui and ImPlot platform backends"}, 0.55},
 		{Stage::RenderBackend, "Starting render backend", {
-			"Creating the Vulkan instance (API 1.2)...",
-			"Enumerating Vulkan physical devices...",
+			"Creating Vulkan 1.2 instance and enumerating compute devices",
 			"Selected compute device: Preview Device",
-			"Creating the logical device, compute queue and command pool...",
-			"Locating the compute shader bytecode (geodesic_tracer_fp64.comp.spv)...",
-			"Validating and loading the SPIR-V module (512 KiB)...",
-			"Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...",
-			"Creating the pipeline layout...",
-			"Pipeline cache read from disk (1536 KiB), validating it against the device...",
-			"Describing the compute stage (entry point main, workgroup 16x16)...",
-			"Submitting the compute pipeline to the driver (cold start, the shader is compiled from scratch)..."
-		}, 1.6},
-		{Stage::Interface, "Building interface", {"Creating the capture studio...", "Creating the scenario manager...", "Restoring window layout and panel visibility...", "Configuring the physical constants engine (SI preset)..."}, 0.8},
-		{Stage::Content, "Loading content", {"Resolving the startup scenario...", "Loading scenario scenarios/schwarzschild.yaml...", "Simulation state synchronized"}, 0.6},
-		{Stage::Finalize, "Finalizing", {"Verifying simulation state...", "Opening the workspace..."}, 0.4}
+			"Creating logical device, compute queue, and command pool",
+			"Validating pipeline cache from disk (1536 KiB)"
+		}, 0.9},
+		{Stage::Interface, "Building interface", {"Creating capture studio and scenario manager", "Restoring workspace layout and physical constants"}, 0.6},
+		{Stage::Content, "Loading content", {"Loading scenario scenarios/schwarzschild.yaml", "Synchronizing N-body accelerations and camera frame"}, 0.55},
+		{Stage::Finalize, "Finalizing", {"Verifying simulation state", "Revealing main workspace"}, 0.35}
 	};
 }
 
@@ -103,20 +96,93 @@ void pause_for(Startup::StartupProgress& progress, double seconds, double speed)
 	}
 }
 
-void simulate_driver_compilation(Startup::StartupProgress& progress, const PreviewOptions& options) {
-	const auto started = std::chrono::steady_clock::now();
-	const double limit = options.compile_seconds / options.speed;
-	for (;;) {
-		const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-		if (elapsed >= limit) {
-			break;
+[[nodiscard]] bool simulate_shader_compilation(Startup::StartupProgress& progress, const PreviewOptions& options) {
+	struct ShaderTarget {
+		std::string_view name;
+		double weight;
+	};
+
+	static constexpr ShaderTarget kTargets[] = {
+		{"geodesic_tracer_fp64.comp", 0.34},
+		{"geodesic_tracer_fp32.comp", 0.16},
+		{"cluster_tile_tracer_fp64.comp", 0.24},
+		{"cluster_tile_tracer_fp32.comp", 0.14},
+		{"nbody_accel_fp64.comp", 0.12}
+	};
+
+	static constexpr std::string_view kStages[] = {
+		"Acquiring embedded SPIR-V binary and verifying magic header",
+		"Auditing SPIR-V capabilities (Shader, Float64, ScalarBlockLayout)",
+		"Creating Vulkan shader module (vkCreateShaderModule)",
+		"Resolving descriptor set layouts and push-constant ranges",
+		"Querying device pipeline cache for matching PSO signature",
+		"Lowering SPIR-V to driver IR and folding 16x16 specialization",
+		"Allocating FP64 registers and generating target GPU ISA",
+		"Finalizing compute pipeline (vkCreateComputePipelines)"
+	};
+
+	constexpr uint32_t kTargetCount = static_cast<uint32_t>(sizeof(kTargets) / sizeof(kTargets[0]));
+	constexpr uint32_t kStageCount = static_cast<uint32_t>(sizeof(kStages) / sizeof(kStages[0]));
+
+	progress.begin_subtask("shader.queue", "Shader pipeline queue", "Preparing Vulkan compute shader modules", kTargetCount);
+	progress.begin_subtask("shader.compiler", "SPIR-V and driver compiler", "Initializing shader compiler frontend", kStageCount);
+	progress.begin_subtask("shader.cache", "Pipeline cache synchronization", "Tracking driver PSO cache entries", kTargetCount);
+
+	double accumulated_weight = 0.0;
+	for (uint32_t target_idx = 0; target_idx < kTargetCount; ++target_idx) {
+		const ShaderTarget& target = kTargets[target_idx];
+		const std::string module_label = std::string(target.name);
+		progress.update_subtask(
+			"shader.queue",
+			static_cast<float>(target_idx) / static_cast<float>(kTargetCount),
+			"Building module " + module_label,
+			target_idx + 1,
+			kTargetCount
+		);
+
+		for (uint32_t stage_idx = 0; stage_idx < kStageCount; ++stage_idx) {
+			progress.throw_if_cancelled();
+			const double stage_fraction = static_cast<double>(stage_idx + 1) / static_cast<double>(kStageCount);
+			const double total_fraction = accumulated_weight + target.weight * stage_fraction;
+			const float overall_local = static_cast<float>(0.30 + 0.68 * total_fraction);
+
+			progress.report(
+				Startup::StartupStage::RenderBackend,
+				overall_local,
+				"Starting render backend",
+				"Compiling Vulkan compute pipelines (" + std::to_string(target_idx + 1) + "/" + std::to_string(kTargetCount) + ")"
+			);
+			progress.update_subtask(
+				"shader.compiler",
+				static_cast<float>(stage_fraction),
+				module_label + " \u00B7 " + std::string(kStages[stage_idx]),
+				stage_idx + 1,
+				kStageCount
+			);
+
+			if (options.simulate_failure && target_idx == 2 && stage_idx == 6) {
+				progress.fail_subtask("shader.compiler", module_label + " \u00B7 ISA register allocation exceeded device limit");
+				progress.fail("Simulated failure: compute pipeline compilation failed on selected device");
+				return false;
+			}
+
+			pause_for(progress, (options.compile_seconds * target.weight) / static_cast<double>(kStageCount), options.speed);
 		}
-		char text[128];
-		std::snprintf(text, sizeof(text), "The driver is compiling the compute shader (%.1f s elapsed)...", elapsed);
-		Startup::note(text);
-		pause_for(progress, 0.25, 1.0);
+
+		accumulated_weight += target.weight;
+		progress.update_subtask(
+			"shader.cache",
+			static_cast<float>(target_idx + 1) / static_cast<float>(kTargetCount),
+			"Committed PSO for " + module_label,
+			target_idx + 1,
+			kTargetCount
+		);
 	}
-	Startup::note("Compute pipeline ready (simulated)...");
+
+	progress.complete_subtask("shader.queue", "All 5 compute shader pipelines built");
+	progress.complete_subtask("shader.compiler", "SPIR-V lowering and ISA generation complete");
+	progress.complete_subtask("shader.cache", "Pipeline cache serialized to disk");
+	return true;
 }
 
 [[nodiscard]] bool run_sequence(Startup::StartupProgress& progress, const PreviewOptions& options) {
@@ -124,15 +190,14 @@ void simulate_driver_compilation(Startup::StartupProgress& progress, const Previ
 	for (size_t index = 0; index < steps.size(); ++index) {
 		const PreviewStep& step = steps[index];
 		const float count = static_cast<float>(step.details.size());
+		const float range_span = (index == kRenderBackendStepIndex) ? 0.30f : 1.0f;
 		for (size_t detail = 0; detail < step.details.size(); ++detail) {
 			progress.throw_if_cancelled();
-			progress.report(step.range, static_cast<float>(detail) / count, step.stage, step.details[detail]);
+			progress.report(step.range, range_span * (static_cast<float>(detail) / count), step.stage, step.details[detail]);
 			pause_for(progress, step.seconds / static_cast<double>(step.details.size()), options.speed);
 		}
 		if (index == kRenderBackendStepIndex) {
-			simulate_driver_compilation(progress, options);
-			if (options.simulate_failure) {
-				progress.fail("Simulated failure: the compute pipeline could not be built on this device.");
+			if (!simulate_shader_compilation(progress, options)) {
 				return false;
 			}
 		}

@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.1.003
+	VERSION 0.5.1.004
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -927,6 +927,10 @@ if (WIN32)
 		set(ENGINE_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/include/relativistic/resources/icon.ico")
 		file(MAKE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 		file(COPY "${ENGINE_ICON_FILE}" DESTINATION "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+	elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.ico")
+		set(ENGINE_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.ico")
+		file(MAKE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+		file(COPY "${ENGINE_ICON_FILE}" DESTINATION "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 	endif()
 
 	if (ENGINE_ICON_FILE AND EXISTS "${ENGINE_ICON_FILE}")
@@ -1037,13 +1041,21 @@ elseif (UNIX AND NOT WIN32)
 	)
 endif()
 
-add_executable(startup_preview apps/startup_preview/main.cpp)
+set(STARTUP_PREVIEW_SOURCES apps/startup_preview/main.cpp)
+if (WIN32 AND ENGINE_HAS_RESOURCES)
+	list(APPEND STARTUP_PREVIEW_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
+endif()
+
+add_executable(startup_preview ${STARTUP_PREVIEW_SOURCES})
 target_link_libraries(startup_preview PRIVATE relativistic_core)
 if (WIN32)
 	target_compile_definitions(startup_preview PRIVATE UNICODE _UNICODE)
 	target_link_libraries(startup_preview PRIVATE dwmapi msimg32 shell32 gdi32 user32 ws2_32 winmm)
 	if (MSVC)
 		target_compile_options(startup_preview PRIVATE /bigobj)
+		if (ENGINE_HAS_RESOURCES)
+			target_link_options(startup_preview PRIVATE /MANIFEST:NO)
+		endif()
 	elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		target_compile_options(startup_preview PRIVATE -g1 -fno-omit-frame-pointer)
 	endif()

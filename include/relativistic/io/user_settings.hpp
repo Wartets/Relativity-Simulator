@@ -13,6 +13,7 @@
 #include "relativistic/units/unit_system.hpp"
 #include "relativistic/observer/coordinate_systems.hpp"
 #include "relativistic/ui/body_manager/body_randomizer_config.hpp"
+#include "relativistic/orchestrator/performance_auto_tuner.hpp"
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -197,6 +198,12 @@ struct UserSettings {
 	bool cluster_route_monte_carlo_ensembles{true};
 	bool cluster_route_nbody_interactions{false};
 	bool cluster_route_exact_spacetime_metrics{true};
+	bool auto_tuner_has_preset{false};
+	Orchestrator::PerformanceProfileSettings auto_tuner_preset{};
+	double auto_tuner_preset_score{0.0};
+	std::string auto_tuner_preset_summary{};
+	std::string auto_tuner_preset_timestamp{};
+	Orchestrator::OptimizationWeights auto_tuner_weights{};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -240,6 +247,10 @@ struct UserSettings {
 
 	[[nodiscard]] static std::filesystem::path cluster_settings_path() {
 		return preferences_directory() / "cluster.cfg";
+	}
+
+	[[nodiscard]] static std::filesystem::path performance_settings_path() {
+		return preferences_directory() / "performance.cfg";
 	}
 
 	[[nodiscard]] static std::filesystem::path crash_guard_path() {
@@ -1468,6 +1479,129 @@ struct UserSettings {
 		out << "cluster_route_exact_spacetime_metrics=" << (cluster_route_exact_spacetime_metrics ? 1 : 0) << "\n";
 	}
 
+	void read_performance(const std::unordered_map<std::string, std::string>& kv) {
+		auto_tuner_weights.fps = get_dbl(kv, "tuner_w_fps", auto_tuner_weights.fps);
+		auto_tuner_weights.stability = get_dbl(kv, "tuner_w_stability", auto_tuner_weights.stability);
+		auto_tuner_weights.simulation_tick = get_dbl(kv, "tuner_w_sim_tick", auto_tuner_weights.simulation_tick);
+		auto_tuner_weights.render_quality = get_dbl(kv, "tuner_w_render_quality", auto_tuner_weights.render_quality);
+		auto_tuner_weights.calculation_accuracy = get_dbl(kv, "tuner_w_accuracy", auto_tuner_weights.calculation_accuracy);
+		auto_tuner_weights.responsiveness = get_dbl(kv, "tuner_w_responsiveness", auto_tuner_weights.responsiveness);
+		auto_tuner_weights.efficiency = get_dbl(kv, "tuner_w_efficiency", auto_tuner_weights.efficiency);
+		auto_tuner_weights.target_fps = get_dbl(kv, "tuner_target_fps", auto_tuner_weights.target_fps);
+		auto_tuner_weights.minimum_acceptable_fps = get_dbl(kv, "tuner_min_fps", auto_tuner_weights.minimum_acceptable_fps);
+		auto_tuner_weights.enforce_minimum_fps = get_bool(kv, "tuner_enforce_min_fps", auto_tuner_weights.enforce_minimum_fps);
+		auto_tuner_weights.search_depth = get_u32(kv, "tuner_search_depth", auto_tuner_weights.search_depth);
+		auto_tuner_weights.samples_per_candidate = get_u32(kv, "tuner_samples_per_candidate", auto_tuner_weights.samples_per_candidate);
+		auto_tuner_weights.warmup_frames = get_u32(kv, "tuner_warmup_frames", auto_tuner_weights.warmup_frames);
+		auto_tuner_weights.calm_interval_seconds = get_dbl(kv, "tuner_calm_interval", auto_tuner_weights.calm_interval_seconds);
+		auto_tuner_weights.evaluate_gpu_visual_fidelity = get_bool(kv, "tuner_eval_gpu_fidelity", auto_tuner_weights.evaluate_gpu_visual_fidelity);
+		auto_tuner_weights.capture_benchmark_on_finish = get_bool(kv, "tuner_capture_benchmark", auto_tuner_weights.capture_benchmark_on_finish);
+		auto_tuner_weights.sanitize();
+
+		auto_tuner_has_preset = get_bool(kv, "tuned_has_preset", auto_tuner_has_preset);
+		auto_tuner_preset_score = get_dbl(kv, "tuned_score", auto_tuner_preset_score);
+		auto_tuner_preset_summary = get_str(kv, "tuned_summary", auto_tuner_preset_summary);
+		auto_tuner_preset_timestamp = get_str(kv, "tuned_timestamp", auto_tuner_preset_timestamp);
+		auto_tuner_preset.resolution_scale = get_dbl(kv, "tuned_res_scale", auto_tuner_preset.resolution_scale);
+		auto_tuner_preset.max_ray_steps = get_u32(kv, "tuned_max_ray_steps", auto_tuner_preset.max_ray_steps);
+		auto_tuner_preset.precision_mode = get_u32(kv, "tuned_precision_mode", auto_tuner_preset.precision_mode);
+		auto_tuner_preset.pixel_filter = static_cast<Render::ViewportPixelFilterMode>(get_u32(kv, "tuned_pixel_filter", static_cast<uint32_t>(auto_tuner_preset.pixel_filter)));
+		auto_tuner_preset.simd_pipeline = get_bool(kv, "tuned_simd_pipeline", auto_tuner_preset.simd_pipeline);
+		auto_tuner_preset.persistent_thread_pool = get_bool(kv, "tuned_persistent_pool", auto_tuner_preset.persistent_thread_pool);
+		auto_tuner_preset.tiled_distribution = get_bool(kv, "tuned_tiled_dist", auto_tuner_preset.tiled_distribution);
+		auto_tuner_preset.render_distance_scale = get_dbl(kv, "tuned_render_distance", auto_tuner_preset.render_distance_scale);
+		auto_tuner_preset.lod_enabled = get_bool(kv, "tuned_lod_enabled", auto_tuner_preset.lod_enabled);
+		auto_tuner_preset.lod_distance_scale = get_dbl(kv, "tuned_lod_distance", auto_tuner_preset.lod_distance_scale);
+		auto_tuner_preset.lod_reduced_ray_steps = get_u32(kv, "tuned_lod_steps", auto_tuner_preset.lod_reduced_ray_steps);
+		auto_tuner_preset.space_skipping_enabled = get_bool(kv, "tuned_space_skip", auto_tuner_preset.space_skipping_enabled);
+		auto_tuner_preset.space_skip_radius_scale = get_dbl(kv, "tuned_space_skip_radius", auto_tuner_preset.space_skip_radius_scale);
+		auto_tuner_preset.pole_guard_precision_scale = get_dbl(kv, "tuned_pole_guard", auto_tuner_preset.pole_guard_precision_scale);
+		auto_tuner_preset.far_field_step_scale = get_dbl(kv, "tuned_far_field", auto_tuner_preset.far_field_step_scale);
+		auto_tuner_preset.force_texture_reallocation = get_bool(kv, "tuned_force_realloc", auto_tuner_preset.force_texture_reallocation);
+		auto_tuner_preset.dynamic_resolution_enabled = get_bool(kv, "tuned_dynamic_res", auto_tuner_preset.dynamic_resolution_enabled);
+		auto_tuner_preset.dynamic_resolution_target_fps = get_dbl(kv, "tuned_dynamic_fps", auto_tuner_preset.dynamic_resolution_target_fps);
+		auto_tuner_preset.adaptive_tile_prepass_enabled = get_bool(kv, "tuned_tile_prepass", auto_tuner_preset.adaptive_tile_prepass_enabled);
+		auto_tuner_preset.interlace_rendering_enabled = get_bool(kv, "tuned_interlace", auto_tuner_preset.interlace_rendering_enabled);
+		auto_tuner_preset.use_gpu_compute = get_bool(kv, "tuned_use_gpu", auto_tuner_preset.use_gpu_compute);
+		auto_tuner_preset.motion_quality_mode = get_u32(kv, "tuned_motion_mode", auto_tuner_preset.motion_quality_mode);
+		auto_tuner_preset.motion_quality_scale = get_dbl(kv, "tuned_motion_scale", auto_tuner_preset.motion_quality_scale);
+		auto_tuner_preset.camera_motion_live_refresh = get_bool(kv, "tuned_motion_live", auto_tuner_preset.camera_motion_live_refresh);
+		auto_tuner_preset.step_controller_mode = get_u32(kv, "tuned_step_ctrl", auto_tuner_preset.step_controller_mode);
+		auto_tuner_preset.integration_rtol = get_dbl(kv, "tuned_rtol", auto_tuner_preset.integration_rtol);
+		auto_tuner_preset.integration_atol = get_dbl(kv, "tuned_atol", auto_tuner_preset.integration_atol);
+		auto_tuner_preset.body_render_lod_pixel_threshold = get_u32(kv, "tuned_body_lod_px", auto_tuner_preset.body_render_lod_pixel_threshold);
+		auto_tuner_preset.body_render_point_pixel_threshold = get_u32(kv, "tuned_body_pt_px", auto_tuner_preset.body_render_point_pixel_threshold);
+		auto_tuner_preset.body_noise_octaves = get_u32(kv, "tuned_body_octaves", auto_tuner_preset.body_noise_octaves);
+		auto_tuner_preset.body_render_low_power_mode = get_bool(kv, "tuned_body_low_power", auto_tuner_preset.body_render_low_power_mode);
+		auto_tuner_preset.body_shadows_enabled = get_bool(kv, "tuned_body_shadows", auto_tuner_preset.body_shadows_enabled);
+		auto_tuner_preset.body_disk_occlusion_enabled = get_bool(kv, "tuned_body_disk_occ", auto_tuner_preset.body_disk_occlusion_enabled);
+		auto_tuner_preset.body_atmosphere_global_intensity = get_dbl(kv, "tuned_body_atmo", auto_tuner_preset.body_atmosphere_global_intensity);
+		auto_tuner_preset.body_lighting_detail = get_u32(kv, "tuned_body_light_detail", auto_tuner_preset.body_lighting_detail);
+		auto_tuner_preset.body_shadow_caster_limit = get_u32(kv, "tuned_body_shadow_lim", auto_tuner_preset.body_shadow_caster_limit);
+		auto_tuner_preset.body_emission_source_limit = get_u32(kv, "tuned_body_emiss_lim", auto_tuner_preset.body_emission_source_limit);
+	}
+
+	void write_performance(std::ostream& out) const {
+		out << "tuner_w_fps=" << auto_tuner_weights.fps << "\n";
+		out << "tuner_w_stability=" << auto_tuner_weights.stability << "\n";
+		out << "tuner_w_sim_tick=" << auto_tuner_weights.simulation_tick << "\n";
+		out << "tuner_w_render_quality=" << auto_tuner_weights.render_quality << "\n";
+		out << "tuner_w_accuracy=" << auto_tuner_weights.calculation_accuracy << "\n";
+		out << "tuner_w_responsiveness=" << auto_tuner_weights.responsiveness << "\n";
+		out << "tuner_w_efficiency=" << auto_tuner_weights.efficiency << "\n";
+		out << "tuner_target_fps=" << auto_tuner_weights.target_fps << "\n";
+		out << "tuner_min_fps=" << auto_tuner_weights.minimum_acceptable_fps << "\n";
+		out << "tuner_enforce_min_fps=" << (auto_tuner_weights.enforce_minimum_fps ? 1 : 0) << "\n";
+		out << "tuner_search_depth=" << auto_tuner_weights.search_depth << "\n";
+		out << "tuner_samples_per_candidate=" << auto_tuner_weights.samples_per_candidate << "\n";
+		out << "tuner_warmup_frames=" << auto_tuner_weights.warmup_frames << "\n";
+		out << "tuner_calm_interval=" << auto_tuner_weights.calm_interval_seconds << "\n";
+		out << "tuner_eval_gpu_fidelity=" << (auto_tuner_weights.evaluate_gpu_visual_fidelity ? 1 : 0) << "\n";
+		out << "tuner_capture_benchmark=" << (auto_tuner_weights.capture_benchmark_on_finish ? 1 : 0) << "\n";
+
+		out << "tuned_has_preset=" << (auto_tuner_has_preset ? 1 : 0) << "\n";
+		out << "tuned_score=" << auto_tuner_preset_score << "\n";
+		out << "tuned_summary=" << auto_tuner_preset_summary << "\n";
+		out << "tuned_timestamp=" << auto_tuner_preset_timestamp << "\n";
+		out << "tuned_res_scale=" << auto_tuner_preset.resolution_scale << "\n";
+		out << "tuned_max_ray_steps=" << auto_tuner_preset.max_ray_steps << "\n";
+		out << "tuned_precision_mode=" << auto_tuner_preset.precision_mode << "\n";
+		out << "tuned_pixel_filter=" << static_cast<uint32_t>(auto_tuner_preset.pixel_filter) << "\n";
+		out << "tuned_simd_pipeline=" << (auto_tuner_preset.simd_pipeline ? 1 : 0) << "\n";
+		out << "tuned_persistent_pool=" << (auto_tuner_preset.persistent_thread_pool ? 1 : 0) << "\n";
+		out << "tuned_tiled_dist=" << (auto_tuner_preset.tiled_distribution ? 1 : 0) << "\n";
+		out << "tuned_render_distance=" << auto_tuner_preset.render_distance_scale << "\n";
+		out << "tuned_lod_enabled=" << (auto_tuner_preset.lod_enabled ? 1 : 0) << "\n";
+		out << "tuned_lod_distance=" << auto_tuner_preset.lod_distance_scale << "\n";
+		out << "tuned_lod_steps=" << auto_tuner_preset.lod_reduced_ray_steps << "\n";
+		out << "tuned_space_skip=" << (auto_tuner_preset.space_skipping_enabled ? 1 : 0) << "\n";
+		out << "tuned_space_skip_radius=" << auto_tuner_preset.space_skip_radius_scale << "\n";
+		out << "tuned_pole_guard=" << auto_tuner_preset.pole_guard_precision_scale << "\n";
+		out << "tuned_far_field=" << auto_tuner_preset.far_field_step_scale << "\n";
+		out << "tuned_force_realloc=" << (auto_tuner_preset.force_texture_reallocation ? 1 : 0) << "\n";
+		out << "tuned_dynamic_res=" << (auto_tuner_preset.dynamic_resolution_enabled ? 1 : 0) << "\n";
+		out << "tuned_dynamic_fps=" << auto_tuner_preset.dynamic_resolution_target_fps << "\n";
+		out << "tuned_tile_prepass=" << (auto_tuner_preset.adaptive_tile_prepass_enabled ? 1 : 0) << "\n";
+		out << "tuned_interlace=" << (auto_tuner_preset.interlace_rendering_enabled ? 1 : 0) << "\n";
+		out << "tuned_use_gpu=" << (auto_tuner_preset.use_gpu_compute ? 1 : 0) << "\n";
+		out << "tuned_motion_mode=" << auto_tuner_preset.motion_quality_mode << "\n";
+		out << "tuned_motion_scale=" << auto_tuner_preset.motion_quality_scale << "\n";
+		out << "tuned_motion_live=" << (auto_tuner_preset.camera_motion_live_refresh ? 1 : 0) << "\n";
+		out << "tuned_step_ctrl=" << auto_tuner_preset.step_controller_mode << "\n";
+		out << "tuned_rtol=" << auto_tuner_preset.integration_rtol << "\n";
+		out << "tuned_atol=" << auto_tuner_preset.integration_atol << "\n";
+		out << "tuned_body_lod_px=" << auto_tuner_preset.body_render_lod_pixel_threshold << "\n";
+		out << "tuned_body_pt_px=" << auto_tuner_preset.body_render_point_pixel_threshold << "\n";
+		out << "tuned_body_octaves=" << auto_tuner_preset.body_noise_octaves << "\n";
+		out << "tuned_body_low_power=" << (auto_tuner_preset.body_render_low_power_mode ? 1 : 0) << "\n";
+		out << "tuned_body_shadows=" << (auto_tuner_preset.body_shadows_enabled ? 1 : 0) << "\n";
+		out << "tuned_body_disk_occ=" << (auto_tuner_preset.body_disk_occlusion_enabled ? 1 : 0) << "\n";
+		out << "tuned_body_atmo=" << auto_tuner_preset.body_atmosphere_global_intensity << "\n";
+		out << "tuned_body_light_detail=" << auto_tuner_preset.body_lighting_detail << "\n";
+		out << "tuned_body_shadow_lim=" << auto_tuner_preset.body_shadow_caster_limit << "\n";
+		out << "tuned_body_emiss_lim=" << auto_tuner_preset.body_emission_source_limit << "\n";
+	}
+
 	[[nodiscard]] static UserSettings load_or_default() {
 		UserSettings result{};
 		std::error_code ec;
@@ -1568,6 +1702,9 @@ struct UserSettings {
 		if (std::filesystem::exists(cluster_settings_path(), ec)) {
 			result.read_cluster(parse_kv_file(cluster_settings_path()));
 		}
+		if (std::filesystem::exists(performance_settings_path(), ec)) {
+			result.read_performance(parse_kv_file(performance_settings_path()));
+		}
 		return result;
 	}
 
@@ -1584,6 +1721,7 @@ struct UserSettings {
 		write_kv_file(bodies_settings_path(), [this](std::ostream& out) { write_bodies(out); });
 		write_kv_file(capture_settings_path(), [this](std::ostream& out) { write_capture(out); });
 		write_kv_file(cluster_settings_path(), [this](std::ostream& out) { write_cluster(out); });
+		write_kv_file(performance_settings_path(), [this](std::ostream& out) { write_performance(out); });
 
 		if (std::filesystem::exists(settings_file_path(), ec)) {
 			std::filesystem::remove(settings_file_path(), ec);

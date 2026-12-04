@@ -304,10 +304,14 @@ public:
 		});
 		report_startup(Startup::StartupStage::Interface, 0.25f, "Building interface", "Creating the scenario manager...");
 		scenario_window_ = std::make_unique<ScenarioSelectorWindow>(orchestrator_, user_settings_, &camera_controller_);
-		scenario_window_->set_settings_persist_callback([this]() {
+		auto persist_settings = [this]() {
 			export_runtime_settings();
 			user_settings_.save();
-		});
+		};
+		scenario_window_->set_settings_persist_callback(persist_settings);
+		viewport_window_->set_settings_persist_callback(persist_settings);
+		performance_window_.set_settings_persist_callback(persist_settings);
+		performance_analysis_window_.set_settings_persist_callback(persist_settings);
 		performance_window_.attach_render_pipeline(viewport_window_->pipeline_ref());
 		performance_window_.attach_performance_analysis_window(performance_analysis_window_.open_state());
 		control_panel_window_.attach_render_pipeline(viewport_window_->pipeline_ref());
@@ -357,6 +361,18 @@ public:
 		report_startup(Startup::StartupStage::Interface, 0.6f, "Building interface", "Applying unit system and coordinate preferences...");
 		orchestrator_.unit_preferences() = user_settings_.unit_preferences;
 		orchestrator_.coordinate_preferences() = user_settings_.coordinate_preferences;
+		orchestrator_.auto_tuner().weights() = user_settings_.auto_tuner_weights;
+		if (user_settings_.auto_tuner_has_preset) {
+			orchestrator_.auto_tuner().set_saved_preset(
+				user_settings_.auto_tuner_preset,
+				user_settings_.auto_tuner_preset_score,
+				user_settings_.auto_tuner_preset_summary,
+				user_settings_.auto_tuner_preset_timestamp
+			);
+			if (user_settings_.default_performance_preset == Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET) {
+				orchestrator_.apply_performance_preset(Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET);
+			}
+		}
 
 		report_startup(
 			Startup::StartupStage::Interface, 0.7f, "Configuring physics",
@@ -537,6 +553,20 @@ public:
 		user_settings_.multi_window_mode = multi_window_mode_;
 		user_settings_.last_window_layout = static_cast<uint32_t>(current_layout_);
 		user_settings_.default_camera_mode = orchestrator_.parameters().camera_mode;
+		user_settings_.default_performance_preset = orchestrator_.parameters().performance_preset;
+		user_settings_.auto_tuner_weights = orchestrator_.auto_tuner().weights();
+		user_settings_.auto_tuner_has_preset = orchestrator_.auto_tuner().has_saved_preset();
+		if (user_settings_.auto_tuner_has_preset) {
+			user_settings_.auto_tuner_preset = orchestrator_.auto_tuner().saved_preset();
+			user_settings_.auto_tuner_preset_score = orchestrator_.auto_tuner().saved_preset_score();
+			user_settings_.auto_tuner_preset_summary = orchestrator_.auto_tuner().saved_preset_summary();
+			user_settings_.auto_tuner_preset_timestamp = orchestrator_.auto_tuner().saved_preset_timestamp();
+		} else {
+			user_settings_.auto_tuner_preset = Orchestrator::PerformanceProfileSettings{};
+			user_settings_.auto_tuner_preset_score = 0.0;
+			user_settings_.auto_tuner_preset_summary.clear();
+			user_settings_.auto_tuner_preset_timestamp.clear();
+		}
 		if (!last_active_window_.empty()) {
 			user_settings_.last_active_window = last_active_window_;
 		}

@@ -9,7 +9,9 @@
 #include "relativistic/ui/numeric_slider_utils.hpp"
 #include "relativistic/ui/compatibility_notes.hpp"
 #include "relativistic/ui/viewport_display_editor.hpp"
+#include "relativistic/ui/performance_tuner_ui.hpp"
 #include <algorithm>
+#include <functional>
 #include <array>
 
 namespace Relativistic::UI {
@@ -36,6 +38,7 @@ private:
 	float far_field_step_scale_{1.0f};
 	bool interlace_enabled_{false};
 	bool adaptive_tile_prepass_enabled_{false};
+	std::function<void()> settings_persist_callback_{};
 
 public:
 	explicit PerformanceSettingsWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator)
@@ -53,6 +56,10 @@ public:
 
 	void attach_performance_analysis_window(bool& open_state_ref) noexcept {
 		performance_analysis_open_state_ = &open_state_ref;
+	}
+
+	void set_settings_persist_callback(std::function<void()> callback) noexcept {
+		settings_persist_callback_ = std::move(callback);
 	}
 
 	void sync_from_orchestrator() noexcept {
@@ -97,6 +104,7 @@ public:
 			ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "Hardware & Computation Profiles");
 			ImGui::Separator();
 
+			const bool has_tuned_preset = orchestrator_.auto_tuner().has_saved_preset();
 			const char* presets[] = {
 				"Potato (0.25x scale, 768 steps)",
 				"Performance (0.5x scale, 2048 steps)",
@@ -104,11 +112,16 @@ public:
 				"Quality High (1.25x scale, 10240 steps)",
 				"Ultra Fidelity (1.5x scale, 16384 steps)",
 				"Scientific Extreme (2.0x scale, 24576 steps)",
-				"Custom (User Defined)"
+				"Custom (User Defined)",
+				"Auto-Tuned (Hardware Optimal)"
 			};
+			const int visible_preset_count = has_tuned_preset ? 8 : 7;
+			if (preset_idx_ >= visible_preset_count) {
+				preset_idx_ = 6;
+			}
 
-			if (ImGui::Combo("Preset Profile", &preset_idx_, presets, IM_ARRAYSIZE(presets))) {
-				if (preset_idx_ < 6) {
+			if (ImGui::Combo("Preset Profile", &preset_idx_, presets, visible_preset_count)) {
+				if (preset_idx_ < 6 || (preset_idx_ == 7 && has_tuned_preset)) {
 					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_performance_preset(static_cast<uint32_t>(preset_idx_))));
 					sync_from_orchestrator();
 				}
@@ -348,6 +361,12 @@ public:
 			ImGui::Text("Commands Processed:         %llu", static_cast<unsigned long long>(orchestrator_.total_commands_processed()));
 			ImGui::Text("Cache Line Alignment:       64 / 128 Bytes");
 			ImGui::Text("Deterministic Seed Source:  PCG64 Explicit Engine");
+
+			ImGui::Spacing();
+			ImGui::Separator();
+			if (ImGui::CollapsingHeader("Auto-Tuning")) {
+				render_auto_tuner_settings_section(orchestrator_, render_pipeline_, performance_analysis_open_state_, settings_persist_callback_);
+			}
 		}
 		ImGui::End();
 	}

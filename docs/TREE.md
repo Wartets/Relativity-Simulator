@@ -625,6 +625,7 @@ Relativity-Simulator/
 │       ├── orchestrator/
 │       │   ├── benchmark_metrics.hpp
 │       │   ├── command.hpp
+│       │   ├── performance_auto_tuner.hpp
 │       │   ├── performance_profiler.hpp
 │       │   ├── repl.hpp
 │       │   ├── scene_diagnostics.hpp
@@ -658,6 +659,7 @@ Relativity-Simulator/
 │       │   ├── render_diagnostics.hpp
 │       │   ├── skybox_renderer.hpp
 │       │   ├── software_compute_engine.hpp
+│       │   ├── viewport_display_config.hpp
 │       │   ├── vulkan_compute_executor.hpp
 │       │   ├── vulkan_context.hpp
 │       │   └── vulkan_device_report.hpp
@@ -725,6 +727,7 @@ Relativity-Simulator/
 │       │   ├── cosmology_panel.hpp
 │       │   ├── dark_matter_panel.hpp
 │       │   ├── gamepad_input.hpp
+│       │   ├── gpu_quality_evaluator.hpp
 │       │   ├── horizon_zone_strip.hpp
 │       │   ├── input_actions.hpp
 │       │   ├── interactive_camera_controller.hpp
@@ -740,6 +743,7 @@ Relativity-Simulator/
 │       │   ├── panel_text_helpers.hpp
 │       │   ├── performance_analysis_window.hpp
 │       │   ├── performance_settings_window.hpp
+│       │   ├── performance_tuner_ui.hpp
 │       │   ├── polarization_panel.hpp
 │       │   ├── ray_probe_panel.hpp
 │       │   ├── scenario_selector_window.hpp
@@ -754,6 +758,8 @@ Relativity-Simulator/
 │       │   ├── telemetry_window.hpp
 │       │   ├── tooltip_utils.hpp
 │       │   ├── ui_manager.hpp
+│       │   ├── viewport_display_editor.hpp
+│       │   ├── viewport_display_resampler.hpp
 │       │   ├── viewport_primary_window.hpp
 │       │   ├── visual_diagnostics_window.hpp
 │       │   └── window_chrome.hpp

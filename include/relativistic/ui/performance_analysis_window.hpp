@@ -9,7 +9,9 @@
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/ui/benchmark_workbench.hpp"
+#include "relativistic/ui/performance_tuner_ui.hpp"
 #include "relativistic/ui/tooltip_utils.hpp"
+#include <functional>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -33,6 +35,7 @@ private:
 	bool is_open_{false};
 	Orchestrator::SimulationOrchestrator<1024>& orchestrator_;
 	Render::GeodesicComputePipeline* render_pipeline_{nullptr};
+	std::function<void()> settings_persist_callback_{};
 
 	int capture_mode_{0};
 	float capture_duration_seconds_{10.0f};
@@ -79,6 +82,10 @@ public:
 		render_pipeline_ = &pipeline;
 	}
 
+	void set_settings_persist_callback(std::function<void()> callback) noexcept {
+		settings_persist_callback_ = std::move(callback);
+	}
+
 	void render() {
 		if (!is_open_) return;
 
@@ -112,6 +119,10 @@ public:
 			}
 			if (ImGui::BeginTabItem("Comparison Workbench")) {
 				workbench_.render(profiler);
+				ImGui::EndTabItem();
+			}
+			if (ImGui::BeginTabItem("Auto-Tuner & Optimizer")) {
+				render_auto_tuner_analysis_tab(orchestrator_, render_pipeline_, settings_persist_callback_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Settings")) {
@@ -816,8 +827,8 @@ private:
 
 	[[nodiscard]] std::string build_suggested_label() const {
 		const auto& p = orchestrator_.parameters();
-		static constexpr const char* kPresetNames[] = {"Potato", "Perf", "Balanced", "High", "Ultra", "Extreme", "Custom"};
-		const uint32_t preset_idx = std::min<uint32_t>(p.performance_preset, 6U);
+		static constexpr const char* kPresetNames[] = {"Potato", "Perf", "Balanced", "High", "Ultra", "Extreme", "Custom", "Auto"};
+		const uint32_t preset_idx = std::min<uint32_t>(p.performance_preset, 7U);
 		std::string metric_short = orchestrator_.active_metric_name();
 		const size_t space_pos = metric_short.find(' ');
 		if (space_pos != std::string::npos) metric_short = metric_short.substr(0, space_pos);

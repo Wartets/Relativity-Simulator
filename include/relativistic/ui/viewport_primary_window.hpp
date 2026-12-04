@@ -5,6 +5,7 @@
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/ui/viewport_display_resampler.hpp"
+#include "relativistic/ui/gpu_quality_evaluator.hpp"
 #include "relativistic/optics/textures/earth_texture_image.hpp"
 #include "relativistic/orchestrator/scene_diagnostics.hpp"
 #include "relativistic/ui/interactive_camera_controller.hpp"
@@ -73,6 +74,7 @@ private:
 	SpatialReferenceConfig& spatial_cfg_;
 	Render::GeodesicComputePipeline pipeline_;
 	ViewportDisplayResampler resampler_{};
+	GpuQualityEvaluator quality_evaluator_{};
 	double effective_fov_rad_{1.0471975511965976};
 	bool effective_allsky_preserve_aspect_{true};
 	SchematicViewRenderer schematic_renderer_{};
@@ -134,6 +136,8 @@ private:
 	Optics::RayProbeResult cursor_probe_result_{};
 	Optics::RayProbeQuery cursor_probe_query_{};
 	bool cursor_probe_has_query_{false};
+	bool tuner_frame_dispatched_{false};
+	std::function<void()> settings_persist_callback_{};
 
 	struct DynamicLookAtTarget {
 		std::string label;
@@ -302,6 +306,7 @@ public:
 
 	~ViewportPrimaryWindow() {
 		capture_coordinator_.reset();
+		quality_evaluator_.shutdown();
 		resampler_.shutdown();
 		if (gl_texture_id_ != 0) {
 			glDeleteTextures(1, &gl_texture_id_);
@@ -327,6 +332,10 @@ public:
 
 	void set_open_screenshot_settings_callback(std::function<void()> callback) noexcept {
 		open_screenshot_settings_callback_ = std::move(callback);
+	}
+
+	void set_settings_persist_callback(std::function<void()> callback) noexcept {
+		settings_persist_callback_ = std::move(callback);
 	}
 
 	void set_auxiliary_body_provider(AuxiliaryBodyProvider provider) {
@@ -695,6 +704,61 @@ public:
 		is_focused_ = ImGui::IsWindowFocused();
 		viewport_window_origin_ = ImGui::GetWindowPos();
 		viewport_window_extent_ = ImGui::GetWindowSize();
+
+		{
+			auto& tuner = orchestrator_.auto_tuner();
+			auto& hw = tuner.hardware();
+			hw.logical_cpu_cores = std::max(1U, std::thread::hardware_concurrency());
+			hw.vulkan_compute_available = pipeline_.gpu_compute_available();
+			hw.vulkan_fp64_supported = pipeline_.context().supports_fp64();
+			const auto& dev_info = pipeline_.context().device_info();
+			hw.vulkan_api_version = dev_info.api_version;
+			hw.vulkan_vendor_id = dev_info.vendor_id;
+			hw.vulkan_device_id = dev_info.device_id;
+			if (hw.gl_renderer.empty()) {
+				const char* gl_v = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+				const char* gl_r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+				hw.gl_vendor = (gl_v != nullptr) ? gl_v : "";
+				hw.gl_renderer = (gl_r != nullptr) ? gl_r : "";
+			}
+			hw.viewport_width = current_width_;
+			hw.viewport_height = current_height_;
+			hw.active_metric = orchestrator_.active_metric_name();
+			hw.active_integrator = orchestrator_.active_integrator_name();
+			hw.active_body_count = orchestrator_.nbody_system().body_count();
+			hw.gpu_supports_current_scene = pipeline_.gpu_path_supported(last_camera_constants_, hw.active_body_count);
+
+			if (tuner.is_running() && !capture_coordinator_->suppresses_live_render()) {
+				tuner.advance_timer(dt);
+				if (tuner.has_pending_profile_apply() && !pipeline_.is_rendering()) {
+					orchestrator_.apply_performance_profile(tuner.consume_pending_profile());
+					orchestrator_.parameters().performance_preset = Orchestrator::SimulationOrchestrator<1024>::CUSTOM_PERFORMANCE_PRESET;
+					force_rerender_ = true;
+					tuner_frame_dispatched_ = false;
+				} else if (tuner.wants_rerender_dispatch() && !pipeline_.is_rendering()) {
+					force_rerender_ = true;
+				}
+			}
+
+			if (tuner.consume_restore_request()) {
+				orchestrator_.apply_performance_profile(tuner.backup_profile());
+				orchestrator_.parameters().performance_preset = Orchestrator::SimulationOrchestrator<1024>::CUSTOM_PERFORMANCE_PRESET;
+				force_rerender_ = true;
+				tuner_frame_dispatched_ = false;
+			}
+
+			if (tuner.consume_completion_notification()) {
+				orchestrator_.apply_performance_preset(Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET);
+				force_rerender_ = true;
+				tuner_frame_dispatched_ = false;
+				if (tuner.consume_benchmark_capture_request() && !orchestrator_.profiler().is_capturing()) {
+					orchestrator_.profiler().start_capture("Auto-Tuned Optimal", std::nullopt, size_t{60}, ImGui::GetTime());
+				}
+				if (settings_persist_callback_) {
+					settings_persist_callback_();
+				}
+			}
+		}
 
 			const auto& params = orchestrator_.parameters();
 			resolution_scale_ = static_cast<float>(params.resolution_scale);
@@ -1083,6 +1147,9 @@ public:
 				pipeline_.set_precision_mode(precision_selector > 0.5 ? Render::PrecisionMode::DoubleSingleEmulation : Render::PrecisionMode::NativeFloat64);
 				pipeline_.set_projection_mode(static_cast<Observer::ProjectionMode>(params.projection_mode));
 				pipeline_.dispatch(cam_consts, gpu_bodies, total_enabled_bodies_this_frame, preserve_in_flight_render);
+				if (orchestrator_.auto_tuner().is_awaiting_frame()) {
+					tuner_frame_dispatched_ = true;
+				}
 				last_camera_constants_ = cam_consts;
 				last_dispatch_clock_ = dispatch_clock;
 				capture_constants_valid_ = true;
@@ -1191,6 +1258,50 @@ public:
 							static_cast<GLsizei>(fb_w), static_cast<GLsizei>(fb_h),
 							GL_RGBA, GL_FLOAT, color_upload_buffer_.data()
 						);
+					}
+
+					auto& tuner = orchestrator_.auto_tuner();
+					if (tuner.is_running() && tuner_frame_dispatched_ && !pipeline_.is_rendering()) {
+						tuner_frame_dispatched_ = false;
+						if (tuner.phase() == Orchestrator::AutoTunerPhase::CapturingReference) {
+							if (tuner.wants_reference_capture()) {
+								const bool captured = quality_evaluator_.capture_reference(gl_texture_id_, allocated_texture_w_, allocated_texture_h_);
+								tuner.notify_reference_captured(captured);
+							} else {
+								tuner.on_reference_warmup_frame();
+							}
+						} else if (tuner.wants_sample()) {
+							Orchestrator::VisualQualityMeasurement visual{};
+							if (tuner.wants_visual_evaluation()) {
+								visual = quality_evaluator_.evaluate(gl_texture_id_);
+							}
+							const auto& tel = pipeline_.telemetry();
+							const auto& prof = orchestrator_.profiler();
+							const uint64_t total_px = std::max<uint64_t>(tel.total_pixels_processed, uint64_t{1});
+							const auto sim_summary = prof.stage_summary(Orchestrator::ProfilerTaskStage::SimulationTotal, 1);
+							const auto upload_summary = prof.stage_summary(Orchestrator::ProfilerTaskStage::TextureUpload, 1);
+							const auto bn = prof.analyze_bottleneck(60);
+
+							Orchestrator::TunerSampleTelemetry sample{};
+							sample.dispatch_ms = tel.execution_time_ms;
+							sample.frame_fps = tel.frame_rate_fps;
+							sample.used_gpu_path = tel.used_gpu_path;
+							sample.average_iterations = tel.average_iterations_used;
+							sample.ray_saturation_ratio = static_cast<double>(tel.saturated_ray_pixels) / static_cast<double>(total_px);
+							sample.total_pixels = total_px;
+							sample.sim_tick_ms = sim_summary.mean;
+							sample.texture_upload_ms = upload_summary.mean;
+							sample.tile_prepass_ms = tel.tile_prepass_skip_ms;
+							sample.bottleneck_ray_saturated = bn.ray_step_saturated;
+							sample.bottleneck_gpu_underutilized = bn.gpu_underutilized;
+							sample.bottleneck_upload_heavy = (bn.dominant_stage == Orchestrator::ProfilerTaskStage::TextureUpload);
+							sample.bottleneck_sim_heavy = (bn.dominant_stage == Orchestrator::ProfilerTaskStage::SimulationTotal);
+							sample.bottleneck_summary = bn.summary;
+							tuner.submit_sample(sample, visual);
+						}
+						if (tuner.wants_rerender_dispatch()) {
+							force_rerender_ = true;
+						}
 					}
 				}
 			}
@@ -1762,10 +1873,12 @@ public:
 
 		if (tb.performance_preset_combo) {
 			ImGui::SameLine();
-			const char* toolbar_presets[] = {"Potato", "Perf", "Balanced", "High", "Ultra", "Extreme", "Custom"};
-			int preset_idx = static_cast<int>(std::min<uint32_t>(orchestrator_.parameters().performance_preset, 6U));
+			const bool has_tuned = orchestrator_.auto_tuner().has_saved_preset();
+			const char* toolbar_presets[] = {"Potato", "Perf", "Balanced", "High", "Ultra", "Extreme", "Custom", "Auto"};
+			const int preset_count = has_tuned ? 8 : 7;
+			int preset_idx = static_cast<int>(std::min<uint32_t>(orchestrator_.parameters().performance_preset, static_cast<uint32_t>(preset_count - 1)));
 			ImGui::SetNextItemWidth(90.0f);
-			if (ImGui::Combo("##ToolbarPresetCombo", &preset_idx, toolbar_presets, IM_ARRAYSIZE(toolbar_presets)) && preset_idx < 6) {
+			if (ImGui::Combo("##ToolbarPresetCombo", &preset_idx, toolbar_presets, preset_count) && (preset_idx < 6 || (preset_idx == 7 && has_tuned))) {
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_performance_preset(static_cast<uint32_t>(preset_idx))));
 			}
 			render_setting_tooltip("Quickly applies a performance preset profile.");
@@ -2108,8 +2221,8 @@ private:
 		{
 			const auto& style = hud_layout_.element(HudElementId::PerformancePresetReadout);
 			char buf[64];
-			static constexpr const char* kPresetNames[] = {"Potato", "Performance", "Balanced", "High", "Ultra", "Extreme", "Custom"};
-			const uint32_t preset_idx = std::min<uint32_t>(params.performance_preset, 6U);
+			static constexpr const char* kPresetNames[] = {"Potato", "Performance", "Balanced", "High", "Ultra", "Extreme", "Custom", "Auto-Tuned"};
+			const uint32_t preset_idx = std::min<uint32_t>(params.performance_preset, 7U);
 			if (style.display_mode == HudDisplayMode::Compact) {
 				std::snprintf(buf, sizeof(buf), "%s", kPresetNames[preset_idx]);
 			} else {

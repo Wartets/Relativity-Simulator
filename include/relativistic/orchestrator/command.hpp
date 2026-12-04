@@ -1437,7 +1437,8 @@ public:
 			else if (iequals_sv(vtok, "high")) v = 3;
 			else if (iequals_sv(vtok, "ultra")) v = 4;
 			else if (iequals_sv(vtok, "extreme")) v = 5;
-			else if (!parse_u64(vtok, v) || v > 6) { set_msg(result_out, false, "Invalid performance preset"); return std::nullopt; }
+			else if (iequals_sv(vtok, "auto") || iequals_sv(vtok, "tuned") || iequals_sv(vtok, "optimal")) v = 7;
+			else if (!parse_u64(vtok, v) || v > 7) { set_msg(result_out, false, "Invalid performance preset"); return std::nullopt; }
 			set_msg(result_out, true, "Performance preset set");
 			return Command::make_set_performance_preset(static_cast<uint32_t>(v));
 		}

@@ -27,6 +27,7 @@
 #include "relativistic/observer/coordinate_systems.hpp"
 #include "relativistic/dynamics/bulk_body_actions.hpp"
 #include "relativistic/metrics/null_cone_quantum.hpp"
+#include "relativistic/orchestrator/performance_auto_tuner.hpp"
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -285,6 +286,7 @@ template <size_t QueueCapacity = 1024>
 class SimulationOrchestrator {
 public:
 	static constexpr uint32_t CUSTOM_PERFORMANCE_PRESET = 6;
+	static constexpr uint32_t AUTO_TUNED_PERFORMANCE_PRESET = 7;
 	static constexpr const char* CUSTOM_SCENARIO_NAME = "Custom Spacetime";
 	using PostCommandAction = std::function<void(SimulationOrchestrator&)>;
 
@@ -311,6 +313,7 @@ private:
 	std::vector<PostCommandAction> post_command_actions_{};
 	std::mutex command_producer_mutex_{};
 	Observer::CoordinatePreferences coordinate_preferences_{};
+	PerformanceAutoTuner auto_tuner_{};
 	std::atomic<bool> post_command_pending_{false};
 
 	struct CosmologyCache {
@@ -1190,6 +1193,12 @@ public:
 				params_.body_atmosphere_global_intensity = 1.5;
 				params_.body_render_low_power_mode = false;
 				break;
+			case 7:
+				if (auto_tuner_.has_saved_preset()) {
+					apply_performance_profile(auto_tuner_.saved_preset());
+					params_.performance_preset = AUTO_TUNED_PERFORMANCE_PRESET;
+				}
+				return;
 			default:
 				return;
 		}
@@ -2922,6 +2931,116 @@ public:
 
 	[[nodiscard]] const PerformanceProfiler& profiler() const noexcept {
 		return profiler_;
+	}
+
+	[[nodiscard]] PerformanceAutoTuner& auto_tuner() noexcept {
+		return auto_tuner_;
+	}
+
+	[[nodiscard]] const PerformanceAutoTuner& auto_tuner() const noexcept {
+		return auto_tuner_;
+	}
+
+	[[nodiscard]] PerformanceProfileSettings capture_performance_profile() const noexcept {
+		PerformanceProfileSettings s{};
+		s.resolution_scale = params_.resolution_scale;
+		s.max_ray_steps = params_.max_ray_steps;
+		s.precision_mode = static_cast<uint32_t>(get_custom_param("precision_mode", 0.0) > 0.5 ? 1U : 0U);
+		s.pixel_filter = params_.viewport_display.pixel_filter;
+		s.simd_pipeline = (params_.visual_overlays_flags & Render::RenderFlags::USE_SCALAR_PIPELINE) == 0U;
+		s.persistent_thread_pool = (params_.visual_overlays_flags & Render::RenderFlags::USE_PER_FRAME_THREADS) == 0U;
+		s.tiled_distribution = (params_.visual_overlays_flags & Render::RenderFlags::USE_TILED_DISTRIBUTION) != 0U;
+		s.render_distance_scale = params_.render_distance_scale;
+		s.lod_enabled = params_.lod_enabled;
+		s.lod_distance_scale = params_.lod_distance_scale;
+		s.lod_reduced_ray_steps = params_.lod_reduced_ray_steps;
+		s.space_skipping_enabled = params_.space_skipping_enabled;
+		s.space_skip_radius_scale = params_.space_skip_radius_scale;
+		s.pole_guard_precision_scale = params_.pole_guard_precision_scale;
+		s.far_field_step_scale = params_.far_field_step_scale;
+		s.force_texture_reallocation = (params_.visual_overlays_flags & Render::RenderFlags::FORCE_TEXTURE_REALLOCATION) != 0U;
+		s.dynamic_resolution_enabled = params_.dynamic_resolution_enabled;
+		s.dynamic_resolution_target_fps = params_.dynamic_resolution_target_fps;
+		s.adaptive_tile_prepass_enabled = params_.adaptive_tile_prepass_enabled;
+		s.interlace_rendering_enabled = params_.interlace_rendering_enabled;
+		s.use_gpu_compute = params_.use_gpu_compute;
+		s.motion_quality_mode = params_.motion_quality_mode;
+		s.motion_quality_scale = params_.motion_quality_scale;
+		s.camera_motion_live_refresh = params_.camera_motion_live_refresh;
+		s.step_controller_mode = params_.step_controller_mode;
+		s.integration_rtol = params_.integration_rtol;
+		s.integration_atol = params_.integration_atol;
+		s.body_render_lod_pixel_threshold = params_.body_render_lod_pixel_threshold;
+		s.body_render_point_pixel_threshold = params_.body_render_point_pixel_threshold;
+		s.body_noise_octaves = params_.body_noise_octaves;
+		s.body_render_low_power_mode = params_.body_render_low_power_mode;
+		s.body_shadows_enabled = params_.body_shadows_enabled;
+		s.body_disk_occlusion_enabled = params_.body_disk_occlusion_enabled;
+		s.body_atmosphere_global_intensity = params_.body_atmosphere_global_intensity;
+		s.body_lighting_detail = params_.body_lighting_detail;
+		s.body_shadow_caster_limit = params_.body_shadow_caster_limit;
+		s.body_emission_source_limit = params_.body_emission_source_limit;
+		return s;
+	}
+
+	void apply_performance_profile(const PerformanceProfileSettings& s) noexcept {
+		params_.resolution_scale = std::clamp(s.resolution_scale, 0.10, 2.00);
+		params_.max_ray_steps = std::clamp(s.max_ray_steps, 64U, 65536U);
+		set_physical_param(ParameterType::Custom, static_cast<double>(s.precision_mode > 0U ? 1.0 : 0.0), "precision_mode");
+		params_.viewport_display.pixel_filter = s.pixel_filter;
+		params_.viewport_display.sanitize();
+		if (s.simd_pipeline) {
+			params_.visual_overlays_flags &= ~Render::RenderFlags::USE_SCALAR_PIPELINE;
+		} else {
+			params_.visual_overlays_flags |= Render::RenderFlags::USE_SCALAR_PIPELINE;
+		}
+		if (s.persistent_thread_pool) {
+			params_.visual_overlays_flags &= ~Render::RenderFlags::USE_PER_FRAME_THREADS;
+		} else {
+			params_.visual_overlays_flags |= Render::RenderFlags::USE_PER_FRAME_THREADS;
+		}
+		if (s.tiled_distribution) {
+			params_.visual_overlays_flags |= Render::RenderFlags::USE_TILED_DISTRIBUTION;
+		} else {
+			params_.visual_overlays_flags &= ~Render::RenderFlags::USE_TILED_DISTRIBUTION;
+		}
+		params_.work_distribution_mode = s.tiled_distribution ? 1U : 0U;
+		if (s.force_texture_reallocation) {
+			params_.visual_overlays_flags |= Render::RenderFlags::FORCE_TEXTURE_REALLOCATION;
+		} else {
+			params_.visual_overlays_flags &= ~Render::RenderFlags::FORCE_TEXTURE_REALLOCATION;
+		}
+		params_.force_texture_reallocation = s.force_texture_reallocation;
+		params_.render_distance_scale = std::max(s.render_distance_scale, 0.0);
+		params_.lod_enabled = s.lod_enabled;
+		params_.lod_distance_scale = std::max(s.lod_distance_scale, 1.0);
+		params_.lod_reduced_ray_steps = std::clamp(s.lod_reduced_ray_steps, 16U, 4096U);
+		params_.space_skipping_enabled = s.space_skipping_enabled;
+		params_.space_skip_radius_scale = std::clamp(s.space_skip_radius_scale, 5.0, 500.0);
+		params_.pole_guard_precision_scale = std::clamp(s.pole_guard_precision_scale, 0.05, 8.0);
+		params_.far_field_step_scale = std::clamp(s.far_field_step_scale, 1.0, 8.0);
+		params_.dynamic_resolution_enabled = s.dynamic_resolution_enabled;
+		params_.dynamic_resolution_target_fps = std::clamp(s.dynamic_resolution_target_fps, 15.0, 240.0);
+		params_.adaptive_tile_prepass_enabled = s.adaptive_tile_prepass_enabled;
+		params_.interlace_rendering_enabled = s.interlace_rendering_enabled;
+		params_.use_gpu_compute = s.use_gpu_compute;
+		params_.motion_quality_mode = std::clamp(s.motion_quality_mode, 0U, 2U);
+		params_.motion_quality_scale = std::clamp(s.motion_quality_scale, 0.05, 2.0);
+		params_.camera_motion_live_refresh = s.camera_motion_live_refresh;
+		params_.step_controller_mode = std::clamp(s.step_controller_mode, 0U, 2U);
+		params_.integration_rtol = std::clamp(s.integration_rtol, 1.0e-16, 1.0e-1);
+		params_.integration_atol = std::clamp(s.integration_atol, 1.0e-20, 1.0e-4);
+		params_.body_render_lod_pixel_threshold = std::clamp(s.body_render_lod_pixel_threshold, 2U, 64U);
+		params_.body_render_point_pixel_threshold = std::clamp(s.body_render_point_pixel_threshold, 1U, 16U);
+		params_.body_noise_octaves = std::clamp(s.body_noise_octaves, 1U, 6U);
+		params_.body_render_low_power_mode = s.body_render_low_power_mode;
+		params_.body_shadows_enabled = s.body_shadows_enabled;
+		params_.body_disk_occlusion_enabled = s.body_disk_occlusion_enabled;
+		params_.body_atmosphere_global_intensity = std::clamp(s.body_atmosphere_global_intensity, 0.0, 3.0);
+		params_.body_lighting_detail = std::clamp(s.body_lighting_detail, 0U, 2U);
+		params_.body_shadow_caster_limit = std::clamp(s.body_shadow_caster_limit, 1U, 512U);
+		params_.body_emission_source_limit = std::clamp(s.body_emission_source_limit, 1U, 512U);
+		state_version_.fetch_add(1, std::memory_order_release);
 	}
 
 	[[nodiscard]] Core::ConstantsEngine& constants_engine() noexcept {

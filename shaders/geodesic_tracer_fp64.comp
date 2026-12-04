@@ -610,8 +610,16 @@ struct GpuBody {
 	uint earth_map_quality;
 	float earth_terminator_softness;
 	uint layer_pad2;
-	SurfaceLayer surface_layers[4];
+	SurfaceLayer surface_layers[16];
 	DiskProfile disk;
+	float emission_color_r;
+	float emission_color_g;
+	float emission_color_b;
+	float emission_self_glow;
+	float emission_falloff;
+	float emission_range;
+	uint emission_color_mode;
+	uint emission_illuminates_others;
 };
 
 layout(std430, binding = 2) readonly buffer BodyBuffer {
@@ -2627,8 +2635,54 @@ vec3 apply_tonemapping(vec3 linear_color, uint mode, double exposure_ev) {
 	return mix(hi, lo, lessThanEqual(col, vec3(0.0031308)));
 }
 
-float surface_pattern_value(uint pattern, vec3 p, float theta, float phi, float scale, uint octaves, uint seed) {
-	vec3 q = p * scale + vec3(float(seed % 977u) * 0.731, -float(seed % 613u) * 0.417, float(seed % 389u) * 0.293);
+float surface_hash3(ivec3 p, uint seed) {
+	uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u + uint(p.z) * 2147483647u + seed * 1274126177u;
+	return hash_to_float(h);
+}
+
+void surface_voronoi_3d(vec3 p, uint seed, out float out_f1, out float out_f2) {
+	ivec3 ip = ivec3(floor(p));
+	float f1 = 1.0e9;
+	float f2 = 1.0e9;
+	for (int dz = -1; dz <= 1; ++dz) {
+		for (int dy = -1; dy <= 1; ++dy) {
+			for (int dx = -1; dx <= 1; ++dx) {
+				ivec3 cell = ip + ivec3(dx, dy, dz);
+				vec3 pt = vec3(cell) + vec3(surface_hash3(cell, seed), surface_hash3(cell, seed + 131u), surface_hash3(cell, seed + 263u));
+				float d = length(pt - p);
+				if (d < f1) {
+					f2 = f1;
+					f1 = d;
+				} else if (d < f2) {
+					f2 = d;
+				}
+			}
+		}
+	}
+	out_f1 = f1;
+	out_f2 = f2;
+}
+
+float surface_pattern_value(uint pattern, vec3 p, float theta, float phi, float scale, uint octaves, uint raw_seed) {
+	bool packed = (raw_seed & 0xF0000000u) == 0xA0000000u;
+	uint seed = packed ? (raw_seed & 0xFFFu) : raw_seed;
+	float warp_amount = packed ? (float((raw_seed >> 12u) & 0xFu) * 0.2) : 0.0;
+	uint aniso_bits = packed ? ((raw_seed >> 20u) & 0xFu) : 4u;
+	float aniso = pow(2.0, (float(aniso_bits) - 4.0) * 0.25);
+
+	vec3 wp = vec3(p.x * aniso, p.y * aniso, p.z / max(aniso, 0.1));
+	vec3 q = wp * scale + vec3(float(seed % 977u) * 0.731, -float(seed % 613u) * 0.417, float(seed % 389u) * 0.293);
+
+	if (warp_amount > 0.0) {
+		uint wo = min(octaves, 4u);
+		vec3 dw = vec3(
+			surface_fbm(q * 0.7 + vec3(3.1, -1.7, 5.3), wo, 0.55),
+			surface_fbm(q * 0.7 + vec3(-4.3, 2.9, -2.1), wo, 0.55),
+			surface_fbm(q * 0.7 + vec3(1.9, 6.1, -3.7), wo, 0.55)
+		);
+		q += dw * warp_amount;
+	}
+
 	if (pattern == 1u) {
 		float r = 1.0 - abs(surface_fbm(q, octaves, 0.5));
 		return r * r;
@@ -2653,16 +2707,81 @@ float surface_pattern_value(uint pattern, vec3 p, float theta, float phi, float 
 		float warp = surface_fbm(q * 0.5, 2u, 0.5);
 		return 0.5 + 0.5 * surface_fbm(q + vec3(warp * 1.5), octaves, 0.55);
 	}
+	if (pattern == 10u) {
+		float f1, f2;
+		surface_voronoi_3d(q * 0.6, seed, f1, f2);
+		return clamp(1.0 - f1 * 1.25, 0.0, 1.0);
+	}
+	if (pattern == 11u) {
+		float f1, f2;
+		surface_voronoi_3d(q * 0.6, seed, f1, f2);
+		return clamp(1.0 - smoothstep(0.02, 0.22, f2 - f1), 0.0, 1.0);
+	}
+	if (pattern == 12u) {
+		float w1 = surface_fbm(q * 0.65, min(octaves, 4u), 0.55);
+		float w2 = surface_fbm(q * 1.2 + vec3(w1 * 2.4, -w1 * 2.4, w1 * 1.8), octaves, 0.58);
+		return clamp(0.5 + 0.5 * w2, 0.0, 1.0);
+	}
+	if (pattern == 13u) {
+		float f1, f2;
+		surface_voronoi_3d(q * 0.35, seed + 71u, f1, f2);
+		float swirl = exp(-f1 * 3.5);
+		float angle = phi * 3.0 + f1 * 14.0 + surface_fbm(q * 1.2, 3u, 0.5) * 3.0;
+		return clamp(swirl * (0.6 + 0.4 * sin(angle)), 0.0, 1.0);
+	}
+	if (pattern == 14u) {
+		float u = phi * scale * 0.45;
+		float v = (theta - 1.5707963) * scale * 0.45;
+		float hx = abs(sin(u));
+		float hy = abs(sin(0.5 * u + 0.8660254 * v));
+		float hz = abs(sin(-0.5 * u + 0.8660254 * v));
+		return 1.0 - smoothstep(0.05, 0.14, min(hx, min(hy, hz)));
+	}
+	if (pattern == 15u) {
+		vec3 g = abs(q - round(q));
+		float grid = min(g.x, min(g.y, g.z));
+		float mask_n = 0.5 + 0.5 * surface_fbm(q * 0.35 + vec3(11.0), 2u, 0.5);
+		return (1.0 - smoothstep(0.03, 0.09, grid)) * smoothstep(0.35, 0.65, mask_n);
+	}
+	if (pattern == 16u) {
+		float elev = 0.5 + 0.5 * surface_fbm(q * 0.8, octaves, 0.52);
+		return smoothstep(0.46, 0.52, elev) * 0.5 + smoothstep(0.55, 0.85, elev) * 0.5;
+	}
+	if (pattern == 17u) {
+		float a = abs(surface_fbm(q, octaves, 0.55));
+		float b = abs(surface_fbm(q * 1.8 + vec3(17.3), max(octaves - 1u, 1u), 0.5));
+		return pow(clamp(1.0 - min(a, b) * 3.0, 0.0, 1.0), 4.0);
+	}
+	if (pattern == 18u) {
+		float curtain = sin(phi * scale * 0.8 + surface_fbm(q * 0.6, 3u, 0.5) * 5.0);
+		float ripple = 0.5 + 0.5 * sin(theta * scale * 2.5 + surface_fbm(q * 1.5 + vec3(7.0), 2u, 0.5) * 3.0);
+		return clamp(pow(abs(curtain), 2.0) * ripple, 0.0, 1.0);
+	}
+	if (pattern == 19u) {
+		float n1 = abs(surface_fbm(q * 1.1, octaves, 0.52));
+		float n2 = abs(surface_fbm(q * 1.3 + vec3(23.7), octaves, 0.52));
+		return clamp((exp(-6.0 * n1) + exp(-6.0 * n2)) * 0.6, 0.0, 1.0);
+	}
 	return 0.5 + 0.5 * surface_fbm(q, octaves, 0.5);
 }
 
-float surface_mask_value(uint mask, float cos_t, float sun, float width) {
+float surface_mask_value(uint mask, float cos_t, float sun, float vdn, float width) {
 	if (mask == 1u) return smoothstep(1.0 - width, 1.0, abs(cos_t));
 	if (mask == 2u) return 1.0 - smoothstep(0.0, width, abs(cos_t));
 	if (mask == 3u) return smoothstep(-0.5 * width, 0.5 * width, cos_t);
 	if (mask == 4u) return 1.0 - smoothstep(-0.5 * width, 0.5 * width, cos_t);
 	if (mask == 5u) return smoothstep(-0.5 * width, 0.5 * width, sun);
 	if (mask == 6u) return 1.0 - smoothstep(-0.5 * width, 0.5 * width, sun);
+	if (mask == 7u) {
+		float lat = abs(cos_t);
+		return smoothstep(0.2, 0.4, lat) * (1.0 - smoothstep(0.75 - width * 0.3, 0.9, lat));
+	}
+	if (mask == 8u) return 1.0 - smoothstep(0.0, max(width, 0.05), abs(sun));
+	if (mask == 9u) {
+		float polar_dist = 1.0 - abs(cos_t);
+		return exp(-pow((polar_dist - 0.14) / max(width * 0.25, 0.02), 2.0));
+	}
+	if (mask == 10u) return pow(1.0 - clamp(vdn, 0.0, 1.0), max(1.0 / max(width, 0.1), 0.5));
 	return 1.0;
 }
 
@@ -2675,6 +2794,14 @@ vec3 surface_apply_blend(uint blend, vec3 base, vec3 layer_color, float a) {
 		vec3 hi = vec3(1.0) - 2.0 * (vec3(1.0) - base) * (vec3(1.0) - layer_color);
 		return mix(base, mix(hi, lo, lessThan(base, vec3(0.5))), a);
 	}
+	if (blend == 5u) return max(base - layer_color * a, vec3(0.0));
+	if (blend == 6u) return mix(base, min(base, layer_color), a);
+	if (blend == 7u) return mix(base, max(base, layer_color), a);
+	if (blend == 8u) {
+		vec3 dodged = min(vec3(1.0), base / max(vec3(1.0) - layer_color, vec3(1e-4)));
+		return mix(base, dodged, a);
+	}
+	if (blend == 9u) return mix(base, abs(base - layer_color), a);
 	return mix(base, layer_color, a);
 }
 
@@ -2721,9 +2848,10 @@ vec3 shade_photographic_surface(uint bi, float phi, float cos_t, float sun, floa
 	return sampled;
 }
 
-vec3 shade_body_surface(uint bi, dvec3 nrm, double sun_facing, double view_dot_n, out vec3 emissive, out float city_speckle, float earth_footprint_pixels) {
+vec3 shade_body_surface(uint bi, dvec3 nrm, double sun_facing, double view_dot_n, out vec3 emissive, out float city_speckle, out float layer_cover, float earth_footprint_pixels) {
 	emissive = vec3(0.0);
 	city_speckle = 0.0;
+	layer_cover = 0.0;
 	vec3 c1 = vec3(bodies[bi].color_primary_xy.x, bodies[bi].color_primary_xy.y, bodies[bi].color_primary_zw.x);
 	vec3 c2 = vec3(bodies[bi].color_secondary_xy.x, bodies[bi].color_secondary_xy.y, bodies[bi].color_secondary_zw.x);
 	vec3 c3 = vec3(bodies[bi].color_tertiary_r, bodies[bi].color_tertiary_g, bodies[bi].color_tertiary_b);
@@ -2833,25 +2961,48 @@ vec3 shade_body_surface(uint bi, dvec3 nrm, double sun_facing, double view_dot_n
 		}
 	}
 	if (mode != 11u && !is_photo && bodies[bi].night_side_light_intensity > 0.0) {
-		city_speckle = clamp((n_sec + 1.0) * 0.5, 0.0, 1.0);
+		float cluster = smoothstep(0.30, 0.78, (n_sec + 1.0) * 0.5);
+		if (mode == 0u) cluster *= smoothstep(0.02, 0.20, n_val);
+		city_speckle = cluster;
 	}
 
-	uint layer_total = min(bodies[bi].surface_layer_count, 4u);
+	uint layer_total = min(bodies[bi].surface_layer_count, 16u);
 	for (uint li = 0u; li < layer_total; ++li) {
 		if (bodies[bi].surface_layers[li].ids_b.x == 0u) continue;
 		vec4 lc = bodies[bi].surface_layers[li].color;
 		vec4 pa = bodies[bi].surface_layers[li].params_a;
 		vec4 pb = bodies[bi].surface_layers[li].params_b;
 		uvec4 ia = bodies[bi].surface_layers[li].ids_a;
-		uint layer_octaves = clamp(bodies[bi].surface_layers[li].ids_b.y, 1u, 6u);
+		uint layer_octaves = clamp(bodies[bi].surface_layers[li].ids_b.y, 1u, 10u);
 		if (pa.x <= 0.0) continue;
+
+		uint raw_seed = ia.w;
+		bool packed = (raw_seed & 0xF0000000u) == 0xA0000000u;
+		uint terrace_level = packed ? ((raw_seed >> 16u) & 0xFu) : 0u;
+		bool invert_pattern = packed && (((raw_seed >> 24u) & 1u) != 0u);
+		bool invert_mask = packed && (((raw_seed >> 25u) & 1u) != 0u);
+		uint ridge_mode = packed ? ((raw_seed >> 26u) & 0x3u) : 0u;
+
 		float layer_phi = phi + pb.z * float(pc.time);
 		vec3 lp = vec3(sin_th * cos(layer_phi), sin_th * sin(layer_phi), cos_t);
-		float v = surface_pattern_value(ia.x, lp, theta, layer_phi, pa.y, layer_octaves, ia.w);
+		float v = surface_pattern_value(ia.x, lp, theta, layer_phi, pa.y, layer_octaves, raw_seed);
+		if (ridge_mode == 1u) v = v * v;
+		else if (ridge_mode == 2u) v = v * v * v * v;
+		else if (ridge_mode == 3u) v = sqrt(max(v, 0.0));
+		if (invert_pattern) v = 1.0 - v;
 		v = clamp((v - 0.5) * pa.z + 0.5, 0.0, 1.0);
+		if (terrace_level > 0u) {
+			float steps = float(terrace_level + 1u);
+			v = floor(v * steps) / steps;
+		}
 		v = smoothstep(pa.w, pa.w + max(pb.x, 0.001), v);
-		float m = surface_mask_value(ia.z, cos_t, sun, pb.y);
+		float m = surface_mask_value(ia.z, cos_t, sun, vdn, pb.y);
+		if (invert_mask) m = 1.0 - m;
 		float a = clamp(pa.x * m * v, 0.0, 1.0);
+		if ((ia.y == 0u || ia.y == 2u) && pb.w <= 0.001) {
+			emissive *= (1.0 - a);
+			layer_cover = clamp(layer_cover + a * (1.0 - layer_cover), 0.0, 1.0);
+		}
 		col = surface_apply_blend(ia.y, col, lc.rgb, a);
 		emissive += lc.rgb * (a * pb.w);
 	}
@@ -3000,6 +3151,34 @@ vec3 body_primary_color(uint bi) {
 	return vec3(bodies[bi].color_primary_xy.x, bodies[bi].color_primary_xy.y, bodies[bi].color_primary_zw.x);
 }
 
+vec3 body_blackbody_rgb(double temp_k) {
+	double t = clamp(temp_k, 800.0, 40000.0) * 0.01;
+	double r = 255.0;
+	double g = 0.0;
+	double b = 0.0;
+	if (t <= 66.0) {
+		r = 255.0;
+		g = 99.4708025861 * log_d(max(t, 1.0)) - 161.1195681661;
+		b = (t <= 19.0) ? 0.0 : (138.5177312231 * log_d(max(t - 10.0, 1.0)) - 305.0447927307);
+	} else {
+		r = 329.698727446 * jet_pow(t - 60.0, -0.1332047592);
+		g = 288.1221695283 * jet_pow(t - 60.0, -0.0755148492);
+		b = 255.0;
+	}
+	return clamp(vec3(float(r), float(g), float(b)) / 255.0, vec3(0.0), vec3(1.0));
+}
+
+vec3 body_emission_color(uint bi) {
+	uint mode = bodies[bi].emission_color_mode;
+	if (mode == 1u) {
+		return vec3(bodies[bi].emission_color_r, bodies[bi].emission_color_g, bodies[bi].emission_color_b);
+	}
+	if (mode == 2u) {
+		return body_blackbody_rgb(bodies[bi].temperature);
+	}
+	return body_primary_color(bi);
+}
+
 void place_light(inout LightSample s, dvec3 position, dvec3 hit, bool at_origin) {
 	dvec3 delta = position - hit;
 	double d = length(delta);
@@ -3049,7 +3228,7 @@ LightSample resolve_body_light(dvec3 hit, uint self_index) {
 					found = int(bi);
 					break;
 				}
-			} else if (bodies[bi].preset_3d != 8u && bodies[bi].emission_intensity > double(EMITTER_THRESHOLD)) {
+			} else if (bodies[bi].preset_3d != 8u && bodies[bi].emission_intensity > double(EMITTER_THRESHOLD) && bodies[bi].emission_illuminates_others != 0u) {
 				dvec3 delta = body_center(bi) - hit;
 				double d2 = dot(delta, delta);
 				if (d2 < best) {
@@ -3061,7 +3240,7 @@ LightSample resolve_body_light(dvec3 hit, uint self_index) {
 		if (found >= 0) {
 			place_light(s, body_center(uint(found)), hit, false);
 			s.source_index = found;
-			s.color *= body_primary_color(uint(found));
+			s.color *= body_emission_color(uint(found));
 		} else {
 			place_light(s, dvec3(0.0), hit, true);
 		}
@@ -3116,17 +3295,26 @@ vec3 emitted_irradiance(dvec3 hit, dvec3 nrm, uint self_index, int excluded_inde
 		if (sources_used >= source_limit) break;
 		if (bi == self_index || int(bi) == excluded_index) continue;
 		double emission = bodies[bi].emission_intensity;
-		if (bodies[bi].preset_3d == 8u || emission <= double(EMITTER_THRESHOLD)) continue;
+		if (bodies[bi].preset_3d == 8u || emission <= double(EMITTER_THRESHOLD) || bodies[bi].emission_illuminates_others == 0u) continue;
 		++sources_used;
 		dvec3 delta = body_center(bi) - hit;
 		double d = length(delta);
 		if (d < 1e-9) continue;
+		if (bodies[bi].emission_range > 0.0 && d >= double(bodies[bi].emission_range)) continue;
 		double n_dot_l = dot(nrm, delta) / d;
 		if (n_dot_l <= 0.0) continue;
 		double effective_distance = max(d, max(bodies[bi].radius, 1e-6));
 		double ratio = reference / effective_distance;
-		double weight = gain * emission * min(ratio * ratio, 16.0) * n_dot_l;
-		total += float(weight) * body_primary_color(bi);
+		double falloff_exp = clamp(double(bodies[bi].emission_falloff), 0.0, 6.0);
+		double attenuation = min(jet_pow(ratio, falloff_exp), 16.0);
+		double range_fade = 1.0;
+		if (bodies[bi].emission_range > 0.0) {
+			double edge = double(bodies[bi].emission_range);
+			double t = clamp((d - 0.75 * edge) / max(0.25 * edge, 1e-6), 0.0, 1.0);
+			range_fade = 1.0 - t * t * (3.0 - 2.0 * t);
+		}
+		double weight = gain * emission * attenuation * range_fade * n_dot_l;
+		total += float(weight) * body_emission_color(bi);
 	}
 	return total;
 }
@@ -3202,9 +3390,9 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 		double t1 = (-B - sqrt_discr) / (2.0 * A);
 		double t2 = (-B + sqrt_discr) / (2.0 * A);
 		double t = -1.0;
-		if (t1 > 1e-5) t = t1;
-		else if (t2 > 1e-5) t = t2;
-		if (t <= 1e-5 || t >= best_t) continue;
+		if (t1 > 1e-9) t = t1;
+		else if (t2 > 1e-9 && C < -1e-6) t = t2;
+		if (t <= 1e-9 || t >= best_t) continue;
 
 		dvec3 hit_pos = ray_pos + ray_dir * t;
 		dvec3 local_hit = local_o + local_d * t;
@@ -3226,25 +3414,25 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 
 		vec3 surface_emissive = vec3(0.0);
 		float surface_city_speckle = 0.0;
-		double surface_view_dot_n = max(0.0, dot(-ray_dir, nrm));
-		LightSample body_light = resolve_body_light(hit_pos, bi);
-		double surface_sun_facing = body_light.lit ? dot(nrm, body_light.direction) : 1.0;
-		bool photo_surface = (bodies[bi].surface_texture_mode >= 13u) && (pc.body_render_low_power_mode == 0u);
-		if (!is_simple_lod || photo_surface) {
-			surf = shade_body_surface(bi, local_nrm, surface_sun_facing, surface_view_dot_n, surface_emissive, surface_city_speckle, float(coverage) * 6.28318531);
-		}
-
+		float surface_layer_cover = 0.0;
 		double view_dot_n = max(0.0, dot(-ray_dir, nrm));
+		LightSample body_light = resolve_body_light(hit_pos, bi);
 		double raw_ndl = body_light.lit ? dot(nrm, body_light.direction) : 1.0;
+		bool photo_surface = (bodies[bi].surface_texture_mode >= 13u) && (pc.body_render_low_power_mode == 0u);
+		float terminator_softness = photo_surface ? max(pc.light_terminator_softness, float(bodies[bi].earth_terminator_softness)) : pc.light_terminator_softness;
 		bool shadowed = false;
-		if (!is_point_lod && lighting_detail != 0u && body_light.lit && raw_ndl > 0.0 && (pc.render_flags & (1u << 16)) != 0u) {
+		if (!is_point_lod && lighting_detail != 0u && body_light.lit && raw_ndl > -double(terminator_softness) && (pc.render_flags & (1u << 16)) != 0u) {
 			shadowed = light_is_occluded(hit_pos, body_light, bi);
+		}
+		double effective_sun_facing = shadowed ? -1.0 : raw_ndl;
+
+		if (!is_simple_lod || photo_surface) {
+			surf = shade_body_surface(bi, local_nrm, effective_sun_facing, view_dot_n, surface_emissive, surface_city_speckle, surface_layer_cover, float(coverage) * 6.28318531);
 		}
 
 		vec3 light_factor = vec3(1.0);
 		vec3 specular_add = vec3(0.0);
 		if (!is_point_lod) {
-			float terminator_softness = photo_surface ? max(pc.light_terminator_softness, float(bodies[bi].earth_terminator_softness)) : pc.light_terminator_softness;
 			float lit_amount = body_light.lit ? (shadowed ? 0.0 : wrapped_diffuse(float(raw_ndl), terminator_softness)) : 1.0;
 			float ambient_level = body_light.lit ? pc.light_ambient : 0.0;
 			light_factor = vec3(ambient_level) + body_light.color * (lit_amount * body_light.intensity);
@@ -3263,14 +3451,15 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 				}
 			}
 		}
-		light_factor += vec3(float(max(bodies[bi].emission_intensity, 0.0)));
+		float self_glow = float(max(bodies[bi].emission_intensity, 0.0)) * max(bodies[bi].emission_self_glow, 0.0);
+		light_factor += vec3(self_glow);
 		surf = surf * light_factor + specular_add;
 		if (!is_point_lod) {
-			double night_gain = clamp(1.0 - max(0.0, surface_sun_facing) * 5.0, 0.0, 1.0);
+			double night_gain = clamp(1.0 - max(0.0, effective_sun_facing) * 5.0, 0.0, 1.0) * double(1.0 - surface_layer_cover);
 			float city_glow = float(night_gain * bodies[bi].night_side_light_intensity) * surface_city_speckle;
 			surf += vec3(1.1, 0.95, 0.6) * city_glow;
 		}
-		surf += surface_emissive;
+		surf += surface_emissive * (photo_surface ? (1.0 + self_glow) : 1.0);
 
 		if ((pc.render_flags & (1u << 13)) != 0u) {
 			dvec3 vel = dvec3(bodies[bi].velocity_xy.x, bodies[bi].velocity_xy.y, bodies[bi].velocity_zw.x);

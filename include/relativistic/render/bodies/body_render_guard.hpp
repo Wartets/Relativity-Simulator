@@ -56,17 +56,17 @@ private:
 			repair.real(channel, 0.0f, 16.0f, 1.0f);
 		}
 		repair.real(layer.opacity, 0.0f, 1.0f, 0.0f);
-		repair.real(layer.scale, 0.05f, 512.0f, 6.0f);
-		repair.real(layer.contrast, 0.0f, 64.0f, 1.0f);
+		repair.real(layer.scale, 0.01f, 1024.0f, 6.0f);
+		repair.real(layer.contrast, 0.0f, 128.0f, 1.0f);
 		repair.real(layer.threshold, 0.0f, 1.0f, 0.35f);
 		repair.real(layer.softness, 0.001f, 1.0f, 0.3f);
 		repair.real(layer.mask_width, 0.01f, 1.0f, 0.35f);
 		repair.real(layer.rotation_factor, -1000.0f, 1000.0f, 0.0f);
-		repair.real(layer.emission, 0.0f, 64.0f, 0.0f);
-		repair.index(layer.pattern, 9U, 0U);
-		repair.index(layer.blend, 4U, 0U);
-		repair.index(layer.mask, 6U, 0U);
-		const uint32_t octaves = std::clamp<uint32_t>(layer.octaves, 1U, 6U);
+		repair.real(layer.emission, 0.0f, 1024.0f, 0.0f);
+		repair.index(layer.pattern, 19U, 0U);
+		repair.index(layer.blend, 9U, 0U);
+		repair.index(layer.mask, 10U, 0U);
+		const uint32_t octaves = std::clamp<uint32_t>(layer.octaves, 1U, 10U);
 		if (octaves != layer.octaves) {
 			layer.octaves = octaves;
 			repair.applied = true;
@@ -109,7 +109,12 @@ public:
 		repair.real(body.noise_roughness, 0.05, 1.0, 0.5);
 		repair.real(body.atmosphere_thickness, 0.0, 2.0, 0.15);
 		repair.real(body.specular_roughness, 0.0, 1.0, 0.3);
-		repair.real(body.emission_intensity, 0.0, 1.0e4, 0.0);
+		repair.real(body.emission_intensity, 0.0, 1.0e5, 0.0);
+		for (float& ch : body.emission_color) repair.real(ch, 0.0f, 64.0f, 1.0f);
+		repair.real(body.emission_falloff, 0.0f, 6.0f, 2.0f);
+		repair.real(body.emission_range, 0.0f, 1.0e15f, 0.0f);
+		repair.index(body.emission_color_mode, 2U, 0U);
+		repair.index(body.emission_illuminates_others, 1U, 1U);
 		repair.real(body.rotation_speed, -1.0e6, 1.0e6, 0.0);
 		repair.real(body.oblateness_ratio, 0.1, 5.0, 1.0);
 		repair.real(body.spin_parameter, -1.0, 1.0, 0.0);

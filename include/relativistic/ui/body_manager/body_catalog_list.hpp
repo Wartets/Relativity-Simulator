@@ -1374,9 +1374,11 @@ inline void apply_catalog_row_action(BodyManagerContext& ctx, const CatalogListR
 			Dynamics::PostNewtonianBody clone = *body;
 			clone.position[0] += std::max(clone.radius, 1e-6) * 4.0;
 			const Dynamics::BodySurfaceLayerSet layers = ctx.orchestrator().surface_layers().get(id);
+			const Render::BodyEmissionConfig emission_cfg = ctx.orchestrator().body_emissions().get(id);
 			const bool is_source = clone.is_spacetime_source;
 			clone.set_name(ctx.unique_name(body->name_view()));
 			const uint32_t new_id = ctx.spawn_body(clone, layers);
+			ctx.orchestrator().body_emissions().set(new_id, emission_cfg);
 			if (is_source) {
 				ctx.select_source(static_cast<int>(new_id));
 			} else {
@@ -1437,8 +1439,10 @@ inline void apply_catalog_row_action(BodyManagerContext& ctx, const CatalogListR
 					Dynamics::PostNewtonianBody clone = *b;
 					clone.position[0] += std::max(clone.radius, 1e-6) * 4.0;
 					const Dynamics::BodySurfaceLayerSet layers = ctx.orchestrator().surface_layers().get(static_cast<uint32_t>(sid));
+					const Render::BodyEmissionConfig emission_cfg = ctx.orchestrator().body_emissions().get(static_cast<uint32_t>(sid));
 					clone.set_name(ctx.unique_name(b->name_view()));
 					const uint32_t new_id = ctx.spawn_body(clone, layers);
+					ctx.orchestrator().body_emissions().set(new_id, emission_cfg);
 					new_selected.push_back(static_cast<int>(new_id));
 				}
 			}

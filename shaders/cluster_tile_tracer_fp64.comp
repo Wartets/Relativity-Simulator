@@ -230,8 +230,16 @@ struct GpuBodyGpuLayout {
 	uint earth_map_quality;
 	float earth_terminator_softness;
 	uint layer_pad2;
-	GpuSurfaceLayer surface_layers[4];
+	GpuSurfaceLayer surface_layers[16];
 	GpuDiskProfile disk;
+	float emission_color_r;
+	float emission_color_g;
+	float emission_color_b;
+	float emission_self_glow;
+	float emission_falloff;
+	float emission_range;
+	uint emission_color_mode;
+	uint emission_illuminates_others;
 };
 
 struct GpuPixelOutput {

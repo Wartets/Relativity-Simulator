@@ -463,24 +463,26 @@ namespace Relativistic::UI {
 		render_hint_text(body_texture_mode_description(static_cast<uint32_t>(b.surface_texture_mode)));
 	}
 
-	if (ImGui::ColorEdit4("Primary Color", b.color.data())) changed = true;
-	if (ImGui::ColorEdit4("Secondary Color", b.color_secondary.data())) changed = true;
-	if (ImGui::ColorEdit4("Tertiary Color", b.color_tertiary.data())) changed = true;
+	if (ImGui::ColorEdit4("Primary Color", b.color.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) changed = true;
+	if (ImGui::ColorEdit4("Secondary Color", b.color_secondary.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) changed = true;
+	if (ImGui::ColorEdit4("Tertiary Color", b.color_tertiary.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) changed = true;
 	render_setting_tooltip("Third accent color used by Marbled, Ringed, Icy, Volcanic and Nebulous modes and by polar caps.");
-	if (ImGui::SliderFloat("Surface Noise Scale", &b.surface_noise_scale, 0.5f, 20.0f, "%.2f")) changed = true;
-	if (ImGui::SliderFloat("Surface Roughness", &b.surface_roughness, 0.05f, 1.0f, "%.2f")) changed = true;
-	if (ImGui::SliderFloat("Texture Detail Scale", &b.texture_detail_scale, 0.1f, 5.0f, "%.2fx")) changed = true;
+	static bool surf_noise_log = false;
+	if (slider_float_with_input("Surface Noise Scale", &b.surface_noise_scale, 0.05f, 200.0f, "%.2f", &surf_noise_log, 0.05f, 200.0f)) changed = true;
+	if (slider_float_with_input("Surface Roughness", &b.surface_roughness, 0.01f, 1.0f, "%.3f")) changed = true;
+	static bool surf_detail_log = false;
+	if (slider_float_with_input("Texture Detail Scale", &b.texture_detail_scale, 0.02f, 50.0f, "%.2fx", &surf_detail_log, 0.02f, 50.0f)) changed = true;
 	render_setting_tooltip("Multiplies the frequency of secondary surface patterns such as marble veining or gas giant banding.");
-	if (ImGui::SliderFloat("Polar Cap Strength", &b.polar_cap_strength, 0.0f, 1.0f, "%.2f")) changed = true;
+	if (slider_float_with_input("Polar Cap Strength", &b.polar_cap_strength, 0.0f, 1.0f, "%.2f")) changed = true;
 	render_setting_tooltip("Blends the tertiary color over the poles to depict ice caps or polar storm bands.");
-	if (ImGui::SliderFloat("Night Side City Lights", &b.night_side_light_intensity, 0.0f, 2.0f, "%.2f")) changed = true;
-	render_setting_tooltip("Adds a speckled glow on the unlit hemisphere.");
+	if (slider_float_with_input("Night Side City Lights", &b.night_side_light_intensity, 0.0f, 10.0f, "%.2f")) changed = true;
+	render_setting_tooltip("Adds clustered glowing city lights on the unlit hemisphere.");
 	if (ImGui::Checkbox("Ring System (Equatorial Shadow Band)", &b.ring_system_enabled)) changed = true;
 	render_setting_tooltip("Darkens a thin equatorial band to suggest a shadow cast by an orbiting ring plane.");
 	return changed;
 }
 
-[[nodiscard]] inline bool render_atmosphere_lighting_tab(Dynamics::PostNewtonianBody& b) noexcept {
+[[nodiscard]] inline bool render_atmosphere_lighting_tab(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b) noexcept {
 	bool changed = false;
 	int atmosphere_idx = std::min(static_cast<int>(b.atmosphere_mode), static_cast<int>(kBodyAtmosphereModeNames.size()) - 1);
 	if (ImGui::Combo("Atmosphere Mode", &atmosphere_idx, kBodyAtmosphereModeNames.data(), static_cast<int>(kBodyAtmosphereModeNames.size()))) {
@@ -488,15 +490,80 @@ namespace Relativistic::UI {
 		changed = true;
 	}
 	render_setting_tooltip("Selects the rim-lit atmospheric glow drawn around the silhouette. Off disables the effect entirely.");
-	if (ImGui::SliderFloat("Atmosphere Thickness", &b.atmosphere_thickness, 0.0f, 0.5f, "%.3f")) changed = true;
-	if (ImGui::ColorEdit4("Atmosphere Color", b.atmosphere_color.data())) changed = true;
-	if (ImGui::SliderFloat("Emission Intensity", &b.emission_intensity, 0.0f, 5.0f, "%.2f")) changed = true;
-	render_setting_tooltip("Self-illumination added on top of the lit surface, required for stars and compact remnants.");
-	if (ImGui::SliderFloat("Specular Roughness", &b.specular_roughness, 0.05f, 1.0f, "%.2f")) changed = true;
-	if (ImGui::SliderFloat("3D Rotation Speed", &b.rotation_speed_3d, -10.0f, 10.0f, "%.3f rad/s")) changed = true;
+	if (slider_float_with_input("Atmosphere Thickness", &b.atmosphere_thickness, 0.0f, 2.0f, "%.3f")) changed = true;
+	if (ImGui::ColorEdit4("Atmosphere Color", b.atmosphere_color.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) changed = true;
+	if (slider_float_with_input("Specular Roughness", &b.specular_roughness, 0.01f, 1.0f, "%.3f")) changed = true;
+	if (slider_float_with_input("3D Rotation Speed", &b.rotation_speed_3d, -100.0f, 100.0f, "%.3f rad/s")) changed = true;
 	render_setting_tooltip("Angular rate around the rotation axis. It advances the body orientation every simulation step; negative values reverse the spin.");
+
+	ImGui::Separator();
+	render_group_title("Light Emissivity & Self-Illumination", ImVec4(1.0f, 0.85f, 0.35f, 1.0f));
+	static bool emission_log = true;
+	if (slider_float_with_input("Emission Intensity", &b.emission_intensity, 0.0f, 10000.0f, "%.3f", &emission_log, 0.01f, 10000.0f)) changed = true;
+	render_setting_tooltip("Radiant emission power of this body. Drives both surface self-illumination (including imported photographic textures) and irradiance cast onto nearby bodies.");
+
+	auto emission_cfg = ctx.orchestrator().body_emissions().get(b.id);
+	bool emission_cfg_changed = false;
+	if (slider_float_with_input("Self-Glow Multiplier", &emission_cfg.self_glow_multiplier, 0.0f, 10.0f, "%.2fx")) emission_cfg_changed = true;
+	render_setting_tooltip("Scales how strongly Emission Intensity brightens this body's own surface without changing the light it casts on other bodies.");
+
+	const char* color_modes[] = {"Surface Primary Color", "Custom HDR Emission Color", "Blackbody Temperature (Planck)"};
+	int color_mode = static_cast<int>(std::min(emission_cfg.color_mode, 2U));
+	if (ImGui::Combo("Emitted Light Color Mode", &color_mode, color_modes, IM_ARRAYSIZE(color_modes))) {
+		emission_cfg.color_mode = static_cast<uint32_t>(color_mode);
+		emission_cfg_changed = true;
+	}
+	render_setting_tooltip("Chooses whether the light emitted onto other bodies uses the body's primary color, a dedicated HDR emission color, or its Planckian blackbody temperature.");
+
+	if (emission_cfg.color_mode == 1U) {
+		if (ImGui::ColorEdit3("Emitted Light Color", emission_cfg.color.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) emission_cfg_changed = true;
+	}
+
+	if (ImGui::Checkbox("Cast Emitted Light Onto Other Bodies", &emission_cfg.illuminates_others)) emission_cfg_changed = true;
+	render_setting_tooltip("Allows this body to act as a secondary light source illuminating neighboring bodies.");
+
+	if (emission_cfg.illuminates_others) {
+		if (slider_float_with_input("Distance Falloff Exponent", &emission_cfg.falloff_exponent, 0.0f, 4.0f, "%.2f")) emission_cfg_changed = true;
+		render_setting_tooltip("Radial attenuation power (0 = constant, 1 = 1/r, 2 = physical inverse square law).");
+		static bool range_log = true;
+		if (slider_float_with_input("Max Illumination Range (0 = Inf)", &emission_cfg.max_range, 0.0f, 100000.0f, "%.2f", &range_log, 0.1f, 100000.0f)) emission_cfg_changed = true;
+		render_setting_tooltip("Maximum distance over which this body's emitted light reaches other bodies. Zero means unlimited range.");
+	}
+
+	auto& params = ctx.orchestrator().parameters();
+	if (b.emission_intensity > 1e-3f && emission_cfg.illuminates_others && !params.body_emission_lighting_enabled) {
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Note: Global 'Bodies Emit Light Onto Other Bodies' is currently off.");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Enable Global Emission Lighting")) {
+			static_cast<void>(ctx.orchestrator().enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::BodyEmissionLightingEnabled, 1.0)));
+		}
+	}
+
+	if (emission_cfg_changed) {
+		ctx.orchestrator().body_emissions().set(b.id, emission_cfg);
+		changed = true;
+	}
 	return changed;
 }
+
+inline constexpr std::array<const char*, 20> kExtendedSurfaceLayerPatternNames{
+	"Smooth Noise (FBM)", "Sharp Ridges", "Puffy Billows", "Zonal Bands", "Meridional Stripes",
+	"Fine Speckles", "Impact Craters", "Tectonic Cracks", "Spiral Swirl", "Atmospheric Clouds",
+	"Voronoi Cells (Plates)", "Voronoi Ridges (Polygonal)", "Domain-Warped Turbulence", "Hurricane Storm Vortex",
+	"Hexagonal Geodesic Grid", "Circuit Tessellation", "Continental Shelf", "Dendritic Rivers / Lightning",
+	"Magnetic Aurora Ribbons", "Caustic Filaments"
+};
+
+inline constexpr std::array<const char*, 10> kExtendedSurfaceLayerBlendNames{
+	"Mix (Opaque Blend)", "Add (Glow)", "Multiply (Darken Tint)", "Screen (Brighten)", "Overlay (Contrast)",
+	"Subtract", "Darken (Min)", "Lighten (Max)", "Color Dodge (Intense)", "Difference"
+};
+
+inline constexpr std::array<const char*, 11> kExtendedSurfaceLayerMaskNames{
+	"Global (Entire Sphere)", "Polar Caps", "Equatorial Band", "Northern Hemisphere", "Southern Hemisphere",
+	"Day Side (Lit)", "Night Side (Shadowed)", "Mid-Latitudes (Temperate)", "Terminator Twilight Band",
+	"Polar Aurora Ring", "Grazing Limb Rim"
+};
 
 [[nodiscard]] inline bool render_surface_layer_editor(Dynamics::BodySurfaceLayerSet& set, BodyEditorViewState& view) noexcept {
 	bool edited = false;
@@ -518,7 +585,7 @@ namespace Relativistic::UI {
 		set = Dynamics::BodySurfaceLayerSet{};
 		edited = true;
 	}
-	render_setting_tooltip("Adds a procedural texture layer blended over the base surface. Each layer has its own pattern, blend mode, region mask, color, scale, drift and emission.");
+	render_setting_tooltip("Adds a procedural texture layer blended over the base surface. Up to 16 layers can be stacked with advanced patterns, domain warping, terracing, masks and HDR emission.");
 
 	int remove_index = -1;
 	int move_index = -1;
@@ -526,7 +593,9 @@ namespace Relativistic::UI {
 	for (uint32_t i = 0; i < set.count; ++i) {
 		auto& layer = set.layers[i];
 		ImGui::PushID(static_cast<int>(i));
-		const std::string header = std::to_string(i + 1U) + ". " + Dynamics::kSurfaceLayerPatternNames[static_cast<size_t>(layer.pattern)] + " - " + Dynamics::kSurfaceLayerMaskNames[static_cast<size_t>(layer.mask)] + "###surface_layer_header";
+		const size_t pat_idx_safe = std::min(static_cast<size_t>(layer.pattern), kExtendedSurfaceLayerPatternNames.size() - 1);
+		const size_t mask_idx_safe = std::min(static_cast<size_t>(layer.mask), kExtendedSurfaceLayerMaskNames.size() - 1);
+		const std::string header = std::to_string(i + 1U) + ". " + kExtendedSurfaceLayerPatternNames[pat_idx_safe] + " - " + kExtendedSurfaceLayerMaskNames[mask_idx_safe] + "###surface_layer_header";
 		if (ImGui::CollapsingHeader(header.c_str())) {
 			if (ImGui::Checkbox("Enabled", &layer.enabled)) edited = true;
 			ImGui::SameLine();
@@ -536,40 +605,83 @@ namespace Relativistic::UI {
 			ImGui::SameLine();
 			if (ImGui::SmallButton("Remove")) { remove_index = static_cast<int>(i); }
 
-			int pattern_idx = static_cast<int>(layer.pattern);
-			if (ImGui::Combo("Pattern", &pattern_idx, Dynamics::kSurfaceLayerPatternNames.data(), static_cast<int>(Dynamics::kSurfaceLayerPatternNames.size()))) {
+			int pattern_idx = static_cast<int>(pat_idx_safe);
+			if (ImGui::Combo("Pattern", &pattern_idx, kExtendedSurfaceLayerPatternNames.data(), static_cast<int>(kExtendedSurfaceLayerPatternNames.size()))) {
 				layer.pattern = static_cast<Render::SurfaceLayerPattern>(pattern_idx);
 				edited = true;
 			}
-			int blend_idx = static_cast<int>(layer.blend);
-			if (ImGui::Combo("Blend Mode", &blend_idx, Dynamics::kSurfaceLayerBlendNames.data(), static_cast<int>(Dynamics::kSurfaceLayerBlendNames.size()))) {
+			int blend_idx = std::min(static_cast<int>(layer.blend), static_cast<int>(kExtendedSurfaceLayerBlendNames.size()) - 1);
+			if (ImGui::Combo("Blend Mode", &blend_idx, kExtendedSurfaceLayerBlendNames.data(), static_cast<int>(kExtendedSurfaceLayerBlendNames.size()))) {
 				layer.blend = static_cast<Render::SurfaceLayerBlend>(blend_idx);
 				edited = true;
 			}
-			int mask_idx = static_cast<int>(layer.mask);
-			if (ImGui::Combo("Region Mask", &mask_idx, Dynamics::kSurfaceLayerMaskNames.data(), static_cast<int>(Dynamics::kSurfaceLayerMaskNames.size()))) {
+			int mask_idx = static_cast<int>(mask_idx_safe);
+			if (ImGui::Combo("Region Mask", &mask_idx, kExtendedSurfaceLayerMaskNames.data(), static_cast<int>(kExtendedSurfaceLayerMaskNames.size()))) {
 				layer.mask = static_cast<Render::SurfaceLayerMask>(mask_idx);
 				edited = true;
 			}
-			if (ImGui::ColorEdit3("Layer Color", layer.color.data())) edited = true;
-			if (ImGui::SliderFloat("Opacity", &layer.opacity, 0.0f, 1.0f, "%.2f")) edited = true;
-			if (ImGui::SliderFloat("Pattern Scale", &layer.scale, 0.5f, 30.0f, "%.2f")) edited = true;
-			if (ImGui::SliderFloat("Contrast", &layer.contrast, 0.2f, 4.0f, "%.2f")) edited = true;
-			if (ImGui::SliderFloat("Threshold", &layer.threshold, 0.0f, 0.95f, "%.2f")) edited = true;
-			if (ImGui::SliderFloat("Edge Softness", &layer.softness, 0.01f, 1.0f, "%.2f")) edited = true;
+			if (ImGui::ColorEdit3("Layer Color", layer.color.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) edited = true;
+			if (slider_float_with_input("Opacity", &layer.opacity, 0.0f, 1.0f, "%.3f")) edited = true;
+			static bool layer_scale_log = false;
+			if (slider_float_with_input("Pattern Scale", &layer.scale, 0.05f, 250.0f, "%.2f", &layer_scale_log, 0.05f, 250.0f)) edited = true;
+			static bool layer_contrast_log = false;
+			if (slider_float_with_input("Contrast", &layer.contrast, 0.05f, 25.0f, "%.2f", &layer_contrast_log, 0.05f, 25.0f)) edited = true;
+			if (slider_float_with_input("Threshold", &layer.threshold, 0.0f, 1.0f, "%.3f")) edited = true;
+			if (slider_float_with_input("Edge Softness", &layer.softness, 0.001f, 1.0f, "%.3f")) edited = true;
 			if (layer.mask != Render::SurfaceLayerMask::Global) {
-				if (ImGui::SliderFloat("Mask Width", &layer.mask_width, 0.05f, 1.0f, "%.2f")) edited = true;
+				if (slider_float_with_input("Mask Width", &layer.mask_width, 0.005f, 1.0f, "%.3f")) edited = true;
 			}
-			if (ImGui::SliderFloat("Drift Speed", &layer.rotation_factor, -2.0f, 2.0f, "%.2f")) edited = true;
-			if (ImGui::SliderFloat("Emission", &layer.emission, 0.0f, 4.0f, "%.2f")) edited = true;
+			if (slider_float_with_input("Drift Speed", &layer.rotation_factor, -50.0f, 50.0f, "%.2f")) edited = true;
+			static bool layer_emit_log = false;
+			if (slider_float_with_input("Emission", &layer.emission, 0.0f, 250.0f, "%.2f", &layer_emit_log, 0.01f, 250.0f)) edited = true;
 			int octave_value = static_cast<int>(layer.octaves);
-			if (ImGui::SliderInt("Detail Octaves", &octave_value, 1, 6)) {
+			if (ImGui::SliderInt("Detail Octaves", &octave_value, 1, 10)) {
 				layer.octaves = static_cast<uint32_t>(octave_value);
 				edited = true;
 			}
-			int seed_value = static_cast<int>(layer.seed);
-			if (ImGui::InputInt("Seed", &seed_value)) {
-				layer.seed = static_cast<uint32_t>(std::max(seed_value, 0));
+
+			const bool packed = (layer.seed & 0xF0000000U) == 0xA0000000U;
+			int base_seed = static_cast<int>(packed ? (layer.seed & 0xFFFU) : (layer.seed & 0xFFFU));
+			int warp_level = static_cast<int>(packed ? ((layer.seed >> 12U) & 0xFU) : 0U);
+			int terrace_level = static_cast<int>(packed ? ((layer.seed >> 16U) & 0xFU) : 0U);
+			int aniso_level = static_cast<int>(packed ? ((layer.seed >> 20U) & 0xFU) : 4U);
+			bool invert_pattern = packed && (((layer.seed >> 24U) & 1U) != 0U);
+			bool invert_mask = packed && (((layer.seed >> 25U) & 1U) != 0U);
+			int ridge_mode = static_cast<int>(packed ? ((layer.seed >> 26U) & 0x3U) : 0U);
+
+			bool mod_changed = false;
+			if (ImGui::InputInt("Seed", &base_seed)) {
+				base_seed = std::clamp(base_seed, 0, 4095);
+				mod_changed = true;
+			}
+			if (ImGui::TreeNode("Advanced Pattern Shaping")) {
+				float warp_f = static_cast<float>(warp_level) * 0.2f;
+				if (ImGui::SliderFloat("Domain Warp Strength", &warp_f, 0.0f, 3.0f, "%.1f")) {
+					warp_level = std::clamp(static_cast<int>(std::lround(warp_f / 0.2f)), 0, 15);
+					mod_changed = true;
+				}
+				if (ImGui::SliderInt("Terrace Contour Steps (0=Off)", &terrace_level, 0, 15)) mod_changed = true;
+				float aniso_val = std::pow(2.0f, (static_cast<float>(aniso_level) - 4.0f) * 0.25f);
+				if (ImGui::SliderFloat("Lat/Lon Anisotropy", &aniso_val, 0.5f, 6.7f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
+					aniso_level = std::clamp(static_cast<int>(std::lround(std::log2(aniso_val) / 0.25f + 4.0f)), 0, 15);
+					mod_changed = true;
+				}
+				const char* ridge_names[] = {"Linear (1.0)", "Sharp (Pow 2)", "Ultra-Sharp (Pow 4)", "Soft (Sqrt)"};
+				if (ImGui::Combo("Profile Shaping", &ridge_mode, ridge_names, IM_ARRAYSIZE(ridge_names))) mod_changed = true;
+				if (ImGui::Checkbox("Invert Pattern", &invert_pattern)) mod_changed = true;
+				ImGui::SameLine();
+				if (ImGui::Checkbox("Invert Mask", &invert_mask)) mod_changed = true;
+				ImGui::TreePop();
+			}
+			if (mod_changed) {
+				layer.seed = 0xA0000000U
+					| (static_cast<uint32_t>(base_seed) & 0xFFFU)
+					| ((static_cast<uint32_t>(warp_level) & 0xFU) << 12U)
+					| ((static_cast<uint32_t>(terrace_level) & 0xFU) << 16U)
+					| ((static_cast<uint32_t>(aniso_level) & 0xFU) << 20U)
+					| (invert_pattern ? (1U << 24U) : 0U)
+					| (invert_mask ? (1U << 25U) : 0U)
+					| ((static_cast<uint32_t>(ridge_mode) & 0x3U) << 26U);
 				edited = true;
 			}
 		}
@@ -585,7 +697,7 @@ namespace Relativistic::UI {
 	return edited;
 }
 
-inline void render_body_surface_section(Dynamics::PostNewtonianBody& b, Dynamics::BodySurfaceLayerSet& layers, BodyEditorViewState& view, BodyEditResult& result) noexcept {
+inline void render_body_surface_section(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b, Dynamics::BodySurfaceLayerSet& layers, BodyEditorViewState& view, BodyEditResult& result) noexcept {
 	const size_t texture_idx = std::min(static_cast<size_t>(b.surface_texture_mode), kBodyTextureModeNames.size() - 1);
 	ImGui::TextDisabled("Composition: %s, then %u layer(s), atmosphere and relativistic effects", kBodyTextureModeNames[texture_idx], layers.count);
 	if (ImGui::BeginTabBar("SurfaceEditorTabs")) {
@@ -594,7 +706,7 @@ inline void render_body_surface_section(Dynamics::PostNewtonianBody& b, Dynamics
 			ImGui::EndTabItem();
 		}
 		if (ImGui::BeginTabItem("Atmosphere & Lighting")) {
-			result.body_changed = render_atmosphere_lighting_tab(b) || result.body_changed;
+			result.body_changed = render_atmosphere_lighting_tab(ctx, b) || result.body_changed;
 			ImGui::EndTabItem();
 		}
 		if (ImGui::BeginTabItem("Texture Layers")) {
@@ -668,7 +780,7 @@ inline void render_body_surface_section(Dynamics::PostNewtonianBody& b, Dynamics
 		ImGui::SetNextItemOpen(view.sec_surface_open);
 		view.sec_surface_open = ImGui::CollapsingHeader("Surface Appearance & Layers###BodySecSurface");
 		if (view.sec_surface_open) {
-			render_body_surface_section(b, *layers, view, result);
+			render_body_surface_section(ctx, b, *layers, view, result);
 		}
 	}
 	return result;

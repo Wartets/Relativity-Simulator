@@ -2364,6 +2364,7 @@ public:
 	void remove_body_by_id(uint32_t id) noexcept {
 		auto& sys = orchestrator_.nbody_system();
 		orchestrator_.surface_layers().erase(id);
+		orchestrator_.body_emissions().erase(id);
 		if (sys.remove_body(id)) {
 			sys.update_accelerations();
 		}
@@ -2386,6 +2387,7 @@ public:
 
 	void clear_all_bodies() noexcept {
 		orchestrator_.surface_layers().clear();
+		orchestrator_.body_emissions().clear();
 		orchestrator_.nbody_system().clear_bodies();
 		selected_object_id_ = kNoSelection;
 		selected_source_id_ = kNoSelection;

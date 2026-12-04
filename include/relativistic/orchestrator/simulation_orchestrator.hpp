@@ -304,6 +304,7 @@ private:
 	CameraState home_camera_{};
 	Dynamics::PostNewtonianSystem nbody_system_{};
 	Dynamics::BodySurfaceLayerRegistry surface_layers_{};
+	Render::BodyEmissionRegistry body_emissions_{};
 	PerformanceProfiler profiler_{};
 	Core::ConstantsEngine constants_engine_{};
 	Dynamics::InteractionConfig interaction_config_{};
@@ -616,6 +617,7 @@ private:
 							survivors.push_back(b);
 						} else {
 							surface_layers_.erase(b.id);
+							body_emissions_.erase(b.id);
 						}
 					}
 					nbody_system_.clear_bodies();
@@ -1486,6 +1488,7 @@ public:
 
 		nbody_system_.clear_bodies();
 		surface_layers_.clear();
+		body_emissions_.clear();
 		for (const auto& b : s.bodies) {
 			std::array<double, 3> init_p{b.initial_position[1], b.initial_position[2], b.initial_position[3]};
 			std::array<double, 3> init_v{b.initial_velocity[1], b.initial_velocity[2], b.initial_velocity[3]};
@@ -2934,9 +2937,18 @@ public:
 		return surface_layers_;
 	}
 
+	[[nodiscard]] Render::BodyEmissionRegistry& body_emissions() noexcept {
+		return body_emissions_;
+	}
+
+	[[nodiscard]] const Render::BodyEmissionRegistry& body_emissions() const noexcept {
+		return body_emissions_;
+	}
+
 	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data(const Dynamics::PostNewtonianBody& body) const {
 		Relativistic::Render::GpuBodyData data = body.to_gpu_body_data();
 		surface_layers_.apply_to(body.id, data);
+		body_emissions_.apply_to(body.id, data);
 		return data;
 	}
 

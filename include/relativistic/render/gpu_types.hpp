@@ -1160,7 +1160,7 @@ namespace RenderFlags {
 	static constexpr uint32_t ALLSKY_PRESERVE_ASPECT = 1U << 19;
 }
 
-inline constexpr size_t kMaxSurfaceLayers = 4;
+inline constexpr size_t kMaxSurfaceLayers = 16;
 inline constexpr uint32_t kBeaconBodyIdBase = 0xFFFF0000U;
 
 enum class SurfaceLayerPattern : uint32_t {
@@ -1173,7 +1173,17 @@ enum class SurfaceLayerPattern : uint32_t {
 	Craters = 6,
 	Cracks = 7,
 	Swirl = 8,
-	Clouds = 9
+	Clouds = 9,
+	VoronoiCells = 10,
+	VoronoiRidges = 11,
+	DomainWarpedFbm = 12,
+	StormVortex = 13,
+	HexagonalLattice = 14,
+	CircuitTessellation = 15,
+	ContinentalShelf = 16,
+	DendriticRivers = 17,
+	MagneticAurora = 18,
+	CausticFilaments = 19
 };
 
 enum class SurfaceLayerBlend : uint32_t {
@@ -1181,7 +1191,12 @@ enum class SurfaceLayerBlend : uint32_t {
 	Add = 1,
 	Multiply = 2,
 	Screen = 3,
-	Overlay = 4
+	Overlay = 4,
+	Subtract = 5,
+	Darken = 6,
+	Lighten = 7,
+	ColorDodge = 8,
+	Difference = 9
 };
 
 enum class SurfaceLayerMask : uint32_t {
@@ -1191,7 +1206,11 @@ enum class SurfaceLayerMask : uint32_t {
 	NorthernHemisphere = 3,
 	SouthernHemisphere = 4,
 	DaySide = 5,
-	NightSide = 6
+	NightSide = 6,
+	MidLatitudes = 7,
+	TerminatorBand = 8,
+	PolarAuroraRing = 9,
+	LimbRim = 10
 };
 
 struct alignas(16) GpuSurfaceLayer {
@@ -1259,6 +1278,11 @@ struct alignas(16) GpuBodyData {
 	uint32_t surface_layer_count{0};
 	std::array<GpuSurfaceLayer, kMaxSurfaceLayers> surface_layers{};
 	GpuDiskProfile disk{};
+	std::array<float, 4> emission_color{1.0f, 1.0f, 1.0f, 1.0f};
+	float emission_falloff{2.0f};
+	float emission_range{0.0f};
+	uint32_t emission_color_mode{0};
+	uint32_t emission_illuminates_others{1};
 };
 
 struct alignas(16) GpuBodyGpuLayout {
@@ -1311,6 +1335,14 @@ struct alignas(16) GpuBodyGpuLayout {
 	uint32_t layer_pad2{0};
 	GpuSurfaceLayer surface_layers[kMaxSurfaceLayers]{};
 	GpuDiskProfile disk{};
+	float emission_color_r{1.0f};
+	float emission_color_g{1.0f};
+	float emission_color_b{1.0f};
+	float emission_self_glow{1.0f};
+	float emission_falloff{2.0f};
+	float emission_range{0.0f};
+	uint32_t emission_color_mode{0};
+	uint32_t emission_illuminates_others{1};
 
 	[[nodiscard]] static GpuBodyGpuLayout from(const GpuBodyData& b) noexcept {
 		GpuBodyGpuLayout g{};
@@ -1364,10 +1396,18 @@ struct alignas(16) GpuBodyGpuLayout {
 			g.surface_layers[i] = b.surface_layers[i];
 		}
 		g.disk = b.disk;
+		g.emission_color_r = b.emission_color[0];
+		g.emission_color_g = b.emission_color[1];
+		g.emission_color_b = b.emission_color[2];
+		g.emission_self_glow = b.emission_color[3];
+		g.emission_falloff = b.emission_falloff;
+		g.emission_range = b.emission_range;
+		g.emission_color_mode = b.emission_color_mode;
+		g.emission_illuminates_others = b.emission_illuminates_others;
 		return g;
 	}
 };
 
-static_assert(sizeof(GpuBodyGpuLayout) == 864);
+static_assert(sizeof(GpuBodyGpuLayout) == 1856);
 
 }

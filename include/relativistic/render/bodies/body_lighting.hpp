@@ -6,7 +6,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <span>
+#include <unordered_map>
 
 namespace Relativistic::Render {
 
@@ -74,7 +76,42 @@ public:
 	static constexpr double kInfiniteDistance = 1.0e30;
 
 	[[nodiscard]] static bool is_emitter(const GpuBodyData& body) noexcept {
-		return body.preset_3d != 8U && body.emission_intensity > kEmitterThreshold;
+		return body.preset_3d != 8U && body.emission_intensity > kEmitterThreshold && body.emission_illuminates_others != 0U;
+	}
+
+	[[nodiscard]] static std::array<float, 3> blackbody_rgb(double temperature_k) noexcept {
+		const double t = std::clamp(temperature_k, 800.0, 40000.0) * 0.01;
+		double r = 255.0;
+		double g = 0.0;
+		double b = 0.0;
+		if (t <= 66.0) {
+			r = 255.0;
+			g = 99.4708025861 * std::log(std::max(t, 1.0)) - 161.1195681661;
+			b = (t <= 19.0) ? 0.0 : (138.5177312231 * std::log(std::max(t - 10.0, 1.0)) - 305.0447927307);
+		} else {
+			r = 329.698727446 * std::pow(t - 60.0, -0.1332047592);
+			g = 288.1221695283 * std::pow(t - 60.0, -0.0755148492);
+			b = 255.0;
+		}
+		return {
+			static_cast<float>(std::clamp(r / 255.0, 0.0, 1.0)),
+			static_cast<float>(std::clamp(g / 255.0, 0.0, 1.0)),
+			static_cast<float>(std::clamp(b / 255.0, 0.0, 1.0))
+		};
+	}
+
+	[[nodiscard]] static std::array<float, 3> resolved_emission_color(const GpuBodyData& body) noexcept {
+		if (body.emission_color_mode == 1U) {
+			return {body.emission_color[0], body.emission_color[1], body.emission_color[2]};
+		}
+		if (body.emission_color_mode == 2U) {
+			return blackbody_rgb(body.temperature);
+		}
+		return {
+			static_cast<float>(body.color_primary[0]),
+			static_cast<float>(body.color_primary[1]),
+			static_cast<float>(body.color_primary[2])
+		};
 	}
 
 	[[nodiscard]] static std::array<double, 3> observer_position(const GpuCameraPushConstants& params) noexcept {
@@ -167,8 +204,9 @@ public:
 					const auto& source = bodies[static_cast<size_t>(found)];
 					place({source.position[0], source.position[1], source.position[2]}, false);
 					sample.source_body_index = found;
+					const auto source_color = resolved_emission_color(source);
 					for (size_t c = 0; c < 3; ++c) {
-						sample.color[c] *= static_cast<float>(source.color_primary[c]);
+						sample.color[c] *= source_color[c];
 					}
 				} else {
 					place({0.0, 0.0, 0.0}, true);
@@ -214,14 +252,70 @@ public:
 			if (d < 1e-9) continue;
 			const double n_dot_l = (normal[0] * dx + normal[1] * dy + normal[2] * dz) / d;
 			if (n_dot_l <= 0.0) continue;
+			if (emitter.emission_range > 0.0f && d >= static_cast<double>(emitter.emission_range)) continue;
 			const double effective_distance = std::max(d, std::max(emitter.radius, 1e-6));
 			const double ratio = reference / effective_distance;
-			const double weight = gain * emitter.emission_intensity * std::min(ratio * ratio, kMaxEmitterGain) * n_dot_l;
+			const double falloff_exp = std::clamp(static_cast<double>(emitter.emission_falloff), 0.0, 6.0);
+			const double attenuation = std::min(std::pow(ratio, falloff_exp), kMaxEmitterGain);
+			double range_fade = 1.0;
+			if (emitter.emission_range > 0.0f) {
+				const double edge = static_cast<double>(emitter.emission_range);
+				const double t = std::clamp((d - 0.75 * edge) / std::max(0.25 * edge, 1e-6), 0.0, 1.0);
+				range_fade = 1.0 - t * t * (3.0 - 2.0 * t);
+			}
+			const double weight = gain * emitter.emission_intensity * attenuation * range_fade * n_dot_l;
+			const auto emit_color = resolved_emission_color(emitter);
 			for (size_t c = 0; c < 3; ++c) {
-				total[c] += static_cast<float>(weight * emitter.color_primary[c]);
+				total[c] += static_cast<float>(weight * static_cast<double>(emit_color[c]));
 			}
 		}
 		return total;
+	}
+};
+
+struct BodyEmissionConfig {
+	uint32_t color_mode{0};
+	std::array<float, 3> color{1.0f, 1.0f, 1.0f};
+	float self_glow_multiplier{1.0f};
+	float falloff_exponent{2.0f};
+	float max_range{0.0f};
+	bool illuminates_others{true};
+};
+
+class BodyEmissionRegistry {
+private:
+	mutable std::mutex mutex_{};
+	std::unordered_map<uint32_t, BodyEmissionConfig> entries_{};
+
+public:
+	[[nodiscard]] BodyEmissionConfig get(uint32_t body_id) const {
+		std::lock_guard<std::mutex> lock(mutex_);
+		const auto it = entries_.find(body_id);
+		return (it != entries_.end()) ? it->second : BodyEmissionConfig{};
+	}
+
+	void set(uint32_t body_id, const BodyEmissionConfig& config) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		entries_[body_id] = config;
+	}
+
+	void erase(uint32_t body_id) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		entries_.erase(body_id);
+	}
+
+	void clear() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		entries_.clear();
+	}
+
+	void apply_to(uint32_t body_id, GpuBodyData& data) const {
+		const BodyEmissionConfig cfg = get(body_id);
+		data.emission_color = {cfg.color[0], cfg.color[1], cfg.color[2], cfg.self_glow_multiplier};
+		data.emission_falloff = cfg.falloff_exponent;
+		data.emission_range = cfg.max_range;
+		data.emission_color_mode = cfg.color_mode;
+		data.emission_illuminates_others = cfg.illuminates_others ? 1U : 0U;
 	}
 };
 

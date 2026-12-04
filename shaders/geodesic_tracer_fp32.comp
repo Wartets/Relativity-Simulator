@@ -610,8 +610,16 @@ struct GpuBody {
 	uint earth_map_quality;
 	float earth_terminator_softness;
 	uint layer_pad2;
-	SurfaceLayer surface_layers[4];
+	SurfaceLayer surface_layers[16];
 	DiskProfile disk;
+	float emission_color_r;
+	float emission_color_g;
+	float emission_color_b;
+	float emission_self_glow;
+	float emission_falloff;
+	float emission_range;
+	uint emission_color_mode;
+	uint emission_illuminates_others;
 };
 
 layout(std430, binding = 2) readonly buffer BodyBuffer {

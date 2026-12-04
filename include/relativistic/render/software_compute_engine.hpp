@@ -214,10 +214,10 @@ private:
 			const double t2 = (-B + sqrt_discr) / (2.0 * A);
 
 			double t = -1.0;
-			if (t1 > 1e-5) t = t1;
-			else if (t2 > 1e-5) t = t2;
+			if (t1 > 1e-9) t = t1;
+			else if (t2 > 1e-9 && C < -1e-6) t = t2;
 
-			if (t <= 1e-5 || t >= best_result.t_hit) continue;
+			if (t <= 1e-9 || t >= best_result.t_hit) continue;
 
 			const double hit_x = ray_pos[0] + t * ray_dir[0];
 			const double hit_y = ray_pos[1] + t * ray_dir[1];
@@ -257,7 +257,53 @@ private:
 			const double view_dot_n = std::max(0.0, -(ray_dir[0] * nx + ray_dir[1] * ny + ray_dir[2] * nz));
 
 			const auto light = BodyLighting::resolve(params, std::array<double, 3>{hit_x, hit_y, hit_z}, bodies, body_index);
-			const double light_sun_facing = light.lit ? (nx * light.direction[0] + ny * light.direction[1] + nz * light.direction[2]) : 1.0;
+			const double light_dir_x = light.direction[0];
+			const double light_dir_y = light.direction[1];
+			const double light_dir_z = light.direction[2];
+			const double to_light_len = light.distance;
+			const bool has_light_source = light.lit;
+			const double raw_ndl = light.lit ? (nx * light_dir_x + ny * light_dir_y + nz * light_dir_z) : 1.0;
+
+			bool occluded = false;
+			const float terminator_softness = is_photo_mode ? std::max(params.light_terminator_softness, body.earth_terminator_softness) : params.light_terminator_softness;
+			if (!lod_point && lighting_detail != BodyLightingDetail::Minimal && raw_ndl > -static_cast<double>(terminator_softness) && has_light_source && (params.render_flags & RenderFlags::ENABLE_BODY_SHADOWS) != 0U) {
+				uint32_t casters_tested = 0;
+				for (size_t shadow_i = 0; shadow_i < bodies.size(); ++shadow_i) {
+					if (casters_tested >= shadow_caster_limit) break;
+					if (shadow_i == body_index || static_cast<int>(shadow_i) == light.source_body_index) continue;
+					const auto& occluder = bodies[shadow_i];
+					if (occluder.body_id >= kBeaconBodyIdBase) continue;
+					++casters_tested;
+					const double ocx = occluder.position[0] - hit_x;
+					const double ocy = occluder.position[1] - hit_y;
+					const double ocz = occluder.position[2] - hit_z;
+					const double proj = ocx * light_dir_x + ocy * light_dir_y + ocz * light_dir_z;
+					if (proj <= 1e-6 || proj >= to_light_len) continue;
+					const double closest_x = hit_x + light_dir_x * proj - occluder.position[0];
+					const double closest_y = hit_y + light_dir_y * proj - occluder.position[1];
+					const double closest_z = hit_z + light_dir_z * proj - occluder.position[2];
+					const double dist_sq = closest_x * closest_x + closest_y * closest_y + closest_z * closest_z;
+					const double occluder_radius = std::max(occluder.radius, 1e-6) * std::max(occluder.oblateness_ratio, 1.0);
+					if (dist_sq < occluder_radius * occluder_radius) {
+						occluded = true;
+						break;
+					}
+				}
+				if (!occluded && !light.at_origin && params.horizon_radius > 0.0) {
+					const double proj_h = (-hit_x) * light_dir_x + (-hit_y) * light_dir_y + (-hit_z) * light_dir_z;
+					if (proj_h > 1e-6 && proj_h < to_light_len) {
+						const double closest_hx = hit_x + light_dir_x * proj_h;
+						const double closest_hy = hit_y + light_dir_y * proj_h;
+						const double closest_hz = hit_z + light_dir_z * proj_h;
+						const double dist_h_sq = closest_hx * closest_hx + closest_hy * closest_hy + closest_hz * closest_hz;
+						if (dist_h_sq < params.horizon_radius * params.horizon_radius) {
+							occluded = true;
+						}
+					}
+				}
+			}
+
+			const double effective_sun_facing = occluded ? -1.0 : raw_ndl;
 
 			float r_surf = static_cast<float>(body.color_primary[0]);
 			float g_surf = static_cast<float>(body.color_primary[1]);
@@ -288,7 +334,7 @@ private:
 							earth_night_rgb = *sampled;
 						}
 					}
-					const float earth_sun_facing = static_cast<float>(light_sun_facing);
+					const float earth_sun_facing = static_cast<float>(effective_sun_facing);
 					const EarthSurfaceColor earth_color = EarthSurfaceShading::blend(earth_variant, EarthTerminator::blend_softness(body.earth_terminator_softness), earth_sun_facing, earth_day_rgb, earth_night_rgb);
 					r_surf = earth_color.albedo[0];
 					g_surf = earth_color.albedo[1];
@@ -469,72 +515,27 @@ private:
 			}
 
 			std::array<float, 3> body_emissive = photo_emissive;
+			float layer_cover = 0.0f;
 			if (shade_surface) {
-				const float sun_facing = static_cast<float>(light_sun_facing);
+				const float sun_facing = static_cast<float>(effective_sun_facing);
 				SurfaceShadingState shading_state;
 				shading_state.color = {r_surf, g_surf, b_surf};
+				shading_state.emissive = photo_emissive;
 				shading_state.city_lights = city_lights_mode;
 				shading_state.city_speckle = city_lights_speckle;
-				BodySurfaceShading::apply<FastNoise3D>(body, active_texture_mode, static_cast<float>(theta), static_cast<float>(phi), static_cast<float>(params.time), sun_facing, shading_state);
+				BodySurfaceShading::apply<FastNoise3D>(body, active_texture_mode, static_cast<float>(theta), static_cast<float>(phi), static_cast<float>(params.time), sun_facing, shading_state, static_cast<float>(view_dot_n));
 				r_surf = shading_state.color[0];
 				g_surf = shading_state.color[1];
 				b_surf = shading_state.color[2];
 				city_lights_mode = shading_state.city_lights;
 				city_lights_speckle = shading_state.city_speckle;
 				body_emissive = shading_state.emissive;
+				layer_cover = shading_state.layer_cover;
 			}
 
-			const double to_light_len = light.distance;
-			const double light_dir_x = light.direction[0];
-			const double light_dir_y = light.direction[1];
-			const double light_dir_z = light.direction[2];
-			const bool has_light_source = light.lit;
-			const double raw_ndl = light.lit ? light_sun_facing : 1.0;
-
-			double diffuse_term = light.lit ? std::max(0.0, raw_ndl) : 1.0;
+			double diffuse_term = occluded ? 0.0 : (light.lit ? std::max(0.0, raw_ndl) : 1.0);
 			double specular_term = 0.0;
-			bool occluded = false;
-
-			if (!lod_point && lighting_detail != BodyLightingDetail::Minimal && diffuse_term > 0.0 && has_light_source && (params.render_flags & RenderFlags::ENABLE_BODY_SHADOWS) != 0U) {
-				uint32_t casters_tested = 0;
-				for (size_t shadow_i = 0; shadow_i < bodies.size(); ++shadow_i) {
-					if (casters_tested >= shadow_caster_limit) break;
-					if (shadow_i == body_index || static_cast<int>(shadow_i) == light.source_body_index) continue;
-					const auto& occluder = bodies[shadow_i];
-					if (occluder.body_id >= kBeaconBodyIdBase) continue;
-					++casters_tested;
-					const double ocx = occluder.position[0] - hit_x;
-					const double ocy = occluder.position[1] - hit_y;
-					const double ocz = occluder.position[2] - hit_z;
-					const double proj = ocx * light_dir_x + ocy * light_dir_y + ocz * light_dir_z;
-					if (proj <= 1e-6 || proj >= to_light_len) continue;
-					const double closest_x = hit_x + light_dir_x * proj - occluder.position[0];
-					const double closest_y = hit_y + light_dir_y * proj - occluder.position[1];
-					const double closest_z = hit_z + light_dir_z * proj - occluder.position[2];
-					const double dist_sq = closest_x * closest_x + closest_y * closest_y + closest_z * closest_z;
-					const double occluder_radius = std::max(occluder.radius, 1e-6) * std::max(occluder.oblateness_ratio, 1.0);
-					if (dist_sq < occluder_radius * occluder_radius) {
-						occluded = true;
-						break;
-					}
-				}
-				if (!occluded && !light.at_origin && params.horizon_radius > 0.0) {
-					const double proj_h = (-hit_x) * light_dir_x + (-hit_y) * light_dir_y + (-hit_z) * light_dir_z;
-					if (proj_h > 1e-6 && proj_h < to_light_len) {
-						const double closest_hx = hit_x + light_dir_x * proj_h;
-						const double closest_hy = hit_y + light_dir_y * proj_h;
-						const double closest_hz = hit_z + light_dir_z * proj_h;
-						const double dist_h_sq = closest_hx * closest_hx + closest_hy * closest_hy + closest_hz * closest_hz;
-						if (dist_h_sq < params.horizon_radius * params.horizon_radius) {
-							occluded = true;
-						}
-					}
-				}
-			}
-
-			if (occluded) {
-				diffuse_term = 0.0;
-			} else if (!lod_point && lighting_detail != BodyLightingDetail::Minimal && diffuse_term > 0.0 && has_light_source) {
+			if (!occluded && !lod_point && lighting_detail != BodyLightingDetail::Minimal && diffuse_term > 0.0 && has_light_source) {
 				const double half_x = light_dir_x - ray_dir[0];
 				const double half_y = light_dir_y - ray_dir[1];
 				const double half_z = light_dir_z - ray_dir[2];
@@ -549,7 +550,6 @@ private:
 
 			std::array<float, 3> light_factor{1.0f, 1.0f, 1.0f};
 			if (!lod_point) {
-				const float terminator_softness = is_photo_mode ? std::max(params.light_terminator_softness, body.earth_terminator_softness) : params.light_terminator_softness;
 				const float lit_amount = light.lit
 					? static_cast<float>(occluded ? 0.0 : BodyLighting::wrapped_diffuse(raw_ndl, terminator_softness))
 					: 1.0f;
@@ -565,9 +565,10 @@ private:
 					}
 				}
 			}
-			if (body.emission_intensity > 0.0) {
+			const float self_glow = static_cast<float>(std::max(body.emission_intensity, 0.0)) * std::max(body.emission_color[3], 0.0f);
+			if (self_glow > 0.0f) {
 				for (size_t c = 0; c < 3; ++c) {
-					light_factor[c] += static_cast<float>(body.emission_intensity);
+					light_factor[c] += self_glow;
 				}
 			}
 
@@ -576,12 +577,13 @@ private:
 			g_surf = g_surf * light_factor[1] + specular_scaled * light.color[1] * 0.95f;
 			b_surf = b_surf * light_factor[2] + specular_scaled * light.color[2];
 
-			r_surf += body_emissive[0];
-			g_surf += body_emissive[1];
-			b_surf += body_emissive[2];
+			const float emissive_scale = is_photo_mode ? (1.0f + self_glow) : 1.0f;
+			r_surf += body_emissive[0] * emissive_scale;
+			g_surf += body_emissive[1] * emissive_scale;
+			b_surf += body_emissive[2] * emissive_scale;
 
 			if (city_lights_mode && body.night_side_light_intensity > 0.0 && !lod_point) {
-				const float night_mask = static_cast<float>(std::clamp(1.0 - diffuse_term * 5.0, 0.0, 1.0));
+				const float night_mask = static_cast<float>(std::clamp(1.0 - diffuse_term * 5.0, 0.0, 1.0)) * (1.0f - layer_cover);
 				const float city_glow = night_mask * static_cast<float>(body.night_side_light_intensity) * city_lights_speckle;
 				r_surf += city_glow * 1.1f;
 				g_surf += city_glow * 0.95f;

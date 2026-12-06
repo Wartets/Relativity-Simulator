@@ -377,3 +377,14 @@ ds_vec4 dsv4_scale(ds_vec4 a, vec2 s) {
 bool dsv4_bad(ds_vec4 a) {
 	return ds_isnan(a.x) || ds_isinf(a.x) || ds_isnan(a.y) || ds_isinf(a.y) || ds_isnan(a.z) || ds_isinf(a.z) || ds_isnan(a.w) || ds_isinf(a.w);
 }
+
+ds_vec3 spherical_to_cartesian_ds(vec2 r, vec2 theta, vec2 phi) {
+	vec2 st;
+	vec2 ct;
+	ds_sincos(theta, st, ct);
+	vec2 sp;
+	vec2 cp;
+	ds_sincos(phi, sp, cp);
+	vec2 r_st = ds_mul(r, st);
+	return dsv3(ds_mul(r_st, cp), ds_mul(r_st, sp), ds_mul(r, ct));
+}

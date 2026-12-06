@@ -557,7 +557,7 @@ private:
 		if (has_unsupported_subsidiary_sources(params, bodies, multi_source_capable)) {
 			return false;
 		}
-		if (!bodies.empty() && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 17U) {
+		if (!bodies.empty() && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 4U && params.metric_type != 5U && params.metric_type != 17U) {
 			return false;
 		}
 		if (!is_metric_gpu_accelerable(params)) {
@@ -1167,7 +1167,7 @@ public:
 	}
 
 	[[nodiscard]] static bool gpu_path_supported(const GpuCameraPushConstants& params, size_t body_count, bool supports_fp64) noexcept {
-		if (body_count > 0U && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 17U) {
+		if (body_count > 0U && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 4U && params.metric_type != 5U && params.metric_type != 17U) {
 			return false;
 		}
 		if (!is_metric_gpu_accelerable(params)) {

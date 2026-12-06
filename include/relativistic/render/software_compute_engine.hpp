@@ -102,7 +102,7 @@ public:
 			GpuCameraPushConstants simd_window = window;
 			simd_window.render_flags |= RenderFlags::USE_TILED_DISTRIBUTION;
 			GpuCameraPushConstants scalar_window = window;
-			scalar_window.render_flags &= ~RenderFlags::USE_TILED_DISTRIBUTION;
+			scalar_window.render_flags |= RenderFlags::USE_TILED_DISTRIBUTION;
 
 			const std::span<GpuPixelOutput> strip_span(strip.data(), strip_pixels);
 			const std::span<const uint8_t> only_selected(selection);
@@ -902,12 +902,15 @@ public:
 		const bool adaptive_prepass_enabled = (params.render_flags & RenderFlags::ADAPTIVE_TILE_PREPASS) != 0U;
 
 		auto compute_tile_ray_direction = [&](size_t px, size_t py) noexcept -> std::array<double, 3> {
-			const double v_norm = 1.0 - (static_cast<double>(py) + 0.5) / static_cast<double>(height) * 2.0;
 			const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+			const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+			const double v_raw = 1.0 - (static_cast<double>(py) + 0.5) / static_cast<double>(height) * 2.0;
+			const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
+			const double u_base = (static_cast<double>(px) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
 			const double u_norm = is_allsky
-				? (((static_cast<double>(px) + 0.5) / static_cast<double>(width)) * 2.0 - 1.0)
-				: (((static_cast<double>(px) + 0.5) / static_cast<double>(width) * 2.0 - 1.0) * aspect);
-			const auto n_local = Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, fov_rad);
+				? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+				: (u_base * aspect);
+			const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, fov_rad), params.observer_boost);
 			return {
 				n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x,
 				n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y,

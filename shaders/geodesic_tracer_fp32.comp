@@ -5,10 +5,27 @@
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 #include "common_bindings.glsl"
+#include "double_single_math.glsl"
 #include "procedural_noise.glsl"
 #include "color_spectral.glsl"
 #include "skybox_procedural.glsl"
 #include "body_shading_common.glsl"
+#include "accretion_jet_radiative.glsl"
+#include "dark_matter_lensing.glsl"
+
+vec3 apply_observer_boost_f(vec3 n, vec3 b) {
+	float b2 = dot(b, b);
+	if (b2 <= 1.0e-12) return n;
+	float b_mag = sqrt(min(b2, 0.9999999));
+	float gamma = 1.0 / sqrt(1.0 - b_mag * b_mag);
+	float b_dot_n = dot(b, n);
+	float denom = gamma * (1.0 - b_dot_n);
+	if (abs(denom) < 1.0e-12) return n;
+	float factor = (gamma - 1.0) / b2;
+	vec3 n_prime = (n + (factor * b_dot_n - gamma) * b) / denom;
+	float len = length(n_prime);
+	return (len > 1.0e-12) ? (n_prime / len) : n;
+}
 
 vec3 spherical_to_cartesian(float r, float theta, float phi) {
 	float sin_t = sin(theta);
@@ -450,6 +467,8 @@ void main() {
 
 	float fov = f64(pc.field_of_view_rad);
 	vec3 n_local = compute_ray_direction(pc.projection_mode, u_coord, v_norm, fov);
+	vec3 obs_b = vec3(f64(pc.observer_boost_xy.xy), f64(pc.observer_boost_xy.zw), f64(pc.observer_boost_zw.xy));
+	n_local = apply_observer_boost_f(n_local, obs_b);
 
 	vec3 fwd = vec3(f64(pc.tetrad_e1_xy.zw), f64(pc.tetrad_e1_zw.xy), f64(pc.tetrad_e1_zw.zw));
 	vec3 rgt = vec3(f64(pc.tetrad_e2_xy.zw), f64(pc.tetrad_e2_zw.xy), f64(pc.tetrad_e2_zw.zw));
@@ -542,26 +561,48 @@ void main() {
 			float r_scale = max(ray_r - rh, 0.02 * m);
 			float dt = -clamp(step_factor * sqrt(ray_r * r_scale), min_step, max_step);
 
-			float f = max(1.0 - rs / ray_r, 1e-6);
-			float dr = f * ray_pr;
-			float dth = ray_pth;
-			float dph = ray_pphi;
+			float r_st = ray_r, th_st = ray_th, pr_st = ray_pr, pth_st = ray_pth, pph_st = ray_pphi;
+			float st1 = sin(th_st), ct1 = cos(th_st), ss1 = (abs(st1) > 1e-5) ? st1 : ((st1 >= 0.0) ? 1e-5 : -1e-5);
+			float f1 = max(1.0 - rs / max(r_st, 1e-6), 1e-6);
+			float k1_r = f1 * pr_st, k1_th = pth_st, k1_ph = pph_st;
+			float k1_pr = -(rs / (2.0 * r_st * r_st * f1)) * pr_st * pr_st + r_st * (pth_st * pth_st + st1 * st1 * pph_st * pph_st);
+			float k1_pth = -2.0 / r_st * pr_st * pth_st + st1 * ct1 * pph_st * pph_st;
+			float k1_pph = -2.0 / r_st * pr_st * pph_st - 2.0 * (ct1 / ss1) * pth_st * pph_st;
 
-			float sin_t = sin(ray_th);
-			float cos_t = cos(ray_th);
-			float sin2_t = max(sin_t * sin_t, 1e-8);
-			float safe_sin = (abs(sin_t) > 1e-5) ? sin_t : ((sin_t >= 0.0) ? 1e-5 : -1e-5);
+			float r2 = max(r_st + 0.5 * dt * k1_r, 1e-6), th2 = th_st + 0.5 * dt * k1_th;
+			float pr2 = pr_st + 0.5 * dt * k1_pr, pth2 = pth_st + 0.5 * dt * k1_pth, pph2 = pph_st + 0.5 * dt * k1_pph;
+			float st2 = sin(th2), ct2 = cos(th2), ss2 = (abs(st2) > 1e-5) ? st2 : ((st2 >= 0.0) ? 1e-5 : -1e-5);
+			float f2 = max(1.0 - rs / r2, 1e-6);
+			float k2_r = f2 * pr2, k2_th = pth2, k2_ph = pph2;
+			float k2_pr = -(rs / (2.0 * r2 * r2 * f2)) * pr2 * pr2 + r2 * (pth2 * pth2 + st2 * st2 * pph2 * pph2);
+			float k2_pth = -2.0 / r2 * pr2 * pth2 + st2 * ct2 * pph2 * pph2;
+			float k2_pph = -2.0 / r2 * pr2 * pph2 - 2.0 * (ct2 / ss2) * pth2 * pph2;
 
-			float dpr = -(rs / (2.0 * ray_r * ray_r * f)) * ray_pr * ray_pr + ray_r * (ray_pth * ray_pth + sin2_t * ray_pphi * ray_pphi);
-			float dpth = -2.0 / ray_r * ray_pr * ray_pth + sin_t * cos_t * ray_pphi * ray_pphi;
-			float dpphi = -2.0 / ray_r * ray_pr * ray_pphi - 2.0 * (cos_t / safe_sin) * ray_pth * ray_pphi;
+			float r3 = max(r_st + 0.5 * dt * k2_r, 1e-6), th3 = th_st + 0.5 * dt * k2_th;
+			float pr3 = pr_st + 0.5 * dt * k2_pr, pth3 = pth_st + 0.5 * dt * k2_pth, pph3 = pph_st + 0.5 * dt * k2_pph;
+			float st3 = sin(th3), ct3 = cos(th3), ss3 = (abs(st3) > 1e-5) ? st3 : ((st3 >= 0.0) ? 1e-5 : -1e-5);
+			float f3 = max(1.0 - rs / r3, 1e-6);
+			float k3_r = f3 * pr3, k3_th = pth3, k3_ph = pph3;
+			float k3_pr = -(rs / (2.0 * r3 * r3 * f3)) * pr3 * pr3 + r3 * (pth3 * pth3 + st3 * st3 * pph3 * pph3);
+			float k3_pth = -2.0 / r3 * pr3 * pth3 + st3 * ct3 * pph3 * pph3;
+			float k3_pph = -2.0 / r3 * pr3 * pph3 - 2.0 * (ct3 / ss3) * pth3 * pph3;
 
-			ray_r += dr * dt;
-			ray_th += dth * dt;
-			ray_phi += dph * dt;
-			ray_pr += dpr * dt;
-			ray_pth += dpth * dt;
-			ray_pphi += dpphi * dt;
+			float r4 = max(r_st + dt * k3_r, 1e-6), th4 = th_st + dt * k3_th;
+			float pr4 = pr_st + dt * k3_pr, pth4 = pth_st + dt * k3_pth, pph4 = pph_st + dt * k3_pph;
+			float st4 = sin(th4), ct4 = cos(th4), ss4 = (abs(st4) > 1e-5) ? st4 : ((st4 >= 0.0) ? 1e-5 : -1e-5);
+			float f4 = max(1.0 - rs / r4, 1e-6);
+			float k4_r = f4 * pr4, k4_th = pth4, k4_ph = pph4;
+			float k4_pr = -(rs / (2.0 * r4 * r4 * f4)) * pr4 * pr4 + r4 * (pth4 * pth4 + st4 * st4 * pph4 * pph4);
+			float k4_pth = -2.0 / r4 * pr4 * pth4 + st4 * ct4 * pph4 * pph4;
+			float k4_pph = -2.0 / r4 * pr4 * pph4 - 2.0 * (ct4 / ss4) * pth4 * pph4;
+
+			float sixth = dt / 6.0;
+			ray_r += sixth * (k1_r + 2.0 * k2_r + 2.0 * k3_r + k4_r);
+			ray_th += sixth * (k1_th + 2.0 * k2_th + 2.0 * k3_th + k4_th);
+			ray_phi += sixth * (k1_ph + 2.0 * k2_ph + 2.0 * k3_ph + k4_ph);
+			ray_pr += sixth * (k1_pr + 2.0 * k2_pr + 2.0 * k3_pr + k4_pr);
+			ray_pth += sixth * (k1_pth + 2.0 * k2_pth + 2.0 * k3_pth + k4_pth);
+			ray_pphi += sixth * (k1_pph + 2.0 * k2_pph + 2.0 * k3_pph + k4_pph);
 
 			if (ray_th < 0.0) {
 				ray_th = -ray_th;
@@ -571,6 +612,31 @@ void main() {
 				ray_th = 2.0 * PI_F - ray_th;
 				ray_phi += PI_F;
 				ray_pth = -ray_pth;
+			}
+
+			if (pc.primary_disk.enabled > 0.5) {
+				float mid_plane = PI_F * 0.5;
+				if ((th_st - mid_plane) * (ray_th - mid_plane) <= 0.0) {
+					float d_th = abs(ray_th - th_st);
+					float s = (d_th > 1e-6) ? clamp(abs(th_st - mid_plane) / d_th, 0.0, 1.0) : 0.5;
+					float r_cr = r_st + s * (ray_r - r_st);
+					float phi_cr = ray_phi;
+					float isco_f = disk_kerr_isco_f(m, a_spin);
+					float d_in = isco_f * max(pc.primary_disk.inner_radius_scale, 1.0);
+					float d_out = max(pc.primary_disk.outer_radius_mass_units * m, d_in * 1.05);
+					if (r_cr >= d_in && r_cr <= d_out && r_cr > rh * 1.02) {
+						status |= 4u;
+						float lz = pph_st * (r_cr * r_cr);
+						vec2 om_d, dil_d;
+						disk_orbital_frame_ds(vec2(m, 0.0), vec2(a_spin, 0.0), vec2(r_cr, 0.0), om_d, dil_d);
+						float g_dop = disk_redshift_ds(vec2(m, 0.0), vec2(a_spin, 0.0), vec2(r_cr, 0.0), vec2(lz, 0.0));
+						vec3 drad;
+						float dopac;
+						disk_shade(pc.primary_disk, m, a_spin, d_in, d_out, r_cr, phi_cr, g_dop, f64(pc.time), 1.0, drad, dopac);
+						accum += throughput * drad;
+						throughput *= (1.0 - dopac);
+					}
+				}
 			}
 
 			if (bodies_traced) {

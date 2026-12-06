@@ -11,17 +11,6 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 #include "skybox_procedural.glsl"
 #include "body_shading_common.glsl"
 
-ds_vec3 spherical_to_cartesian_ds(vec2 r, vec2 theta, vec2 phi) {
-	vec2 st;
-	vec2 ct;
-	ds_sincos(theta, st, ct);
-	vec2 sp;
-	vec2 cp;
-	ds_sincos(phi, sp, cp);
-	vec2 r_st = ds_mul(r, st);
-	return dsv3(ds_mul(r_st, cp), ds_mul(r_st, sp), ds_mul(r, ct));
-}
-
 vec2 kerr_newman_delta_ds(vec2 r, vec2 mass, vec2 a, vec2 rq2) {
 	return ds_add(ds_sub(ds_mul(r, r), ds_mul(DS_TWO, ds_mul(mass, r))), ds_add(ds_mul(a, a), rq2));
 }
@@ -145,6 +134,19 @@ ds_vec3 compute_pinhole_ray_ds(vec2 u, vec2 v, vec2 fov) {
 	ds_sincos(half_fov, s, c);
 	vec2 tan_half = ds_div(s, ds_max(c, vec2(1e-12, 0.0)));
 	return dsv3_norm(dsv3(DS_ONE, ds_mul(v, tan_half), ds_mul(u, tan_half)));
+}
+
+ds_vec3 apply_observer_boost_ds(ds_vec3 n, ds_vec3 b) {
+	vec2 b2 = dsv3_len2(b);
+	if (b2.x <= 1.0e-12) return n;
+	vec2 b_mag = ds_sqrt(ds_min(b2, vec2(0.99999999, 0.0)));
+	vec2 gamma = ds_div(DS_ONE, ds_sqrt(ds_sub(DS_ONE, ds_mul(b_mag, b_mag))));
+	vec2 b_dot_n = dsv3_dot(b, n);
+	vec2 denom = ds_mul(gamma, ds_sub(DS_ONE, b_dot_n));
+	if (abs(denom.x) < 1.0e-12) return n;
+	vec2 factor = ds_div(ds_sub(gamma, DS_ONE), b2);
+	ds_vec3 n_prime = dsv3_scale(dsv3_add(n, dsv3_scale(b, ds_sub(ds_mul(factor, b_dot_n), gamma))), ds_div(DS_ONE, denom));
+	return dsv3_norm(n_prime);
 }
 
 ds_vec3 compute_ray_direction_ds(uint mode, vec2 u, vec2 v, vec2 fov) {
@@ -2552,6 +2554,8 @@ void main() {
 		vec2 v_norm = (preserve_allsky && aspect.x > 2.0) ? ds_mul(v_raw, ds_div(DS_TWO, aspect)) : v_raw;
 
 		ds_vec3 n_local = compute_ray_direction_ds(pc.projection_mode, u_coord, v_norm, ds_from_u64(pc.field_of_view_rad));
+		ds_vec3 obs_boost_ds = dsv3(ds_from_u64(pc.observer_boost_xy.xy), ds_from_u64(pc.observer_boost_xy.zw), ds_from_u64(pc.observer_boost_zw.xy));
+		n_local = apply_observer_boost_ds(n_local, obs_boost_ds);
 		ds_vec3 fwd = dsv3(ds_from_u64(pc.tetrad_e1_xy.zw), ds_from_u64(pc.tetrad_e1_zw.xy), ds_from_u64(pc.tetrad_e1_zw.zw));
 		ds_vec3 rgt = dsv3(ds_from_u64(pc.tetrad_e2_xy.zw), ds_from_u64(pc.tetrad_e2_zw.xy), ds_from_u64(pc.tetrad_e2_zw.zw));
 		ds_vec3 up  = dsv3(ds_from_u64(pc.tetrad_e3_xy.zw), ds_from_u64(pc.tetrad_e3_zw.xy), ds_from_u64(pc.tetrad_e3_zw.zw));

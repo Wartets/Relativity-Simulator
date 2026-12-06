@@ -498,7 +498,7 @@ struct RaytraceCommon {
 		const Scalar impact_parameter_relative = (dir_norm_for_impact > static_cast<Scalar>(1e-30f)) ? (cross_norm / dir_norm_for_impact) : static_cast<Scalar>(0.0f);
 		if (impact_parameter_relative > mass * static_cast<Scalar>(0.05f) && mass > static_cast<Scalar>(0.0f)) {
 			const Scalar impact_parameter = impact_parameter_relative;
-			const Scalar deflection = (static_cast<Scalar>(4.0f) * mass / std::max(impact_parameter, mass * static_cast<Scalar>(1e-6f))) * (static_cast<Scalar>(1.0f) + static_cast<Scalar>(15.0 * std::numbers::pi / 16.0) * (mass / std::max(impact_parameter, mass * static_cast<Scalar>(1e-6f))));
+			const Scalar deflection = std::min((static_cast<Scalar>(4.0f) * mass / std::max(impact_parameter, mass * static_cast<Scalar>(1e-6f))) * (static_cast<Scalar>(1.0f) + static_cast<Scalar>(15.0 * std::numbers::pi / 16.0) * (mass / std::max(impact_parameter, mass * static_cast<Scalar>(1e-6f)))), static_cast<Scalar>(0.6f));
 			const Scalar nx = cross_x / cross_norm;
 			const Scalar ny = cross_y / cross_norm;
 			const Scalar nz = cross_z / cross_norm;
@@ -702,7 +702,7 @@ struct RaytraceCommon {
 					const double u_norm = is_allsky
 						? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
 						: (u_base * aspect);
-					const auto n_local = Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, fov_rad);
+					const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, fov_rad), params.observer_boost);
 					const double dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
 					const double dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
 					const double dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z;

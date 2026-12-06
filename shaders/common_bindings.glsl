@@ -644,8 +644,8 @@ struct GpuBody {
 
 #define SKY_F(x) float(x)
 #define BODY_F(x) float(x)
-#define BODY_VEC3(xy, zw) vec3(float((xy).x), float((xy).y), float((zw).x))
-#define BODY_VEC4(xy, zw) vec4(float((xy).x), float((xy).y), float((zw).x), float((zw).y))
+#define BODY_VEC3(v_xy, v_zw) vec3(float((v_xy).x), float((v_xy).y), float((v_zw).x))
+#define BODY_VEC4(v_xy, v_zw) vec4(float((v_xy).x), float((v_xy).y), float((v_zw).x), float((v_zw).y))
 
 #else
 
@@ -1131,8 +1131,8 @@ struct GpuBody {
 
 #define SKY_F(x) f64(x)
 #define BODY_F(x) f64(x)
-#define BODY_VEC3(xy, zw) vec3(f64((xy).xy), f64((xy).zw), f64((zw).xy))
-#define BODY_VEC4(xy, zw) vec4(f64((xy).xy), f64((xy).zw), f64((zw).xy), f64((zw).zw))
+#define BODY_VEC3(v_xy, v_zw) vec3(f64((v_xy).xy), f64((v_xy).zw), f64((v_zw).xy))
+#define BODY_VEC4(v_xy, v_zw) vec4(f64((v_xy).xy), f64((v_xy).zw), f64((v_zw).xy), f64((v_zw).zw))
 
 #endif
 

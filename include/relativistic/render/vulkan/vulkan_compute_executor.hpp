@@ -1064,10 +1064,38 @@ public:
 
 		std::string selected_shader_name(source.file_name);
 		std::optional<std::vector<uint32_t>> embedded_bytecode;
-		if (!source.embedded.empty()) {
+		if (!context.supports_fp64() && selected_shader_name == "geodesic_tracer_fp64.comp.spv") {
+			const auto ds_spv = embedded_geodesic_tracer_ds();
+			if (!ds_spv.empty()) {
+				selected_shader_name = "geodesic_tracer_ds.comp.spv";
+				embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
+			} else {
+				selected_shader_name = "geodesic_tracer_fp32.comp.spv";
+				const auto fp32_spv = embedded_geodesic_tracer_fp32();
+				if (!fp32_spv.empty()) {
+					embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());
+				}
+			}
+		} else if (!context.supports_fp64() && selected_shader_name == "cluster_tile_tracer_fp64.comp.spv") {
+			const auto tile_ds_spv = embedded_cluster_tile_tracer_ds();
+			if (!tile_ds_spv.empty()) {
+				selected_shader_name = "cluster_tile_tracer_ds.comp.spv";
+				embedded_bytecode = std::vector<uint32_t>(tile_ds_spv.begin(), tile_ds_spv.end());
+			} else {
+				selected_shader_name = "cluster_tile_tracer_fp32.comp.spv";
+				const auto tile_fp32_spv = embedded_cluster_tile_tracer_fp32();
+				if (!tile_fp32_spv.empty()) {
+					embedded_bytecode = std::vector<uint32_t>(tile_fp32_spv.begin(), tile_fp32_spv.end());
+				}
+			}
+		} else if (!source.embedded.empty()) {
 			embedded_bytecode = std::vector<uint32_t>(source.embedded.begin(), source.embedded.end());
-		} else if (!context.supports_fp64() && selected_shader_name == "geodesic_tracer_fp64.comp.spv") {
-			selected_shader_name = "geodesic_tracer_fp32.comp.spv";
+		} else if (selected_shader_name == "geodesic_tracer_ds.comp.spv") {
+			const auto ds_spv = embedded_geodesic_tracer_ds();
+			if (!ds_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
+			}
+		} else if (selected_shader_name == "geodesic_tracer_fp32.comp.spv") {
 			const auto fp32_spv = embedded_geodesic_tracer_fp32();
 			if (!fp32_spv.empty()) {
 				embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());

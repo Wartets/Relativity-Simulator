@@ -229,11 +229,70 @@ struct alignas(8) DoubleSingle {
 	return DoubleSingle(cos_d);
 }
 
+inline void ds_sincos(const DoubleSingle& x, DoubleSingle& out_sin, DoubleSingle& out_cos) noexcept {
+	const double x_d = static_cast<double>(x);
+	out_sin = DoubleSingle(std::sin(x_d));
+	out_cos = DoubleSingle(std::cos(x_d));
+}
+
+[[nodiscard]] inline DoubleSingle ds_tanh(const DoubleSingle& x) noexcept {
+	return DoubleSingle(std::tanh(static_cast<double>(x)));
+}
+
 [[nodiscard]] inline DoubleSingle ds_atan2(const DoubleSingle& y, const DoubleSingle& x) noexcept {
 	const double y_d = static_cast<double>(y);
 	const double x_d = static_cast<double>(x);
 	const double angle = std::atan2(y_d, x_d);
 	return DoubleSingle(angle);
 }
+
+[[nodiscard]] inline DoubleSingle ds_acos(const DoubleSingle& x) noexcept {
+	const double x_d = std::clamp(static_cast<double>(x), -1.0, 1.0);
+	return DoubleSingle(std::acos(x_d));
+}
+
+[[nodiscard]] inline DoubleSingle ds_exp(const DoubleSingle& x) noexcept {
+	return DoubleSingle(std::exp(static_cast<double>(x)));
+}
+
+[[nodiscard]] inline DoubleSingle ds_log(const DoubleSingle& x) noexcept {
+	return DoubleSingle(std::log(static_cast<double>(x)));
+}
+
+[[nodiscard]] inline DoubleSingle ds_pow(const DoubleSingle& base, const DoubleSingle& exponent) noexcept {
+	return DoubleSingle(std::pow(static_cast<double>(base), static_cast<double>(exponent)));
+}
+
+[[nodiscard]] inline DoubleSingle ds_cbrt(const DoubleSingle& x) noexcept {
+	return DoubleSingle(std::cbrt(static_cast<double>(x)));
+}
+
+[[nodiscard]] inline constexpr DoubleSingle ds_floor(const DoubleSingle& val) noexcept {
+	const float f_hi = std::floor(val.hi);
+	if (f_hi == val.hi) {
+		return DoubleSingle::two_sum(f_hi, std::floor(val.lo));
+	}
+	return DoubleSingle(f_hi, 0.0f);
+}
+
+[[nodiscard]] inline bool ds_isfinite(const DoubleSingle& val) noexcept {
+	return std::isfinite(val.hi) && std::isfinite(val.lo);
+}
+
+[[nodiscard]] inline constexpr DoubleSingle abs(const DoubleSingle& val) noexcept { return ds_abs(val); }
+[[nodiscard]] inline constexpr DoubleSingle max(const DoubleSingle& a, const DoubleSingle& b) noexcept { return ds_max(a, b); }
+[[nodiscard]] inline constexpr DoubleSingle min(const DoubleSingle& a, const DoubleSingle& b) noexcept { return ds_min(a, b); }
+[[nodiscard]] inline constexpr DoubleSingle clamp(const DoubleSingle& v, const DoubleSingle& lo, const DoubleSingle& hi) noexcept { return ds_clamp(v, lo, hi); }
+[[nodiscard]] inline DoubleSingle sqrt(const DoubleSingle& val) noexcept { return ds_sqrt(val); }
+[[nodiscard]] inline DoubleSingle sin(const DoubleSingle& x) noexcept { return ds_sin(x); }
+[[nodiscard]] inline DoubleSingle cos(const DoubleSingle& x) noexcept { return ds_cos(x); }
+[[nodiscard]] inline DoubleSingle atan2(const DoubleSingle& y, const DoubleSingle& x) noexcept { return ds_atan2(y, x); }
+[[nodiscard]] inline DoubleSingle acos(const DoubleSingle& x) noexcept { return ds_acos(x); }
+[[nodiscard]] inline DoubleSingle exp(const DoubleSingle& x) noexcept { return ds_exp(x); }
+[[nodiscard]] inline DoubleSingle log(const DoubleSingle& x) noexcept { return ds_log(x); }
+[[nodiscard]] inline DoubleSingle pow(const DoubleSingle& base, const DoubleSingle& exponent) noexcept { return ds_pow(base, exponent); }
+[[nodiscard]] inline DoubleSingle cbrt(const DoubleSingle& x) noexcept { return ds_cbrt(x); }
+[[nodiscard]] inline constexpr DoubleSingle floor(const DoubleSingle& val) noexcept { return ds_floor(val); }
+[[nodiscard]] inline bool isfinite(const DoubleSingle& val) noexcept { return ds_isfinite(val); }
 
 }

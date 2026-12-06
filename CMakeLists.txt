@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.1.012
+	VERSION 0.5.1.013
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -307,6 +307,7 @@ endif()
 
 add_library(relativistic_core STATIC
 	src/render/embedded_shaders.cpp
+	src/render/embedded_ds_shaders.cpp
 )
 target_include_directories(relativistic_core PUBLIC
 	$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
@@ -448,9 +449,22 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMENT "Compiling geodesic_tracer_fp32.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
+	set(RELATIVISTIC_COMPUTE_DS_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_ds.comp)
+	set(RELATIVISTIC_COMPUTE_DS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_ds.comp.spv)
+	set(RELATIVISTIC_COMPUTE_DS_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/geodesic_tracer_ds.spv.hpp)
+	add_custom_command(
+		OUTPUT ${RELATIVISTIC_COMPUTE_DS_SHADER_SPV} ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
+		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_DS_SHADER_SPV}
+		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn geodesic_tracer_ds_spv ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
+		DEPENDS ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC}
+		COMMENT "Compiling geodesic_tracer_ds.comp to SPIR-V and embedded C++ header"
+		VERBATIM
+	)
 	add_custom_target(relativistic_compute_shaders ALL DEPENDS
 		${RELATIVISTIC_COMPUTE_SHADER_SPV} ${RELATIVISTIC_COMPUTE_SHADER_HPP}
 		${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV} ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
+		${RELATIVISTIC_COMPUTE_DS_SHADER_SPV} ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
 	)
 
 	if (ENGINE_ENABLE_DISTRIBUTED)
@@ -482,6 +496,20 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		)
 		add_custom_target(relativistic_cluster_tile_fp32_shaders ALL DEPENDS ${RELATIVISTIC_TILE_FP32_SHADER_SPV} ${RELATIVISTIC_TILE_FP32_SHADER_HPP})
 
+		set(RELATIVISTIC_TILE_DS_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_ds.comp)
+		set(RELATIVISTIC_TILE_DS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_tile_tracer_ds.comp.spv)
+		set(RELATIVISTIC_TILE_DS_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/cluster_tile_tracer_ds.spv.hpp)
+		add_custom_command(
+			OUTPUT ${RELATIVISTIC_TILE_DS_SHADER_SPV} ${RELATIVISTIC_TILE_DS_SHADER_HPP}
+			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
+			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE ${RELATIVISTIC_TILE_DS_SHADER_SRC} -o ${RELATIVISTIC_TILE_DS_SHADER_SPV}
+			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE --vn cluster_tile_tracer_ds_spv ${RELATIVISTIC_TILE_DS_SHADER_SRC} -o ${RELATIVISTIC_TILE_DS_SHADER_HPP}
+			DEPENDS ${RELATIVISTIC_TILE_DS_SHADER_SRC}
+			COMMENT "Compiling cluster_tile_tracer_ds.comp to SPIR-V and embedded C++ header"
+			VERBATIM
+		)
+		add_custom_target(relativistic_cluster_tile_ds_shaders ALL DEPENDS ${RELATIVISTIC_TILE_DS_SHADER_SPV} ${RELATIVISTIC_TILE_DS_SHADER_HPP})
+
 		set(RELATIVISTIC_NBODY_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nbody_accel_fp64.comp)
 		set(RELATIVISTIC_NBODY_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nbody_accel_fp64.comp.spv)
 		set(RELATIVISTIC_NBODY_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/nbody_accel_fp64.spv.hpp)
@@ -495,11 +523,12 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			VERBATIM
 		)
 		add_custom_target(relativistic_nbody_shaders ALL DEPENDS ${RELATIVISTIC_NBODY_SHADER_SPV} ${RELATIVISTIC_NBODY_SHADER_HPP})
-		add_dependencies(relativistic_distributed relativistic_cluster_tile_shaders relativistic_cluster_tile_fp32_shaders relativistic_nbody_shaders)
+		add_dependencies(relativistic_distributed relativistic_cluster_tile_shaders relativistic_cluster_tile_fp32_shaders relativistic_cluster_tile_ds_shaders relativistic_nbody_shaders)
 		add_dependencies(relativistic_core
 			relativistic_compute_shaders
 			relativistic_cluster_tile_shaders
 			relativistic_cluster_tile_fp32_shaders
+			relativistic_cluster_tile_ds_shaders
 			relativistic_nbody_shaders
 		)
 	endif()
@@ -867,6 +896,10 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		add_dependencies(test_cluster_worker_execution relativistic_cluster_tile_fp32_shaders)
 		target_compile_definitions(test_cluster_worker_execution PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
 	endif()
+	if (TARGET relativistic_cluster_tile_ds_shaders)
+		add_dependencies(test_cluster_worker_execution relativistic_cluster_tile_ds_shaders)
+		target_compile_definitions(test_cluster_worker_execution PRIVATE RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1)
+	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(test_cluster_worker_execution relativistic_nbody_shaders)
 		target_compile_definitions(test_cluster_worker_execution PRIVATE RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1)
@@ -883,6 +916,10 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		add_dependencies(test_distributed_geodesic_pipeline relativistic_cluster_tile_fp32_shaders)
 		target_compile_definitions(test_distributed_geodesic_pipeline PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
 	endif()
+	if (TARGET relativistic_cluster_tile_ds_shaders)
+		add_dependencies(test_distributed_geodesic_pipeline relativistic_cluster_tile_ds_shaders)
+		target_compile_definitions(test_distributed_geodesic_pipeline PRIVATE RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1)
+	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(test_distributed_geodesic_pipeline relativistic_nbody_shaders)
 		target_compile_definitions(test_distributed_geodesic_pipeline PRIVATE RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1)
@@ -898,6 +935,10 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	if (TARGET relativistic_cluster_tile_fp32_shaders)
 		add_dependencies(benchmark_cluster_throughput relativistic_cluster_tile_fp32_shaders)
 		target_compile_definitions(benchmark_cluster_throughput PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
+	endif()
+	if (TARGET relativistic_cluster_tile_ds_shaders)
+		add_dependencies(benchmark_cluster_throughput relativistic_cluster_tile_ds_shaders)
+		target_compile_definitions(benchmark_cluster_throughput PRIVATE RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1)
 	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(benchmark_cluster_throughput relativistic_nbody_shaders)
@@ -1087,6 +1128,10 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		add_dependencies(cluster_worker relativistic_cluster_tile_fp32_shaders)
 		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
 	endif()
+	if (TARGET relativistic_cluster_tile_ds_shaders)
+		add_dependencies(cluster_worker relativistic_cluster_tile_ds_shaders)
+		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1)
+	endif()
 	if (TARGET relativistic_nbody_shaders)
 		add_dependencies(cluster_worker relativistic_nbody_shaders)
 		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1)
@@ -1127,6 +1172,11 @@ endif()
 if (TARGET relativistic_cluster_tile_fp32_shaders)
 	add_dependencies(RelativisticEngine relativistic_cluster_tile_fp32_shaders)
 	add_dependencies(headless_exporter relativistic_cluster_tile_fp32_shaders)
+endif()
+
+if (TARGET relativistic_cluster_tile_ds_shaders)
+	add_dependencies(RelativisticEngine relativistic_cluster_tile_ds_shaders)
+	add_dependencies(headless_exporter relativistic_cluster_tile_ds_shaders)
 endif()
 
 if (TARGET relativistic_nbody_shaders)

@@ -3575,7 +3575,9 @@ public:
 
 		push.screen_width = screen_width;
 		push.screen_height = screen_height;
-		push.precision_mode = static_cast<uint32_t>(Relativistic::Render::PrecisionMode::NativeFloat64);
+		push.precision_mode = (get_custom_param("precision_mode", 0.0) > 0.5)
+			? static_cast<uint32_t>(Relativistic::Render::PrecisionMode::DoubleSingleEmulation)
+			: static_cast<uint32_t>(Relativistic::Render::PrecisionMode::NativeFloat64);
 
 		push.tonemapping_mode = params_.tonemapping_mode;
 
@@ -3628,6 +3630,11 @@ public:
 		params_.quantum_chi_anom = push.quantum_chi_anom;
 		params_.quantum_l_planck = push.quantum_l_planck;
 		params_.camera_exposure = push.camera_exposure;
+		set_physical_param(
+			ParameterType::Custom,
+			(push.precision_mode == static_cast<uint32_t>(Relativistic::Render::PrecisionMode::DoubleSingleEmulation)) ? 1.0 : 0.0,
+			"precision_mode"
+		);
 		params_.tonemapping_mode = push.tonemapping_mode;
 		params_.initial_step_size = push.initial_step_size;
 		params_.integration_min_step = push.min_step_size;

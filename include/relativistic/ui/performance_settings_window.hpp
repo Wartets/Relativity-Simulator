@@ -152,8 +152,12 @@ public:
 			if (ImGui::Combo("Arithmetic Precision", &precision_mode_, precisions, IM_ARRAYSIZE(precisions))) {
 				preset_idx_ = 6;
 				orchestrator_.set_physical_param(Orchestrator::ParameterType::Custom, static_cast<double>(precision_mode_), "precision_mode");
+				if (render_pipeline_ != nullptr) {
+					render_pipeline_->set_precision_mode(precision_mode_ == 1 ? Render::PrecisionMode::DoubleSingleEmulation : Render::PrecisionMode::NativeFloat64);
+				}
+				orchestrator_.notify_state_changed();
 			}
-			render_setting_tooltip("Select native 64-bit IEEE 754 floating point arithmetic or compensated double-single emulation.");
+			render_setting_tooltip("Select native 64-bit IEEE 754 floating point arithmetic or compensated double-single emulation (used on both the double-single Vulkan compute shader and the CPU double-single renderer).");
 
 			render_pixel_filter_editor(orchestrator_);
 
@@ -290,9 +294,9 @@ public:
 			{
 				const auto gpu_warning = precision_gpu_incompatibility(use_gpu, precision_mode_);
 				if (!gpu_warning.empty()) {
-					render_setting_tooltip_warning("Dispatches the null-geodesic integration directly on a Vulkan compute-capable GPU instead of the CPU SIMD/scalar solver. Automatically falls back to the CPU path for exact-Kerr geodesics combined with bodies, de Sitter metrics with a non-zero cosmological constant, non-thermal jets, interlaced rendering, and double-single emulated precision.", std::string(gpu_warning).c_str());
+					render_setting_tooltip_warning("Dispatches the null-geodesic integration directly on a Vulkan compute-capable GPU (FP64 or double-single compute shader) instead of the CPU solver. Automatically falls back to the CPU path for exact charged/Kerr-Newman geodesics combined with bodies, de Sitter metrics with a non-zero cosmological constant, non-thermal jets, and interlaced rendering.", std::string(gpu_warning).c_str());
 				} else {
-					render_setting_tooltip("Dispatches the null-geodesic integration directly on a Vulkan compute-capable GPU instead of the CPU SIMD/scalar solver. Automatically falls back to the CPU path for exact-Kerr geodesics combined with bodies, de Sitter metrics with a non-zero cosmological constant, non-thermal jets, interlaced rendering, and double-single emulated precision.");
+					render_setting_tooltip("Dispatches the null-geodesic integration directly on a Vulkan compute-capable GPU (FP64 or double-single compute shader) instead of the CPU solver. Automatically falls back to the CPU path for exact charged/Kerr-Newman geodesics combined with bodies, de Sitter metrics with a non-zero cosmological constant, non-thermal jets, and interlaced rendering.");
 				}
 			}
 

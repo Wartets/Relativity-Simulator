@@ -405,7 +405,7 @@ private:
 		device_info_.driver_version = props.driverVersion;
 		device_info_.vendor_id = props.vendorID;
 		device_info_.device_id = props.deviceID;
-		device_info_.has_shader_float64 = (supported_device_features.shaderFloat64 == VK_TRUE);
+		device_info_.has_shader_float64 = (enabled_features.shaderFloat64 == VK_TRUE);
 		device_info_.has_shader_int64 = (supported_device_features.shaderInt64 == VK_TRUE);
 		device_info_.max_workgroup_size_x = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[0]);
 		device_info_.max_workgroup_size_y = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[1]);

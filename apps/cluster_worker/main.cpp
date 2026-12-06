@@ -52,12 +52,18 @@ int main(int argc, char** argv) {
 				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp64();
 			}
 			if (options.embedded_tile_shader.empty()) {
+				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_ds();
+			}
+			if (options.embedded_tile_shader.empty()) {
 				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp32();
 			}
 			probe_ctx.shutdown();
 		}
 		if (options.embedded_tile_shader.empty()) {
 			options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp64();
+			if (options.embedded_tile_shader.empty()) {
+				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_ds();
+			}
 			if (options.embedded_tile_shader.empty()) {
 				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp32();
 			}

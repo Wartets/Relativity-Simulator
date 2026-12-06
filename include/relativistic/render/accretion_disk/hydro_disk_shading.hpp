@@ -332,7 +332,7 @@ public:
 		GpuHydroDiskProfile resolved = base;
 		if (base.model != static_cast<uint32_t>(HydroDiskModel::ThinProcedural)) {
 			const double mass = std::max(push.metric_mass, 1e-4);
-			const bool spin_active = (push.metric_type == 2U || push.metric_type == 5U);
+			const bool spin_active = (push.metric_type == 2U || push.metric_type == 3U || push.metric_type == 5U);
 			const double spin = spin_active ? std::clamp(push.metric_spin, -0.999 * mass, 0.999 * mass) : 0.0;
 			const auto bounds = primary_disk_bounds(mass, spin, push.primary_disk.inner_radius_scale, push.primary_disk.outer_radius_mass_units);
 			const HydroDiskContext& hydro = context(base, mass, spin, bounds.first, bounds.second);

@@ -1289,9 +1289,13 @@ void main() {
 	float n_ph = dot(ray_dir, eph);
 
 	float m = (pc.metric_type == 0u) ? 0.0 : max(f64(pc.metric_mass), 1e-4);
-	float a_spin = (pc.metric_type == 4u) ? 0.0 : clamp(f64(pc.metric_spin), -0.999 * m, 0.999 * m);
+	bool spin_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 5u);
+	bool charge_metric = (pc.metric_type == 4u || pc.metric_type == 5u);
+	float a_spin = spin_metric ? clamp(f64(pc.metric_spin), -0.999 * m, 0.999 * m) : 0.0;
+	float charge_f = charge_metric ? f64(pc.metric_charge) : 0.0;
+	float kn_charge_sq = charge_f * charge_f;
 	float rs = 2.0 * m;
-	float rh = (abs(a_spin) > 1e-6) ? (m + sqrt(max(m * m - a_spin * a_spin, 0.0))) : rs;
+	float rh = (abs(a_spin) > 1e-6 || kn_charge_sq > 1e-12 * m * m) ? (m + sqrt(max(m * m - a_spin * a_spin - kn_charge_sq, 0.0))) : rs;
 	float f_obs = max(1.0 - rs / r_obs, 1e-6);
 	float sqrt_f_obs = sqrt(f_obs);
 

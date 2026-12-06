@@ -3321,7 +3321,10 @@ public:
 		push.primary_disk = Relativistic::Render::AccretionDiskModel::resolve_primary_profile(push);
 		push.hydro_disk = params_.hydro_disk.to_gpu_profile();
 		Relativistic::Render::HydroDiskShader::resolve_gpu_profile(push);
-		push.jet = params_.jet.to_gpu_profile(params_.mass, params_.spin, constants_engine_.length_scale());
+		const bool spin_metric = (push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::Kerr)
+			|| push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::KerrSchild)
+			|| push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::KerrNewman));
+		push.jet = params_.jet.to_gpu_profile(params_.mass, spin_metric ? params_.spin : 0.0, constants_engine_.length_scale());
 		if (!has_primary_black_hole()) {
 			push.primary_disk.enabled = 0.0f;
 			push.jet.enabled = 0.0f;
@@ -3436,8 +3439,9 @@ public:
 	) const noexcept {
 		Relativistic::Render::GpuCameraPushConstants push{};
 		const auto basis = camera_.orientation_basis();
+		const auto spherical = camera_.spherical_coordinates();
 
-		push.observer_position = {0.0, camera_.position[0], camera_.position[1], camera_.position[2]};
+		push.observer_position = {0.0, spherical[0], spherical[1], spherical[2]};
 		push.tetrad_e0 = {1.0, 0.0, 0.0, 0.0};
 		push.tetrad_e1 = {0.0, basis.forward[0], basis.forward[1], basis.forward[2]};
 		push.tetrad_e2 = {0.0, basis.right[0], basis.right[1], basis.right[2]};
@@ -3449,9 +3453,14 @@ public:
 		if (!primary_bh && push.metric_type != 7U && push.metric_type != 8U && push.metric_type != 9U && push.metric_type != 10U && push.metric_type != 11U && push.metric_type != 12U) {
 			push.metric_type = static_cast<uint32_t>(Relativistic::Render::MetricId::FlatMinkowski);
 		}
+		const bool spin_metric = (push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::Kerr)
+			|| push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::KerrSchild)
+			|| push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::KerrNewman));
+		const bool charge_metric = (push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::ReissnerNordstrom)
+			|| push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::KerrNewman));
 		push.metric_mass = primary_bh ? params_.mass : 0.0;
-		push.metric_spin = primary_bh ? params_.spin : 0.0;
-		push.metric_charge = primary_bh ? params_.charge : 0.0;
+		push.metric_spin = (primary_bh && spin_metric) ? params_.spin : 0.0;
+		push.metric_charge = (primary_bh && charge_metric) ? params_.charge : 0.0;
 
 		push.speed_of_light = constants_engine_.sim_speed_of_light();
 		push.gravitational_constant = constants_engine_.sim_gravitational_constant();
@@ -3461,7 +3470,9 @@ public:
 		push.max_step_size = params_.integration_max_step;
 		push.step_size_factor = params_.integration_step_factor;
 		const double r_g = push.metric_mass;
-		const double a = std::clamp(push.metric_spin, -0.9999 * push.metric_mass, 0.9999 * push.metric_mass);
+		const double a = spin_metric ? std::clamp(push.metric_spin, -0.9999 * push.metric_mass, 0.9999 * push.metric_mass) : 0.0;
+		const double q = charge_metric ? push.metric_charge : 0.0;
+		const double q_sq = q * q;
 		if (!primary_bh) {
 			push.horizon_radius = 0.0;
 		} else if (push.metric_type == static_cast<uint32_t>(Relativistic::Render::MetricId::NullConeQuantum)) {
@@ -3476,7 +3487,7 @@ public:
 			);
 			push.horizon_radius = qm.outer_horizon_radius();
 		} else {
-			push.horizon_radius = r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0));
+			push.horizon_radius = r_g + std::sqrt(std::max(r_g * r_g - a * a - q_sq, 0.0));
 		}
 		push.escape_radius = params_.escape_radius;
 		push.cosmological_lambda = params_.cosmological_lambda;
@@ -3671,12 +3682,18 @@ public:
 		params_.body_noise_octaves = push.body_noise_octaves;
 		params_.body_render_point_pixel_threshold = push.body_render_point_pixel_threshold;
 
-		const double pos_sq = push.observer_position[1] * push.observer_position[1] +
-		                      push.observer_position[2] * push.observer_position[2] +
-		                      push.observer_position[3] * push.observer_position[3];
-		if (pos_sq > 1e-6) {
-			camera_.position = {push.observer_position[1], push.observer_position[2], push.observer_position[3]};
+		const double r = push.observer_position[1];
+		const double theta = push.observer_position[2];
+		const double phi = push.observer_position[3];
+		if (std::isfinite(r) && std::isfinite(theta) && std::isfinite(phi) && r > 1e-9) {
+			const double sin_theta = std::sin(theta);
+			camera_.position = {
+				r * sin_theta * std::cos(phi),
+				r * sin_theta * std::sin(phi),
+				r * std::cos(theta)
+			};
 			sync_camera_spherical_from_cartesian();
+			camera_.orbit_distance = camera_.radius;
 		}
 		if (push.field_of_view_rad > 0.05) {
 			camera_.fov_deg = push.field_of_view_rad * (180.0 / std::numbers::pi_v<double>);

@@ -3561,9 +3561,10 @@ private:
 			const double isco_quantum = quantum_metric.isco_radius();
 			return trace_planar_photon(quantum_metric, n1, n2, n3, r_obs, theta_obs, phi_obs, m, rs, rh_quantum, isco_quantum, escape_radius, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates);
 		}
-		const Metrics::KerrMetric<double> metric(m, a_spin, 1.0, 1.0);
+		const double effective_spin = (metric_type == 2U || metric_type == 3U || metric_type == 5U) ? a_spin : 0.0;
+		const Metrics::KerrMetric<double> metric(m, effective_spin, 1.0, 1.0);
 		const double rh = metric.outer_horizon_radius();
-		const double isco = kerr_isco_radius(m, a_spin);
+		const double isco = kerr_isco_radius(m, effective_spin);
 		return trace_exact_photon(metric, n1, n2, n3, r_obs, theta_obs, phi_obs, m, rs, rh, isco, escape_radius, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates);
 	}
 
@@ -3977,13 +3978,16 @@ public:
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
 		const double m = is_flat ? 0.0 : std::max(params.metric_mass, 1e-4);
-		const double a_spin = std::clamp(params.metric_spin, -0.999 * m, 0.999 * m);
+		const bool spin_metric = (metric_id == 2U || metric_id == 3U || metric_id == 5U);
+		const bool charge_metric = (metric_id == 4U || metric_id == 5U);
+		const double a_spin = spin_metric ? std::clamp(params.metric_spin, -0.999 * m, 0.999 * m) : 0.0;
+		const double charge_sq = charge_metric ? (params.metric_charge * params.metric_charge) : 0.0;
 		const double rs = 2.0 * m;
-		const double rh = (std::abs(a_spin) > 1e-12) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin, 0.0))) : rs;
+		const double rh = (std::abs(a_spin) > 1e-12 || charge_sq > 1e-18 * m * m) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin - charge_sq, 0.0))) : rs;
 		const double aspect = static_cast<double>(width) / static_cast<double>(height);
 
 		const auto primary_disk = AccretionDiskModel::resolve_primary_profile(params);
-		const double isco = (std::abs(a_spin) > 1e-12) ? std::max(rh * 1.05, 6.0 * m - 4.0 * a_spin) : (6.0 * m);
+		const double isco = (std::abs(a_spin) > 1e-12) ? kerr_isco_radius(m, a_spin) : (6.0 * m);
 		const double disk_inner = isco * static_cast<double>(std::max(primary_disk.inner_radius_scale, 1.0f));
 		const double disk_outer = std::max(static_cast<double>(primary_disk.outer_radius_mass_units) * m, disk_inner * 1.05);
 
@@ -4182,7 +4186,7 @@ public:
 					for (uint32_t step = 0; step < effective_max_steps && throughput > 0.01; ++step) {
 						iters = step + 1;
 
-						const double delta_kerr = ray_r * ray_r - 2.0 * m * ray_r + a_spin * a_spin;
+						const double delta_kerr = ray_r * ray_r - 2.0 * m * ray_r + a_spin * a_spin + charge_sq;
 						if (has_event_horizon && (ray_r <= rh * 1.0001 || delta_kerr <= 0.0)) {
 							status = PixelFlags::HORIZON_ABSORBED;
 							throughput = 0.0;
@@ -4531,13 +4535,16 @@ public:
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
 		const double m = is_flat ? 0.0 : std::max(params.metric_mass, 1e-4);
-		const double a_spin = std::clamp(params.metric_spin, -0.999 * m, 0.999 * m);
+		const bool spin_metric = (metric_id == 2U || metric_id == 3U || metric_id == 5U);
+		const bool charge_metric = (metric_id == 4U || metric_id == 5U);
+		const double a_spin = spin_metric ? std::clamp(params.metric_spin, -0.999 * m, 0.999 * m) : 0.0;
+		const double charge_sq = charge_metric ? (params.metric_charge * params.metric_charge) : 0.0;
 		const double rs = 2.0 * m;
-		const double rh = (std::abs(a_spin) > 1e-12) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin, 0.0))) : rs;
+		const double rh = (std::abs(a_spin) > 1e-12 || charge_sq > 1e-18 * m * m) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin - charge_sq, 0.0))) : rs;
 		const double aspect = static_cast<double>(width) / static_cast<double>(height);
 
 		const auto primary_disk = AccretionDiskModel::resolve_primary_profile(params);
-		const double isco = (std::abs(a_spin) > 1e-12) ? std::max(rh * 1.05, 6.0 * m - 4.0 * a_spin) : (6.0 * m);
+		const double isco = (std::abs(a_spin) > 1e-12) ? kerr_isco_radius(m, a_spin) : (6.0 * m);
 		const double disk_inner = isco * static_cast<double>(std::max(primary_disk.inner_radius_scale, 1.0f));
 		const double disk_outer = std::max(static_cast<double>(primary_disk.outer_radius_mass_units) * m, disk_inner * 1.05);
 
@@ -4659,7 +4666,7 @@ public:
 						for (size_t l = 0; l < lanes; ++l) {
 							if (bundle.active_mask[l]) {
 								iters[l] = step + 1;
-								const double delta_k = bundle.x1[l] * bundle.x1[l] - 2.0 * m * bundle.x1[l] + a_spin * a_spin;
+								const double delta_k = bundle.x1[l] * bundle.x1[l] - 2.0 * m * bundle.x1[l] + a_spin * a_spin + charge_sq;
 								if (has_event_horizon && (bundle.x1[l] <= rh * 1.0001 || delta_k <= 0.0)) {
 									status[l] |= PixelFlags::HORIZON_ABSORBED;
 									throughput[l] = 0.0;
@@ -4989,12 +4996,16 @@ public:
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
 		const float m = is_flat ? 0.0f : static_cast<float>(std::max(params.metric_mass, 1e-4));
-		const float a_spin = static_cast<float>(std::clamp(params.metric_spin, -0.999 * params.metric_mass, 0.999 * params.metric_mass));
+		const bool spin_metric = (metric_id == 2U || metric_id == 3U || metric_id == 5U);
+		const bool charge_metric = (metric_id == 4U || metric_id == 5U);
+		const float a_spin = spin_metric ? static_cast<float>(std::clamp(params.metric_spin, -0.999 * static_cast<double>(m), 0.999 * static_cast<double>(m))) : 0.0f;
+		const float charge_f = charge_metric ? static_cast<float>(params.metric_charge) : 0.0f;
+		const float charge_sq = charge_f * charge_f;
 		const float rs = 2.0f * m;
-		const float rh = (std::abs(a_spin) > 1e-6f) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin, 0.0f))) : rs;
+		const float rh = (std::abs(a_spin) > 1e-6f || charge_sq > 1e-12f * m * m) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin - charge_sq, 0.0f))) : rs;
 		const float aspect = static_cast<float>(width) / static_cast<float>(height);
 
-		const float isco = (std::abs(a_spin) > 1e-6f) ? std::max(rh * 1.05f, 6.0f * m - 4.0f * a_spin) : (6.0f * m);
+		const float isco = (std::abs(a_spin) > 1e-6f) ? static_cast<float>(kerr_isco_radius(static_cast<double>(m), static_cast<double>(a_spin))) : (6.0f * m);
 		const auto primary_disk = AccretionDiskModel::resolve_primary_profile(params);
 		const float disk_inner = isco * std::max(primary_disk.inner_radius_scale, 1.0f);
 		const float disk_outer = std::max(primary_disk.outer_radius_mass_units * m, disk_inner * 1.05f);
@@ -5152,7 +5163,7 @@ public:
 					for (uint32_t step = 0; step < effective_max_steps && throughput > 0.01f; ++step) {
 						iters = step + 1;
 
-						const float delta_kerr_f = ray_r * ray_r - 2.0f * m * ray_r + a_spin * a_spin;
+						const float delta_kerr_f = ray_r * ray_r - 2.0f * m * ray_r + a_spin * a_spin + charge_sq;
 						if (has_event_horizon && (ray_r <= rh * 1.0001f || delta_kerr_f <= 0.0f)) {
 							status = PixelFlags::HORIZON_ABSORBED;
 							throughput = 0.0f;
@@ -5407,12 +5418,16 @@ public:
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
 		const float m = is_flat ? 0.0f : static_cast<float>(std::max(params.metric_mass, 1e-4));
-		const float a_spin = static_cast<float>(std::clamp(params.metric_spin, -0.999 * params.metric_mass, 0.999 * params.metric_mass));
+		const bool spin_metric = (metric_id == 2U || metric_id == 3U || metric_id == 5U);
+		const bool charge_metric = (metric_id == 4U || metric_id == 5U);
+		const float a_spin = spin_metric ? static_cast<float>(std::clamp(params.metric_spin, -0.999 * static_cast<double>(m), 0.999 * static_cast<double>(m))) : 0.0f;
+		const float charge_f = charge_metric ? static_cast<float>(params.metric_charge) : 0.0f;
+		const float charge_sq = charge_f * charge_f;
 		const float rs = 2.0f * m;
-		const float rh = (std::abs(a_spin) > 1e-6f) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin, 0.0f))) : rs;
+		const float rh = (std::abs(a_spin) > 1e-6f || charge_sq > 1e-12f * m * m) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin - charge_sq, 0.0f))) : rs;
 		const float aspect = static_cast<float>(width) / static_cast<float>(height);
 
-		const float isco = (std::abs(a_spin) > 1e-6f) ? std::max(rh * 1.05f, 6.0f * m - 4.0f * a_spin) : (6.0f * m);
+		const float isco = (std::abs(a_spin) > 1e-6f) ? static_cast<float>(kerr_isco_radius(static_cast<double>(m), static_cast<double>(a_spin))) : (6.0f * m);
 		const auto primary_disk = AccretionDiskModel::resolve_primary_profile(params);
 		const float disk_inner = isco * std::max(primary_disk.inner_radius_scale, 1.0f);
 		const float disk_outer = std::max(primary_disk.outer_radius_mass_units * m, disk_inner * 1.05f);
@@ -5527,7 +5542,7 @@ public:
 						for (size_t l = 0; l < lanes; ++l) {
 							if (bundle.active_mask[l]) {
 								iters[l] = step + 1;
-								const float delta_k = bundle.x1[l] * bundle.x1[l] - 2.0f * m * bundle.x1[l] + a_spin * a_spin;
+								const float delta_k = bundle.x1[l] * bundle.x1[l] - 2.0f * m * bundle.x1[l] + a_spin * a_spin + charge_sq;
 								if (has_event_horizon && (bundle.x1[l] <= rh * 1.0001f || delta_k <= 0.0f)) {
 									status[l] |= PixelFlags::HORIZON_ABSORBED;
 									throughput[l] = 0.0f;

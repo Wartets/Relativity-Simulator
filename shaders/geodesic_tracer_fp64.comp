@@ -5922,7 +5922,7 @@ void main() {
 		early_done = true;
 	}
 
-	if (!early_done && pc.metric_type >= 10u && pc.metric_type <= 15u && pc.metric_type != 11u && pc.metric_type != 12u) {
+	if (!early_done && pc.metric_type >= 10u && pc.metric_type <= 16u && pc.metric_type != 11u && pc.metric_type != 12u) {
 		dvec3 sph_accum;
 		uint sph_status;
 		uint sph_iters;
@@ -5969,11 +5969,12 @@ void main() {
 
 	if (!early_done) {
 		double m = (pc.metric_type == 0u) ? 0.0 : max(pc.metric_mass, 1e-4);
+		bool spin_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 5u);
 		double raw_spin = clamp(pc.metric_spin, -0.999 * m, 0.999 * m);
-		double a_spin = (pc.metric_type == 4u) ? 0.0 : raw_spin;
+		double a_spin = spin_metric ? raw_spin : 0.0;
 		double kn_charge_sq = (pc.metric_type == 4u || pc.metric_type == 5u) ? (pc.metric_charge * pc.metric_charge) : 0.0;
 		double rs = 2.0 * m;
-		double rh = (abs(a_spin) > 1e-12 || kn_charge_sq > 1e-12) ? (m + sqrt(max(m * m - a_spin * a_spin - kn_charge_sq, 0.0))) : rs;
+		double rh = (abs(a_spin) > 1e-12 || kn_charge_sq > 1e-18 * m * m) ? (m + sqrt(max(m * m - a_spin * a_spin - kn_charge_sq, 0.0))) : rs;
 
 		uint status = 0u;
 		uint iters = 0u;
@@ -5989,8 +5990,8 @@ void main() {
 			status |= 2u;
 		} else {
 			bool has_accretion_disk = (pc.metric_type == 1u || pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u);
-			bool use_kerr_newman_metric = (pc.metric_type == 2u || pc.metric_type == 4u || pc.metric_type == 5u) && (abs(a_spin) > 1e-9 * m || kn_charge_sq > 1e-18 * m * m);
-			bool use_kerr_schild = use_kerr_newman_metric && pc.metric_type == 2u;
+			bool use_kerr_newman_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u) && (abs(a_spin) > 1e-9 * m || kn_charge_sq > 1e-18 * m * m);
+			bool use_kerr_schild = use_kerr_newman_metric && (pc.metric_type == 2u || pc.metric_type == 3u);
 			double isco = use_kerr_newman_metric ? kerr_isco_radius_prograde_retrograde(m, a_spin) : ((abs(a_spin) > 1e-12) ? max(rh * 1.05, 6.0 * m - 4.0 * a_spin) : (6.0 * m));
 			double disk_inner = isco * double(max(pc.primary_disk.inner_radius_scale, 1.0));
 			double disk_outer = max(double(pc.primary_disk.outer_radius_mass_units) * m, disk_inner * 1.05);

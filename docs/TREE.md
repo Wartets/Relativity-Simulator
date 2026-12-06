@@ -664,7 +664,8 @@ Relativity-Simulator/
 │       │   ├── vulkan/
 │       │   │   ├── vulkan_compute_executor.hpp
 │       │   │   ├── vulkan_context.hpp
-│       │   │   └── vulkan_device_report.hpp
+│       │   │   ├── vulkan_device_report.hpp
+│       │   │   └── vulkan_pipeline_cache.hpp
 │       │   │
 │       │   ├── color_tonemapping.hpp
 │       │   ├── double_single.hpp
@@ -836,10 +837,12 @@ Relativity-Simulator/
 │   └── tidal_disruption_fragmentation.yaml
 │
 ├── shaders/
+│   ├── accretion_jet_radiative.glsl
 │   ├── body_shading_common.glsl
 │   ├── cluster_tile_tracer_fp64.comp
 │   ├── color_spectral.glsl
 │   ├── common_bindings.glsl
+│   ├── dark_matter_lensing.glsl
 │   ├── double_single_math.glsl
 │   ├── geodesic_tracer_ds.comp
 │   ├── geodesic_tracer_fp32.comp

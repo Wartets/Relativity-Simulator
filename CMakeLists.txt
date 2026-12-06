@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.1.018
+	VERSION 0.5.1.019
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -427,7 +427,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_COMPUTE_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_SHADER_SPV}
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn geodesic_tracer_fp64_spv ${RELATIVISTIC_COMPUTE_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_SHADER_HPP}
-		DEPENDS ${RELATIVISTIC_COMPUTE_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl
+		DEPENDS ${RELATIVISTIC_COMPUTE_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl
 		COMMENT "Compiling geodesic_tracer_fp64.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
@@ -451,7 +451,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_DS_SHADER_SPV}
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn geodesic_tracer_ds_spv ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
-		DEPENDS ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC}
+		DEPENDS ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl
 		COMMENT "Compiling geodesic_tracer_ds.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
@@ -483,7 +483,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE ${RELATIVISTIC_TILE_SHADER_SRC} -o ${RELATIVISTIC_TILE_SHADER_SPV}
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE --vn cluster_tile_tracer_fp64_spv ${RELATIVISTIC_TILE_SHADER_SRC} -o ${RELATIVISTIC_TILE_SHADER_HPP}
-			DEPENDS ${RELATIVISTIC_TILE_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl
+			DEPENDS ${RELATIVISTIC_TILE_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl
 			COMMENT "Compiling cluster_tile_tracer_fp64.comp to SPIR-V and embedded C++ header"
 			VERBATIM
 		)
@@ -511,7 +511,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE ${RELATIVISTIC_TILE_DS_SHADER_SRC} -o ${RELATIVISTIC_TILE_DS_SHADER_SPV}
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE --vn cluster_tile_tracer_ds_spv ${RELATIVISTIC_TILE_DS_SHADER_SRC} -o ${RELATIVISTIC_TILE_DS_SHADER_HPP}
-			DEPENDS ${RELATIVISTIC_TILE_DS_SHADER_SRC}
+			DEPENDS ${RELATIVISTIC_TILE_DS_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl
 			COMMENT "Compiling cluster_tile_tracer_ds.comp to SPIR-V and embedded C++ header"
 			VERBATIM
 		)

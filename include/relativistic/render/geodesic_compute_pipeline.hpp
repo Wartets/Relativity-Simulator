@@ -410,13 +410,18 @@ private:
 		return safe;
 	}
 
-	void note_render_route(bool gpu) noexcept {
-		const int route = gpu ? 1 : 0;
+	void note_render_route(int route) noexcept {
 		if (last_render_route_.exchange(route, std::memory_order_acq_rel) == route) {
 			return;
 		}
 		try {
-			Core::log_info(gpu ? "Render path changed to the Vulkan compute dispatch." : "Render path changed to the CPU software renderer.");
+			if (route == 2) {
+				Core::log_info("Render path changed to the distributed cluster compute dispatch.");
+			} else if (route == 1) {
+				Core::log_info("Render path changed to the Vulkan compute dispatch.");
+			} else {
+				Core::log_info("Render path changed to the CPU software renderer.");
+			}
 		} catch (...) {
 		}
 	}
@@ -463,11 +468,6 @@ private:
 		}
 		constexpr std::chrono::seconds timeout{30};
 		try {
-			if (use_gpu_compute_.load(std::memory_order_relaxed) && gpu_executor_ != nullptr && gpu_executor_->is_ready()) {
-				std::lock_guard<std::mutex> gpu_lock(gpu_mutex_);
-				static_cast<void>(gpu_executor_->await_earth_textures(requirements, timeout));
-				return;
-			}
 			auto& loader = Optics::EarthTextureLoader::instance();
 			if (requirements.day) {
 				static_cast<void>(loader.await(Optics::EarthMapKind::Day, requirements.quality, timeout));
@@ -478,6 +478,15 @@ private:
 			for (size_t i = 1; i < Optics::kBodyTextureIdCount; ++i) {
 				if (requirements.textures[i]) {
 					static_cast<void>(loader.await_texture(static_cast<Optics::BodyTextureId>(i), requirements.quality, timeout));
+				}
+			}
+			if (use_gpu_compute_.load(std::memory_order_relaxed)) {
+				std::lock_guard<std::mutex> gpu_lock(gpu_mutex_);
+				if (gpu_executor_ != nullptr && gpu_executor_->is_ready()) {
+					static_cast<void>(gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+				}
+				if (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready()) {
+					static_cast<void>(ds_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
 				}
 			}
 		} catch (...) {
@@ -710,8 +719,12 @@ private:
 				continue;
 			}
 			const double duration_ms = std::chrono::duration<double, std::milli>(t_end - t_start).count();
-			note_render_route(rendered_on_gpu);
-			RenderDiagnostics::publish(current_job, current_bodies, rendered_on_gpu ? "vulkan compute" : (current_precision == PrecisionMode::NativeFloat64 ? "cpu fp64" : "cpu double-single"), DispatchState::Completed, duration_ms);
+			const int route_id = rendered_on_cluster_path ? 2 : (rendered_on_gpu ? 1 : 0);
+			note_render_route(route_id);
+			const char* route_label = rendered_on_cluster_path
+				? "distributed cluster"
+				: (rendered_on_gpu ? "vulkan compute" : (current_precision == PrecisionMode::NativeFloat64 ? "cpu fp64" : "cpu double-single"));
+			RenderDiagnostics::publish(current_job, current_bodies, route_label, DispatchState::Completed, duration_ms);
 			Core::Diagnostics::set_activity("render worker: finishing frame");
 
 			const auto classify_t0 = std::chrono::high_resolution_clock::now();
@@ -881,6 +894,7 @@ public:
 	}
 
 	~GeodesicComputePipeline() noexcept {
+		unbind_cluster();
 		is_running_.store(false, std::memory_order_release);
 		cancel_render_.store(true, std::memory_order_release);
 		cv_.notify_all();
@@ -894,6 +908,13 @@ public:
 		std::lock_guard<std::mutex> lock(mutex_);
 		config_.width = std::clamp(width, 16U, 7680U);
 		config_.height = std::clamp(height, 16U, 4320U);
+		if (config_.headless) {
+			const size_t pixels = static_cast<size_t>(config_.width) * static_cast<size_t>(config_.height);
+			front_buffer_.assign(pixels, GpuPixelOutput{});
+			back_buffer_.assign(pixels, GpuPixelOutput{});
+			rendered_width_ = config_.width;
+			rendered_height_ = config_.height;
+		}
 	}
 
 	void set_precision_mode(PrecisionMode mode) noexcept {
@@ -908,7 +929,7 @@ public:
 
 	private:
 	void ensure_tile_executor(bool want_ds = false) noexcept {
-		if (!context_.has_compute_device()) {
+		if (!context_.has_compute_device() || !use_gpu_compute_.load(std::memory_order_relaxed)) {
 			return;
 		}
 		if (want_ds || !context_.supports_fp64()) {
@@ -953,6 +974,9 @@ public:
 	}
 
 	[[nodiscard]] VulkanComputeExecutor* select_tile_executor(const GpuCameraPushConstants& constants) noexcept {
+		if (!use_gpu_compute_.load(std::memory_order_relaxed)) {
+			return nullptr;
+		}
 		const bool want_ds = (constants.precision_mode == static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation))
 			|| (precision_mode_.load(std::memory_order_relaxed) == PrecisionMode::DoubleSingleEmulation)
 			|| !context_.supports_fp64();
@@ -1006,6 +1030,9 @@ public:
 
 			thread_local std::vector<GpuPixelOutput> rectangle;
 			if (!executor->dispatch_tile_and_readback(params, rectangle, layouts)) {
+				if (!executor->is_ready()) {
+					use_gpu_compute_.store(false, std::memory_order_relaxed);
+				}
 				return false;
 			}
 			thread_local std::array<GpuPixelOutput, Distributed::kTilePixelCapacity> tile_pixels;
@@ -1201,6 +1228,12 @@ public:
 						std::copy_n(gpu_pixels.begin(), copy_count, output.begin());
 						return true;
 					}
+					if (!executor->is_ready()) {
+						use_gpu_compute_.store(false, std::memory_order_relaxed);
+					}
+					if (!executor->is_ready()) {
+						use_gpu_compute_.store(false, std::memory_order_relaxed);
+					}
 				}
 			}
 		}
@@ -1373,6 +1406,14 @@ public:
 				actual_constants.projection_mode = static_cast<uint32_t>(config_.projection_mode);
 			}
 
+			const size_t total_pixels = static_cast<size_t>(actual_constants.screen_width) * static_cast<size_t>(actual_constants.screen_height);
+			if (total_pixels == 0U) {
+				return;
+			}
+			if (back_buffer_.size() != total_pixels) {
+				back_buffer_.assign(total_pixels, GpuPixelOutput{});
+			}
+
 			bool rendered_on_gpu = false;
 			bool rendered_on_cluster = false;
 			bool bodies_patched_on_top = false;
@@ -1384,24 +1425,21 @@ public:
 			}
 			try {
 				if (cluster_extension_.is_cluster_active() && cluster_extension_.workers_active() > 0U) {
-					rendered_on_cluster = cluster_extension_.dispatch_distributed(actual_constants, front_buffer_, bodies, nullptr);
+					rendered_on_cluster = cluster_extension_.dispatch_distributed(actual_constants, back_buffer_, bodies, nullptr);
 				}
 
 				if (!rendered_on_cluster) {
 					if (gpu_background_eligible) {
-						const size_t total_pixels = static_cast<size_t>(actual_constants.screen_width) * static_cast<size_t>(actual_constants.screen_height);
-						if (front_buffer_.size() >= total_pixels) {
-							if (try_gpu_dispatch(actual_constants, front_buffer_, bodies) && front_buffer_.size() == total_pixels) {
-								rendered_on_gpu = true;
-							}
+						if (try_gpu_dispatch(actual_constants, back_buffer_, bodies) && back_buffer_.size() == total_pixels) {
+							rendered_on_gpu = true;
 						}
 					}
 
 					if (!rendered_on_gpu) {
 						if (!active_ds) {
-							SoftwareComputeEngine::dispatch_fp64(actual_constants, front_buffer_, bodies, thread_pool_.get(), nullptr, &headless_stage_stats);
+							SoftwareComputeEngine::dispatch_fp64(actual_constants, back_buffer_, bodies, thread_pool_.get(), nullptr, &headless_stage_stats);
 						} else {
-							SoftwareComputeEngine::dispatch_double_single(actual_constants, front_buffer_, bodies, thread_pool_.get(), nullptr, &headless_stage_stats);
+							SoftwareComputeEngine::dispatch_double_single(actual_constants, back_buffer_, bodies, thread_pool_.get(), nullptr, &headless_stage_stats);
 						}
 					}
 				}
@@ -1418,32 +1456,38 @@ public:
 			uint64_t celestial = 0;
 			uint64_t disk_hits = 0;
 			uint64_t saturated = 0;
-			for (const auto& px : front_buffer_) {
+			for (const auto& px : back_buffer_) {
 				if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++absorbed;
 				else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++celestial;
 				if ((px.status_flags & PixelFlags::ACCRETION_DISK_HIT) != 0U) ++disk_hits;
 				if ((px.status_flags & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U) ++saturated;
 			}
 
-			telemetry_.total_pixels_processed = front_buffer_.size();
-			telemetry_.horizon_pixels_absorbed = absorbed;
-			telemetry_.celestial_pixels_hit = celestial;
-			telemetry_.accretion_disk_pixels_hit = disk_hits;
-			telemetry_.saturated_ray_pixels = saturated;
-			telemetry_.used_gpu_path = rendered_on_gpu;
-			telemetry_.bodies_patched_over_gpu_background = bodies_patched_on_top;
-			telemetry_.bodies_rendered_on_gpu = rendered_on_gpu && !bodies.empty();
-			telemetry_.used_cluster_path = rendered_on_cluster;
-			telemetry_.cluster = cluster_extension_.last_frame_telemetry();
-			telemetry_.bodies_sent_this_frame = static_cast<uint32_t>(bodies.size());
-			telemetry_.bodies_total_enabled_this_frame = total_enabled_bodies;
-			telemetry_.tile_prepass_skip_ms = static_cast<double>(headless_stage_stats.tile_prepass_skip_ns.load(std::memory_order_relaxed)) / 1.0e6;
-			telemetry_.full_raytrace_tiles_ms = static_cast<double>(headless_stage_stats.full_trace_ns.load(std::memory_order_relaxed)) / 1.0e6;
-			telemetry_.tile_prepass_skip_tile_count = headless_stage_stats.tile_prepass_skip_count.load(std::memory_order_relaxed);
-			telemetry_.full_raytrace_tile_count = headless_stage_stats.full_trace_tile_count.load(std::memory_order_relaxed);
-			telemetry_.body_tile_count = headless_stage_stats.body_tile_count.load(std::memory_order_relaxed);
-			telemetry_.body_tile_total_count = headless_stage_stats.total_tile_count.load(std::memory_order_relaxed);
-			new_frame_ready_.store(true, std::memory_order_release);
+			{
+				std::lock_guard<std::mutex> lock(mutex_);
+				std::swap(front_buffer_, back_buffer_);
+				rendered_width_ = actual_constants.screen_width;
+				rendered_height_ = actual_constants.screen_height;
+				telemetry_.total_pixels_processed = front_buffer_.size();
+				telemetry_.horizon_pixels_absorbed = absorbed;
+				telemetry_.celestial_pixels_hit = celestial;
+				telemetry_.accretion_disk_pixels_hit = disk_hits;
+				telemetry_.saturated_ray_pixels = saturated;
+				telemetry_.used_gpu_path = rendered_on_gpu;
+				telemetry_.bodies_patched_over_gpu_background = bodies_patched_on_top;
+				telemetry_.bodies_rendered_on_gpu = rendered_on_gpu && !bodies.empty();
+				telemetry_.used_cluster_path = rendered_on_cluster;
+				telemetry_.cluster = cluster_extension_.last_frame_telemetry();
+				telemetry_.bodies_sent_this_frame = static_cast<uint32_t>(bodies.size());
+				telemetry_.bodies_total_enabled_this_frame = total_enabled_bodies;
+				telemetry_.tile_prepass_skip_ms = static_cast<double>(headless_stage_stats.tile_prepass_skip_ns.load(std::memory_order_relaxed)) / 1.0e6;
+				telemetry_.full_raytrace_tiles_ms = static_cast<double>(headless_stage_stats.full_trace_ns.load(std::memory_order_relaxed)) / 1.0e6;
+				telemetry_.tile_prepass_skip_tile_count = headless_stage_stats.tile_prepass_skip_count.load(std::memory_order_relaxed);
+				telemetry_.full_raytrace_tile_count = headless_stage_stats.full_trace_tile_count.load(std::memory_order_relaxed);
+				telemetry_.body_tile_count = headless_stage_stats.body_tile_count.load(std::memory_order_relaxed);
+				telemetry_.body_tile_total_count = headless_stage_stats.total_tile_count.load(std::memory_order_relaxed);
+				new_frame_ready_.store(true, std::memory_order_release);
+			}
 			return;
 		}
 

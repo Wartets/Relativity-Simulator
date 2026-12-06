@@ -5,8 +5,11 @@
 #include "relativistic/distributed/tile_renderer.hpp"
 #include "relativistic/distributed/worker_options.hpp"
 #include "relativistic/distributed/worker_service.hpp"
+#include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/vulkan/vulkan_compute_executor.hpp"
 #include "relativistic/render/vulkan/vulkan_context.hpp"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -47,6 +50,7 @@ int main(int argc, char** argv) {
 
 {
 		Relativistic::Render::VulkanContext probe_ctx;
+		probe_ctx.set_preferred_device_index(options.vulkan_device);
 		if (probe_ctx.initialize(true, true) && probe_ctx.has_compute_device()) {
 			if (probe_ctx.supports_fp64()) {
 				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp64();
@@ -54,18 +58,12 @@ int main(int argc, char** argv) {
 			if (options.embedded_tile_shader.empty()) {
 				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_ds();
 			}
-			if (options.embedded_tile_shader.empty()) {
-				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp32();
-			}
 			probe_ctx.shutdown();
 		}
 		if (options.embedded_tile_shader.empty()) {
-			options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp64();
+			options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_ds();
 			if (options.embedded_tile_shader.empty()) {
-				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_ds();
-			}
-			if (options.embedded_tile_shader.empty()) {
-				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp32();
+				options.embedded_tile_shader = Relativistic::Render::embedded_cluster_tile_tracer_fp64();
 			}
 		}
 	}
@@ -93,30 +91,115 @@ int main(int argc, char** argv) {
 		tile_config.vulkan_device = options.vulkan_device;
 		tile_config.embedded_shader = options.embedded_tile_shader;
 		auto local_renderer = std::make_unique<TileRenderer>(tile_config);
+		auto batch_ctx = std::make_unique<Relativistic::Render::VulkanContext>();
+		auto batch_exec = std::make_unique<Relativistic::Render::VulkanComputeExecutor>();
+		auto batch_mutex = std::make_shared<std::mutex>();
+		bool batch_gpu_ready = false;
+		if (options.backend != WorkerBackend::Cpu) {
+			batch_ctx->set_preferred_device_index(options.vulkan_device);
+			if (batch_ctx->initialize(true, true) && batch_ctx->has_compute_device()) {
+				Relativistic::Render::VulkanComputeExecutor::ShaderSource src{};
+				src.file_name = batch_ctx->supports_fp64() ? "cluster_tile_tracer_fp64.comp.spv" : "cluster_tile_tracer_ds.comp.spv";
+				src.embedded = batch_ctx->supports_fp64() ? Relativistic::Render::embedded_cluster_tile_tracer_fp64() : Relativistic::Render::embedded_cluster_tile_tracer_ds();
+				src.tile_dispatch = true;
+				batch_gpu_ready = batch_exec->initialize(*batch_ctx, src);
+			}
+		}
 		if (local_renderer->initialize()) {
 			master.set_local_gpu_info(local_renderer->gpu_info());
 			auto* renderer_ptr = local_renderer.get();
-			master.set_local_tile_renderer([renderer_ptr](
+			auto* ctx_ptr = batch_ctx.get();
+			auto* exec_ptr = batch_exec.get();
+			master.set_local_tile_renderer([renderer_ptr, ctx_ptr, exec_ptr, batch_gpu_ready, batch_mutex](
 				const Relativistic::Render::GpuCameraPushConstants& constants,
 				std::span<const uint32_t> tiles,
 				std::span<const Relativistic::Render::GpuBodyData> bodies,
 				const TileCompletionSink& sink,
 				const std::atomic<bool>* cancel
 			) -> bool {
-				for (uint32_t tile : tiles) {
+				if (tiles.empty()) {
+					return true;
+				}
+				std::vector<uint32_t> sorted(tiles.begin(), tiles.end());
+				std::sort(sorted.begin(), sorted.end());
+				std::vector<uint32_t> fallback_tiles;
+				const bool gpu_eligible = batch_gpu_ready
+					&& exec_ptr->is_ready()
+					&& Relativistic::Render::GeodesicComputePipeline::gpu_path_supported(constants, bodies.size(), ctx_ptr->supports_fp64());
+				if (gpu_eligible) {
+					std::vector<Relativistic::Render::GpuBodyGpuLayout> layouts;
+					layouts.reserve(bodies.size());
+					for (const auto& body : bodies) {
+						if (std::isfinite(body.position[0]) && std::isfinite(body.position[1]) && std::isfinite(body.position[2]) && std::isfinite(body.radius) && std::isfinite(body.mass)) {
+							layouts.push_back(Relativistic::Render::GpuBodyGpuLayout::from(body));
+						}
+					}
+					const uint32_t columns = tile_grid_columns(constants.screen_width);
+					std::vector<Relativistic::Render::GpuPixelOutput> rectangle;
+					std::array<Relativistic::Render::GpuPixelOutput, kTilePixelCapacity> tile_pixels;
+					size_t index = 0;
+					while (index < sorted.size()) {
+						if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+							return false;
+						}
+						size_t end = index + 1;
+						while (end < sorted.size() && sorted[end] == sorted[end - 1] + 1U && (sorted[end] % columns) != 0U) {
+							++end;
+						}
+						const std::span<const uint32_t> run(sorted.data() + index, end - index);
+						bool dispatched = false;
+						if (run.size() >= 3U) {
+							std::lock_guard<std::mutex> lock(*batch_mutex);
+							if (exec_ptr->is_ready()) {
+								Relativistic::Render::GpuCameraPushConstants params = constants;
+								params.interlace_mode = 0U;
+								params.interlace_phase = 0U;
+								params.dispatch_row_offset = 0U;
+								params.dispatch_row_count = 0U;
+								params.tile_origin_x = (run.front() % columns) * kTileEdgePixels;
+								params.tile_origin_y = (run.front() / columns) * kTileEdgePixels;
+								params.tile_extent_x = static_cast<uint32_t>(std::min<size_t>(run.size() * static_cast<size_t>(kTileEdgePixels), static_cast<size_t>(constants.screen_width - params.tile_origin_x)));
+								params.tile_extent_y = std::min(kTileEdgePixels, constants.screen_height - params.tile_origin_y);
+								if (exec_ptr->dispatch_tile_and_readback(params, rectangle, layouts)) {
+									for (const uint32_t tile : run) {
+										const auto geom = resolve_tile_geometry(tile, constants.screen_width, constants.screen_height);
+										if (!geom.has_value()) {
+											return false;
+										}
+										const uint32_t col_off = geom->origin_x - params.tile_origin_x;
+										for (uint32_t row = 0; row < geom->height; ++row) {
+											std::copy_n(rectangle.data() + static_cast<size_t>(row) * static_cast<size_t>(params.tile_extent_x) + col_off, geom->width, tile_pixels.data() + static_cast<size_t>(row) * static_cast<size_t>(geom->width));
+										}
+										sink(tile, std::span<const Relativistic::Render::GpuPixelOutput>(tile_pixels.data(), geom->pixel_count()));
+									}
+									dispatched = true;
+								}
+							}
+						}
+						if (!dispatched) {
+							fallback_tiles.insert(fallback_tiles.end(), run.begin(), run.end());
+						}
+						index = end;
+					}
+				} else {
+					fallback_tiles = std::move(sorted);
+				}
+				std::vector<Relativistic::Render::GpuPixelOutput> pixels;
+				for (uint32_t tile : fallback_tiles) {
 					if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) return false;
 					const auto geom = resolve_tile_geometry(tile, constants.screen_width, constants.screen_height);
-					if (!geom.has_value()) continue;
+					if (!geom.has_value()) return false;
 					const auto header = make_render_tile_task_header(tile, constants.screen_width, constants.screen_height, 0U, 0U, TileCompressionMode::DirectRaw);
-					if (!header.has_value()) continue;
+					if (!header.has_value()) return false;
 					RenderTileTaskPayload task{};
 					task.camera_constants = constants;
 					task.header = *header;
-					std::vector<Relativistic::Render::GpuPixelOutput> pixels(geom->pixel_count());
+					pixels.resize(geom->pixel_count());
 					auto outcome = renderer_ptr->render(task, bodies, pixels, cancel);
-					if (outcome.completed) {
-						sink(tile, pixels);
+					if (!outcome.completed) {
+						return false;
 					}
+					sink(tile, pixels);
 				}
 				return true;
 			});

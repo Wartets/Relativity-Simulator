@@ -256,6 +256,19 @@ public:
 				if (count < 64U && !viewport_window_->pipeline_ref().cluster_extension().is_cluster_active()) {
 					return false;
 				}
+				const bool has_higher_pn = config.enable_2pn
+					|| config.enable_2_5pn
+					|| config.enable_spin_orbit
+					|| config.enable_spin_spin
+					|| config.enable_spherical_harmonics;
+				if (has_higher_pn) {
+					return false;
+				}
+				for (size_t i = 0; i < count; ++i) {
+					if (bodies[i].quadrupole_moment != 0.0 || bodies[i].j2 != 0.0 || bodies[i].j3 != 0.0 || bodies[i].j4 != 0.0) {
+						return false;
+					}
+				}
 				std::vector<Distributed::NBodyBodyState> states(count);
 				for (size_t i = 0; i < count; ++i) {
 					states[i].position[0] = bodies[i].position[0];
@@ -273,21 +286,41 @@ public:
 				Distributed::NBodyEvaluationOptions options{};
 				options.gravitational_constant = config.gravitational_constant;
 				options.speed_of_light = config.speed_of_light;
-				options.post_newtonian = config.enable_1pn;
+				options.post_newtonian = false;
 				options.rows_per_unit = 256U;
 
-				std::vector<Distributed::NBodyRowResult> results(count);
-				if (!viewport_window_->pipeline_ref().cluster_extension().evaluate_nbody_accelerations(states, options, results)) {
+				std::vector<Distributed::NBodyRowResult> newton_results(count);
+				if (!viewport_window_->pipeline_ref().cluster_extension().evaluate_nbody_accelerations(states, options, newton_results)) {
+					return false;
+				}
+				if (!config.enable_1pn) {
+					for (size_t i = 0; i < count; ++i) {
+						out_accelerations[i] = Dynamics::PostNewtonianAccelerations{};
+						out_accelerations[i].a_newton = {newton_results[i].acceleration[0], newton_results[i].acceleration[1], newton_results[i].acceleration[2]};
+						out_accelerations[i].a_total = out_accelerations[i].a_newton;
+					}
+					return true;
+				}
+				for (size_t i = 0; i < count; ++i) {
+					states[i].acceleration[0] = newton_results[i].acceleration[0];
+					states[i].acceleration[1] = newton_results[i].acceleration[1];
+					states[i].acceleration[2] = newton_results[i].acceleration[2];
+					states[i].potential = newton_results[i].potential;
+				}
+				options.post_newtonian = true;
+				std::vector<Distributed::NBodyRowResult> pn_results(count);
+				if (!viewport_window_->pipeline_ref().cluster_extension().evaluate_nbody_accelerations(states, options, pn_results)) {
 					return false;
 				}
 				for (size_t i = 0; i < count; ++i) {
 					out_accelerations[i] = Dynamics::PostNewtonianAccelerations{};
-					out_accelerations[i].a_total = {results[i].acceleration[0], results[i].acceleration[1], results[i].acceleration[2]};
-					if (config.enable_1pn) {
-						out_accelerations[i].a_1pn = out_accelerations[i].a_total;
-					} else {
-						out_accelerations[i].a_newton = out_accelerations[i].a_total;
-					}
+					out_accelerations[i].a_newton = {newton_results[i].acceleration[0], newton_results[i].acceleration[1], newton_results[i].acceleration[2]};
+					out_accelerations[i].a_total = {pn_results[i].acceleration[0], pn_results[i].acceleration[1], pn_results[i].acceleration[2]};
+					out_accelerations[i].a_1pn = {
+						out_accelerations[i].a_total[0] - out_accelerations[i].a_newton[0],
+						out_accelerations[i].a_total[1] - out_accelerations[i].a_newton[1],
+						out_accelerations[i].a_total[2] - out_accelerations[i].a_newton[2]
+					};
 				}
 				return true;
 			});
@@ -1095,23 +1128,23 @@ private:
 
 			if (gp_state.connected) {
 				const auto deltas = gp_state.calculate_motion(cfg.gamepad.axes, static_cast<float>(dt));
-				auto& cam = orchestrator_.camera();
+				const auto cam_snapshot = orchestrator_.camera();
 
 				if (std::abs(deltas.look_yaw_deg) > 1e-4f || std::abs(deltas.look_pitch_deg) > 1e-4f || std::abs(deltas.roll_deg) > 1e-4f) {
-					cam.yaw = std::remainder(cam.yaw + static_cast<double>(deltas.look_yaw_deg), 360.0);
-					cam.pitch = std::clamp(cam.pitch + static_cast<double>(deltas.look_pitch_deg), -89.0, 89.0);
-					cam.roll = std::remainder(cam.roll + static_cast<double>(deltas.roll_deg), 360.0);
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_camera_rotate(
+						static_cast<double>(deltas.look_pitch_deg),
+						static_cast<double>(deltas.look_yaw_deg),
+						static_cast<double>(deltas.roll_deg)
+					)));
 				}
 
 				if (std::abs(deltas.move_forward) > 1e-4f || std::abs(deltas.move_right) > 1e-4f || std::abs(deltas.move_up) > 1e-4f) {
-					const auto basis = cam.orientation_basis();
-					const double speed = cam.speed * (deltas.sprint ? cfg.free_fly.sprint_multiplier : (deltas.crawl ? cfg.free_fly.crawl_multiplier : 1.0)) * dt;
-					for (size_t i = 0; i < 3; ++i) {
-						cam.position[i] += (basis.forward[i] * static_cast<double>(deltas.move_forward) +
-											basis.right[i] * static_cast<double>(deltas.move_right) +
-											basis.up[i] * static_cast<double>(deltas.move_up)) * speed;
-					}
-					cam.synchronize_spherical();
+					const auto basis = cam_snapshot.orientation_basis();
+					const double speed = cam_snapshot.speed * (deltas.sprint ? cfg.free_fly.sprint_multiplier : (deltas.crawl ? cfg.free_fly.crawl_multiplier : 1.0)) * dt;
+					const double dx = (basis.forward[0] * static_cast<double>(deltas.move_forward) + basis.right[0] * static_cast<double>(deltas.move_right) + basis.up[0] * static_cast<double>(deltas.move_up)) * speed;
+					const double dy = (basis.forward[1] * static_cast<double>(deltas.move_forward) + basis.right[1] * static_cast<double>(deltas.move_right) + basis.up[1] * static_cast<double>(deltas.move_up)) * speed;
+					const double dz = (basis.forward[2] * static_cast<double>(deltas.move_forward) + basis.right[2] * static_cast<double>(deltas.move_right) + basis.up[2] * static_cast<double>(deltas.move_up)) * speed;
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_camera_move(dx, dy, dz)));
 				}
 
 				for (size_t i = 0; i < cfg.gamepad.bindings.size(); ++i) {
@@ -1130,7 +1163,6 @@ private:
 			const bool right = (glfwGetKey(main_window_, GLFW_KEY_RIGHT) == GLFW_PRESS);
 
 			if (up || down || left || right) {
-				auto& cam = orchestrator_.camera();
 				const double pitch_speed = cfg.free_fly.pitch_speed_deg_s * cfg.arrow_look_sensitivity * dt;
 				const double yaw_speed = cfg.free_fly.yaw_speed_deg_s * cfg.arrow_look_sensitivity * dt;
 				const double roll_speed = cfg.free_fly.roll_speed_deg_s * cfg.arrow_look_sensitivity * dt;
@@ -1141,22 +1173,28 @@ private:
 				if (cfg.arrow_look_invert_pitch) vert_input = -vert_input;
 				if (cfg.arrow_look_invert_yaw) horiz_input = -horiz_input;
 
+				double dpitch = 0.0;
+				double dyaw = 0.0;
+				double droll = 0.0;
 				switch (cfg.arrow_keys_mode) {
 					case ArrowKeysMode::LookPitchYaw:
-						cam.pitch = std::clamp(cam.pitch + vert_input * pitch_speed, -89.0, 89.0);
-						cam.yaw = std::remainder(cam.yaw + horiz_input * yaw_speed, 360.0);
+						dpitch = vert_input * pitch_speed;
+						dyaw = horiz_input * yaw_speed;
 						break;
 					case ArrowKeysMode::LookPitchRoll:
-						cam.pitch = std::clamp(cam.pitch + vert_input * pitch_speed, -89.0, 89.0);
-						cam.roll = std::remainder(cam.roll + horiz_input * roll_speed, 360.0);
+						dpitch = vert_input * pitch_speed;
+						droll = horiz_input * roll_speed;
 						break;
 					case ArrowKeysMode::LookRollYaw:
-						cam.roll = std::remainder(cam.roll + vert_input * roll_speed, 360.0);
-						cam.yaw = std::remainder(cam.yaw + horiz_input * yaw_speed, 360.0);
+						droll = vert_input * roll_speed;
+						dyaw = horiz_input * yaw_speed;
 						break;
 					case ArrowKeysMode::Movement:
 					default:
 						break;
+				}
+				if (dpitch != 0.0 || dyaw != 0.0 || droll != 0.0) {
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_camera_rotate(dpitch, dyaw, droll)));
 				}
 			}
 		}
@@ -1199,7 +1237,7 @@ private:
 				camera_controller_.look_at_target(std::array<double, 3>{0.0, 0.0, 0.0});
 				break;
 			case InputAction::ResetRoll:
-				orchestrator_.camera().roll = 0.0;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_camera_rotate(0.0, 0.0, -orchestrator_.camera().roll)));
 				break;
 			case InputAction::SnapIsco:
 				camera_controller_.snap_to_isco();

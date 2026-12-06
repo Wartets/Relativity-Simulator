@@ -626,7 +626,7 @@ private:
 		draw_text(device, widen_utf8(ApplicationInfo::kProductName), fonts_.title, StartupPalette::kTextHighlight, hero_title_rect_, single_line);
 		draw_text(device, widen_utf8(ApplicationInfo::kDescription), fonts_.body, StartupPalette::kTextSecondary, hero_subtitle_rect_, single_line);
 
-		const std::wstring tags = L"Version " + widen_utf8(ApplicationInfo::kVersion) + L" \u00B7 Double-precision solver \u00B7 Vulkan compute";
+		const std::wstring tags = L"Version " + widen_utf8(ApplicationInfo::kVersion);
 		draw_text(device, tags, fonts_.caption, StartupPalette::kAccentSymbol, hero_tags_rect_, single_line);
 
 		if (visible_subtask_count_ > 0) {

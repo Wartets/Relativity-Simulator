@@ -11,7 +11,7 @@ namespace Relativistic::Startup::ApplicationInfo {
 inline constexpr std::string_view kProductName{"Relativistic Engine"};
 inline constexpr std::string_view kProjectTitle{"Relativity-Simulator"};
 inline constexpr std::string_view kExecutableName{"RelativisticEngine"};
-inline constexpr std::string_view kDescription{"Deterministic Spacetime Simulation & Polarized Ray-Tracing"};
+inline constexpr std::string_view kDescription{"Deterministic Spacetime Simulation"};
 inline constexpr std::string_view kFullDescription{"General Relativity, Post-Newtonian N-body dynamics, relativistic hydrodynamics, and polarized radiative transfer."};
 inline constexpr std::string_view kDeveloper{"Colin Bossu Réaubourg"};
 inline constexpr std::string_view kOrganization{"Wartets"};

@@ -1,10 +1,11 @@
 #version 450
 #extension GL_ARB_gpu_shader_int64 : require
 #extension GL_ARB_gpu_shader_fp64 : enable
+#extension GL_EXT_scalar_block_layout : require
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
-layout(push_constant) uniform PushConstants {
+layout(scalar, binding = 1) uniform MonteCarloParams {
     dvec4 obs_pos;
     dvec4 tetrad_e0;
     dvec4 tetrad_e1;
@@ -42,17 +43,17 @@ double random_double(inout uint64_t state) {
 dvec2 random_gaussian_pair(inout uint64_t state) {
     double u1 = max(random_double(state), 1e-15);
     double u2 = random_double(state);
-    double r = sqrt(-2.0 * log(u1));
+    double r = sqrt(-2.0 * double(log(float(u1))));
     double theta = 6.283185307179586 * u2;
-    return dvec2(r * cos(theta), r * sin(theta));
+    return dvec2(r * double(cos(float(theta))), r * double(sin(float(theta))));
 }
 
 dvec4 compute_kerr_acc(dvec4 x, dvec4 u, double mass, double a) {
     double r = max(x.y, 1e-12);
     double theta = x.z;
-    double sin_t = sin(theta);
-    double cos_t = cos(theta);
-    double sin2_t = sin_t * sin_t;
+    double sin_t = double(sin(float(theta)));
+    double cos_t = double(cos(float(theta)));
+    double sin2_t = max(sin_t * sin_t, 1e-12);
     double cos2_t = cos_t * cos_t;
     double a2 = a * a;
     double r2 = r * r;
@@ -109,13 +110,14 @@ void main() {
 
     uint hit_count = 0;
     double aspect = double(pc.screen_width) / double(pc.screen_height);
-    double tan_half_fov = tan(pc.fov_rad * 0.5);
+    double tan_half_fov = double(tan(float(pc.fov_rad * 0.5)));
 
     for (uint s = 0; s < pc.samples_per_pixel; ++s) {
         dvec2 rp = random_gaussian_pair(rng_state);
         double d_mass = rp.x * pc.mass_spin_cov.x;
         double d_spin = rp.y * pc.mass_spin_cov.y;
-        double mass = max(0.1, 1.0 + d_mass);
+        double base_mass = (pc.mass_spin_cov.w > 0.0) ? pc.mass_spin_cov.w : 1.0;
+        double mass = max(0.1 * base_mass, base_mass + d_mass);
         double spin = clamp(pc.mass_spin_cov.z + d_spin, -0.999, 0.999) * mass;
 
         dvec2 jit = random_gaussian_pair(rng_state);
@@ -135,7 +137,7 @@ void main() {
 
         for (uint step = 0; step < pc.max_steps; ++step) {
             double r = ray_x.y;
-            if (r <= rs_eff * 1.01 && ray_u.y < 0.0) {
+            if (isnan(r) || isinf(r) || r <= rs_eff * 1.005 || (r <= rs_eff * 1.01 && ray_u.y > 0.0)) {
                 hit_count++;
                 break;
             }
@@ -143,7 +145,10 @@ void main() {
                 break;
             }
 
-            double dt = -clamp(0.05 * r, 0.005, 0.5);
+            double sin_th = abs(double(sin(float(ray_x.z))));
+            double pole_guard = clamp(sin_th * 12.0, 0.02, 1.0);
+            double step_scale = (pc.initial_step > 0.0) ? pc.initial_step : 0.05;
+            double dt = -clamp(step_scale * max(r - rs_eff, 0.02 * mass), 0.005, 0.5) * pole_guard;
             dvec4 k1_x = ray_u;
             dvec4 k1_u = compute_kerr_acc(ray_x, ray_u, mass, spin);
             dvec4 s2_x = ray_x + (0.5 * dt) * k1_x;
@@ -161,6 +166,15 @@ void main() {
 
             ray_x += (dt / 6.0) * (k1_x + 2.0 * k2_x + 2.0 * k3_x + k4_x);
             ray_u += (dt / 6.0) * (k1_u + 2.0 * k2_u + 2.0 * k3_u + k4_u);
+            if (ray_x.z < 0.0) {
+                ray_x.z = -ray_x.z;
+                ray_x.w += 3.14159265358979323846;
+                ray_u.z = -ray_u.z;
+            } else if (ray_x.z > 3.14159265358979323846) {
+                ray_x.z = 2.0 * 3.14159265358979323846 - ray_x.z;
+                ray_x.w += 3.14159265358979323846;
+                ray_u.z = -ray_u.z;
+            }
         }
     }
 

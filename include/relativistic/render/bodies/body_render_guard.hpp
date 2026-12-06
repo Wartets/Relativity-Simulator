@@ -148,6 +148,33 @@ public:
 			repair.applied = true;
 		}
 
+		bool orientation_finite = true;
+		for (size_t component = 0; component < 4; ++component) {
+			if (!std::isfinite(body.orientation[component])) {
+				orientation_finite = false;
+				break;
+			}
+		}
+		if (!orientation_finite) {
+			body.orientation = {1.0, 0.0, 0.0, 0.0};
+			repair.applied = true;
+		} else {
+			const double q_norm_sq = body.orientation[0] * body.orientation[0]
+				+ body.orientation[1] * body.orientation[1]
+				+ body.orientation[2] * body.orientation[2]
+				+ body.orientation[3] * body.orientation[3];
+			if (q_norm_sq < 1.0e-12) {
+				body.orientation = {1.0, 0.0, 0.0, 0.0};
+				repair.applied = true;
+			} else if (std::abs(q_norm_sq - 1.0) > 1.0e-6) {
+				const double inv_norm = 1.0 / std::sqrt(q_norm_sq);
+				for (double& component : body.orientation) {
+					component *= inv_norm;
+				}
+				repair.applied = true;
+			}
+		}
+
 		if (body.surface_layer_count > kMaxSurfaceLayers) {
 			body.surface_layer_count = static_cast<uint32_t>(kMaxSurfaceLayers);
 			repair.applied = true;
@@ -176,7 +203,7 @@ public:
 		repair.real(body.thermal_phase_lag_rad, -1.5f, 1.5f, 0.0f);
 		repair.real(body.night_heat_retention, 0.0f, 1.0f, 0.0f);
 		repair.real(body.tidal_love_k2, 0.0f, 1.5f, 0.3f);
-		repair.real(body.tidal_rigidity, 0.0f, 1.0e15f, 6.5e10f);
+		repair.real(body.tidal_rigidity, 0.0f, 1.0e15f, 0.5f);
 		repair.real(body.tidal_heating_power, 0.0f, 20.0f, 0.0f);
 		repair.real(body.geothermal_fissure_glow, 0.0f, 25.0f, 0.0f);
 		repair.real(body.geothermal_fissure_scale, 0.5f, 64.0f, 8.0f);

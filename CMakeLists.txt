@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.1.014
+	VERSION 0.5.1.015
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -334,7 +334,6 @@ endif()
 option(ENGINE_ENABLE_DISTRIBUTED "Build Relativistic Engine with distributed cluster compute support" ON)
 
 if (ENGINE_ENABLE_DISTRIBUTED)
-	target_compile_definitions(relativistic_core INTERFACE RELATIVISTIC_DISTRIBUTED_COMPUTE=1 LZ4_VISIBILITY_ATTRIBUTE=0)
 	set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 	FetchContent_Declare(
@@ -406,6 +405,7 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		LZ4_VISIBILITY_ATTRIBUTE=0
 		RELATIVISTIC_EMBEDDED_TILE_SPIRV=1
 		RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1
+		RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1
 		RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1
 	)
 	target_link_libraries(relativistic_distributed PUBLIC lz4_static enet Vulkan::Vulkan relativistic_core)
@@ -416,12 +416,6 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	if (UNIX AND NOT APPLE)
 		target_link_libraries(relativistic_distributed PUBLIC pthread dl)
 	endif()
-
-	target_include_directories(relativistic_core SYSTEM PUBLIC
-		${lz4_SOURCE_DIR}/lib
-		${enet_SOURCE_DIR}/include
-	)
-	target_link_libraries(relativistic_core PUBLIC relativistic_distributed)
 endif()
 
 if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
@@ -461,10 +455,23 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMENT "Compiling geodesic_tracer_ds.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
+	set(RELATIVISTIC_MC_SHADOW_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/monte_carlo_shadow.comp)
+	set(RELATIVISTIC_MC_SHADOW_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/monte_carlo_shadow.comp.spv)
+	set(RELATIVISTIC_MC_SHADOW_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/monte_carlo_shadow.spv.hpp)
+	add_custom_command(
+		OUTPUT ${RELATIVISTIC_MC_SHADOW_SHADER_SPV} ${RELATIVISTIC_MC_SHADOW_SHADER_HPP}
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
+		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_MC_SHADOW_SHADER_SRC} -o ${RELATIVISTIC_MC_SHADOW_SHADER_SPV}
+		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn monte_carlo_shadow_spv ${RELATIVISTIC_MC_SHADOW_SHADER_SRC} -o ${RELATIVISTIC_MC_SHADOW_SHADER_HPP}
+		DEPENDS ${RELATIVISTIC_MC_SHADOW_SHADER_SRC}
+		COMMENT "Compiling monte_carlo_shadow.comp to SPIR-V and embedded C++ header"
+		VERBATIM
+	)
 	add_custom_target(relativistic_compute_shaders ALL DEPENDS
 		${RELATIVISTIC_COMPUTE_SHADER_SPV} ${RELATIVISTIC_COMPUTE_SHADER_HPP}
 		${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV} ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
 		${RELATIVISTIC_COMPUTE_DS_SHADER_SPV} ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
+		${RELATIVISTIC_MC_SHADOW_SHADER_SPV} ${RELATIVISTIC_MC_SHADOW_SHADER_HPP}
 	)
 
 	if (ENGINE_ENABLE_DISTRIBUTED)
@@ -875,15 +882,15 @@ add_test(NAME test_ui_multi_window COMMAND test_ui_multi_window)
 
 if (ENGINE_ENABLE_DISTRIBUTED)
 	add_executable(test_cluster_crypto_protocol tests/test_cluster_crypto_protocol.cpp)
-	target_link_libraries(test_cluster_crypto_protocol PRIVATE relativistic_core)
+	target_link_libraries(test_cluster_crypto_protocol PRIVATE relativistic_distributed relativistic_core)
 	add_test(NAME test_cluster_crypto_protocol COMMAND test_cluster_crypto_protocol)
 
 	add_executable(test_cluster_serialization_codecs tests/test_cluster_serialization_codecs.cpp)
-	target_link_libraries(test_cluster_serialization_codecs PRIVATE relativistic_core)
+	target_link_libraries(test_cluster_serialization_codecs PRIVATE relativistic_distributed relativistic_core)
 	add_test(NAME test_cluster_serialization_codecs COMMAND test_cluster_serialization_codecs)
 
 	add_executable(test_cluster_scheduler_stealing tests/test_cluster_scheduler_stealing.cpp)
-	target_link_libraries(test_cluster_scheduler_stealing PRIVATE relativistic_core)
+	target_link_libraries(test_cluster_scheduler_stealing PRIVATE relativistic_distributed relativistic_core)
 	add_test(NAME test_cluster_scheduler_stealing COMMAND test_cluster_scheduler_stealing)
 
 	add_executable(test_cluster_worker_execution tests/test_cluster_worker_execution.cpp)
@@ -907,7 +914,7 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	add_test(NAME test_cluster_worker_execution COMMAND test_cluster_worker_execution)
 
 	add_executable(test_distributed_geodesic_pipeline tests/test_distributed_geodesic_pipeline.cpp)
-	target_link_libraries(test_distributed_geodesic_pipeline PRIVATE relativistic_core)
+	target_link_libraries(test_distributed_geodesic_pipeline PRIVATE relativistic_distributed relativistic_core)
 	if (TARGET relativistic_cluster_tile_shaders)
 		add_dependencies(test_distributed_geodesic_pipeline relativistic_cluster_tile_shaders)
 		target_compile_definitions(test_distributed_geodesic_pipeline PRIVATE RELATIVISTIC_EMBEDDED_TILE_SPIRV=1)
@@ -992,6 +999,9 @@ endif()
 add_executable(RelativisticEngine ${ENGINE_CLI_SOURCES})
 add_custom_target(engine_cli DEPENDS RelativisticEngine)
 target_link_libraries(RelativisticEngine PRIVATE relativistic_core imgui_lib)
+if (ENGINE_ENABLE_DISTRIBUTED)
+	target_link_libraries(RelativisticEngine PRIVATE relativistic_distributed)
+endif()
 target_compile_definitions(RelativisticEngine PRIVATE "RELATIVISTIC_VERSION_STRING=\"${ENGINE_VERSION_STRING}\"")
 set_target_properties(RelativisticEngine PROPERTIES OUTPUT_NAME "RelativisticEngine")
 
@@ -1057,6 +1067,9 @@ endif()
 
 add_executable(headless_exporter apps/headless_exporter/main.cpp)
 target_link_libraries(headless_exporter PRIVATE relativistic_core)
+if (ENGINE_ENABLE_DISTRIBUTED)
+	target_link_libraries(headless_exporter PRIVATE relativistic_distributed)
+endif()
 if (MSVC)
 	target_compile_options(headless_exporter PRIVATE /bigobj)
 elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -1213,7 +1226,7 @@ install(
 install(DIRECTORY shaders
 	DESTINATION ${CMAKE_INSTALL_DATADIR}/relativistic-engine/shaders
 	COMPONENT RuntimeData
-	FILES_MATCHING PATTERN "*.comp" PATTERN "*.spv"
+	FILES_MATCHING PATTERN "*.comp" PATTERN "*.glsl" PATTERN "*.spv"
 )
 
 install(DIRECTORY scenarios

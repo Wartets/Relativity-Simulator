@@ -22,6 +22,7 @@
 #include <cstring>
 #include <cstdint>
 #include <algorithm>
+#include <cstdlib>
 #include <span>
 #include <atomic>
 #include <chrono>
@@ -122,6 +123,8 @@ private:
 	bool ready_{false};
 	bool tile_dispatch_{false};
 	bool device_lost_{false};
+	bool hard_device_lost_{false};
+	bool timed_out_{false};
 	uint32_t slow_band_warnings_{0};
 
 	[[nodiscard]] static std::optional<std::filesystem::path> executable_directory() noexcept {
@@ -213,24 +216,94 @@ private:
 	static constexpr const char* kPipelineCacheDirectory = "cache/shaders";
 	static constexpr std::streamsize kMaxPipelineCacheBytes = 256LL * 1024LL * 1024LL;
 
+	[[nodiscard]] static bool is_directory_writable(const std::filesystem::path& dir) noexcept {
+		std::error_code ec;
+		std::filesystem::create_directories(dir, ec);
+		if (ec) {
+			return false;
+		}
+		const std::filesystem::path probe = dir / ".write_probe.tmp";
+		{
+			std::ofstream test(probe, std::ios::binary | std::ios::trunc);
+			if (!test.is_open()) {
+				return false;
+			}
+		}
+		std::filesystem::remove(probe, ec);
+		return true;
+	}
+
+	[[nodiscard]] static std::filesystem::path resolve_pipeline_cache_directory() noexcept {
+		try {
+			if (const char* env_dir = std::getenv("RELATIVISTIC_PIPELINE_CACHE_DIR"); env_dir != nullptr && env_dir[0] != '\0') {
+				const std::filesystem::path custom(env_dir);
+				if (is_directory_writable(custom)) {
+					return custom;
+				}
+			}
+			const std::filesystem::path local_dir(kPipelineCacheDirectory);
+			std::error_code ec;
+			if (std::filesystem::exists(local_dir, ec) && is_directory_writable(local_dir)) {
+				return local_dir;
+			}
+#if defined(_WIN32)
+			if (const char* local_app_data = std::getenv("LOCALAPPDATA"); local_app_data != nullptr && local_app_data[0] != '\0') {
+				const std::filesystem::path candidate = std::filesystem::path(local_app_data) / "RelativisticEngine" / "cache" / "shaders";
+				if (is_directory_writable(candidate)) {
+					return candidate;
+				}
+			}
+#elif defined(__APPLE__)
+			if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
+				const std::filesystem::path candidate = std::filesystem::path(home) / "Library" / "Caches" / "RelativisticEngine" / "shaders";
+				if (is_directory_writable(candidate)) {
+					return candidate;
+				}
+			}
+#else
+			if (const char* xdg_cache = std::getenv("XDG_CACHE_HOME"); xdg_cache != nullptr && xdg_cache[0] != '\0') {
+				const std::filesystem::path candidate = std::filesystem::path(xdg_cache) / "relativistic-engine" / "shaders";
+				if (is_directory_writable(candidate)) {
+					return candidate;
+				}
+			}
+			if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
+				const std::filesystem::path candidate = std::filesystem::path(home) / ".cache" / "relativistic-engine" / "shaders";
+				if (is_directory_writable(candidate)) {
+					return candidate;
+				}
+			}
+#endif
+			if (is_directory_writable(local_dir)) {
+				return local_dir;
+			}
+			const std::filesystem::path temp_dir = std::filesystem::temp_directory_path(ec) / "relativistic-engine" / "cache" / "shaders";
+			if (!ec && is_directory_writable(temp_dir)) {
+				return temp_dir;
+			}
+		} catch (...) {
+		}
+		return std::filesystem::path(kPipelineCacheDirectory);
+	}
+
 	[[nodiscard]] static std::filesystem::path pipeline_cache_path(std::string_view shader_name) {
-		return std::filesystem::path(kPipelineCacheDirectory) / (std::string(shader_name) + ".cache");
+		return resolve_pipeline_cache_directory() / (std::string(shader_name) + ".cache");
 	}
 
 	[[nodiscard]] static std::vector<uint8_t> read_pipeline_cache_file(const std::filesystem::path& path) {
 		std::error_code ec;
 		std::filesystem::path resolved_path = path;
 		if (!std::filesystem::exists(resolved_path, ec)) {
-			const std::filesystem::path legacy_path = std::filesystem::path("config/pipeline_cache") / path.filename();
-			ec.clear();
-			if (std::filesystem::exists(legacy_path, ec)) {
-				std::filesystem::create_directories(path.parent_path(), ec);
+			const std::filesystem::path local_legacy = std::filesystem::path(kPipelineCacheDirectory) / path.filename();
+			const std::filesystem::path config_legacy = std::filesystem::path("config/pipeline_cache") / path.filename();
+			for (const auto& legacy_path : {local_legacy, config_legacy}) {
 				ec.clear();
-				std::filesystem::rename(legacy_path, path, ec);
-				if (!ec) {
-					resolved_path = path;
-				} else {
-					resolved_path = legacy_path;
+				if (legacy_path != path && std::filesystem::exists(legacy_path, ec)) {
+					std::filesystem::create_directories(path.parent_path(), ec);
+					ec.clear();
+					std::filesystem::copy_file(legacy_path, path, std::filesystem::copy_options::skip_existing, ec);
+					resolved_path = ec ? legacy_path : path;
+					break;
 				}
 			}
 		}
@@ -698,8 +771,10 @@ private:
 		submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		submit_info.commandBufferCount = 1;
 		submit_info.pCommandBuffers = &command_buffer_;
-		if (vkQueueSubmit(compute_queue_, 1, &submit_info, fence_) != VK_SUCCESS) {
+		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, fence_);
+		if (submit_result != VK_SUCCESS) {
 			Core::log_error("GPU texture upload submission failed; falling back to the CPU renderer for subsequent frames.");
+			hard_device_lost_ = (submit_result == VK_ERROR_DEVICE_LOST);
 			device_lost_ = true;
 			ready_ = false;
 			return false;
@@ -708,6 +783,11 @@ private:
 		const VkResult panorama_fence_result = vkWaitForFences(device_, 1, &fence_, VK_TRUE, kPanoramaUploadTimeoutNs);
 		if (panorama_fence_result != VK_SUCCESS) {
 			Core::log_error("GPU texture upload timed out or the device was lost; falling back to the CPU renderer for subsequent frames.");
+			if (panorama_fence_result == VK_ERROR_DEVICE_LOST) {
+				hard_device_lost_ = true;
+			} else if (panorama_fence_result == VK_TIMEOUT) {
+				timed_out_ = true;
+			}
 			device_lost_ = true;
 			ready_ = false;
 			return false;
@@ -1106,6 +1186,9 @@ public:
 				embedded_bytecode = std::vector<uint32_t>(fp64_spv.begin(), fp64_spv.end());
 			}
 		}
+		if (!context.supports_fp64() && selected_shader_name.find("fp64") != std::string::npos) {
+			return false;
+		}
 		Startup::note("Locating the compute shader bytecode (" + selected_shader_name + ")...");
 		const auto spirv_path = find_named_spirv_path(selected_shader_name);
 		std::optional<std::vector<uint32_t>> bytecode;
@@ -1129,7 +1212,7 @@ public:
 		}
 
 		Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
-		std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
+		std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
 		bindings[0].binding = 0;
 		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		bindings[0].descriptorCount = 1;
@@ -1159,11 +1242,6 @@ public:
 		bindings[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		bindings[5].descriptorCount = kBodyTextureDescriptorCount;
 		bindings[5].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-
-		bindings[6].binding = 6;
-		bindings[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		bindings[6].descriptorCount = 1;
-		bindings[6].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
 		VkDescriptorSetLayoutCreateInfo layout_info{};
 		layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1203,11 +1281,11 @@ public:
 		}
 		store_pipeline_cache(selected_shader_name);
 
-		Startup::note("Creating the descriptor pool (1 uniform buffer, 3 storage buffers, 3 samplers)...");
+		Startup::note("Creating the descriptor pool (1 uniform buffer, 3 storage buffers, 2 sampler bindings)...");
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
 		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
 		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
-		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 2U)};
+		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 1U)};
 
 		VkDescriptorPoolCreateInfo pool_info{};
 		pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1357,21 +1435,10 @@ public:
 			write_earth_descriptor(index, earth_placeholder_.view);
 		}
 
-		VkDescriptorImageInfo b6_info{};
-		b6_info.sampler = earth_sampler_;
-		b6_info.imageView = earth_placeholder_.view;
-		b6_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-		VkWriteDescriptorSet b6_write{};
-		b6_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		b6_write.dstSet = descriptor_set_;
-		b6_write.dstBinding = 6;
-		b6_write.descriptorCount = 1;
-		b6_write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		b6_write.pImageInfo = &b6_info;
-		vkUpdateDescriptorSets(device_, 1, &b6_write, 0, nullptr);
-
 		tile_dispatch_ = source.tile_dispatch;
+		device_lost_ = false;
+		hard_device_lost_ = false;
+		timed_out_ = false;
 		ready_ = true;
 		return true;
 	}
@@ -1396,8 +1463,14 @@ public:
 			ready_ = false;
 			return;
 		}
-		if (!device_lost_) {
-			vkDeviceWaitIdle(device_);
+		if (!hard_device_lost_) {
+			if (timed_out_ && fence_ != VK_NULL_HANDLE) {
+				if (vkWaitForFences(device_, 1, &fence_, VK_TRUE, 2000000000ULL) == VK_SUCCESS) {
+					vkDeviceWaitIdle(device_);
+				}
+			} else {
+				vkDeviceWaitIdle(device_);
+			}
 		}
 
 		if (fence_ != VK_NULL_HANDLE) { vkDestroyFence(device_, fence_, nullptr); fence_ = VK_NULL_HANDLE; }
@@ -1719,8 +1792,10 @@ private:
 		submit_info.commandBufferCount = 1;
 		submit_info.pCommandBuffers = &command_buffer_;
 
-		if (vkQueueSubmit(compute_queue_, 1, &submit_info, fence_) != VK_SUCCESS) {
+		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, fence_);
+		if (submit_result != VK_SUCCESS) {
 			Core::log_error("GPU compute queue submission failed; falling back to the CPU renderer for subsequent frames.");
+			hard_device_lost_ = (submit_result == VK_ERROR_DEVICE_LOST);
 			device_lost_ = true;
 			ready_ = false;
 			return false;
@@ -1730,6 +1805,11 @@ private:
 		const VkResult fence_wait_result = vkWaitForFences(device_, 1, &fence_, VK_TRUE, kComputeDispatchTimeoutNs);
 		if (fence_wait_result != VK_SUCCESS) {
 			Core::log_error("GPU compute dispatch failed with VkResult " + std::to_string(static_cast<int>(fence_wait_result)) + " for rows " + std::to_string(params.dispatch_row_offset) + "+" + std::to_string(params.dispatch_row_count) + " of " + std::to_string(params.screen_width) + "x" + std::to_string(params.screen_height) + "; falling back to the CPU renderer for subsequent frames.");
+			if (fence_wait_result == VK_ERROR_DEVICE_LOST) {
+				hard_device_lost_ = true;
+			} else if (fence_wait_result == VK_TIMEOUT) {
+				timed_out_ = true;
+			}
 			device_lost_ = true;
 			ready_ = false;
 			return false;

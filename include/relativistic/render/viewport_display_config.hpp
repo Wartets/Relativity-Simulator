@@ -314,8 +314,8 @@ struct ViewportLayoutResult {
 			break;
 		}
 		case ViewportResizeMode::LegacyStretch: {
-			out.render_w = std::clamp(static_cast<uint32_t>(safe_avail_w * static_cast<double>(active_scale)), 64U, 3840U);
-			out.render_h = std::clamp(static_cast<uint32_t>(safe_avail_h * static_cast<double>(active_scale)), 64U, 2160U);
+			out.render_w = std::clamp(static_cast<uint32_t>(safe_avail_w * scale_x * static_cast<double>(active_scale)), 64U, 3840U);
+			out.render_h = std::clamp(static_cast<uint32_t>(safe_avail_h * scale_y * static_cast<double>(active_scale)), 64U, 2160U);
 			out.allsky_preserve_aspect = false;
 			break;
 		}

@@ -39,8 +39,10 @@
 #include <numbers>
 #include <fstream>
 #include <sstream>
+#include <cctype>
 #include <mutex>
 #include <functional>
+#include <random>
 #include <vector>
 
 namespace Relativistic::Orchestrator {
@@ -151,7 +153,7 @@ struct PhysicalParameters {
 		}
 	}
 
-	uint32_t work_distribution_mode{0};
+	uint32_t work_distribution_mode{1};
 	bool force_texture_reallocation{false};
 	uint32_t rolling_average_frame_count{10};
 	double render_distance_scale{470.0};
@@ -419,9 +421,15 @@ private:
 				);
 				r_h = qm.has_horizon() ? qm.outer_horizon_radius() : qm.core_radius();
 			} else {
-				const double r_g = params_.mass;
-				const double a = std::clamp(params_.spin, -0.999 * params_.mass, 0.999 * params_.mass);
-				r_h = r_g + std::sqrt(std::max(r_g * r_g - a * a, 0.0));
+				const double c_sim = std::max(constants_engine_.sim_speed_of_light(), 1.0e-12);
+				const double g_sim = constants_engine_.sim_gravitational_constant();
+				const double g_over_c2 = g_sim / (c_sim * c_sim);
+				const double r_g = params_.mass * g_over_c2;
+				const bool spin_active = (active_metric_name_.find("Kerr") != std::string::npos);
+				const bool charge_active = (active_metric_name_.find("Reissner") != std::string::npos) || (active_metric_name_.find("Newman") != std::string::npos);
+				const double a = spin_active ? std::clamp(params_.spin * g_over_c2, -0.999 * r_g, 0.999 * r_g) : 0.0;
+				const double q = charge_active ? (params_.charge * std::sqrt(std::max(g_over_c2, 0.0))) : 0.0;
+				r_h = r_g + std::sqrt(std::max(r_g * r_g - a * a - q * q, 0.0));
 			}
 			for (auto& b : bodies_copy) {
 				if (!b.enabled || b.is_spacetime_source) continue;
@@ -587,16 +595,45 @@ private:
 		}
 
 		if (!any_enabled) return;
-		const double safe_sub_dt = (max_omega > 1e-12) ? (0.05 / max_omega) : dt;
-		const size_t sub_steps = std::clamp(static_cast<size_t>(std::ceil(dt / std::max(safe_sub_dt, 1e-6))), size_t{1}, size_t{500});
-		const double sub_dt = dt / static_cast<double>(sub_steps);
+		const bool is_symplectic_6 = (active_integrator_name_.find("Gauss") != std::string::npos) && (active_integrator_name_.find("6") != std::string::npos);
+		const bool is_symplectic_4 = !is_symplectic_6 && ((active_integrator_name_.find("Symplectic") != std::string::npos) || (active_integrator_name_.find("Gauss") != std::string::npos));
+		const bool is_vernier = (active_integrator_name_.find("Vernier") != std::string::npos);
+		const bool is_cash_karp = (active_integrator_name_.find("Cash") != std::string::npos);
+		const bool is_hermite = (active_integrator_name_.find("Hermite") != std::string::npos);
 
-		const bool use_symplectic = (active_integrator_name_.find("Symplectic") != std::string::npos) ||
-		                            (active_integrator_name_.find("Gauss") != std::string::npos);
+		double phase_budget = 0.05;
+		if (is_vernier) phase_budget = 0.0125;
+		else if (is_symplectic_6) phase_budget = 0.015;
+		else if (is_hermite) phase_budget = 0.025;
+		else if (is_cash_karp) phase_budget = 0.035;
+		else if (is_symplectic_4) phase_budget = 0.04;
+
+		const double rtol_scale = std::clamp(std::pow(std::clamp(params_.integration_rtol, 1.0e-12, 1.0e-1) / 1.0e-6, 0.2), 0.2, 2.0);
+		const double safe_sub_dt = (max_omega > 1e-12) ? ((phase_budget * rtol_scale) / max_omega) : dt;
+		const size_t max_sub_steps = (is_vernier || is_symplectic_6) ? size_t{2000} : size_t{1000};
+		const size_t sub_steps = std::clamp(static_cast<size_t>(std::ceil(dt / std::max(safe_sub_dt, 1.0e-6))), size_t{1}, max_sub_steps);
+		const double sub_dt = dt / static_cast<double>(sub_steps);
+		const bool use_symplectic = is_symplectic_4 || is_symplectic_6;
 
 		for (size_t s = 0; s < sub_steps; ++s) {
 			if (use_symplectic) {
-				Dynamics::SymplecticForestRuthPNIntegrator::step(nbody_system_, sub_dt);
+				if (is_symplectic_6) {
+					const double quarter_dt = sub_dt * 0.25;
+					for (int k = 0; k < 4; ++k) {
+						Dynamics::SymplecticForestRuthPNIntegrator::step(nbody_system_, quarter_dt);
+					}
+				} else {
+					Dynamics::SymplecticForestRuthPNIntegrator::step(nbody_system_, sub_dt);
+				}
+			} else if (is_vernier) {
+				const double quarter_dt = sub_dt * 0.25;
+				for (int k = 0; k < 4; ++k) {
+					Dynamics::RungeKutta4PNIntegrator::step(nbody_system_, quarter_dt);
+				}
+			} else if (is_hermite || is_cash_karp) {
+				const double half_dt = sub_dt * 0.5;
+				Dynamics::RungeKutta4PNIntegrator::step(nbody_system_, half_dt);
+				Dynamics::RungeKutta4PNIntegrator::step(nbody_system_, half_dt);
 			} else {
 				Dynamics::RungeKutta4PNIntegrator::step(nbody_system_, sub_dt);
 			}
@@ -650,7 +687,7 @@ public:
 		if (nbody_system_.body_count() > 0) {
 			step_nbody_dynamics(dt);
 			nbody_system_.advance_orientations(dt);
-			refresh_all_extended_physics();
+			refresh_all_extended_physics(dt);
 		}
 
 		if (params_.camera_mode == 3 && !scheduler_.is_paused()) {
@@ -1142,6 +1179,32 @@ public:
 
 	void apply_performance_preset(uint32_t preset_index) noexcept {
 		params_.performance_preset = preset_index;
+		if (preset_index <= 5U) {
+			const PhysicalParameters defaults{};
+			set_physical_param(ParameterType::Custom, 0.0, "precision_mode");
+			params_.viewport_display.pixel_filter = defaults.viewport_display.pixel_filter;
+			params_.visual_overlays_flags &= ~(Render::RenderFlags::USE_SCALAR_PIPELINE | Render::RenderFlags::USE_PER_FRAME_THREADS | Render::RenderFlags::FORCE_TEXTURE_REALLOCATION);
+			params_.visual_overlays_flags |= Render::RenderFlags::USE_TILED_DISTRIBUTION;
+			params_.work_distribution_mode = 1U;
+			params_.force_texture_reallocation = defaults.force_texture_reallocation;
+			params_.render_distance_scale = defaults.render_distance_scale;
+			params_.lod_enabled = defaults.lod_enabled;
+			params_.lod_distance_scale = defaults.lod_distance_scale;
+			params_.lod_reduced_ray_steps = defaults.lod_reduced_ray_steps;
+			params_.space_skipping_enabled = defaults.space_skipping_enabled;
+			params_.space_skip_radius_scale = defaults.space_skip_radius_scale;
+			params_.pole_guard_precision_scale = defaults.pole_guard_precision_scale;
+			params_.far_field_step_scale = defaults.far_field_step_scale;
+			params_.dynamic_resolution_enabled = defaults.dynamic_resolution_enabled;
+			params_.dynamic_resolution_target_fps = defaults.dynamic_resolution_target_fps;
+			params_.adaptive_tile_prepass_enabled = defaults.adaptive_tile_prepass_enabled;
+			params_.interlace_rendering_enabled = defaults.interlace_rendering_enabled;
+			params_.use_gpu_compute = defaults.use_gpu_compute;
+			params_.motion_quality_mode = defaults.motion_quality_mode;
+			params_.motion_quality_scale = defaults.motion_quality_scale;
+			params_.camera_motion_live_refresh = defaults.camera_motion_live_refresh;
+			params_.step_controller_mode = defaults.step_controller_mode;
+		}
 		switch (preset_index) {
 			case 0:
 				params_.resolution_scale = 0.25;
@@ -1490,36 +1553,56 @@ public:
 		interaction_config_.annihilation.contact_distance_scale = s.interactions.annihilation_contact_scale;
 		interaction_config_.annihilation.require_opposite_charge = s.interactions.annihilation_require_opposite_charge;
 
+		std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
 		nbody_system_.clear_bodies();
 		surface_layers_.clear();
 		body_emissions_.clear();
 		extended_physics_.clear();
-		for (const auto& b : s.bodies) {
-			std::array<double, 3> init_p{b.initial_position[1], b.initial_position[2], b.initial_position[3]};
-			std::array<double, 3> init_v{b.initial_velocity[1], b.initial_velocity[2], b.initial_velocity[3]};
 
-			if (b.has_orbit && b.semi_major_axis > 0.0) {
-				std::array<double, 3> parent_p{0.0, 0.0, 0.0};
-				std::array<double, 3> parent_v{0.0, 0.0, 0.0};
-				double parent_m = std::max(params_.mass, 1e-12);
+		std::vector<std::array<double, 3>> resolved_positions(s.bodies.size());
+		std::vector<std::array<double, 3>> resolved_velocities(s.bodies.size());
+		std::vector<uint8_t> body_resolved(s.bodies.size(), 0U);
+		for (size_t i = 0; i < s.bodies.size(); ++i) {
+			resolved_positions[i] = {s.bodies[i].initial_position[1], s.bodies[i].initial_position[2], s.bodies[i].initial_position[3]};
+			resolved_velocities[i] = {s.bodies[i].initial_velocity[1], s.bodies[i].initial_velocity[2], s.bodies[i].initial_velocity[3]};
+			if (!s.bodies[i].has_orbit || s.bodies[i].semi_major_axis <= 0.0) {
+				body_resolved[i] = 1U;
+			}
+		}
+
+		for (size_t pass = 0; pass <= s.bodies.size(); ++pass) {
+			bool any_resolved = false;
+			for (size_t i = 0; i < s.bodies.size(); ++i) {
+				if (body_resolved[i] != 0U) continue;
+				const auto& b = s.bodies[i];
+				int parent_index = -1;
 				if (!b.parent_name.empty()) {
-					for (const auto& existing_b : nbody_system_.bodies()) {
-						if (existing_b.has_name() && existing_b.name_view() == b.parent_name) {
-							parent_p = existing_b.position;
-							parent_v = existing_b.velocity;
-							parent_m = existing_b.mass;
+					for (size_t j = 0; j < s.bodies.size(); ++j) {
+						if (j != i && s.bodies[j].name == b.parent_name) {
+							parent_index = static_cast<int>(j);
 							break;
 						}
 					}
 				} else if (b.parent_id >= 0) {
-					for (const auto& existing_b : nbody_system_.bodies()) {
-						if (static_cast<int32_t>(existing_b.id) == b.parent_id) {
-							parent_p = existing_b.position;
-							parent_v = existing_b.velocity;
-							parent_m = existing_b.mass;
+					for (size_t j = 0; j < s.bodies.size(); ++j) {
+						if (j != i && static_cast<int32_t>(s.bodies[j].body_id) == b.parent_id) {
+							parent_index = static_cast<int>(j);
 							break;
 						}
 					}
+				}
+				if (parent_index >= 0 && body_resolved[static_cast<size_t>(parent_index)] == 0U && pass < s.bodies.size()) {
+					continue;
+				}
+
+				std::array<double, 3> parent_p{0.0, 0.0, 0.0};
+				std::array<double, 3> parent_v{0.0, 0.0, 0.0};
+				double parent_m = std::max(params_.mass, 1e-12);
+				if (parent_index >= 0) {
+					const size_t pi = static_cast<size_t>(parent_index);
+					parent_p = resolved_positions[pi];
+					parent_v = resolved_velocities[pi];
+					parent_m = s.bodies[pi].mass;
 				}
 
 				const double a_sim = b.semi_major_axis;
@@ -1566,9 +1649,18 @@ public:
 					(mu / h_orb) * (-sin_nu * P_hat[2] + (e + cos_nu) * Q_hat[2])
 				};
 
-				init_p = {parent_p[0] + r_rel[0], parent_p[1] + r_rel[1], parent_p[2] + r_rel[2]};
-				init_v = {parent_v[0] + v_rel[0], parent_v[1] + v_rel[1], parent_v[2] + v_rel[2]};
+				resolved_positions[i] = {parent_p[0] + r_rel[0], parent_p[1] + r_rel[1], parent_p[2] + r_rel[2]};
+				resolved_velocities[i] = {parent_v[0] + v_rel[0], parent_v[1] + v_rel[1], parent_v[2] + v_rel[2]};
+				body_resolved[i] = 1U;
+				any_resolved = true;
 			}
+			if (!any_resolved) break;
+		}
+
+		for (size_t body_idx = 0; body_idx < s.bodies.size(); ++body_idx) {
+			const auto& b = s.bodies[body_idx];
+			const std::array<double, 3>& init_p = resolved_positions[body_idx];
+			const std::array<double, 3>& init_v = resolved_velocities[body_idx];
 
 			Dynamics::PostNewtonianBody body(
 				b.body_id, b.mass, b.radius,
@@ -1998,6 +2090,7 @@ public:
 		s.skybox.grid_opacity = params_.sky.grid_opacity;
 		s.skybox.grid_line_width = params_.sky.grid_line_width;
 		s.skybox.grid_cell_fill_mode = params_.sky.grid_cell_fill_mode;
+		s.skybox.grid_cell_opacity = params_.sky.grid_cell_opacity;
 		s.skybox.grid_cell_color_count = params_.sky.grid_cell_color_count;
 		for (size_t c = 0; c < params_.sky.grid_cell_color_count && c < Render::ProceduralSkySettings::kMaxGridCellColors; ++c) {
 			s.skybox.grid_cell_colors[c] = params_.sky.grid_cell_colors[c];
@@ -2006,6 +2099,8 @@ public:
 		s.skybox.background_source = params_.sky_background_source;
 		s.skybox.panorama_id = params_.sky_panorama_id;
 		s.skybox.orientation_yaw_deg = params_.sky.orientation_yaw_deg;
+		s.skybox.orientation_pitch_deg = params_.sky.orientation_pitch_deg;
+		s.skybox.orientation_roll_deg = params_.sky.orientation_roll_deg;
 		s.skybox.seed = params_.sky.seed;
 
 		s.has_primary_disk = params_.primary_disk.enabled;
@@ -2137,8 +2232,10 @@ public:
 		obs.fov_unit = "deg";
 		s.observers.push_back(obs);
 
-		for (const auto& body : nbody_system_.bodies()) {
-			IO::ScenarioBodyConfig bc;
+		{
+			std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
+			for (const auto& body : nbody_system_.bodies()) {
+				IO::ScenarioBodyConfig bc;
 			bc.name = body.has_name() ? std::string(body.name_view()) : ("Body_" + std::to_string(body.id));
 			bc.body_id = body.id;
 			bc.mass = body.mass;
@@ -2212,7 +2309,8 @@ public:
 			bc.velocity_unit = Units::velocity_unit_suffix(unit_preferences_.velocity);
 			bc.temperature_unit = Units::temperature_unit_suffix(unit_preferences_.temperature);
 			bc.charge_unit = Units::charge_unit_suffix(unit_preferences_.charge);
-			s.bodies.push_back(bc);
+				s.bodies.push_back(bc);
+			}
 		}
 
 		const std::string yaml_str = IO::ScenarioSerializer::to_yaml(s);
@@ -3606,7 +3704,10 @@ public:
 
 		push.body_render_lod_pixel_threshold = params_.body_render_lod_pixel_threshold;
 		push.body_render_low_power_mode = params_.body_render_low_power_mode ? 1U : 0U;
-		push.body_count = static_cast<uint32_t>(nbody_system_.bodies().size());
+		{
+			std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
+			push.body_count = static_cast<uint32_t>(nbody_system_.bodies().size());
+		}
 		push.body_noise_octaves = params_.body_noise_octaves;
 		push.body_render_point_pixel_threshold = params_.body_render_point_pixel_threshold;
 
@@ -3645,9 +3746,14 @@ public:
 		params_.projection_mode = push.projection_mode;
 		params_.lod_distance_scale = push.lod_distance_threshold;
 		params_.lod_reduced_ray_steps = push.lod_reduced_steps;
-		params_.sky_rotation_deg = push.sky_rotation_rad;
-		params_.sky_hue_shift_deg = push.sky_hue_shift_rad;
+		constexpr double rad_to_deg = 180.0 / std::numbers::pi_v<double>;
+		params_.sky = push.sky.to_settings();
+		params_.sky_rotation_deg = push.sky_rotation_rad * rad_to_deg;
+		params_.sky_hue_shift_deg = push.sky_hue_shift_rad * rad_to_deg;
 		params_.sky_saturation = push.sky_saturation;
+		params_.sky.orientation_yaw_deg = params_.sky_rotation_deg;
+		params_.sky.hue_shift_deg = params_.sky_hue_shift_deg;
+		params_.sky.saturation = params_.sky_saturation;
 		params_.sky_star_density = push.sky_star_density;
 		params_.sky_star_brightness = push.sky_star_brightness;
 		params_.sky_nebula_intensity = push.sky_nebula_intensity;
@@ -3711,6 +3817,7 @@ public:
 	}
 
 	[[nodiscard]] std::vector<Relativistic::Render::GpuBodyGpuLayout> build_gpu_body_layouts() const {
+		std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
 		const auto& bodies = nbody_system_.bodies();
 		std::vector<Relativistic::Render::GpuBodyGpuLayout> layouts;
 		layouts.reserve(bodies.size());

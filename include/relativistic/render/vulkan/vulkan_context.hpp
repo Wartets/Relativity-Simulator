@@ -283,10 +283,12 @@ private:
 		vkGetPhysicalDeviceFeatures(physical_device_, &supported_device_features);
 		{
 			const uint32_t api = selected_properties.apiVersion;
+			const bool fp64_enabled = prefer_fp64 && (supported_device_features.shaderFloat64 == VK_TRUE);
 			char summary[512];
-			std::snprintf(summary, sizeof(summary), "Vulkan compute device selected: %s | type %d | vendor 0x%04X device 0x%04X | API %u.%u.%u | driver 0x%08X | fp64 %s | int64 %s", selected_properties.deviceName, static_cast<int>(selected_properties.deviceType), selected_properties.vendorID, selected_properties.deviceID, api >> 22U, (api >> 12U) & 0x3FFU, api & 0xFFFU, selected_properties.driverVersion, (supported_device_features.shaderFloat64 == VK_TRUE) ? "yes" : "no", (supported_device_features.shaderInt64 == VK_TRUE) ? "yes" : "no");
+			std::snprintf(summary, sizeof(summary), "Vulkan compute device selected: %s | type %d | vendor 0x%04X device 0x%04X | API %u.%u.%u | driver 0x%08X | fp64 %s (enabled: %s) | int64 %s", selected_properties.deviceName, static_cast<int>(selected_properties.deviceType), selected_properties.vendorID, selected_properties.deviceID, api >> 22U, (api >> 12U) & 0x3FFU, api & 0xFFFU, selected_properties.driverVersion, (supported_device_features.shaderFloat64 == VK_TRUE) ? "yes" : "no", fp64_enabled ? "yes" : "no", (supported_device_features.shaderInt64 == VK_TRUE) ? "yes" : "no");
 			Core::log_info(summary);
 			Core::Diagnostics::set_environment("gpu.device", selected_properties.deviceName);
+			Core::Diagnostics::set_environment("gpu.fp64.enabled", fp64_enabled ? "yes" : "no");
 			std::snprintf(summary, sizeof(summary), "vendor 0x%04X device 0x%04X driver 0x%08X API %u.%u.%u", selected_properties.vendorID, selected_properties.deviceID, selected_properties.driverVersion, api >> 22U, (api >> 12U) & 0x3FFU, api & 0xFFFU);
 			Core::Diagnostics::set_environment("gpu.identity", summary);
 			Core::Diagnostics::set_environment("gpu.max.image.dimension", std::to_string(selected_properties.limits.maxImageDimension2D));

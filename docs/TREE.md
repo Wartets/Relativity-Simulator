@@ -645,6 +645,7 @@ Relativity-Simulator/
 │       │   │   ├── atmosphere_physics.hpp
 │       │   │   ├── body_lighting.hpp
 │       │   │   ├── body_orientation.hpp
+│       │   │   ├── body_raytracer.hpp
 │       │   │   ├── body_render_guard.hpp
 │       │   │   ├── body_surface_shading.hpp
 │       │   │   ├── earth_surface_shading.hpp
@@ -654,17 +655,25 @@ Relativity-Simulator/
 │       │   ├── jet/
 │       │   │   └── jet_settings.hpp
 │       │   │
+│       │   ├── tracers/
+│       │   │   ├── exact_geodesic_tracer.hpp
+│       │   │   ├── multi_source_tracer.hpp
+│       │   │   ├── raytrace_common.hpp
+│       │   │   └── spacetime_extended_tracer.hpp
+│       │   │
 │       │   ├── vulkan/
 │       │   │   ├── vulkan_compute_executor.hpp
 │       │   │   ├── vulkan_context.hpp
 │       │   │   └── vulkan_device_report.hpp
 │       │   │
+│       │   ├── color_tonemapping.hpp
 │       │   ├── double_single.hpp
 │       │   ├── embedded_shaders.hpp
 │       │   ├── geodesic_compute_pipeline.hpp
 │       │   ├── gpu_types.hpp
 │       │   ├── render_diagnostics.hpp
 │       │   ├── skybox_renderer.hpp
+│       │   ├── skybox_settings.hpp
 │       │   ├── software_compute_engine.hpp
 │       │   └── viewport_display_config.hpp
 │       │
@@ -827,12 +836,18 @@ Relativity-Simulator/
 │   └── tidal_disruption_fragmentation.yaml
 │
 ├── shaders/
+│   ├── body_shading_common.glsl
 │   ├── cluster_tile_tracer_fp64.comp
+│   ├── color_spectral.glsl
+│   ├── common_bindings.glsl
+│   ├── double_single_math.glsl
 │   ├── geodesic_tracer_ds.comp
 │   ├── geodesic_tracer_fp32.comp
 │   ├── geodesic_tracer_fp64.comp
 │   ├── monte_carlo_shadow.comp
 │   ├── nbody_accel_fp64.comp
+│   ├── procedural_noise.glsl
+│   ├── skybox_procedural.glsl
 │   ├── spacetime_spherical_tracer.glsl
 │   └── spacetime_teves_metric.glsl
 │

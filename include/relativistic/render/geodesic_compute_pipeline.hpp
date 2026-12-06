@@ -1231,9 +1231,6 @@ public:
 					if (!executor->is_ready()) {
 						use_gpu_compute_.store(false, std::memory_order_relaxed);
 					}
-					if (!executor->is_ready()) {
-						use_gpu_compute_.store(false, std::memory_order_relaxed);
-					}
 				}
 			}
 		}

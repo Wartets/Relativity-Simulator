@@ -63,8 +63,6 @@ private:
 	bool teves_log_mode_{true};
 	bool warp_log_mode_{false};
 	bool guarantee_horizon_{true};
-	double mass_quantity_kg_{0.0};
-	std::string mass_expr_error_{};
 
 	float camera_speed_{10.0f};
 	float camera_fov_{60.0f};
@@ -222,83 +220,6 @@ public:
 	}
 
 private:
-	[[nodiscard]] Metrics::HorizonState current_horizon_state() const noexcept {
-		Metrics::HorizonState state;
-		state.mass = static_cast<double>(mass_);
-		state.spin = static_cast<double>(spin_);
-		state.charge = static_cast<double>(charge_);
-		state.cosmological_constant = static_cast<double>(lambda_);
-		return state;
-	}
-
-	[[nodiscard]] double constrain_horizon_parameter(Metrics::HorizonParameter parameter, double value, const Metrics::HorizonConstraintSet& constraints) const noexcept {
-		if (!guarantee_horizon_) {
-			return value;
-		}
-		return Metrics::HorizonRegimeAnalyzer::constrain(parameter, value, current_horizon_state(), constraints);
-	}
-
-	[[nodiscard]] double horizon_slider_extent(Metrics::HorizonParameter parameter, const Metrics::HorizonConstraintSet& constraints) const noexcept {
-		const Metrics::HorizonState state = current_horizon_state();
-		const double unlocked_extent = std::max(1.25 * state.mass, 1.0e-3);
-		if (!guarantee_horizon_) {
-			return unlocked_extent;
-		}
-		const double limit = Metrics::HorizonRegimeAnalyzer::guaranteed_maximum(parameter, state, constraints);
-		return std::clamp(limit, 1.0e-6, unlocked_extent);
-	}
-
-	void render_horizon_strip(const char* id, Metrics::HorizonParameter parameter, const Metrics::HorizonConstraintSet& constraints, double range_min, double range_max, bool logarithmic) const noexcept {
-		const Metrics::HorizonState state = current_horizon_state();
-		const Metrics::HorizonZoneLayout layout = Metrics::HorizonRegimeAnalyzer::zone_layout(parameter, state, constraints);
-		if (!layout.valid) {
-			return;
-		}
-		render_horizon_zone_strip(
-			id, layout, range_min, range_max,
-			Metrics::HorizonRegimeAnalyzer::value_of(parameter, state), logarithmic,
-			Metrics::HorizonRegimeAnalyzer::classify(state, constraints),
-			Metrics::HorizonRegimeAnalyzer::describe(state, constraints)
-		);
-	}
-
-	void apply_horizon_projection(const Metrics::HorizonConstraintSet& constraints) noexcept {
-		Metrics::HorizonState state = current_horizon_state();
-		if (!Metrics::HorizonRegimeAnalyzer::project(state, constraints)) {
-			return;
-		}
-		mass_ = static_cast<float>(state.mass);
-		spin_ = static_cast<float>(state.spin);
-		charge_ = static_cast<float>(state.charge);
-		lambda_ = static_cast<float>(state.cosmological_constant);
-		static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Mass, state.mass)));
-		static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Spin, state.spin)));
-		static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Charge, state.charge)));
-		static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::CosmologicalLambda, state.cosmological_constant)));
-	}
-
-	void render_horizon_guarantee_controls(const Metrics::HorizonConstraintSet& constraints) noexcept {
-		const Metrics::HorizonRegime regime = Metrics::HorizonRegimeAnalyzer::classify(current_horizon_state(), constraints);
-		const ImVec4 locked_color(0.12f, 0.45f, 0.22f, 1.0f);
-		const ImVec4 unlocked_color(0.45f, 0.30f, 0.12f, 1.0f);
-		const ImVec4 base_color = guarantee_horizon_ ? locked_color : unlocked_color;
-		ImGui::PushStyleColor(ImGuiCol_Button, base_color);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(base_color.x + 0.1f, base_color.y + 0.1f, base_color.z + 0.1f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(base_color.x + 0.18f, base_color.y + 0.18f, base_color.z + 0.18f, 1.0f));
-		const bool toggled = ImGui::Button(guarantee_horizon_ ? "Horizon Guaranteed (Locked)" : "Guarantee Horizon (Unlocked)", ImVec2(250.0f, 24.0f));
-		ImGui::PopStyleColor(3);
-		if (toggled) {
-			guarantee_horizon_ = !guarantee_horizon_;
-			if (guarantee_horizon_) {
-				apply_horizon_projection(constraints);
-			}
-		}
-		render_setting_tooltip("When locked, mass, spin, charge and cosmological constant can never be edited beyond the extremal limit a^2 + Q^2 = M^2 (or 9 Lambda M^2 = 1), so an event horizon always exists. Locking also pulls an already super-extremal configuration back inside the physical domain.");
-		ImGui::SameLine();
-		ImGui::TextColored(horizon_regime_color(regime), "%s", Metrics::HorizonRegimeAnalyzer::regime_name(regime));
-		render_horizon_zone_legend();
-	}
-
 	void initialize_tab_bar() noexcept {
 		tab_bar_.clear();
 		auto& cfg = tab_bar_.config();

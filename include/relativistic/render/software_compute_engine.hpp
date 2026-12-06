@@ -33,6 +33,7 @@
 #include "relativistic/optics/textures/sky_panorama_image.hpp"
 #include "relativistic/render/accretion_disk/accretion_disk_model.hpp"
 #include "relativistic/render/accretion_disk/hydro_disk_shading.hpp"
+#include "relativistic/render/bodies/atmosphere_physics.hpp"
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/bodies/body_orientation.hpp"
 #include "relativistic/render/bodies/body_surface_shading.hpp"
@@ -139,6 +140,9 @@ private:
 		double t_hit{1e30};
 		GpuPixelOutput color{};
 		uint32_t body_id{0};
+		std::array<float, 4> atmosphere_limb{0.0f, 0.0f, 0.0f, 1.0f};
+		std::array<double, 3> refracted_dir{0.0, 0.0, 0.0};
+		bool dir_refracted{false};
 	};
 
 	[[nodiscard]] static BodyHitResult evaluate_3d_bodies(
@@ -187,7 +191,9 @@ private:
 				scale_c = radius * oblateness;
 			}
 
-			const double max_axis = std::max({scale_a, scale_b, scale_c});
+			const bool has_extended_atmo = enable_atmo && (body.atmosphere_mode != 2U) && (body.atmosphere_detail_level > 0U) && (body.atmosphere_thickness > 0.0) && (params.body_atmosphere_global_intensity > 0.0);
+			const double atmo_outer_mult = has_extended_atmo ? (1.0 + AtmospherePhysicsEvaluator::shell_fraction(body)) : 1.0;
+			const double max_axis = std::max({scale_a, scale_b, scale_c}) * atmo_outer_mult;
 			const double dist_center_sq = ox * ox + oy * oy + oz * oz;
 			const double b_proj = ox * ray_dir[0] + oy * ray_dir[1] + oz * ray_dir[2];
 			const double c_sph = dist_center_sq - max_axis * max_axis;
@@ -207,33 +213,98 @@ private:
 			const double C = local_origin[0] * local_origin[0] * inv_a2 + local_origin[1] * local_origin[1] * inv_b2 + local_origin[2] * local_origin[2] * inv_c2 - 1.0;
 
 			const double discr = B * B - 4.0 * A * C;
-			if (!(A > 1e-300) || !(discr >= 0.0)) continue;
-
-			const double sqrt_discr = std::sqrt(discr);
-			const double t1 = (-B - sqrt_discr) / (2.0 * A);
-			const double t2 = (-B + sqrt_discr) / (2.0 * A);
-
 			double t = -1.0;
-			if (t1 > 1e-9) t = t1;
-			else if (t2 > 1e-9 && C < -1e-6) t = t2;
+			double lx = 0.0, ly = 0.0, lz = 0.0;
+			double lnx = 0.0, lny = 0.0, lnz = 1.0;
+			bool march_handled_atmo = false;
+			AtmosphereMarchResult march_res{};
 
-			if (t <= 1e-9 || t >= best_result.t_hit) continue;
+			const double g_over_c2 = params.gravitational_constant / std::max(params.speed_of_light * params.speed_of_light, 1.0e-12);
+			if (has_extended_atmo && body.atmosphere_detail_level == 3U && (params.body_render_low_power_mode == 0U)) {
+				const auto light_preview = BodyLighting::resolve(params, std::array<double, 3>{bx, by, bz}, bodies, body_index);
+				const std::array<double, 3> local_light_dir = BodyOrientation::rotate_inverse(body_rotation, light_preview.direction);
+				march_res = AtmospherePhysicsEvaluator::march_curved_refractive(
+					body, local_origin, local_dir, ray_dir, local_light_dir,
+					light_preview.color, light_preview.intensity, light_preview.lit,
+					scale_a, scale_b, scale_c, best_result.t_hit, params.body_atmosphere_global_intensity, g_over_c2
+				);
+				if (march_res.crossed_shell) {
+					march_handled_atmo = true;
+					const std::array<double, 3> bent_world = BodyOrientation::rotate(body_rotation, march_res.ray_dir_world);
+					best_result.refracted_dir = bent_world;
+					best_result.dir_refracted = true;
+					if (march_res.hit_surface && march_res.hit_t > 1e-9 && march_res.hit_t < best_result.t_hit) {
+						t = march_res.hit_t;
+						lx = march_res.surface_local_pos[0];
+						ly = march_res.surface_local_pos[1];
+						lz = march_res.surface_local_pos[2];
+						lnx = march_res.surface_local_normal[0];
+						lny = march_res.surface_local_normal[1];
+						lnz = march_res.surface_local_normal[2];
+					} else {
+						const float trans_avg = (march_res.transmittance[0] + march_res.transmittance[1] + march_res.transmittance[2]) / 3.0f;
+						for (size_t c = 0; c < 3; ++c) {
+							best_result.atmosphere_limb[c] += best_result.atmosphere_limb[3] * march_res.in_scatter[c];
+						}
+						best_result.atmosphere_limb[3] *= trans_avg;
+						continue;
+					}
+				}
+			}
+
+			if (!march_handled_atmo) {
+				if (A > 1e-300 && discr >= 0.0) {
+					const double sqrt_discr = std::sqrt(discr);
+					const double t1 = (-B - sqrt_discr) / (2.0 * A);
+					const double t2 = (-B + sqrt_discr) / (2.0 * A);
+					if (t1 > 1e-9) t = t1;
+					else if (t2 > 1e-9 && C < -1e-6) t = t2;
+				}
+				if (t <= 1e-9 || t >= best_result.t_hit) {
+					if (has_extended_atmo && A > 1e-300) {
+						const double t_closest = -B / (2.0 * A);
+						if ((t_closest > 0.0 && t_closest <= max_distance) || (C < atmo_outer_mult * atmo_outer_mult - 1.0 && t_closest <= 0.0 && max_distance > 1.0e10)) {
+							const double t_eval = std::max(t_closest, 0.0);
+							const std::array<double, 3> p_cl{local_origin[0] + t_eval * local_dir[0], local_origin[1] + t_eval * local_dir[1], local_origin[2] + t_eval * local_dir[2]};
+							const double r_norm_min = std::sqrt(p_cl[0] * p_cl[0] * inv_a2 + p_cl[1] * p_cl[1] * inv_b2 + p_cl[2] * p_cl[2] * inv_c2);
+							if (r_norm_min > 1.0 && r_norm_min < atmo_outer_mult) {
+								const std::array<double, 3> world_cl = BodyOrientation::rotate(body_rotation, p_cl);
+								const std::array<double, 3> limb_world_pos{bx + world_cl[0], by + world_cl[1], bz + world_cl[2]};
+								const auto light_limb = BodyLighting::resolve(params, limb_world_pos, bodies, body_index);
+								std::array<float, 3> limb_scat{};
+								std::array<float, 3> limb_trans{};
+								AtmospherePhysicsEvaluator::evaluate_limb(
+									body, world_cl, ray_dir, light_limb.direction,
+									light_limb.color, light_limb.intensity, light_limb.lit,
+									r_norm_min, params.body_atmosphere_global_intensity,
+									limb_scat, limb_trans
+								);
+								const float trans_avg = (limb_trans[0] + limb_trans[1] + limb_trans[2]) / 3.0f;
+								for (size_t c = 0; c < 3; ++c) {
+									best_result.atmosphere_limb[c] += best_result.atmosphere_limb[3] * limb_scat[c];
+								}
+								best_result.atmosphere_limb[3] *= trans_avg;
+							}
+						}
+					}
+					continue;
+				}
+				lx = local_origin[0] + t * local_dir[0];
+				ly = local_origin[1] + t * local_dir[1];
+				lz = local_origin[2] + t * local_dir[2];
+				lnx = lx * inv_a2;
+				lny = ly * inv_b2;
+				lnz = lz * inv_c2;
+				const double n_len = std::sqrt(lnx * lnx + lny * lny + lnz * lnz);
+				if (n_len > 1e-12) {
+					lnx /= n_len; lny /= n_len; lnz /= n_len;
+				}
+			}
 
 			const double hit_x = ray_pos[0] + t * ray_dir[0];
 			const double hit_y = ray_pos[1] + t * ray_dir[1];
 			const double hit_z = ray_pos[2] + t * ray_dir[2];
 
-			const double lx = local_origin[0] + t * local_dir[0];
-			const double ly = local_origin[1] + t * local_dir[1];
-			const double lz = local_origin[2] + t * local_dir[2];
-
-			double lnx = lx * inv_a2;
-			double lny = ly * inv_b2;
-			double lnz = lz * inv_c2;
-			const double n_len = std::sqrt(lnx * lnx + lny * lny + lnz * lnz);
-			if (n_len > 1e-12) {
-				lnx /= n_len; lny /= n_len; lnz /= n_len;
-			}
 			const std::array<double, 3> world_normal = BodyOrientation::rotate(body_rotation, std::array<double, 3>{lnx, lny, lnz});
 			const double nx = world_normal[0];
 			const double ny = world_normal[1];
@@ -548,6 +619,9 @@ private:
 				}
 			}
 
+			const std::array<float, 3> solar_atmo_trans = (!lod_simple && enable_atmo)
+				? AtmospherePhysicsEvaluator::solar_transmittance(body, std::array<double, 3>{nx, ny, nz}, light.direction, light.lit, occluded, params.body_atmosphere_global_intensity, g_over_c2)
+				: std::array<float, 3>{1.0f, 1.0f, 1.0f};
 			std::array<float, 3> light_factor{1.0f, 1.0f, 1.0f};
 			if (!lod_point) {
 				const float lit_amount = light.lit
@@ -556,7 +630,7 @@ private:
 				const float ambient_level = light.lit ? params.light_ambient : 0.0f;
 				const float direct_level = lit_amount * light.intensity;
 				for (size_t c = 0; c < 3; ++c) {
-					light_factor[c] = ambient_level + direct_level * light.color[c];
+					light_factor[c] = ambient_level + direct_level * light.color[c] * solar_atmo_trans[c];
 				}
 				if (params.body_emission_lighting_enabled != 0U && lighting_detail != BodyLightingDetail::Minimal) {
 					const auto emitted = BodyLighting::emitted_irradiance(params, std::array<double, 3>{hit_x, hit_y, hit_z}, std::array<double, 3>{nx, ny, nz}, bodies, body_index, light.source_body_index);
@@ -573,14 +647,63 @@ private:
 			}
 
 			const float specular_scaled = static_cast<float>(specular_term) * light.intensity * params.light_specular_scale;
-			r_surf = r_surf * light_factor[0] + specular_scaled * light.color[0] * 0.9f;
-			g_surf = g_surf * light_factor[1] + specular_scaled * light.color[1] * 0.95f;
-			b_surf = b_surf * light_factor[2] + specular_scaled * light.color[2];
+			r_surf = r_surf * light_factor[0] + specular_scaled * light.color[0] * solar_atmo_trans[0] * 0.9f;
+			g_surf = g_surf * light_factor[1] + specular_scaled * light.color[1] * solar_atmo_trans[1] * 0.95f;
+			b_surf = b_surf * light_factor[2] + specular_scaled * light.color[2] * solar_atmo_trans[2];
 
 			const float emissive_scale = is_photo_mode ? (1.0f + self_glow) : 1.0f;
 			r_surf += body_emissive[0] * emissive_scale;
 			g_surf += body_emissive[1] * emissive_scale;
 			b_surf += body_emissive[2] * emissive_scale;
+
+			if (!lod_point && body.thermal_inertia > 0.0f) {
+				const std::array<double, 3> world_spin_axis = BodyOrientation::rotate(body_rotation, std::array<double, 3>{body.spin_axis[0], body.spin_axis[1], body.spin_axis[2]});
+				const double ax_len = std::sqrt(world_spin_axis[0] * world_spin_axis[0] + world_spin_axis[1] * world_spin_axis[1] + world_spin_axis[2] * world_spin_axis[2]);
+				const std::array<double, 3> ax = (ax_len > 1e-9) ? std::array<double, 3>{world_spin_axis[0] / ax_len, world_spin_axis[1] / ax_len, world_spin_axis[2] / ax_len} : std::array<double, 3>{0.0, 0.0, 1.0};
+				const double lag = static_cast<double>(body.thermal_phase_lag_rad);
+				const double c_lag = std::cos(lag);
+				const double s_lag = std::sin(lag);
+				const double ax_dot_l = ax[0] * light_dir_x + ax[1] * light_dir_y + ax[2] * light_dir_z;
+				const std::array<double, 3> ax_cross_l{
+					ax[1] * light_dir_z - ax[2] * light_dir_y,
+					ax[2] * light_dir_x - ax[0] * light_dir_z,
+					ax[0] * light_dir_y - ax[1] * light_dir_x
+				};
+				const std::array<double, 3> l_lag{
+					light_dir_x * c_lag + ax_cross_l[0] * s_lag + ax[0] * ax_dot_l * (1.0 - c_lag),
+					light_dir_y * c_lag + ax_cross_l[1] * s_lag + ax[1] * ax_dot_l * (1.0 - c_lag),
+					light_dir_z * c_lag + ax_cross_l[2] * s_lag + ax[2] * ax_dot_l * (1.0 - c_lag)
+				};
+				const double thermal_ndl = light.lit ? (nx * l_lag[0] + ny * l_lag[1] + nz * l_lag[2]) : 1.0;
+				const double cond = static_cast<double>(std::clamp(body.surface_conductivity, 0.0f, 1.0f));
+				const float ret = std::clamp(body.night_heat_retention, 0.0f, 1.0f);
+				const float therm_wrap = static_cast<float>(std::clamp((thermal_ndl + 0.15 + 0.65 * cond) / (1.15 + 0.65 * cond), 0.0, 1.0));
+				const float residual_heat = (ret * 0.55f + (1.0f - ret * 0.55f) * therm_wrap) * body.thermal_inertia;
+				const double eff_temp = body.temperature * (0.65 + 0.75 * static_cast<double>(residual_heat)) + static_cast<double>(body.tidal_heating_power) * 180.0;
+				const auto planck_col = BodyLighting::blackbody_rgb(eff_temp);
+				const float hot_emit = static_cast<float>(std::clamp((eff_temp - 550.0) / 1400.0, 0.0, 3.0)) * residual_heat;
+				const float warm_ir = residual_heat * static_cast<float>(std::clamp(body.temperature / 1500.0, 0.02, 0.35)) * 0.32f;
+				r_surf += planck_col[0] * hot_emit + warm_ir * 1.10f;
+				g_surf += planck_col[1] * hot_emit + warm_ir * 0.42f;
+				b_surf += planck_col[2] * hot_emit + warm_ir * 0.12f;
+			}
+
+			if (!lod_point && body.tidal_heating_power > 0.0f) {
+				const float f_scale = std::clamp(body.geothermal_fissure_scale, 0.5f, 64.0f);
+				const float sx = static_cast<float>(std::sin(theta) * std::cos(phi)) * f_scale;
+				const float sy = static_cast<float>(std::sin(theta) * std::sin(phi)) * f_scale;
+				const float sz = static_cast<float>(std::cos(theta)) * f_scale;
+				const float fn1 = std::abs(FastNoise3D::fbm(sx, sy, sz, 3, 0.55f));
+				const float fn2 = std::abs(FastNoise3D::fbm(sx * 1.9f + 13.7f, sy * 1.9f - 7.1f, sz * 1.9f + 5.3f, 2, 0.5f));
+				const float crack = std::pow(std::clamp(1.0f - std::min(fn1, fn2) * 2.8f, 0.0f, 1.0f), 4.0f);
+				const float tidal_strain_mod = 0.75f + 0.5f * std::clamp(body.tidal_love_k2, 0.0f, 1.5f) * static_cast<float>(std::sin(theta) * std::sin(theta));
+				const float heat_p = body.tidal_heating_power * tidal_strain_mod;
+				const float fissure_emit = crack * heat_p * body.geothermal_fissure_glow;
+				const float crustal_ir = heat_p * 0.14f;
+				r_surf += fissure_emit * 1.55f + crustal_ir * 1.10f;
+				g_surf += fissure_emit * 0.62f + crustal_ir * 0.28f;
+				b_surf += fissure_emit * 0.14f + crustal_ir * 0.04f;
+			}
 
 			if (city_lights_mode && body.night_side_light_intensity > 0.0 && !lod_point) {
 				const float night_mask = static_cast<float>(std::clamp(1.0 - diffuse_term * 5.0, 0.0, 1.0)) * (1.0f - layer_cover);
@@ -616,15 +739,30 @@ private:
 			}
 
 			if (enable_atmo && !lod_simple && body.atmosphere_mode != 2U) {
-				const float rim = std::pow(1.0f - static_cast<float>(view_dot_n), 3.0f);
-				const float atmo_thick = static_cast<float>(body.atmosphere_thickness) * static_cast<float>(std::max(params.body_atmosphere_global_intensity, 0.0));
-				const float ar = static_cast<float>(body.atmosphere_color[0]);
-				const float ag = static_cast<float>(body.atmosphere_color[1]);
-				const float ab = static_cast<float>(body.atmosphere_color[2]);
-				const float aa = static_cast<float>(body.atmosphere_color[3]);
-				r_surf = r_surf * (1.0f - rim * aa) + ar * rim * atmo_thick * 2.5f;
-				g_surf = g_surf * (1.0f - rim * aa) + ag * rim * atmo_thick * 2.5f;
-				b_surf = b_surf * (1.0f - rim * aa) + ab * rim * atmo_thick * 2.5f;
+				if (march_handled_atmo) {
+					r_surf = r_surf * march_res.transmittance[0] + march_res.in_scatter[0];
+					g_surf = g_surf * march_res.transmittance[1] + march_res.in_scatter[1];
+					b_surf = b_surf * march_res.transmittance[2] + march_res.in_scatter[2];
+				} else {
+					const auto atmo_rgb = AtmospherePhysicsEvaluator::evaluate(
+						body,
+						std::array<double, 3>{hit_x, hit_y, hit_z},
+						ray_dir,
+						std::array<double, 3>{nx, ny, nz},
+						light.direction,
+						light.color,
+						light.intensity,
+						light.lit,
+						occluded,
+						view_dot_n,
+						params.body_atmosphere_global_intensity,
+						std::array<float, 3>{r_surf, g_surf, b_surf},
+						g_over_c2
+					);
+					r_surf = atmo_rgb[0];
+					g_surf = atmo_rgb[1];
+					b_surf = atmo_rgb[2];
+				}
 			}
 
 			best_result.hit = true;
@@ -720,7 +858,10 @@ private:
 			const auto& b = bodies[bi];
 			const double radius = std::max(b.radius, 1e-6);
 			const double oblateness = std::clamp(b.oblateness_ratio, 0.1, 5.0);
-			const double bounding_radius = radius * std::max(1.0, oblateness) * 1.2;
+			const double atmo_scale = (b.atmosphere_detail_level > 0U && b.atmosphere_mode != 2U && b.atmosphere_thickness > 0.0)
+				? (1.0 + std::clamp(static_cast<double>(b.atmosphere_scale_height) * 5.5, 0.03, 0.75))
+				: 1.0;
+			const double bounding_radius = radius * std::max(1.0, oblateness) * atmo_scale * 1.2;
 
 			const double cx = b.position[0] - obs_pos[0];
 			const double cy = b.position[1] - obs_pos[1];
@@ -815,7 +956,10 @@ private:
 			const auto& b = bodies[bi];
 			const double radius = std::max(b.radius, 1e-6);
 			const double oblateness = std::clamp(b.oblateness_ratio, 0.1, 5.0);
-			const double bounding_radius = radius * std::max(1.0, oblateness) * 1.2;
+			const double atmo_scale = (b.atmosphere_detail_level > 0U && b.atmosphere_mode != 2U && b.atmosphere_thickness > 0.0)
+				? (1.0 + std::clamp(static_cast<double>(b.atmosphere_scale_height) * 5.5, 0.03, 0.75))
+				: 1.0;
+			const double bounding_radius = radius * std::max(1.0, oblateness) * atmo_scale * 1.2;
 
 			const double cx = b.position[0] - obs_pos[0];
 			const double cy = b.position[1] - obs_pos[1];
@@ -3945,9 +4089,13 @@ public:
 							output_framebuffer[pixel_idx] = body_hit.color;
 							continue;
 						}
-						if (bodies_only_mode_active) {
-							const auto sky_rgb = compute_sky_radiance(static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z), params);
-							const auto mapped = apply_tonemapping({sky_rgb[0], sky_rgb[1], sky_rgb[2]}, params.tonemapping_mode, params.camera_exposure);
+						if (bodies_only_mode_active || (!has_event_horizon && subsidiary_sources.empty() && !dark_matter_present)) {
+							const auto& sky_dir_ref = body_hit.dir_refracted ? body_hit.refracted_dir : ray_direction;
+							const auto sky_rgb = compute_sky_radiance(sky_dir_ref[0], sky_dir_ref[1], sky_dir_ref[2], params);
+							const double r_l = static_cast<double>(body_hit.atmosphere_limb[0]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[0]);
+							const double g_l = static_cast<double>(body_hit.atmosphere_limb[1]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[1]);
+							const double b_l = static_cast<double>(body_hit.atmosphere_limb[2]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[2]);
+							const auto mapped = apply_tonemapping({r_l, g_l, b_l}, params.tonemapping_mode, params.camera_exposure);
 							output_framebuffer[pixel_idx] = GpuPixelOutput{.r = mapped[0], .g = mapped[1], .b = mapped[2], .a = 1.0f, .redshift = 1.0f, .affine_parameter = 0.0f, .status_flags = PixelFlags::CELESTIAL_HIT, .iterations_used = 0};
 							continue;
 						}
@@ -4147,6 +4295,20 @@ public:
 								const std::array<double, 3> seg_orig{seg_x0, seg_y0, seg_z0};
 								const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
 								const auto seg_hit = evaluate_3d_bodies(seg_orig, seg_dir, bodies, params, body_candidates);
+								if (seg_hit.atmosphere_limb[3] < 0.9999f) {
+									accumulated_r += throughput * static_cast<double>(seg_hit.atmosphere_limb[0]);
+									accumulated_g += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
+									accumulated_b += throughput * static_cast<double>(seg_hit.atmosphere_limb[2]);
+									throughput *= static_cast<double>(seg_hit.atmosphere_limb[3]);
+								}
+								if (seg_hit.dir_refracted && (!seg_hit.hit || seg_hit.t_hit > seg_len + 1e-6)) {
+									const auto curr_v = spherical_state_to_cartesian_velocity(ray_r, ray_theta, ray_phi, ray_pr, ray_ptheta, ray_pphi);
+									const double v_speed = std::sqrt(curr_v[0] * curr_v[0] + curr_v[1] * curr_v[1] + curr_v[2] * curr_v[2]);
+									if (v_speed > 1e-12) {
+										const std::array<double, 3> bent_v{seg_hit.refracted_dir[0] * v_speed, seg_hit.refracted_dir[1] * v_speed, seg_hit.refracted_dir[2] * v_speed};
+										cartesian_velocity_to_spherical_state(ray_r, ray_theta, ray_phi, bent_v, ray_pr, ray_ptheta, ray_pphi);
+									}
+								}
 								if (seg_hit.hit && seg_hit.t_hit <= seg_len + 1e-6) {
 									accumulated_r += throughput * static_cast<double>(seg_hit.color.r);
 									accumulated_g += throughput * static_cast<double>(seg_hit.color.g);
@@ -4230,9 +4392,19 @@ public:
 					if (status & PixelFlags::CELESTIAL_HIT || throughput > 0.01) {
 						const auto exit_direction = schwarzschild_travel_direction(ray_r, ray_theta, ray_phi, ray_pr, ray_ptheta, ray_pphi, rs);
 						bool exit_body_hit = false;
+						std::array<double, 3> sky_exit_dir = exit_direction;
 						if (bodies_need_curved_path) {
 							const auto exit_origin = spherical_to_cartesian(ray_r, ray_theta, ray_phi);
 							const auto exit_hit = evaluate_3d_bodies(exit_origin, exit_direction, bodies, params, body_candidates);
+							if (exit_hit.atmosphere_limb[3] < 0.9999f) {
+								accumulated_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
+								accumulated_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
+								accumulated_b += throughput * static_cast<double>(exit_hit.atmosphere_limb[2]);
+								throughput *= static_cast<double>(exit_hit.atmosphere_limb[3]);
+							}
+							if (exit_hit.dir_refracted) {
+								sky_exit_dir = exit_hit.refracted_dir;
+							}
 							if (exit_hit.hit) {
 								accumulated_r += throughput * static_cast<double>(exit_hit.color.r);
 								accumulated_g += throughput * static_cast<double>(exit_hit.color.g);
@@ -4243,7 +4415,7 @@ public:
 						}
 						const std::array<float, 3> sky_rgb = exit_body_hit
 							? std::array<float, 3>{0.0f, 0.0f, 0.0f}
-							: compute_sky_radiance(exit_direction[0], exit_direction[1], exit_direction[2], params);
+							: compute_sky_radiance(sky_exit_dir[0], sky_exit_dir[1], sky_exit_dir[2], params);
 						accumulated_r += throughput * static_cast<double>(sky_rgb[0]);
 						accumulated_g += throughput * static_cast<double>(sky_rgb[1]);
 						accumulated_b += throughput * static_cast<double>(sky_rgb[2]);
@@ -4906,8 +5078,12 @@ public:
 							continue;
 						}
 						if (bodies_only_mode_active_f32) {
-							const auto sky_rgb = compute_sky_radiance(static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z), params);
-							const auto mapped = apply_tonemapping({sky_rgb[0], sky_rgb[1], sky_rgb[2]}, params.tonemapping_mode, params.camera_exposure);
+							const auto& sky_dir_ref = body_hit.dir_refracted ? body_hit.refracted_dir : ray_direction;
+							const auto sky_rgb = compute_sky_radiance(sky_dir_ref[0], sky_dir_ref[1], sky_dir_ref[2], params);
+							const double r_l = static_cast<double>(body_hit.atmosphere_limb[0]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[0]);
+							const double g_l = static_cast<double>(body_hit.atmosphere_limb[1]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[1]);
+							const double b_l = static_cast<double>(body_hit.atmosphere_limb[2]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[2]);
+							const auto mapped = apply_tonemapping({r_l, g_l, b_l}, params.tonemapping_mode, params.camera_exposure);
 							output_framebuffer[pixel_idx] = GpuPixelOutput{.r = mapped[0], .g = mapped[1], .b = mapped[2], .a = 1.0f, .redshift = 1.0f, .affine_parameter = 0.0f, .status_flags = PixelFlags::CELESTIAL_HIT, .iterations_used = 0};
 							continue;
 						}

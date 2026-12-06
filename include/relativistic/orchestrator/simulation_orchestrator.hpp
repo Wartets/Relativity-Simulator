@@ -22,6 +22,7 @@
 #include "relativistic/render/accretion_disk/accretion_disk_settings.hpp"
 #include "relativistic/render/accretion_disk/hydro_disk_settings.hpp"
 #include "relativistic/render/accretion_disk/hydro_disk_shading.hpp"
+#include "relativistic/render/bodies/atmosphere_physics.hpp"
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/jet/jet_settings.hpp"
@@ -305,6 +306,7 @@ private:
 	Dynamics::PostNewtonianSystem nbody_system_{};
 	Dynamics::BodySurfaceLayerRegistry surface_layers_{};
 	Render::BodyEmissionRegistry body_emissions_{};
+	Render::BodyExtendedPhysicsRegistry extended_physics_{};
 	PerformanceProfiler profiler_{};
 	Core::ConstantsEngine constants_engine_{};
 	Dynamics::InteractionConfig interaction_config_{};
@@ -618,6 +620,7 @@ private:
 						} else {
 							surface_layers_.erase(b.id);
 							body_emissions_.erase(b.id);
+							extended_physics_.erase(b.id);
 						}
 					}
 					nbody_system_.clear_bodies();
@@ -647,6 +650,7 @@ public:
 		if (nbody_system_.body_count() > 0) {
 			step_nbody_dynamics(dt);
 			nbody_system_.advance_orientations(dt);
+			refresh_all_extended_physics();
 		}
 
 		if (params_.camera_mode == 3 && !scheduler_.is_paused()) {
@@ -1489,6 +1493,7 @@ public:
 		nbody_system_.clear_bodies();
 		surface_layers_.clear();
 		body_emissions_.clear();
+		extended_physics_.clear();
 		for (const auto& b : s.bodies) {
 			std::array<double, 3> init_p{b.initial_position[1], b.initial_position[2], b.initial_position[3]};
 			std::array<double, 3> init_v{b.initial_velocity[1], b.initial_velocity[2], b.initial_velocity[3]};
@@ -2945,10 +2950,82 @@ public:
 		return body_emissions_;
 	}
 
+	[[nodiscard]] Render::BodyExtendedPhysicsRegistry& extended_physics() noexcept {
+		return extended_physics_;
+	}
+
+	[[nodiscard]] const Render::BodyExtendedPhysicsRegistry& extended_physics() const noexcept {
+		return extended_physics_;
+	}
+
+	void refresh_body_extended_physics(const Dynamics::PostNewtonianBody& b, Render::BodyExtendedPhysicsConfig& ext) const noexcept {
+		const double g_sim = constants_engine_.sim_gravitational_constant();
+		const double m_scale = constants_engine_.mass_scale();
+		const double l_scale = constants_engine_.length_scale();
+		ext.cached_metrics = ext.internal_structure.compute_metrics(b.mass * m_scale, b.radius * l_scale);
+		const double effective_spin = (std::abs(b.rotation_speed_3d) > 1.0e-9f) ? static_cast<double>(b.rotation_speed_3d) : b.rotation_speed;
+		ext.computed_phase_lag_rad = ext.thermal_inertia.compute_phase_lag_rad(effective_spin);
+		if (ext.tidal_geothermal.enabled) {
+			double raw_forcing = 0.0;
+			if (has_primary_black_hole() && params_.mass > 0.0) {
+				const double d = std::sqrt(b.position[0] * b.position[0] + b.position[1] * b.position[1] + b.position[2] * b.position[2]);
+				raw_forcing += Dynamics::TidalGeothermalConfig::compute_perturber_forcing(
+					b.radius, b.speed(), d, params_.mass,
+					ext.cached_metrics.tidal_love_number_k2, ext.cached_metrics.tidal_quality_factor_q, g_sim, b.mass
+				);
+			}
+			std::lock_guard<std::recursive_mutex> lock(nbody_system_.bodies_mutex());
+			for (const auto& other : nbody_system_.bodies()) {
+				if (!other.enabled || other.id == b.id || !(other.mass > 0.0)) continue;
+				const double dx = b.position[0] - other.position[0];
+				const double dy = b.position[1] - other.position[1];
+				const double dz = b.position[2] - other.position[2];
+				const double d_other = std::sqrt(dx * dx + dy * dy + dz * dz);
+				const double dvx = b.velocity[0] - other.velocity[0];
+				const double dvy = b.velocity[1] - other.velocity[1];
+				const double dvz = b.velocity[2] - other.velocity[2];
+				const double v_rel = std::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+				raw_forcing += Dynamics::TidalGeothermalConfig::compute_perturber_forcing(
+					b.radius, v_rel, d_other, other.mass,
+					ext.cached_metrics.tidal_love_number_k2, ext.cached_metrics.tidal_quality_factor_q, g_sim, b.mass
+				);
+			}
+			ext.computed_tidal_heating = ext.tidal_geothermal.normalize_tidal_heating(raw_forcing);
+		} else {
+			ext.computed_tidal_heating = 0.0;
+		}
+	}
+
+	void refresh_all_extended_physics(double dt = 0.0) noexcept {
+		std::lock_guard<std::recursive_mutex> lock(nbody_system_.bodies_mutex());
+		for (auto& b : nbody_system_.bodies()) {
+			if (!b.enabled || b.is_spacetime_source) continue;
+			auto ext = extended_physics_.get(b.id);
+			if (ext.internal_structure.enabled || ext.thermal_inertia.enabled || ext.tidal_geothermal.enabled || ext.applied_tidal_temperature_delta_k > 0.0) {
+				refresh_body_extended_physics(b, ext);
+				if (dt > 0.0) {
+					if (ext.tidal_geothermal.enabled) {
+						const double target_delta = ext.computed_tidal_heating * 180.0;
+						const double inertia_tau = ext.thermal_inertia.enabled ? (0.5 + 4.0 * ext.thermal_inertia.thermal_inertia) : 1.0;
+						const double alpha = 1.0 - std::exp(-dt * 0.25 / std::max(inertia_tau, 0.1));
+						const double next_delta = ext.applied_tidal_temperature_delta_k + alpha * (target_delta - ext.applied_tidal_temperature_delta_k);
+						b.temperature = std::max(0.0, b.temperature + (next_delta - ext.applied_tidal_temperature_delta_k));
+						ext.applied_tidal_temperature_delta_k = next_delta;
+					} else if (ext.applied_tidal_temperature_delta_k > 0.0) {
+						b.temperature = std::max(0.0, b.temperature - ext.applied_tidal_temperature_delta_k);
+						ext.applied_tidal_temperature_delta_k = 0.0;
+					}
+				}
+				extended_physics_.set(b.id, ext);
+			}
+		}
+	}
+
 	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data(const Dynamics::PostNewtonianBody& body) const {
 		Relativistic::Render::GpuBodyData data = body.to_gpu_body_data();
 		surface_layers_.apply_to(body.id, data);
 		body_emissions_.apply_to(body.id, data);
+		extended_physics_.apply_to(body.id, data);
 		return data;
 	}
 

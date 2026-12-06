@@ -478,7 +478,8 @@ Relativity-Simulator/
 │       │   ├── hulse_taylor_pulsar.hpp
 │       │   ├── interaction_compatibility.hpp
 │       │   ├── interaction_config.hpp
-│       │   └── interaction_solver.hpp
+│       │   ├── interaction_solver.hpp
+│       │   └── internal_structure.hpp
 │       │
 │       ├── gravimetry/
 │       │   ├── legendre_table.hpp
@@ -641,6 +642,7 @@ Relativity-Simulator/
 │       │   │   └── hydro_disk_shading.hpp
 │       │   │
 │       │   ├── bodies/
+│       │   │   ├── atmosphere_physics.hpp
 │       │   │   ├── body_lighting.hpp
 │       │   │   ├── body_orientation.hpp
 │       │   │   ├── body_render_guard.hpp
@@ -689,6 +691,7 @@ Relativity-Simulator/
 │       │   │   ├── body_manager_context.hpp
 │       │   │   ├── body_manager_types.hpp
 │       │   │   ├── body_manager_window.hpp
+│       │   │   ├── body_physics_extensions.hpp
 │       │   │   ├── body_preset_library.hpp
 │       │   │   ├── body_property_editor.hpp
 │       │   │   ├── body_randomizer_config.hpp

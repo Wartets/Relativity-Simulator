@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 #include "relativistic/ui/body_manager/body_manager_context.hpp"
+#include "relativistic/ui/body_manager/body_physics_extensions.hpp"
 #include "relativistic/ui/body_manager/source_property_editor.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
 #include "relativistic/ui/utils/tooltip_utils.hpp"
@@ -482,7 +483,7 @@ namespace Relativistic::UI {
 	return changed;
 }
 
-[[nodiscard]] inline bool render_atmosphere_lighting_tab(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b) noexcept {
+[[nodiscard]] inline bool render_atmosphere_lighting_tab(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b, Render::BodyExtendedPhysicsConfig* ext = nullptr) noexcept {
 	bool changed = false;
 	int atmosphere_idx = std::min(static_cast<int>(b.atmosphere_mode), static_cast<int>(kBodyAtmosphereModeNames.size()) - 1);
 	if (ImGui::Combo("Atmosphere Mode", &atmosphere_idx, kBodyAtmosphereModeNames.data(), static_cast<int>(kBodyAtmosphereModeNames.size()))) {
@@ -492,6 +493,12 @@ namespace Relativistic::UI {
 	render_setting_tooltip("Selects the rim-lit atmospheric glow drawn around the silhouette. Off disables the effect entirely.");
 	if (slider_float_with_input("Atmosphere Thickness", &b.atmosphere_thickness, 0.0f, 2.0f, "%.3f")) changed = true;
 	if (ImGui::ColorEdit4("Atmosphere Color", b.atmosphere_color.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) changed = true;
+	if (b.atmosphere_mode != Dynamics::Body3DAtmosphereMode::Off && ext != nullptr) {
+		ImGui::Spacing();
+		if (render_wavelength_atmosphere_shaper(ext->atmosphere)) {
+			changed = true;
+		}
+	}
 	if (slider_float_with_input("Specular Roughness", &b.specular_roughness, 0.01f, 1.0f, "%.3f")) changed = true;
 	if (slider_float_with_input("3D Rotation Speed", &b.rotation_speed_3d, -100.0f, 100.0f, "%.3f rad/s")) changed = true;
 	render_setting_tooltip("Angular rate around the rotation axis. It advances the body orientation every simulation step; negative values reverse the spin.");
@@ -697,7 +704,7 @@ inline constexpr std::array<const char*, 11> kExtendedSurfaceLayerMaskNames{
 	return edited;
 }
 
-inline void render_body_surface_section(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b, Dynamics::BodySurfaceLayerSet& layers, BodyEditorViewState& view, BodyEditResult& result) noexcept {
+inline void render_body_surface_section(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b, Dynamics::BodySurfaceLayerSet& layers, BodyEditorViewState& view, BodyEditResult& result, Render::BodyExtendedPhysicsConfig* ext = nullptr) noexcept {
 	const size_t texture_idx = std::min(static_cast<size_t>(b.surface_texture_mode), kBodyTextureModeNames.size() - 1);
 	ImGui::TextDisabled("Composition: %s, then %u layer(s), atmosphere and relativistic effects", kBodyTextureModeNames[texture_idx], layers.count);
 	if (ImGui::BeginTabBar("SurfaceEditorTabs")) {
@@ -706,7 +713,7 @@ inline void render_body_surface_section(BodyManagerContext& ctx, Dynamics::PostN
 			ImGui::EndTabItem();
 		}
 		if (ImGui::BeginTabItem("Atmosphere & Lighting")) {
-			result.body_changed = render_atmosphere_lighting_tab(ctx, b) || result.body_changed;
+			result.body_changed = render_atmosphere_lighting_tab(ctx, b, ext) || result.body_changed;
 			ImGui::EndTabItem();
 		}
 		if (ImGui::BeginTabItem("Texture Layers")) {
@@ -717,8 +724,14 @@ inline void render_body_surface_section(BodyManagerContext& ctx, Dynamics::PostN
 	}
 }
 
-[[nodiscard]] inline BodyEditResult render_body_editor(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b, Dynamics::BodySurfaceLayerSet* layers, BodyEditorViewState& view, uint32_t sections) noexcept {
+[[nodiscard]] inline BodyEditResult render_body_editor(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b, Dynamics::BodySurfaceLayerSet* layers, BodyEditorViewState& view, uint32_t sections, Render::BodyExtendedPhysicsConfig* ext = nullptr) noexcept {
 	BodyEditResult result;
+	Render::BodyExtendedPhysicsConfig local_ext{};
+	Render::BodyExtendedPhysicsConfig* active_ext = ext;
+	if (active_ext == nullptr && !b.is_spacetime_source && b.id != 0U) {
+		local_ext = ctx.orchestrator().extended_physics().get(b.id);
+		active_ext = &local_ext;
+	}
 	if (b.is_spacetime_source) {
 		sections &= ~(BodyEditorSection::Multipoles | BodyEditorSection::Material | BodyEditorSection::Surface);
 	} else {
@@ -775,13 +788,29 @@ inline void render_body_surface_section(BodyManagerContext& ctx, Dynamics::PostN
 		if (view.sec_material_open) {
 			result.body_changed = render_body_material_section(ctx, b, view) || result.body_changed;
 		}
+		if (active_ext != nullptr) {
+			ImGui::SetNextItemOpen(view.sec_internal_structure_open);
+			view.sec_internal_structure_open = ImGui::CollapsingHeader("Internal Density Stratification & Tidal Rigidity###BodySecInternalStructure");
+			if (view.sec_internal_structure_open) {
+				result.body_changed = render_internal_structure_editor(ctx, b, *active_ext) || result.body_changed;
+			}
+			ImGui::SetNextItemOpen(view.sec_thermal_tidal_open);
+			view.sec_thermal_tidal_open = ImGui::CollapsingHeader("Thermal Inertia & Tidal Geothermal Heat###BodySecThermalTidal");
+			if (view.sec_thermal_tidal_open) {
+				result.body_changed = render_thermal_inertia_and_tidal_editor(ctx, b, *active_ext) || result.body_changed;
+			}
+		}
 	}
 	if ((sections & BodyEditorSection::Surface) != 0U && layers != nullptr) {
 		ImGui::SetNextItemOpen(view.sec_surface_open);
 		view.sec_surface_open = ImGui::CollapsingHeader("Surface Appearance & Layers###BodySecSurface");
 		if (view.sec_surface_open) {
-			render_body_surface_section(ctx, b, *layers, view, result);
+			render_body_surface_section(ctx, b, *layers, view, result, active_ext);
 		}
+	}
+	if (result.body_changed && active_ext == &local_ext && b.id != 0U) {
+		ctx.orchestrator().refresh_body_extended_physics(b, *active_ext);
+		ctx.orchestrator().extended_physics().set(b.id, *active_ext);
 	}
 	return result;
 }
@@ -1320,6 +1349,17 @@ inline bool render_batch_object_editor(
 			[](double v) { char buf[32]; std::snprintf(buf, sizeof(buf), "%.3f", v); return std::string(buf); },
 			0.0f, 0.5f, "%.3f"
 		) || changed;
+
+		static int batch_atmo_level = 0;
+		if (ImGui::Combo("Atmosphere Scattering Model (Batch)", &batch_atmo_level, Render::kAtmosphereDetailLevelNames.data(), static_cast<int>(Render::kAtmosphereDetailLevelNames.size()))) {
+			for (auto* b : bodies) {
+				auto ext_cfg = ctx.orchestrator().extended_physics().get(b->id);
+				ext_cfg.atmosphere.detail_level = static_cast<Render::AtmosphereDetailLevel>(batch_atmo_level);
+				ctx.orchestrator().refresh_body_extended_physics(*b, ext_cfg);
+				ctx.orchestrator().extended_physics().set(b->id, ext_cfg);
+			}
+			changed = true;
+		}
 	}
 
 	if (ImGui::CollapsingHeader("Batch Frenet-Serret Local Velocity Vector Injection (RTN)", ImGuiTreeNodeFlags_DefaultOpen)) {

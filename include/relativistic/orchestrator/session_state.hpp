@@ -52,6 +52,58 @@ public:
 		out["warp_factor"] = format_real(orchestrator.scheduler().warp_factor());
 		out["metric_name"] = orchestrator.active_metric_name();
 		out["integrator_name"] = orchestrator.active_integrator_name();
+
+		for (auto it = out.begin(); it != out.end();) {
+			if (it->first.rfind("ext_phys_", 0) == 0) {
+				it = out.erase(it);
+			} else {
+				++it;
+			}
+		}
+		for (const auto& body : orchestrator.nbody_system().bodies()) {
+			const auto ext = orchestrator.extended_physics().get(body.id);
+			const bool has_custom = ext.atmosphere.detail_level != Render::AtmosphereDetailLevel::SimpleRim
+				|| ext.internal_structure.enabled
+				|| ext.thermal_inertia.enabled
+				|| ext.tidal_geothermal.enabled;
+			if (!has_custom) continue;
+			const std::string pfx = "ext_phys_" + std::to_string(body.id) + "_";
+			out[pfx + "name"] = body.has_name() ? std::string(body.name_view()) : std::string("Body");
+			out[pfx + "atmo_lvl"] = std::to_string(static_cast<uint32_t>(ext.atmosphere.detail_level));
+			out[pfx + "atmo_prof"] = std::to_string(static_cast<uint32_t>(ext.atmosphere.profile_type));
+			out[pfx + "atmo_sh"] = format_real(ext.atmosphere.scale_height);
+			out[pfx + "atmo_rho"] = format_real(ext.atmosphere.surface_density);
+			out[pfx + "atmo_n0"] = format_real(ext.atmosphere.refractive_index_n0);
+			out[pfx + "atmo_rr"] = format_real(ext.atmosphere.rayleigh_coefficients[0]);
+			out[pfx + "atmo_rg"] = format_real(ext.atmosphere.rayleigh_coefficients[1]);
+			out[pfx + "atmo_rb"] = format_real(ext.atmosphere.rayleigh_coefficients[2]);
+			out[pfx + "atmo_mie_d"] = format_real(ext.atmosphere.mie_density);
+			out[pfx + "atmo_mie_g"] = format_real(ext.atmosphere.mie_anisotropy);
+			out[pfx + "atmo_ar"] = format_real(ext.atmosphere.absorption_coefficients[0]);
+			out[pfx + "atmo_ag"] = format_real(ext.atmosphere.absorption_coefficients[1]);
+			out[pfx + "atmo_ab"] = format_real(ext.atmosphere.absorption_coefficients[2]);
+			out[pfx + "atmo_gamma"] = format_real(ext.atmosphere.adiabatic_index);
+			out[pfx + "str_en"] = ext.internal_structure.enabled ? "1" : "0";
+			for (size_t li = 0; li < ext.internal_structure.layers.size(); ++li) {
+				const auto& l = ext.internal_structure.layers[li];
+				const std::string lpfx = pfx + "l" + std::to_string(li) + "_";
+				out[lpfx + "en"] = l.enabled ? "1" : "0";
+				out[lpfx + "r"] = format_real(l.outer_radius_fraction);
+				out[lpfx + "rho"] = format_real(l.density_kg_m3);
+				out[lpfx + "mu"] = format_real(l.shear_modulus_pa);
+				out[lpfx + "visc"] = format_real(l.viscosity_pa_s);
+			}
+			out[pfx + "ti_en"] = ext.thermal_inertia.enabled ? "1" : "0";
+			out[pfx + "ti_val"] = format_real(ext.thermal_inertia.thermal_inertia);
+			out[pfx + "ti_cond"] = format_real(ext.thermal_inertia.surface_conductivity);
+			out[pfx + "ti_ret"] = format_real(ext.thermal_inertia.heat_retention_factor);
+			out[pfx + "tg_en"] = ext.tidal_geothermal.enabled ? "1" : "0";
+			out[pfx + "tg_gain"] = format_real(ext.tidal_geothermal.heating_gain);
+			out[pfx + "tg_visc"] = format_real(ext.tidal_geothermal.viscosity_dissipation_scale);
+			out[pfx + "tg_glow"] = format_real(ext.tidal_geothermal.fissure_luminescence_gain);
+			out[pfx + "tg_scale"] = format_real(ext.tidal_geothermal.fissure_scale);
+			out[pfx + "tg_flux"] = format_real(ext.tidal_geothermal.manual_internal_heat_flux);
+		}
 	}
 
 	static void apply(OrchestratorType& orchestrator, const Entries& in) {
@@ -134,6 +186,57 @@ public:
 		}
 		if (const auto it = in.find("integrator_name"); it != in.end() && !it->second.empty()) {
 			orchestrator.set_active_integrator_name(it->second);
+		}
+
+		for (const auto& body : orchestrator.nbody_system().bodies()) {
+			const std::string pfx = "ext_phys_" + std::to_string(body.id) + "_";
+			const auto name_it = in.find(pfx + "name");
+			if (name_it == in.end()) continue;
+			const std::string current_name = body.has_name() ? std::string(body.name_view()) : std::string("Body");
+			if (name_it->second != current_name) continue;
+			Render::BodyExtendedPhysicsConfig ext = orchestrator.extended_physics().get(body.id);
+			if (const auto it = in.find(pfx + "atmo_lvl"); it != in.end()) {
+				ext.atmosphere.detail_level = static_cast<Render::AtmosphereDetailLevel>(std::min<unsigned long long>(std::strtoull(it->second.c_str(), nullptr, 10), 3ULL));
+			}
+			if (const auto it = in.find(pfx + "atmo_prof"); it != in.end()) {
+				ext.atmosphere.profile_type = static_cast<Render::AtmosphereProfileType>(std::min<unsigned long long>(std::strtoull(it->second.c_str(), nullptr, 10), 1ULL));
+			}
+			ext.atmosphere.scale_height = read_hydro_value((pfx + "atmo_sh").c_str(), ext.atmosphere.scale_height);
+			ext.atmosphere.surface_density = read_hydro_value((pfx + "atmo_rho").c_str(), ext.atmosphere.surface_density);
+			ext.atmosphere.refractive_index_n0 = read_hydro_value((pfx + "atmo_n0").c_str(), ext.atmosphere.refractive_index_n0);
+			ext.atmosphere.rayleigh_coefficients[0] = read_hydro_value((pfx + "atmo_rr").c_str(), ext.atmosphere.rayleigh_coefficients[0]);
+			ext.atmosphere.rayleigh_coefficients[1] = read_hydro_value((pfx + "atmo_rg").c_str(), ext.atmosphere.rayleigh_coefficients[1]);
+			ext.atmosphere.rayleigh_coefficients[2] = read_hydro_value((pfx + "atmo_rb").c_str(), ext.atmosphere.rayleigh_coefficients[2]);
+			ext.atmosphere.mie_density = read_hydro_value((pfx + "atmo_mie_d").c_str(), ext.atmosphere.mie_density);
+			ext.atmosphere.mie_anisotropy = read_hydro_value((pfx + "atmo_mie_g").c_str(), ext.atmosphere.mie_anisotropy);
+			ext.atmosphere.absorption_coefficients[0] = read_hydro_value((pfx + "atmo_ar").c_str(), ext.atmosphere.absorption_coefficients[0]);
+			ext.atmosphere.absorption_coefficients[1] = read_hydro_value((pfx + "atmo_ag").c_str(), ext.atmosphere.absorption_coefficients[1]);
+			ext.atmosphere.absorption_coefficients[2] = read_hydro_value((pfx + "atmo_ab").c_str(), ext.atmosphere.absorption_coefficients[2]);
+			ext.atmosphere.adiabatic_index = read_hydro_value((pfx + "atmo_gamma").c_str(), ext.atmosphere.adiabatic_index);
+			if (const auto it = in.find(pfx + "str_en"); it != in.end()) {
+				ext.internal_structure.enabled = std::strtoul(it->second.c_str(), nullptr, 10) != 0UL;
+			}
+			for (size_t li = 0; li < ext.internal_structure.layers.size(); ++li) {
+				auto& l = ext.internal_structure.layers[li];
+				const std::string lpfx = pfx + "l" + std::to_string(li) + "_";
+				if (const auto it = in.find(lpfx + "en"); it != in.end()) l.enabled = std::strtoul(it->second.c_str(), nullptr, 10) != 0UL;
+				l.outer_radius_fraction = real((lpfx + "r").c_str(), l.outer_radius_fraction);
+				l.density_kg_m3 = real((lpfx + "rho").c_str(), l.density_kg_m3);
+				l.shear_modulus_pa = real((lpfx + "mu").c_str(), l.shear_modulus_pa);
+				l.viscosity_pa_s = real((lpfx + "visc").c_str(), l.viscosity_pa_s);
+			}
+			if (const auto it = in.find(pfx + "ti_en"); it != in.end()) ext.thermal_inertia.enabled = std::strtoul(it->second.c_str(), nullptr, 10) != 0UL;
+			ext.thermal_inertia.thermal_inertia = real((pfx + "ti_val").c_str(), ext.thermal_inertia.thermal_inertia);
+			ext.thermal_inertia.surface_conductivity = real((pfx + "ti_cond").c_str(), ext.thermal_inertia.surface_conductivity);
+			ext.thermal_inertia.heat_retention_factor = real((pfx + "ti_ret").c_str(), ext.thermal_inertia.heat_retention_factor);
+			if (const auto it = in.find(pfx + "tg_en"); it != in.end()) ext.tidal_geothermal.enabled = std::strtoul(it->second.c_str(), nullptr, 10) != 0UL;
+			ext.tidal_geothermal.heating_gain = real((pfx + "tg_gain").c_str(), ext.tidal_geothermal.heating_gain);
+			ext.tidal_geothermal.viscosity_dissipation_scale = real((pfx + "tg_visc").c_str(), ext.tidal_geothermal.viscosity_dissipation_scale);
+			ext.tidal_geothermal.fissure_luminescence_gain = real((pfx + "tg_glow").c_str(), ext.tidal_geothermal.fissure_luminescence_gain);
+			ext.tidal_geothermal.fissure_scale = real((pfx + "tg_scale").c_str(), ext.tidal_geothermal.fissure_scale);
+			ext.tidal_geothermal.manual_internal_heat_flux = real((pfx + "tg_flux").c_str(), ext.tidal_geothermal.manual_internal_heat_flux);
+			orchestrator.refresh_body_extended_physics(body, ext);
+			orchestrator.extended_physics().set(body.id, ext);
 		}
 		orchestrator.notify_state_changed();
 	}

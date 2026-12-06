@@ -25,6 +25,7 @@ private:
 	CreationSubMode creation_sub_mode_{CreationSubMode::SingleBodyDraft};
 	Dynamics::PostNewtonianBody draft_{};
 	Dynamics::BodySurfaceLayerSet layers_{};
+	Render::BodyExtendedPhysicsConfig ext_{};
 	BodyEditorViewState view_{};
 	SplitPaneState split_{320.0f, 320.0f, 0.0f};
 	BodyRandomizerConfig randomizer_config_{};
@@ -100,6 +101,7 @@ private:
 		d.set_name(ctx.unique_name(spec.name));
 
 		layers_ = Dynamics::BodySurfaceLayerSet{};
+		ext_ = Render::BodyExtendedPhysicsConfig{};
 		for (const int layer_template : {spec.layer_template_first, spec.layer_template_second}) {
 			if (layer_template >= 0) {
 				static_cast<void>(layers_.add(Dynamics::SurfaceLayerDefinition::from_template(static_cast<Dynamics::SurfaceLayerTemplate>(layer_template))));
@@ -149,6 +151,7 @@ private:
 				ImGui::BeginDisabled(selected == nullptr);
 				if (ImGui::Button("Copy Settings From Selected Object", ImVec2(-1.0f, 24.0f)) && selected != nullptr) {
 					layers_ = ctx.orchestrator().surface_layers().get(selected->id);
+					ext_ = ctx.orchestrator().extended_physics().get(selected->id);
 					draft_ = *selected;
 					draft_.id = 0;
 					draft_.acceleration = {0.0, 0.0, 0.0};
@@ -352,7 +355,7 @@ private:
 		ImGui::Checkbox("Randomize Draft After Spawn", &randomize_after_spawn_);
 		render_setting_tooltip("When enabled, a new random draft is generated after each spawn. When disabled, the draft is kept so several similar bodies can be spawned in a row.");
 		if (ImGui::Button("Spawn and Inject into System", ImVec2(-1.0f, 32.0f))) {
-			const uint32_t new_id = ctx.spawn_body(draft_, layers_);
+			const uint32_t new_id = ctx.spawn_body(draft_, layers_, ext_);
 			const auto* spawned = ctx.find_body(new_id);
 			last_spawned_name_ = (spawned != nullptr) ? BodyManagerContext::display_name(*spawned) : BodyManagerContext::display_name(draft_);
 			last_spawned_id_ = new_id;
@@ -545,6 +548,7 @@ public:
 		pristine_ = true;
 		reference_mass_ = ctx.orchestrator().parameters().mass;
 		layers_ = Dynamics::BodySurfaceLayerSet{};
+		ext_ = Render::BodyExtendedPhysicsConfig{};
 		template_index_ = static_cast<int>(BodyPresetTemplate::Custom);
 		view_.mass_log_mode = true;
 		view_.radius_log_mode = true;
@@ -923,7 +927,7 @@ public:
 
 		split_pane_begin_secondary("ObjectCreationEditor", split_);
 		ImGui::PushID("BodyCreationEditor");
-		const BodyEditResult edit = render_body_editor(ctx, draft_, &layers_, view_, BodyEditorSection::ObjectCreation);
+		const BodyEditResult edit = render_body_editor(ctx, draft_, &layers_, view_, BodyEditorSection::ObjectCreation, &ext_);
 		if (edit.body_changed || edit.layers_changed) {
 			pristine_ = false;
 		}

@@ -620,6 +620,30 @@ struct GpuBody {
 	float emission_range;
 	uint emission_color_mode;
 	uint emission_illuminates_others;
+	uint atmosphere_detail_level;
+	uint atmosphere_profile_type;
+	float atmosphere_scale_height;
+	float atmosphere_surface_density;
+	float atmosphere_refractive_index_n0;
+	float atmosphere_rayleigh_r;
+	float atmosphere_rayleigh_g;
+	float atmosphere_rayleigh_b;
+	float atmosphere_mie_density;
+	float atmosphere_mie_anisotropy;
+	float atmosphere_absorption_r;
+	float atmosphere_absorption_g;
+	float atmosphere_absorption_b;
+	float atmosphere_adiabatic_index;
+	float thermal_inertia;
+	float surface_conductivity;
+	float thermal_phase_lag_rad;
+	float night_heat_retention;
+	float tidal_love_k2;
+	float tidal_rigidity;
+	float tidal_heating_power;
+	float geothermal_fissure_glow;
+	float geothermal_fissure_scale;
+	float moment_of_inertia_factor;
 };
 
 layout(std430, binding = 2) readonly buffer BodyBuffer {
@@ -3335,11 +3359,348 @@ dvec3 quat_rotate_inverse(dvec4 q, dvec3 v) {
 	return quat_rotate(dvec4(q.x, -q.yzw), v);
 }
 
-bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 out_color, out uint out_status, out double out_hit_dist) {
+double atmo_smooth_step(double e0, double e1, double x) {
+	double t = clamp((x - e0) / max(e1 - e0, 1.0e-9), 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+
+double atmo_shell_fraction(uint bi) {
+	return clamp(double(bodies[bi].atmosphere_scale_height) * 5.5, 0.03, 0.75);
+}
+
+void atmo_density_and_deriv(double alt_norm, uint profile_type, double sh, double gamma, out double rho, out double drho_dh) {
+	double h = max(alt_norm, 0.0);
+	double safe_sh = max(sh, 1.0e-4);
+	if (profile_type == 1u) {
+		double g_m1 = max(gamma - 1.0, 0.05);
+		double base = 1.0 - (g_m1 / gamma) * (h / safe_sh);
+		if (base > 0.0) {
+			rho = double(pow(float(base), float(1.0 / g_m1)));
+			drho_dh = -(1.0 / (gamma * safe_sh)) * double(pow(float(base), float((2.0 - gamma) / g_m1)));
+		} else {
+			rho = 0.0;
+			drho_dh = 0.0;
+		}
+		return;
+	}
+	rho = exp_d(-h / safe_sh);
+	drho_dh = -rho / safe_sh;
+}
+
+double atmo_profile_column_factor(uint profile_type, float adiabatic_index) {
+	if (profile_type == 1u) {
+		double gamma = double(adiabatic_index);
+		double g_m1 = max(gamma - 1.0, 0.05);
+		return clamp(sqrt(gamma / g_m1) * 0.65, 0.5, 2.2);
+	}
+	return 1.0;
+}
+
+vec3 evaluate_solar_atmosphere_transmittance(uint bi, dvec3 nrm, dvec3 light_dir, bool light_lit, bool shadowed) {
+	if (!light_lit || shadowed || bodies[bi].atmosphere_detail_level == 0u || bodies[bi].atmosphere_mode == 2u || bodies[bi].atmosphere_mode == 5u) {
+		return vec3(1.0);
+	}
+	double sh = clamp(double(bodies[bi].atmosphere_scale_height), 0.005, 0.8);
+	double sqrt_sh = sqrt(sh);
+	double col_factor = atmo_profile_column_factor(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
+	double n0_minus_1 = double(bodies[bi].atmosphere_refractive_index_n0) * max(double(bodies[bi].atmosphere_surface_density), 0.0);
+	double r_body = max(bodies[bi].radius, 1.0e-6);
+	double g_over_c2 = pc.gravitational_constant / max(pc.speed_of_light * pc.speed_of_light, 1.0e-12);
+	double grav_gm = (bodies[bi].mass > 0.0) ? (2.0 * bodies[bi].mass * g_over_c2) : 0.0;
+	double dip = (bodies[bi].atmosphere_detail_level >= 3u) ? (n0_minus_1 * sqrt(2.0 / sh) + grav_gm / r_body) : 0.0;
+	double mu_sun = dot(nrm, light_dir) + dip;
+	double sun_airmass = (mu_sun >= 0.0)
+		? (1.0 / max(mu_sun + 0.12 * sqrt_sh, 0.04))
+		: ((1.0 + 4.0 * abs(mu_sun)) / max(0.12 * sqrt_sh, 0.04));
+	double density = double(bodies[bi].atmosphere_surface_density) * max(pc.body_atmosphere_global_intensity, 0.0) * (0.25 + 2.0 * bodies[bi].atmosphere_thickness) * (0.5 + 3.5 * sh) * col_factor;
+	dvec3 beta_r = dvec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * density;
+	dvec3 beta_abs = dvec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * density;
+	double beta_m = double(bodies[bi].atmosphere_mie_density) * density;
+	vec3 trans = vec3(1.0);
+	for (int c = 0; c < 3; ++c) {
+		double ext_c = beta_r[c] + beta_m + beta_abs[c];
+		trans[c] = float(exp_d(-ext_c * sun_airmass * 0.16));
+	}
+	return trans;
+}
+
+vec3 evaluate_atmosphere_surface(
+	uint bi, dvec3 hit_pos, dvec3 ray_dir, dvec3 nrm,
+	dvec3 light_dir, vec3 light_color, float light_intensity, bool light_lit, bool shadowed,
+	double view_dot_n, vec3 surf_color
+) {
+	float atmo_thick = float(bodies[bi].atmosphere_thickness * pc.body_atmosphere_global_intensity);
+	vec3 acol = vec3(bodies[bi].atmosphere_color_xy.x, bodies[bi].atmosphere_color_xy.y, bodies[bi].atmosphere_color_zw.x);
+	float aa = float(bodies[bi].atmosphere_color_zw.y);
+
+	if (bodies[bi].atmosphere_detail_level == 0u) {
+		float rim = pow(1.0 - float(view_dot_n), 3.0);
+		return surf_color * (1.0 - rim * aa) + acol * rim * atmo_thick * 2.5;
+	}
+
+	bool is_corona = (bodies[bi].atmosphere_mode == 5u);
+	double sh = clamp(double(bodies[bi].atmosphere_scale_height), 0.005, 0.8);
+	double sqrt_sh = sqrt(sh);
+	double col_factor = atmo_profile_column_factor(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
+	double mu_sun = (light_lit && !is_corona) ? dot(nrm, light_dir) : 1.0;
+	double cos_scatter = (light_lit && !is_corona) ? -dot(ray_dir, light_dir) : 0.0;
+	double rayleigh_phase = 0.75 * (1.0 + cos_scatter * cos_scatter);
+	double g = clamp(double(bodies[bi].atmosphere_mie_anisotropy), -0.95, 0.95);
+	double g2 = g * g;
+	double mie_denom = max(1.0 + g2 - 2.0 * g * cos_scatter, 1.0e-4);
+	double mie_phase = (1.0 - g2) / (4.0 * PI_D * mie_denom * sqrt(mie_denom));
+
+	double path_airmass = 1.0 / max(view_dot_n + 0.15 * sqrt_sh, 0.04);
+	double sun_airmass = (mu_sun >= 0.0)
+		? (1.0 / max(mu_sun + 0.12 * sqrt_sh, 0.04))
+		: ((1.0 + 4.0 * abs(mu_sun)) / max(0.12 * sqrt_sh, 0.04));
+	double density = double(bodies[bi].atmosphere_surface_density) * max(pc.body_atmosphere_global_intensity, 0.0) * (0.25 + 2.0 * bodies[bi].atmosphere_thickness) * (0.5 + 3.5 * sh) * col_factor;
+
+	dvec3 beta_r = dvec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * density;
+	dvec3 beta_abs = dvec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * density;
+	double beta_m = double(bodies[bi].atmosphere_mie_density) * density;
+
+	double twilight = (!light_lit || is_corona) ? 1.0 : (shadowed ? 0.0 : atmo_smooth_step(-0.22 - 0.35 * sh, 0.22, mu_sun));
+	double multi_twilight = (!light_lit || is_corona) ? 1.0 : (shadowed ? 0.12 : atmo_smooth_step(-0.42 - 0.45 * sh, 0.30, mu_sun));
+	bool level2 = (bodies[bi].atmosphere_detail_level >= 2u);
+	double corona_gain = is_corona ? max(bodies[bi].emission_intensity, 0.5) : 1.0;
+
+	vec3 out_col = vec3(0.0);
+	for (int c = 0; c < 3; ++c) {
+		double ext_c = beta_r[c] + beta_m + beta_abs[c];
+		double tau_view = ext_c * path_airmass * 0.18;
+		double tau_sun = ext_c * sun_airmass * 0.16;
+		double trans_view = exp_d(-tau_view);
+		double trans_sun = (light_lit && !is_corona) ? exp_d(-tau_sun) : 1.0;
+		double single_scat = (beta_r[c] * rayleigh_phase + beta_m * mie_phase) * path_airmass * 0.22 * trans_sun * twilight;
+		double multi_scat = 0.0;
+		if (level2) {
+			double omega0 = (beta_r[c] + beta_m) / max(ext_c, 1.0e-5);
+			multi_scat = (omega0 / max(1.0 - 0.5 * omega0, 0.2)) * (1.0 - trans_view) * (0.14 * multi_twilight + 0.03);
+		}
+		double l_col = (light_lit && !is_corona) ? (double(light_color[c]) * double(light_intensity)) : corona_gain;
+		double tinted = (single_scat + multi_scat) * l_col * (0.55 + 0.45 * double(acol[c]));
+		out_col[c] = float(double(surf_color[c]) * trans_view + tinted);
+	}
+	return out_col;
+}
+
+void evaluate_atmosphere_limb(
+	uint bi, dvec3 rel_pos, dvec3 ray_dir,
+	dvec3 light_dir, vec3 light_color, float light_intensity, bool light_lit,
+	double r_norm_min, out vec3 out_scatter, out float out_trans_avg
+) {
+	out_scatter = vec3(0.0);
+	out_trans_avg = 1.0;
+	double density_base = double(bodies[bi].atmosphere_surface_density) * max(pc.body_atmosphere_global_intensity, 0.0) * (0.25 + 2.0 * bodies[bi].atmosphere_thickness);
+	if (density_base <= 1.0e-6) return;
+
+	double sh = clamp(double(bodies[bi].atmosphere_scale_height), 0.005, 0.8);
+	double alt_norm = max(r_norm_min - 1.0, 0.0);
+	double rho_limb;
+	double unused_drho;
+	atmo_density_and_deriv(alt_norm, bodies[bi].atmosphere_profile_type, sh, double(bodies[bi].atmosphere_adiabatic_index), rho_limb, unused_drho);
+	if (rho_limb <= 1.0e-5) return;
+
+	bool is_corona = (bodies[bi].atmosphere_mode == 5u);
+	double col_factor = atmo_profile_column_factor(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
+	double density = density_base * (0.5 + 3.5 * sh) * col_factor;
+	double sqrt_sh = sqrt(sh);
+	double chapman_limb = sqrt(2.0 * PI_D / sh) * rho_limb * 0.22;
+	dvec3 r_hat = rel_pos / max(length(rel_pos), 1.0e-9);
+	double mu_sun = (light_lit && !is_corona) ? dot(r_hat, light_dir) : 1.0;
+	double cos_scatter = (light_lit && !is_corona) ? -dot(ray_dir, light_dir) : 0.0;
+	double rayleigh_phase = 0.75 * (1.0 + cos_scatter * cos_scatter);
+	double g = clamp(double(bodies[bi].atmosphere_mie_anisotropy), -0.95, 0.95);
+	double g2 = g * g;
+	double mie_denom = max(1.0 + g2 - 2.0 * g * cos_scatter, 1.0e-4);
+	double mie_phase = (1.0 - g2) / (4.0 * PI_D * mie_denom * sqrt(mie_denom));
+	double sun_airmass = (mu_sun >= 0.0)
+		? (1.0 / max(mu_sun + 0.12 * sqrt_sh, 0.04))
+		: ((1.0 + 4.0 * abs(mu_sun)) / max(0.12 * sqrt_sh, 0.04));
+	double twilight = (!light_lit || is_corona) ? 1.0 : atmo_smooth_step(-0.25 - 0.35 * sh, 0.20, mu_sun);
+	double multi_twilight = (!light_lit || is_corona) ? 1.0 : atmo_smooth_step(-0.45 - 0.45 * sh, 0.25, mu_sun);
+	bool level2 = (bodies[bi].atmosphere_detail_level >= 2u);
+	double corona_gain = is_corona ? max(bodies[bi].emission_intensity, 0.5) : 1.0;
+
+	dvec3 beta_r = dvec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * density;
+	dvec3 beta_abs = dvec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * density;
+	double beta_m = double(bodies[bi].atmosphere_mie_density) * density;
+	vec3 acol = vec3(bodies[bi].atmosphere_color_xy.x, bodies[bi].atmosphere_color_xy.y, bodies[bi].atmosphere_color_zw.x);
+
+	float trans_sum = 0.0;
+	for (int c = 0; c < 3; ++c) {
+		double ext_c = beta_r[c] + beta_m + beta_abs[c];
+		double tau_limb = ext_c * chapman_limb * 0.22;
+		double trans_limb = exp_d(-tau_limb);
+		double tau_sun = (light_lit && !is_corona) ? (ext_c * sun_airmass * rho_limb * 0.16) : 0.0;
+		double trans_sun = exp_d(-tau_sun);
+		double omega0 = (beta_r[c] + beta_m) / max(ext_c, 1.0e-5);
+		double phase_mix = (beta_r[c] * rayleigh_phase + beta_m * mie_phase) / max(beta_r[c] + beta_m, 1.0e-5);
+		double single_s = (1.0 - trans_limb) * omega0 * phase_mix * trans_sun * twilight * 0.65;
+		double multi_s = level2 ? ((1.0 - trans_limb) * omega0 * 0.14 * multi_twilight) : 0.0;
+		double l_col = (light_lit && !is_corona) ? (double(light_color[c]) * double(light_intensity)) : corona_gain;
+		out_scatter[c] = float((single_s + multi_s) * l_col * (0.55 + 0.45 * double(acol[c])));
+		trans_sum += float(trans_limb);
+	}
+	out_trans_avg = trans_sum / 3.0;
+}
+
+void march_curved_refractive_atmosphere(
+	uint bi, dvec3 local_origin, dvec3 local_dir, dvec3 local_light_dir,
+	vec3 light_color, float light_intensity, bool light_lit,
+	double scale_a, double scale_b, double scale_c, double max_dist,
+	out bool crossed_shell, out bool hit_surface, out double hit_t,
+	out dvec3 surf_local_pos, out dvec3 surf_local_nrm, out dvec3 bent_local_dir,
+	out vec3 out_scatter, out vec3 out_transmittance
+) {
+	crossed_shell = false;
+	hit_surface = false;
+	hit_t = 1.0e30;
+	surf_local_pos = dvec3(0.0);
+	surf_local_nrm = dvec3(0.0, 0.0, 1.0);
+	bent_local_dir = local_dir;
+	out_scatter = vec3(0.0);
+	out_transmittance = vec3(1.0);
+
+	double sh = clamp(double(bodies[bi].atmosphere_scale_height), 0.005, 0.8);
+	double outer_scale = 1.0 + atmo_shell_fraction(bi);
+	double inv_oa2 = 1.0 / (scale_a * outer_scale * scale_a * outer_scale);
+	double inv_ob2 = 1.0 / (scale_b * outer_scale * scale_b * outer_scale);
+	double inv_oc2 = 1.0 / (scale_c * outer_scale * scale_c * outer_scale);
+
+	double A = local_dir.x * local_dir.x * inv_oa2 + local_dir.y * local_dir.y * inv_ob2 + local_dir.z * local_dir.z * inv_oc2;
+	double B = 2.0 * (local_origin.x * local_dir.x * inv_oa2 + local_origin.y * local_dir.y * inv_ob2 + local_origin.z * local_dir.z * inv_oc2);
+	double C = local_origin.x * local_origin.x * inv_oa2 + local_origin.y * local_origin.y * inv_ob2 + local_origin.z * local_origin.z * inv_oc2 - 1.0;
+	double discr = B * B - 4.0 * A * C;
+	if (!(A > 1.0e-300) || !(discr >= 0.0)) return;
+
+	double sqrt_d = sqrt(discr);
+	double t_enter = max((-B - sqrt_d) / (2.0 * A), 0.0);
+	double t_exit = min((-B + sqrt_d) / (2.0 * A), max_dist);
+	if (t_exit <= t_enter + 1.0e-9) return;
+
+	crossed_shell = true;
+	double ds = (t_exit - t_enter) / 16.0;
+	double inv_a2 = 1.0 / (scale_a * scale_a);
+	double inv_b2 = 1.0 / (scale_b * scale_b);
+	double inv_c2 = 1.0 / (scale_c * scale_c);
+	double r_body = max(bodies[bi].radius, 1.0e-6);
+	double h_scale = sh * r_body;
+	double sqrt_sh = sqrt(sh);
+
+	bool is_corona = (bodies[bi].atmosphere_mode == 5u);
+	double shell_f = atmo_shell_fraction(bi);
+	double n0_minus_1 = double(bodies[bi].atmosphere_refractive_index_n0) * max(double(bodies[bi].atmosphere_surface_density), 0.0);
+	double g_over_c2 = pc.gravitational_constant / max(pc.speed_of_light * pc.speed_of_light, 1.0e-12);
+	double grav_gm = (bodies[bi].mass > 0.0) ? (2.0 * bodies[bi].mass * g_over_c2) : 0.0;
+	double dip_base = n0_minus_1 * sqrt(2.0 / sh) + grav_gm / r_body;
+	double col_factor = atmo_profile_column_factor(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
+	double disp_w[3];
+	disp_w[0] = 0.97;
+	disp_w[1] = 1.00;
+	disp_w[2] = 1.045;
+
+	double density = double(bodies[bi].atmosphere_surface_density) * max(pc.body_atmosphere_global_intensity, 0.0) * (0.25 + 2.0 * bodies[bi].atmosphere_thickness) * (0.5 + 3.5 * sh) * col_factor;
+	dvec3 beta_r = dvec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * density;
+	dvec3 beta_abs = dvec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * density;
+	double beta_m = double(bodies[bi].atmosphere_mie_density) * density;
+	double g = clamp(double(bodies[bi].atmosphere_mie_anisotropy), -0.95, 0.95);
+	double g2 = g * g;
+	double corona_gain = is_corona ? max(bodies[bi].emission_intensity, 0.5) : 1.0;
+	vec3 acol = vec3(bodies[bi].atmosphere_color_xy.x, bodies[bi].atmosphere_color_xy.y, bodies[bi].atmosphere_color_zw.x);
+
+	dvec3 p = local_origin + t_enter * local_dir;
+	dvec3 d = local_dir;
+	dvec3 trans = dvec3(1.0);
+	dvec3 accum = dvec3(0.0);
+	double r_norm_curr = sqrt(p.x * p.x * inv_a2 + p.y * p.y * inv_b2 + p.z * p.z * inv_c2);
+
+	for (int s = 0; s < 16; ++s) {
+		if (r_norm_curr <= 1.0 + 1.0e-7) {
+			hit_surface = true;
+			hit_t = t_enter + double(s) * ds;
+			surf_local_pos = p;
+			break;
+		}
+		if (s > 0 && r_norm_curr > outer_scale * 1.01) {
+			break;
+		}
+		double r_curr = max(length(p), 1.0e-9);
+		dvec3 r_hat = p / r_curr;
+		double rho_rel;
+		double drho_dh;
+		atmo_density_and_deriv(max(r_norm_curr - 1.0, 0.0), bodies[bi].atmosphere_profile_type, sh, double(bodies[bi].atmosphere_adiabatic_index), rho_rel, drho_dh);
+
+		double n_val = 1.0 + n0_minus_1 * rho_rel;
+		double dn_dr = n0_minus_1 * (drho_dh / r_body);
+		double grav_bend = grav_gm / max(r_curr * r_curr, 1.0e-9);
+		double bend_strength = (dn_dr / max(n_val, 1.0) - grav_bend) * ds;
+		dvec3 perp_r = r_hat - dot(r_hat, d) * d;
+		d = normalize(d + bend_strength * perp_r);
+
+		dvec3 p_next = p + d * ds;
+		double r_norm_next = sqrt(p_next.x * p_next.x * inv_a2 + p_next.y * p_next.y * inv_b2 + p_next.z * p_next.z * inv_c2);
+
+		double step_frac = 1.0;
+		bool hitting_now = false;
+		if (r_norm_next <= 1.0) {
+			step_frac = clamp((r_norm_curr - 1.0) / max(r_norm_curr - r_norm_next, 1.0e-9), 0.0, 1.0);
+			hitting_now = true;
+		}
+		double ds_eff = ds * step_frac;
+
+		if (rho_rel > 1.0e-6 && ds_eff > 1.0e-9 && (r_norm_curr - 1.0) <= shell_f * 1.02) {
+			double cos_scatter = (light_lit && !is_corona) ? -dot(d, local_light_dir) : 0.0;
+			double rayleigh_phase = 0.75 * (1.0 + cos_scatter * cos_scatter);
+			double mie_denom = max(1.0 + g2 - 2.0 * g * cos_scatter, 1.0e-4);
+			double mie_phase = (1.0 - g2) / (4.0 * PI_D * mie_denom * sqrt(mie_denom));
+			double mu_local = (light_lit && !is_corona) ? dot(r_hat, local_light_dir) : 1.0;
+			double ds_norm = (ds_eff / max(h_scale, 1.0e-6)) * rho_rel * 0.20;
+
+			for (int c = 0; c < 3; ++c) {
+				double mu_eff = mu_local + dip_base * disp_w[c] * rho_rel;
+				double sun_path = (mu_eff >= 0.0)
+					? (1.0 / max(mu_eff + 0.12 * sqrt_sh, 0.04))
+					: ((1.0 + 3.5 * abs(mu_eff)) / max(0.12 * sqrt_sh, 0.04));
+				double twilight = (!light_lit || is_corona) ? 1.0 : atmo_smooth_step(-0.28 - 0.35 * sh, 0.22, mu_eff);
+				double ext_c = beta_r[c] + beta_m + beta_abs[c];
+				double dtau = ext_c * ds_norm;
+				double tau_sun = (light_lit && !is_corona) ? (ext_c * sun_path * rho_rel * 0.14) : 0.0;
+				double in_s = (beta_r[c] * rayleigh_phase + beta_m * mie_phase) * ds_norm * exp_d(-tau_sun) * twilight;
+				double l_col = (light_lit && !is_corona) ? (double(light_color[c]) * double(light_intensity)) : corona_gain;
+				accum[c] += trans[c] * in_s * l_col * (0.5 + 0.5 * double(acol[c]));
+				trans[c] *= exp_d(-dtau);
+			}
+		}
+
+		if (hitting_now) {
+			hit_surface = true;
+			hit_t = t_enter + (double(s) + step_frac) * ds;
+			surf_local_pos = p + d * ds_eff;
+			break;
+		}
+		p = p_next;
+		r_norm_curr = r_norm_next;
+	}
+
+	if (hit_surface) {
+		dvec3 ln = dvec3(surf_local_pos.x * inv_a2, surf_local_pos.y * inv_b2, surf_local_pos.z * inv_c2);
+		double nl = length(ln);
+		surf_local_nrm = (nl > 1.0e-12) ? (ln / nl) : dvec3(0.0, 0.0, 1.0);
+	}
+	bent_local_dir = d;
+	out_scatter = vec3(accum);
+	out_transmittance = vec3(trans);
+}
+
+bool intersect_bodies_ext(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 out_color, out uint out_status, out double out_hit_dist, out vec4 out_limb_rgba, inout dvec3 inout_ray_dir) {
 	bool hit_any = false;
 	double best_t = max_dist;
 	vec3 best_color = vec3(0.0);
+	out_limb_rgba = vec4(0.0, 0.0, 0.0, 1.0);
 	uint lighting_detail = min(pc.body_lighting_detail, 2u);
+	bool enable_atmo = (pc.render_flags & (1u << 15)) != 0u;
 
 	for (uint bi = 0u; bi < pc.body_count; ++bi) {
 		if (bodies[bi].preset_3d == 8u) continue;
@@ -3361,8 +3722,11 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 			scale_c = radius * oblateness;
 		}
 
+		bool has_extended_atmo = enable_atmo && (bodies[bi].atmosphere_mode != 2u) && (bodies[bi].atmosphere_detail_level > 0u) && (bodies[bi].atmosphere_thickness > 0.0) && (pc.body_atmosphere_global_intensity > 0.0);
+		double atmo_outer_mult = has_extended_atmo ? (1.0 + atmo_shell_fraction(bi)) : 1.0;
+
 		dvec3 o = ray_pos - bpos;
-		double bound_radius = max(scale_a, max(scale_b, scale_c));
+		double bound_radius = max(scale_a, max(scale_b, scale_c)) * atmo_outer_mult;
 		double max_reach = bound_radius + best_t;
 		double dist_sq = dot(o, o);
 		if (dist_sq > max_reach * max_reach) continue;
@@ -3385,20 +3749,83 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 		double C = local_o.x * local_o.x * inv_a2 + local_o.y * local_o.y * inv_b2 + local_o.z * local_o.z * inv_c2 - 1.0;
 
 		double discr = B * B - 4.0 * A * C;
-		if (!(A > 1e-300) || !(discr >= 0.0)) continue;
-		double sqrt_discr = sqrt(discr);
-		double t1 = (-B - sqrt_discr) / (2.0 * A);
-		double t2 = (-B + sqrt_discr) / (2.0 * A);
 		double t = -1.0;
-		if (t1 > 1e-9) t = t1;
-		else if (t2 > 1e-9 && C < -1e-6) t = t2;
-		if (t <= 1e-9 || t >= best_t) continue;
+		dvec3 local_hit = dvec3(0.0);
+		dvec3 local_nrm = dvec3(0.0, 0.0, 1.0);
+		bool march_handled_atmo = false;
+		vec3 march_scatter = vec3(0.0);
+		vec3 march_trans = vec3(1.0);
+
+		if (has_extended_atmo && bodies[bi].atmosphere_detail_level == 3u && pc.body_render_low_power_mode == 0u) {
+			LightSample light_pre = resolve_body_light(bpos, bi);
+			dvec3 local_light = quat_rotate_inverse(body_q, light_pre.direction);
+			bool m_crossed;
+			bool m_hit;
+			double m_t;
+			dvec3 m_pos;
+			dvec3 m_nrm;
+			dvec3 m_dir;
+			march_curved_refractive_atmosphere(
+				bi, local_o, local_d, local_light,
+				light_pre.color, light_pre.intensity, light_pre.lit,
+				scale_a, scale_b, scale_c, best_t,
+				m_crossed, m_hit, m_t, m_pos, m_nrm, m_dir, march_scatter, march_trans
+			);
+			if (m_crossed) {
+				march_handled_atmo = true;
+				inout_ray_dir = quat_rotate(body_q, m_dir);
+				if (m_hit && m_t > 1e-9 && m_t < best_t) {
+					t = m_t;
+					local_hit = m_pos;
+					local_nrm = m_nrm;
+				} else {
+					float trans_avg = (march_trans.x + march_trans.y + march_trans.z) / 3.0;
+					out_limb_rgba.rgb += out_limb_rgba.a * march_scatter;
+					out_limb_rgba.a *= trans_avg;
+					continue;
+				}
+			}
+		}
+
+		if (!march_handled_atmo) {
+			if (A > 1e-300 && discr >= 0.0) {
+				double sqrt_discr = sqrt(discr);
+				double t1 = (-B - sqrt_discr) / (2.0 * A);
+				double t2 = (-B + sqrt_discr) / (2.0 * A);
+				if (t1 > 1e-9) t = t1;
+				else if (t2 > 1e-9 && C < -1e-6) t = t2;
+			}
+			if (t <= 1e-9 || t >= best_t) {
+				if (has_extended_atmo && A > 1e-300) {
+					double t_closest = -B / (2.0 * A);
+					if ((t_closest > 0.0 && t_closest <= max_dist) || (C < atmo_outer_mult * atmo_outer_mult - 1.0 && t_closest <= 0.0 && max_dist > 1.0e10)) {
+						double t_eval = max(t_closest, 0.0);
+						dvec3 p_cl = local_o + t_eval * local_d;
+						double r_norm_min = sqrt(p_cl.x * p_cl.x * inv_a2 + p_cl.y * p_cl.y * inv_b2 + p_cl.z * p_cl.z * inv_c2);
+						if (r_norm_min > 1.0 && r_norm_min < atmo_outer_mult) {
+							dvec3 world_cl = quat_rotate(body_q, p_cl);
+							LightSample light_limb = resolve_body_light(bpos + world_cl, bi);
+							vec3 limb_scat;
+							float limb_trans;
+							evaluate_atmosphere_limb(
+								bi, world_cl, ray_dir,
+								light_limb.direction, light_limb.color, light_limb.intensity, light_limb.lit,
+								r_norm_min, limb_scat, limb_trans
+							);
+							out_limb_rgba.rgb += out_limb_rgba.a * limb_scat;
+							out_limb_rgba.a *= limb_trans;
+						}
+					}
+				}
+				continue;
+			}
+			local_hit = local_o + local_d * t;
+			local_nrm = dvec3(local_hit.x * inv_a2, local_hit.y * inv_b2, local_hit.z * inv_c2);
+			double n_len = length(local_nrm);
+			if (n_len > 1e-12) local_nrm = local_nrm / n_len;
+		}
 
 		dvec3 hit_pos = ray_pos + ray_dir * t;
-		dvec3 local_hit = local_o + local_d * t;
-		dvec3 local_nrm = dvec3(local_hit.x * inv_a2, local_hit.y * inv_b2, local_hit.z * inv_c2);
-		double n_len = length(local_nrm);
-		if (n_len > 1e-12) local_nrm = local_nrm / n_len;
 		dvec3 nrm = quat_rotate(body_q, local_nrm);
 
 		double dist_to_cam = length(o);
@@ -3454,6 +3881,34 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 		float self_glow = float(max(bodies[bi].emission_intensity, 0.0)) * max(bodies[bi].emission_self_glow, 0.0);
 		light_factor += vec3(self_glow);
 		surf = surf * light_factor + specular_add;
+		if (!is_point_lod && bodies[bi].thermal_inertia > 0.0) {
+			dvec3 ax = quat_rotate(body_q, source_spin_axis(bi));
+			double ax_l = length(ax);
+			ax = (ax_l > 1e-9) ? (ax / ax_l) : dvec3(0.0, 0.0, 1.0);
+			float lag_f = bodies[bi].thermal_phase_lag_rad;
+			double c_lag = double(cos(lag_f));
+			double s_lag = double(sin(lag_f));
+			dvec3 l_lag = body_light.direction * c_lag + cross(ax, body_light.direction) * s_lag + ax * dot(ax, body_light.direction) * (1.0 - c_lag);
+			double thermal_ndl = body_light.lit ? dot(nrm, l_lag) : 1.0;
+			float cond = clamp(bodies[bi].surface_conductivity, 0.0, 1.0);
+			float ret = clamp(bodies[bi].night_heat_retention, 0.0, 1.0);
+			float therm_wrap = float(clamp((thermal_ndl + 0.15 + 0.65 * double(cond)) / (1.15 + 0.65 * double(cond)), 0.0, 1.0));
+			float residual_heat = (ret * 0.45 + (1.0 - ret * 0.45) * therm_wrap) * bodies[bi].thermal_inertia;
+			float temp_scale = float(clamp(bodies[bi].temperature / 1200.0, 0.08, 3.0));
+			float thermal_glow = residual_heat * temp_scale * 0.42;
+			surf += vec3(1.15, 0.48, 0.14) * thermal_glow;
+		}
+		if (!is_point_lod && bodies[bi].tidal_heating_power > 0.0) {
+			float f_scale = clamp(bodies[bi].geothermal_fissure_scale, 0.5, 64.0);
+			vec3 fp = vec3(local_nrm) * f_scale;
+			float fn1 = abs(surface_fbm(fp, 3u, 0.55));
+			float fn2 = abs(surface_fbm(fp * 1.9 + vec3(13.7, -7.1, 5.3), 2u, 0.5));
+			float crack = pow(clamp(1.0 - min(fn1, fn2) * 2.8, 0.0, 1.0), 4.0);
+			float heat_p = bodies[bi].tidal_heating_power;
+			float fissure_emit = crack * heat_p * bodies[bi].geothermal_fissure_glow;
+			float crustal_ir = heat_p * 0.16;
+			surf += vec3(1.55, 0.62, 0.14) * fissure_emit + vec3(1.10, 0.28, 0.04) * crustal_ir;
+		}
 		if (!is_point_lod) {
 			double night_gain = clamp(1.0 - max(0.0, effective_sun_facing) * 5.0, 0.0, 1.0) * double(1.0 - surface_layer_cover);
 			float city_glow = float(night_gain * bodies[bi].night_side_light_intensity) * surface_city_speckle;
@@ -3480,11 +3935,15 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 		}
 
 		if ((pc.render_flags & (1u << 15)) != 0u && !is_simple_lod && bodies[bi].atmosphere_mode != 2u) {
-			float rim = pow(1.0 - float(view_dot_n), 3.0);
-			float atmo_thick = float(bodies[bi].atmosphere_thickness * pc.body_atmosphere_global_intensity);
-			vec3 acol = vec3(bodies[bi].atmosphere_color_xy.x, bodies[bi].atmosphere_color_xy.y, bodies[bi].atmosphere_color_zw.x);
-			float aa = float(bodies[bi].atmosphere_color_zw.y);
-			surf = surf * (1.0 - rim * aa) + acol * rim * atmo_thick * 2.5;
+			if (march_handled_atmo) {
+				surf = surf * march_trans + march_scatter;
+			} else {
+				surf = evaluate_atmosphere_surface(
+					bi, hit_pos, ray_dir, nrm,
+					body_light.direction, body_light.color, body_light.intensity, body_light.lit, shadowed,
+					view_dot_n, surf
+				);
+			}
 		}
 
 		best_t = t;
@@ -3497,6 +3956,12 @@ bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 ou
 	out_status = hit_any ? 16u : 0u;
 	out_hit_dist = best_t;
 	return hit_any;
+}
+
+bool intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 out_color, out uint out_status, out double out_hit_dist) {
+	vec4 unused_limb;
+	dvec3 unused_dir = ray_dir;
+	return intersect_bodies_ext(ray_pos, ray_dir, max_dist, out_color, out_status, out_hit_dist, unused_limb, unused_dir);
 }
 
 bool attempt_analytic_space_skip(inout double ray_r, inout double ray_th, inout double ray_phi, inout double ray_pr, inout double ray_pth, inout double ray_pphi, double space_skip_radius, double escape_radius, double mass) {
@@ -5407,6 +5872,8 @@ void main() {
 
 	bool dark_matter_active = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
 	bool early_done = false;
+	vec4 flat_limb = vec4(0.0, 0.0, 0.0, 1.0);
+	dvec3 flat_bent_dir = ray_dir;
 	{
 		double obs_r0 = pc.observer_position.y;
 		double obs_th0 = pc.observer_position.z;
@@ -5417,7 +5884,7 @@ void main() {
 			vec3 body_color;
 			uint body_status;
 			double body_dist;
-			if (intersect_bodies(obs_pos0, ray_dir, 1e30, body_color, body_status, body_dist)) {
+			if (intersect_bodies_ext(obs_pos0, ray_dir, 1e30, body_color, body_status, body_dist, flat_limb, flat_bent_dir)) {
 				vec3 mapped_body = apply_tonemapping(body_color, pc.tonemapping_mode, pc.camera_exposure);
 				pixels[pixel_index].rgba = vec4(mapped_body, 1.0);
 				pixels[pixel_index].redshift = 1.0;
@@ -5429,8 +5896,8 @@ void main() {
 		}
 
 		if (!early_done && (pc.render_flags & (1u << 17)) != 0u) {
-			vec3 sky_only = compute_sky_radiance(ray_dir, pc.sky_rotation_rad);
-			vec3 mapped_sky = apply_tonemapping(sky_only, pc.tonemapping_mode, pc.camera_exposure);
+			vec3 sky_only = compute_sky_radiance(flat_bent_dir, pc.sky_rotation_rad);
+			vec3 mapped_sky = apply_tonemapping(flat_limb.rgb + flat_limb.a * sky_only, pc.tonemapping_mode, pc.camera_exposure);
 			pixels[pixel_index].rgba = vec4(mapped_sky, 1.0);
 			pixels[pixel_index].redshift = 1.0;
 			pixels[pixel_index].affine_parameter = 0.0;
@@ -5517,8 +5984,8 @@ void main() {
 
 		if (!needs_ray_march) {
 			iters = 1u;
-			vec3 sky = compute_sky_radiance(ray_dir, pc.sky_rotation_rad);
-			accum = dvec3(sky);
+			vec3 sky = compute_sky_radiance(flat_bent_dir, pc.sky_rotation_rad);
+			accum = dvec3(flat_limb.rgb + flat_limb.a * sky);
 			status |= 2u;
 		} else {
 			bool has_accretion_disk = (pc.metric_type == 1u || pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u);
@@ -5716,7 +6183,14 @@ void main() {
 					if (segment_length > 1e-12) {
 						uint segment_status;
 						double segment_dist;
-						body_segment_hit = intersect_bodies(curr_body_cart_pos, segment_vector / segment_length, segment_length, body_segment_color, segment_status, segment_dist);
+						vec4 segment_limb;
+						dvec3 segment_dir = segment_vector / segment_length;
+						dvec3 unused_bent_dir = segment_dir;
+						body_segment_hit = intersect_bodies_ext(curr_body_cart_pos, segment_dir, segment_length, body_segment_color, segment_status, segment_dist, segment_limb, unused_bent_dir);
+						if (segment_limb.a < 0.9999) {
+							accum += throughput * dvec3(segment_limb.rgb);
+							throughput *= double(segment_limb.a);
+						}
 					}
 
 					vec3 subsidiary_color;
@@ -5825,8 +6299,13 @@ void main() {
 					vec3 exit_color;
 					uint exit_status;
 					double exit_dist;
+					vec4 exit_limb;
 					dvec3 exit_origin = spherical_to_cartesian(ray_r, ray_th, ray_phi);
-					exit_body_hit = intersect_bodies(exit_origin, dir_out, 1e30, exit_color, exit_status, exit_dist);
+					exit_body_hit = intersect_bodies_ext(exit_origin, dir_out, 1e30, exit_color, exit_status, exit_dist, exit_limb, dir_out);
+					if (exit_limb.a < 0.9999) {
+						accum += throughput * dvec3(exit_limb.rgb);
+						throughput *= double(exit_limb.a);
+					}
 					if (exit_body_hit) {
 						accum += throughput * dvec3(exit_color);
 						status |= 16u;

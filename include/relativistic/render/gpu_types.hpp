@@ -1283,6 +1283,31 @@ struct alignas(16) GpuBodyData {
 	float emission_range{0.0f};
 	uint32_t emission_color_mode{0};
 	uint32_t emission_illuminates_others{1};
+
+	uint32_t atmosphere_detail_level{0};
+	uint32_t atmosphere_profile_type{0};
+	float atmosphere_scale_height{0.08f};
+	float atmosphere_surface_density{1.0f};
+	float atmosphere_refractive_index_n0{0.00029f};
+	float atmosphere_rayleigh_r{0.18f};
+	float atmosphere_rayleigh_g{0.42f};
+	float atmosphere_rayleigh_b{1.00f};
+	float atmosphere_mie_density{0.15f};
+	float atmosphere_mie_anisotropy{0.76f};
+	float atmosphere_absorption_r{0.05f};
+	float atmosphere_absorption_g{0.04f};
+	float atmosphere_absorption_b{0.01f};
+	float atmosphere_adiabatic_index{1.4f};
+	float thermal_inertia{0.0f};
+	float surface_conductivity{0.0f};
+	float thermal_phase_lag_rad{0.0f};
+	float night_heat_retention{0.0f};
+	float tidal_love_k2{0.3f};
+	float tidal_rigidity{0.5f};
+	float tidal_heating_power{0.0f};
+	float geothermal_fissure_glow{0.0f};
+	float geothermal_fissure_scale{8.0f};
+	float moment_of_inertia_factor{0.4f};
 };
 
 struct alignas(16) GpuBodyGpuLayout {
@@ -1343,6 +1368,30 @@ struct alignas(16) GpuBodyGpuLayout {
 	float emission_range{0.0f};
 	uint32_t emission_color_mode{0};
 	uint32_t emission_illuminates_others{1};
+	uint32_t atmosphere_detail_level{0};
+	uint32_t atmosphere_profile_type{0};
+	float atmosphere_scale_height{0.08f};
+	float atmosphere_surface_density{1.0f};
+	float atmosphere_refractive_index_n0{0.00029f};
+	float atmosphere_rayleigh_r{0.18f};
+	float atmosphere_rayleigh_g{0.42f};
+	float atmosphere_rayleigh_b{1.00f};
+	float atmosphere_mie_density{0.15f};
+	float atmosphere_mie_anisotropy{0.76f};
+	float atmosphere_absorption_r{0.05f};
+	float atmosphere_absorption_g{0.04f};
+	float atmosphere_absorption_b{0.01f};
+	float atmosphere_adiabatic_index{1.4f};
+	float thermal_inertia{0.0f};
+	float surface_conductivity{0.0f};
+	float thermal_phase_lag_rad{0.0f};
+	float night_heat_retention{0.0f};
+	float tidal_love_k2{0.3f};
+	float tidal_rigidity{0.5f};
+	float tidal_heating_power{0.0f};
+	float geothermal_fissure_glow{0.0f};
+	float geothermal_fissure_scale{8.0f};
+	float moment_of_inertia_factor{0.4f};
 
 	[[nodiscard]] static GpuBodyGpuLayout from(const GpuBodyData& b) noexcept {
 		GpuBodyGpuLayout g{};
@@ -1404,10 +1453,34 @@ struct alignas(16) GpuBodyGpuLayout {
 		g.emission_range = b.emission_range;
 		g.emission_color_mode = b.emission_color_mode;
 		g.emission_illuminates_others = b.emission_illuminates_others;
+		g.atmosphere_detail_level = b.atmosphere_detail_level;
+		g.atmosphere_profile_type = b.atmosphere_profile_type;
+		g.atmosphere_scale_height = b.atmosphere_scale_height;
+		g.atmosphere_surface_density = b.atmosphere_surface_density;
+		g.atmosphere_refractive_index_n0 = b.atmosphere_refractive_index_n0;
+		g.atmosphere_rayleigh_r = b.atmosphere_rayleigh_r;
+		g.atmosphere_rayleigh_g = b.atmosphere_rayleigh_g;
+		g.atmosphere_rayleigh_b = b.atmosphere_rayleigh_b;
+		g.atmosphere_mie_density = b.atmosphere_mie_density;
+		g.atmosphere_mie_anisotropy = b.atmosphere_mie_anisotropy;
+		g.atmosphere_absorption_r = b.atmosphere_absorption_r;
+		g.atmosphere_absorption_g = b.atmosphere_absorption_g;
+		g.atmosphere_absorption_b = b.atmosphere_absorption_b;
+		g.atmosphere_adiabatic_index = b.atmosphere_adiabatic_index;
+		g.thermal_inertia = b.thermal_inertia;
+		g.surface_conductivity = b.surface_conductivity;
+		g.thermal_phase_lag_rad = b.thermal_phase_lag_rad;
+		g.night_heat_retention = b.night_heat_retention;
+		g.tidal_love_k2 = b.tidal_love_k2;
+		g.tidal_rigidity = b.tidal_rigidity;
+		g.tidal_heating_power = b.tidal_heating_power;
+		g.geothermal_fissure_glow = b.geothermal_fissure_glow;
+		g.geothermal_fissure_scale = b.geothermal_fissure_scale;
+		g.moment_of_inertia_factor = b.moment_of_inertia_factor;
 		return g;
 	}
 };
 
-static_assert(sizeof(GpuBodyGpuLayout) == 1856);
+static_assert(sizeof(GpuBodyGpuLayout) == 1952);
 
 }

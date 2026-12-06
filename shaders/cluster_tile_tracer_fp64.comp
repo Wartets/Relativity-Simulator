@@ -240,6 +240,30 @@ struct GpuBodyGpuLayout {
 	float emission_range;
 	uint emission_color_mode;
 	uint emission_illuminates_others;
+	uint atmosphere_detail_level;
+	uint atmosphere_profile_type;
+	float atmosphere_scale_height;
+	float atmosphere_surface_density;
+	float atmosphere_refractive_index_n0;
+	float atmosphere_rayleigh_r;
+	float atmosphere_rayleigh_g;
+	float atmosphere_rayleigh_b;
+	float atmosphere_mie_density;
+	float atmosphere_mie_anisotropy;
+	float atmosphere_absorption_r;
+	float atmosphere_absorption_g;
+	float atmosphere_absorption_b;
+	float atmosphere_adiabatic_index;
+	float thermal_inertia;
+	float surface_conductivity;
+	float thermal_phase_lag_rad;
+	float night_heat_retention;
+	float tidal_love_k2;
+	float tidal_rigidity;
+	float tidal_heating_power;
+	float geothermal_fissure_glow;
+	float geothermal_fissure_scale;
+	float moment_of_inertia_factor;
 };
 
 struct GpuPixelOutput {
@@ -484,6 +508,401 @@ vec3 aces_tonemap(vec3 color, float exposure) {
 	return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0f, 1.0f);
 }
 
+uint tile_hash_u32(uint x) {
+	x ^= x >> 16;
+	x *= 0x7feb352du;
+	x ^= x >> 15;
+	x *= 0x846ca68bu;
+	x ^= x >> 16;
+	return x;
+}
+
+float tile_hash3(ivec3 p, uint seed) {
+	uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u + uint(p.z) * 2147483647u + seed * 1274126177u;
+	return float(tile_hash_u32(h) & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+float tile_fbm(vec3 p, uint octaves, float roughness, uint seed) {
+	float total = 0.0f;
+	float amp = 1.0f;
+	float freq = 1.0f;
+	float norm = 0.0f;
+	for (uint i = 0u; i < octaves; ++i) {
+		ivec3 ip = ivec3(floor(p * freq));
+		vec3 f = (p * freq) - vec3(ip);
+		vec3 u = f * f * (3.0f - 2.0f * f);
+		float n00 = mix(tile_hash3(ip, seed), tile_hash3(ip + ivec3(1, 0, 0), seed), u.x);
+		float n10 = mix(tile_hash3(ip + ivec3(0, 1, 0), seed), tile_hash3(ip + ivec3(1, 1, 0), seed), u.x);
+		float n01 = mix(tile_hash3(ip + ivec3(0, 0, 1), seed), tile_hash3(ip + ivec3(1, 0, 1), seed), u.x);
+		float n11 = mix(tile_hash3(ip + ivec3(0, 1, 1), seed), tile_hash3(ip + ivec3(1, 1, 1), seed), u.x);
+		float n = mix(mix(n00, n10, u.y), mix(n01, n11, u.y), u.z) * 2.0f - 1.0f;
+		total += n * amp;
+		norm += amp;
+		amp *= roughness;
+		freq *= 2.0f;
+		seed += 7919u;
+	}
+	return total / max(norm, 1e-5f);
+}
+
+dvec4 tile_body_quat(uint bi) {
+	dvec4 q = dvec4(bodies[bi].orientation_w, bodies[bi].orientation_x, bodies[bi].orientation_y, bodies[bi].orientation_z);
+	double l2 = dot(q, q);
+	return (l2 > 1e-24) ? (q * inversesqrt(l2)) : dvec4(1.0, 0.0, 0.0, 0.0);
+}
+
+dvec3 tile_quat_rotate(dvec4 q, dvec3 v) {
+	dvec3 u = q.yzw;
+	dvec3 t = 2.0 * cross(u, v);
+	return v + q.x * t + cross(u, t);
+}
+
+dvec3 tile_quat_rotate_inv(dvec4 q, dvec3 v) {
+	return tile_quat_rotate(dvec4(q.x, -q.yzw), v);
+}
+
+vec3 tile_blackbody_rgb(double temp_k) {
+	double t = clamp(temp_k, 800.0, 40000.0) * 0.01;
+	float tf = float(t);
+	float r = 255.0f;
+	float g = 0.0f;
+	float b = 0.0f;
+	if (tf <= 66.0f) {
+		g = 99.4708025861f * log(max(tf, 1.0f)) - 161.1195681661f;
+		b = (tf <= 19.0f) ? 0.0f : (138.5177312231f * log(max(tf - 10.0f, 1.0f)) - 305.0447927307f);
+	} else {
+		r = 329.698727446f * pow(tf - 60.0f, -0.1332047592f);
+		g = 288.1221695283f * pow(tf - 60.0f, -0.0755148492f);
+		b = 255.0f;
+	}
+	return clamp(vec3(r, g, b) / 255.0f, vec3(0.0f), vec3(1.0f));
+}
+
+double tile_atmo_col_factor(uint profile_type, float gamma) {
+	if (profile_type == 1u) {
+		return double(clamp(sqrt(gamma / max(gamma - 1.0f, 0.05f)) * 0.65f, 0.5f, 2.2f));
+	}
+	return 1.0;
+}
+
+void tile_atmo_density(double alt_norm, uint profile_type, double sh, double gamma, out double rho, out double drho_dh) {
+	double h = max(alt_norm, 0.0);
+	double safe_sh = max(sh, 1.0e-4);
+	if (profile_type == 1u) {
+		double gm1 = max(gamma - 1.0, 0.05);
+		double base = 1.0 - (gm1 / gamma) * (h / safe_sh);
+		if (base > 0.0) {
+			rho = double(pow(float(base), float(1.0 / gm1)));
+			drho_dh = -(1.0 / (gamma * safe_sh)) * double(pow(float(base), float((2.0 - gamma) / gm1)));
+		} else {
+			rho = 0.0;
+			drho_dh = 0.0;
+		}
+		return;
+	}
+	rho = double(exp(float(-h / safe_sh)));
+	drho_dh = -rho / safe_sh;
+}
+
+bool tile_intersect_bodies(dvec3 ray_pos, dvec3 ray_dir, double max_dist, out vec3 out_color, out uint out_status, out vec4 out_limb, inout dvec3 inout_dir) {
+	bool hit_any = false;
+	double best_t = max_dist;
+	vec3 best_color = vec3(0.0f);
+	out_limb = vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	bool enable_atmo = (pc.render_flags & (1u << 15)) != 0u;
+	double g_atmo = max(pc.body_atmosphere_global_intensity, 0.0);
+	double g_over_c2 = pc.gravitational_constant / max(pc.speed_of_light * pc.speed_of_light, 1.0e-12);
+
+	for (uint bi = 0u; bi < pc.body_count; ++bi) {
+		if (bodies[bi].preset_3d == 8u) continue;
+		dvec3 bpos = dvec3(bodies[bi].position_xy.x, bodies[bi].position_xy.y, bodies[bi].position_zw.x);
+		double radius = clamp(bodies[bi].radius, 1e-6, 1.0e15);
+		double oblateness = clamp(bodies[bi].oblateness_ratio, 0.1, 5.0);
+		double scale_a = radius;
+		double scale_b = radius;
+		double scale_c = (bodies[bi].geometry_model == 0u) ? (radius * oblateness) : ((bodies[bi].geometry_model == 2u) ? (radius / max(oblateness, 0.1)) : radius);
+		if (bodies[bi].geometry_model == 3u) {
+			scale_b = radius * 0.85;
+			scale_c = radius * oblateness;
+		}
+		double atmo_thick = bodies[bi].atmosphere_thickness;
+		bool has_ext_atmo = enable_atmo && (bodies[bi].atmosphere_mode != 2u) && (bodies[bi].atmosphere_detail_level > 0u) && (atmo_thick > 0.0) && (g_atmo > 0.0);
+		double shell_f = clamp(double(bodies[bi].atmosphere_scale_height) * 5.5, 0.03, 0.75);
+		double outer_mult = has_ext_atmo ? (1.0 + shell_f) : 1.0;
+
+		dvec3 o = ray_pos - bpos;
+		double bound_r = max(scale_a, max(scale_b, scale_c)) * outer_mult;
+		double max_reach = bound_r + best_t;
+		if (dot(o, o) > max_reach * max_reach) continue;
+
+		dvec4 bq = tile_body_quat(bi);
+		dvec3 lo = tile_quat_rotate_inv(bq, o);
+		dvec3 ld = tile_quat_rotate_inv(bq, ray_dir);
+		double inv_a2 = 1.0 / (scale_a * scale_a);
+		double inv_b2 = 1.0 / (scale_b * scale_b);
+		double inv_c2 = 1.0 / (scale_c * scale_c);
+		double A = ld.x * ld.x * inv_a2 + ld.y * ld.y * inv_b2 + ld.z * ld.z * inv_c2;
+		double B = 2.0 * (lo.x * ld.x * inv_a2 + lo.y * ld.y * inv_b2 + lo.z * ld.z * inv_c2);
+		double C = lo.x * lo.x * inv_a2 + lo.y * lo.y * inv_b2 + lo.z * lo.z * inv_c2 - 1.0;
+
+		dvec3 light_dir = normalize(-bpos);
+		if (pc.light_source_mode == 1u) {
+			double obs_r = pc.observer_position.y;
+			double st = double(sin(float(pc.observer_position.z)));
+			double ct = double(cos(float(pc.observer_position.z)));
+			double sp = double(sin(float(pc.observer_position.w)));
+			double cp = double(cos(float(pc.observer_position.w)));
+			light_dir = normalize(dvec3(obs_r * st * cp, obs_r * st * sp, obs_r * ct) - bpos);
+		} else if (pc.light_source_mode == 2u) {
+			light_dir = normalize(dvec3(pc.light_direction_x, pc.light_direction_y, pc.light_direction_z));
+		} else if (pc.light_source_mode == 3u) {
+			light_dir = normalize(dvec3(pc.light_position_x, pc.light_position_y, pc.light_position_z) - bpos);
+		}
+		bool light_lit = (pc.light_source_mode != 6u) && (bodies[bi].body_id < 0xFFFF0000u);
+		vec3 light_col = vec3(pc.light_color_r, pc.light_color_g, pc.light_color_b);
+		vec3 acol = vec3(bodies[bi].atmosphere_color_xy.x, bodies[bi].atmosphere_color_xy.y, bodies[bi].atmosphere_color_zw.x);
+
+		double t = -1.0;
+		dvec3 l_hit = dvec3(0.0);
+		dvec3 l_nrm = dvec3(0.0, 0.0, 1.0);
+		bool marched = false;
+		vec3 m_scatter = vec3(0.0f);
+		vec3 m_trans = vec3(1.0f);
+
+		if (has_ext_atmo && bodies[bi].atmosphere_detail_level == 3u && pc.body_render_low_power_mode == 0u) {
+			double oa = scale_a * outer_mult;
+			double ob = scale_b * outer_mult;
+			double oc = scale_c * outer_mult;
+			double oA = ld.x * ld.x / (oa * oa) + ld.y * ld.y / (ob * ob) + ld.z * ld.z / (oc * oc);
+			double oB = 2.0 * (lo.x * ld.x / (oa * oa) + lo.y * ld.y / (ob * ob) + lo.z * ld.z / (oc * oc));
+			double oC = lo.x * lo.x / (oa * oa) + lo.y * lo.y / (ob * ob) + lo.z * lo.z / (oc * oc) - 1.0;
+			double oD = oB * oB - 4.0 * oA * oC;
+			if (oA > 1e-300 && oD >= 0.0) {
+				double sqd = sqrt(oD);
+				double t_enter = max((-oB - sqd) / (2.0 * oA), 0.0);
+				double t_exit = min((-oB + sqd) / (2.0 * oA), best_t);
+				if (t_exit > t_enter + 1e-9) {
+					marched = true;
+					double ds = (t_exit - t_enter) / 14.0;
+					double sh = clamp(double(bodies[bi].atmosphere_scale_height), 0.005, 0.8);
+					double sqrt_sh = sqrt(sh);
+					double n0m1 = double(bodies[bi].atmosphere_refractive_index_n0) * max(double(bodies[bi].atmosphere_surface_density), 0.0);
+					double grav_gm = (bodies[bi].mass > 0.0) ? (2.0 * bodies[bi].mass * g_over_c2) : 0.0;
+					double dip_base = n0m1 * sqrt(2.0 / sh) + grav_gm / radius;
+					double col_f = tile_atmo_col_factor(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
+					double dens = double(bodies[bi].atmosphere_surface_density) * g_atmo * (0.25 + 2.0 * atmo_thick) * (0.5 + 3.5 * sh) * col_f;
+					dvec3 beta_r = dvec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * dens;
+					dvec3 beta_abs = dvec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * dens;
+					double beta_m = double(bodies[bi].atmosphere_mie_density) * dens;
+					double g_an = clamp(double(bodies[bi].atmosphere_mie_anisotropy), -0.95, 0.95);
+					double g2 = g_an * g_an;
+					dvec3 l_light = tile_quat_rotate_inv(bq, light_dir);
+					bool is_cor = (bodies[bi].atmosphere_mode == 5u);
+					double cor_g = is_cor ? max(bodies[bi].emission_intensity, 0.5) : 1.0;
+
+					dvec3 p = lo + t_enter * ld;
+					dvec3 d = ld;
+					double r_norm_c = sqrt(p.x * p.x * inv_a2 + p.y * p.y * inv_b2 + p.z * p.z * inv_c2);
+					bool m_hit = false;
+					for (int s = 0; s < 14; ++s) {
+						if (r_norm_c <= 1.0 + 1e-7) {
+							m_hit = true;
+							t = t_enter + double(s) * ds;
+							l_hit = p;
+							break;
+						}
+						if (s > 0 && r_norm_c > outer_mult * 1.01) break;
+						double rc = max(length(p), 1e-9);
+						dvec3 rh = p / rc;
+						double rho_rel, drho_dh;
+						tile_atmo_density(max(r_norm_c - 1.0, 0.0), bodies[bi].atmosphere_profile_type, sh, double(bodies[bi].atmosphere_adiabatic_index), rho_rel, drho_dh);
+						double n_val = 1.0 + n0m1 * rho_rel;
+						double dn_dr = n0m1 * (drho_dh / radius);
+						double bend = (dn_dr / max(n_val, 1.0) - grav_gm / max(rc * rc, 1e-9)) * ds;
+						d = normalize(d + bend * (rh - dot(rh, d) * d));
+						dvec3 p_next = p + d * ds;
+						double r_norm_n = sqrt(p_next.x * p_next.x * inv_a2 + p_next.y * p_next.y * inv_b2 + p_next.z * p_next.z * inv_c2);
+						double frac = (r_norm_n <= 1.0) ? clamp((r_norm_c - 1.0) / max(r_norm_c - r_norm_n, 1e-9), 0.0, 1.0) : 1.0;
+						double ds_eff = ds * frac;
+						if (rho_rel > 1e-6 && ds_eff > 1e-9) {
+							double cos_sc = (light_lit && !is_cor) ? -dot(d, l_light) : 0.0;
+							double r_ph = 0.75 * (1.0 + cos_sc * cos_sc);
+							double m_den = max(1.0 + g2 - 2.0 * g_an * cos_sc, 1e-4);
+							double m_ph = (1.0 - g2) / (4.0 * kPi * m_den * sqrt(m_den));
+							double mu_loc = (light_lit && !is_cor) ? dot(rh, l_light) : 1.0;
+							double ds_norm = (ds_eff / max(sh * radius, 1e-6)) * rho_rel * 0.20;
+							dvec3 disp = dvec3(0.97, 1.00, 1.045);
+							for (int c = 0; c < 3; ++c) {
+								double mu_e = mu_loc + dip_base * disp[c] * rho_rel;
+								double s_path = (mu_e >= 0.0) ? (1.0 / max(mu_e + 0.12 * sqrt_sh, 0.04)) : ((1.0 + 3.5 * abs(mu_e)) / max(0.12 * sqrt_sh, 0.04));
+								double st_u = clamp((mu_e - (-0.28 - 0.35 * sh)) / (0.50 + 0.35 * sh), 0.0, 1.0);
+								double twi = (!light_lit || is_cor) ? 1.0 : (st_u * st_u * (3.0 - 2.0 * st_u));
+								double ext_c = beta_r[c] + beta_m + beta_abs[c];
+								double tau_s = (light_lit && !is_cor) ? (ext_c * s_path * rho_rel * 0.14) : 0.0;
+								double in_s = (beta_r[c] * r_ph + beta_m * m_ph) * ds_norm * double(exp(float(-tau_s))) * twi;
+								double lc_v = (light_lit && !is_cor) ? (double(light_col[c]) * double(pc.light_intensity)) : cor_g;
+								m_scatter[c] += m_trans[c] * float(in_s * lc_v * (0.5 + 0.5 * double(acol[c])));
+								m_trans[c] *= exp(float(-ext_c * ds_norm));
+							}
+						}
+						if (r_norm_n <= 1.0) {
+							m_hit = true;
+							t = t_enter + (double(s) + frac) * ds;
+							l_hit = p + d * ds_eff;
+							break;
+						}
+						p = p_next;
+						r_norm_c = r_norm_n;
+					}
+					inout_dir = tile_quat_rotate(bq, d);
+					if (m_hit) {
+						l_nrm = normalize(dvec3(l_hit.x * inv_a2, l_hit.y * inv_b2, l_hit.z * inv_c2));
+					} else {
+						float ta = (m_trans.x + m_trans.y + m_trans.z) / 3.0f;
+						out_limb.rgb += out_limb.a * m_scatter;
+						out_limb.a *= ta;
+						continue;
+					}
+				}
+			}
+		}
+
+		if (!marched) {
+			double discr = B * B - 4.0 * A * C;
+			if (A > 1e-300 && discr >= 0.0) {
+				double sqd = sqrt(discr);
+				double t1 = (-B - sqd) / (2.0 * A);
+				double t2 = (-B + sqd) / (2.0 * A);
+				t = (t1 > 1e-9) ? t1 : ((t2 > 1e-9 && C < -1e-6) ? t2 : -1.0);
+			}
+			if (t <= 1e-9 || t >= best_t) {
+				if (has_ext_atmo && A > 1e-300) {
+					double t_cl = -B / (2.0 * A);
+					if ((t_cl > 0.0 && t_cl <= max_dist) || (C < outer_mult * outer_mult - 1.0 && t_cl <= 0.0 && max_dist > 1e10)) {
+						dvec3 pcl = lo + max(t_cl, 0.0) * ld;
+						double rn = sqrt(pcl.x * pcl.x * inv_a2 + pcl.y * pcl.y * inv_b2 + pcl.z * pcl.z * inv_c2);
+						if (rn > 1.0 && rn < outer_mult) {
+							double sh = clamp(double(bodies[bi].atmosphere_scale_height), 0.005, 0.8);
+							double rho_l, unused_dr;
+							tile_atmo_density(max(rn - 1.0, 0.0), bodies[bi].atmosphere_profile_type, sh, double(bodies[bi].atmosphere_adiabatic_index), rho_l, unused_dr);
+							if (rho_l > 1e-5) {
+								double col_f = tile_atmo_col_factor(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
+								double dens = double(bodies[bi].atmosphere_surface_density) * g_atmo * (0.25 + 2.0 * atmo_thick) * (0.5 + 3.5 * sh) * col_f;
+								double chap = sqrt(2.0 * kPi / sh) * rho_l * 0.22;
+								dvec3 rhat = normalize(tile_quat_rotate(bq, pcl));
+								bool is_cor = (bodies[bi].atmosphere_mode == 5u);
+								double mu_s = (light_lit && !is_cor) ? dot(rhat, light_dir) : 1.0;
+								double c_sc = (light_lit && !is_cor) ? -dot(ray_dir, light_dir) : 0.0;
+								double r_ph = 0.75 * (1.0 + c_sc * c_sc);
+								double g_an = clamp(double(bodies[bi].atmosphere_mie_anisotropy), -0.95, 0.95);
+								double m_den = max(1.0 + g_an * g_an - 2.0 * g_an * c_sc, 1e-4);
+								double m_ph = (1.0 - g_an * g_an) / (4.0 * kPi * m_den * sqrt(m_den));
+								double s_am = (mu_s >= 0.0) ? (1.0 / max(mu_s + 0.12 * sqrt(sh), 0.04)) : ((1.0 + 4.0 * abs(mu_s)) / max(0.12 * sqrt(sh), 0.04));
+								double tw_u = clamp((mu_s - (-0.25 - 0.35 * sh)) / (0.45 + 0.35 * sh), 0.0, 1.0);
+								double twi = (!light_lit || is_cor) ? 1.0 : (tw_u * tw_u * (3.0 - 2.0 * tw_u));
+								dvec3 beta_r = dvec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * dens;
+								dvec3 beta_abs = dvec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * dens;
+								double beta_m = double(bodies[bi].atmosphere_mie_density) * dens;
+								double cor_g = is_cor ? max(bodies[bi].emission_intensity, 0.5) : 1.0;
+								vec3 scat = vec3(0.0f);
+								float tsum = 0.0f;
+								for (int c = 0; c < 3; ++c) {
+									double ext_c = beta_r[c] + beta_m + beta_abs[c];
+									double tl = double(exp(float(-ext_c * chap * 0.22)));
+									double ts = (light_lit && !is_cor) ? double(exp(float(-ext_c * s_am * rho_l * 0.16))) : 0.0;
+									double om0 = (beta_r[c] + beta_m) / max(ext_c, 1e-5);
+									double pmix = (beta_r[c] * r_ph + beta_m * m_ph) / max(beta_r[c] + beta_m, 1e-5);
+									double ss = (1.0 - tl) * om0 * pmix * ts * twi * 0.65;
+									double ms = (bodies[bi].atmosphere_detail_level >= 2u) ? ((1.0 - tl) * om0 * 0.14 * twi) : 0.0;
+									double lcv = (light_lit && !is_cor) ? (double(light_col[c]) * double(pc.light_intensity)) : cor_g;
+									scat[c] = float((ss + ms) * lcv * (0.55 + 0.45 * double(acol[c])));
+									tsum += float(tl);
+								}
+								out_limb.rgb += out_limb.a * scat;
+								out_limb.a *= (tsum / 3.0f);
+							}
+						}
+					}
+				}
+				continue;
+			}
+			l_hit = lo + ld * t;
+			l_nrm = normalize(dvec3(l_hit.x * inv_a2, l_hit.y * inv_b2, l_hit.z * inv_c2));
+		}
+
+		dvec3 nrm = tile_quat_rotate(bq, l_nrm);
+		double vdn = max(0.0, dot(-ray_dir, nrm));
+		vec3 c1 = vec3(float(bodies[bi].color_primary_xy.x), float(bodies[bi].color_primary_xy.y), float(bodies[bi].color_primary_zw.x));
+		vec3 c2 = vec3(float(bodies[bi].color_secondary_xy.x), float(bodies[bi].color_secondary_xy.y), float(bodies[bi].color_secondary_zw.x));
+		float n_val = tile_fbm(vec3(l_nrm) * float(max(bodies[bi].noise_scale, 0.1)), clamp(pc.body_noise_octaves, 1u, 6u), float(clamp(bodies[bi].noise_roughness, 0.05, 1.0)), 1u);
+		vec3 surf = mix(c1, c2, clamp((n_val + 1.0f) * 0.5f, 0.0f, 1.0f));
+		if (bodies[bi].surface_texture_mode >= 13u) {
+			float phi = atan(float(l_nrm.y), float(l_nrm.x));
+			float th = acos(clamp(float(l_nrm.z), -1.0f, 1.0f));
+			vec2 uv = vec2(fract((phi + float(kPi)) / float(2.0 * kPi)), clamp(th / float(kPi), 0.0f, 1.0f));
+			surf = texture(earth_day, uv).rgb;
+		}
+		double ndl = light_lit ? dot(nrm, light_dir) : 1.0;
+		float lit = light_lit ? clamp((float(ndl) + pc.light_terminator_softness) / (1.0f + pc.light_terminator_softness), 0.0f, 1.0f) : 1.0f;
+		float self_g = float(max(bodies[bi].emission_intensity, 0.0)) * max(bodies[bi].emission_self_glow, 0.0f);
+		surf *= (vec3(light_lit ? pc.light_ambient : 0.0f) + light_col * (lit * pc.light_intensity) + vec3(self_g));
+
+		if (bodies[bi].thermal_inertia > 0.0f) {
+			dvec3 sax = normalize(tile_quat_rotate(bq, dvec3(bodies[bi].spin_axis_x, bodies[bi].spin_axis_y, bodies[bi].spin_axis_z)));
+			double c_l = double(cos(bodies[bi].thermal_phase_lag_rad));
+			double s_l = double(sin(bodies[bi].thermal_phase_lag_rad));
+			dvec3 l_lag = light_dir * c_l + cross(sax, light_dir) * s_l + sax * dot(sax, light_dir) * (1.0 - c_l);
+			double t_ndl = light_lit ? dot(nrm, l_lag) : 1.0;
+			float cond = clamp(bodies[bi].surface_conductivity, 0.0f, 1.0f);
+			float ret = clamp(bodies[bi].night_heat_retention, 0.0f, 1.0f);
+			float tw = float(clamp((t_ndl + 0.15 + 0.65 * double(cond)) / (1.15 + 0.65 * double(cond)), 0.0, 1.0));
+			float rh = (ret * 0.55f + (1.0f - ret * 0.55f) * tw) * bodies[bi].thermal_inertia;
+			double eff_t = bodies[bi].temperature * (0.65 + 0.75 * double(rh)) + double(bodies[bi].tidal_heating_power) * 180.0;
+			float hot_e = float(clamp((eff_t - 550.0) / 1400.0, 0.0, 3.0)) * rh;
+			float w_ir = rh * float(clamp(bodies[bi].temperature / 1500.0, 0.02, 0.35)) * 0.32f;
+			surf += tile_blackbody_rgb(eff_t) * hot_e + vec3(1.10f, 0.42f, 0.12f) * w_ir;
+		}
+		if (bodies[bi].tidal_heating_power > 0.0f) {
+			float fs = clamp(bodies[bi].geothermal_fissure_scale, 0.5f, 64.0f);
+			float fn1 = abs(tile_fbm(vec3(l_nrm) * fs, 3u, 0.55f, 1u));
+			float fn2 = abs(tile_fbm(vec3(l_nrm) * fs * 1.9f + vec3(13.7f, -7.1f, 5.3f), 2u, 0.5f, 17u));
+			float crack = pow(clamp(1.0f - min(fn1, fn2) * 2.8f, 0.0f, 1.0f), 4.0f);
+			float hp = bodies[bi].tidal_heating_power * (0.75f + 0.5f * clamp(bodies[bi].tidal_love_k2, 0.0f, 1.5f) * float(max(1.0 - l_nrm.z * l_nrm.z, 0.0)));
+			surf += vec3(1.55f, 0.62f, 0.14f) * (crack * hp * bodies[bi].geothermal_fissure_glow) + vec3(1.10f, 0.28f, 0.04f) * (hp * 0.14f);
+		}
+		if (enable_atmo && bodies[bi].atmosphere_mode != 2u) {
+			if (marched) {
+				surf = surf * m_trans + m_scatter;
+			} else if (bodies[bi].atmosphere_detail_level == 0u) {
+				float rim = pow(1.0f - float(vdn), 3.0f);
+				float aa = float(bodies[bi].atmosphere_color_zw.y);
+				surf = surf * (1.0f - rim * aa) + acol * rim * float(atmo_thick * g_atmo * 2.5);
+			} else {
+				float sh = clamp(bodies[bi].atmosphere_scale_height, 0.005f, 0.8f);
+				float col_f = float(tile_atmo_col_factor(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index));
+				float dens = bodies[bi].atmosphere_surface_density * float(g_atmo * (0.25 + 2.0 * atmo_thick)) * (0.5f + 3.5f * sh) * col_f;
+				float pam = 1.0f / max(float(vdn) + 0.15f * sqrt(sh), 0.04f);
+				bool is_cor = (bodies[bi].atmosphere_mode == 5u);
+				float c_sc = (light_lit && !is_cor) ? float(-dot(ray_dir, light_dir)) : 0.0f;
+				float r_ph = 0.75f * (1.0f + c_sc * c_sc);
+				float twi = (!light_lit || is_cor) ? 1.0f : smoothstep(-0.22f - 0.35f * sh, 0.22f, float(ndl));
+				vec3 beta_r = vec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * dens;
+				vec3 beta_abs = vec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * dens;
+				vec3 ext_v = beta_r + vec3(bodies[bi].atmosphere_mie_density * dens) + beta_abs;
+				vec3 tv = exp(-ext_v * (pam * 0.18f));
+				vec3 sc = (beta_r * r_ph + vec3(bodies[bi].atmosphere_mie_density * dens * 0.25f)) * (pam * 0.22f * twi);
+				surf = surf * tv + sc * (light_lit ? (light_col * pc.light_intensity) : vec3(1.0f)) * (vec3(0.55f) + 0.45f * acol);
+			}
+		}
+		best_t = t;
+		best_color = clamp(surf, vec3(0.0f), vec3(10.0f));
+		hit_any = true;
+	}
+	out_color = best_color;
+	out_status = hit_any ? 16u : 0u;
+	return hit_any;
+}
+
 void main() {
 	uint tile_col = gl_GlobalInvocationID.x;
 	uint tile_row = gl_GlobalInvocationID.y;
@@ -664,51 +1083,136 @@ void main() {
 		double pr = -n_r;
 		double ptheta = -n_th / (r * sqrt_f_obs);
 		double pphi = -n_ph / (r * sin_t * sqrt_f_obs);
+		bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u;
+		bool flat_space = (pc.metric_type == 0u) || ((pc.render_flags & (1u << 17)) != 0u);
 
-		uint max_steps = pc.max_integration_steps;
-		for (uint step = 0u; step < max_steps && throughput > 0.01f; ++step) {
-			iters = step + 1u;
-
-			if (r <= rh * 1.0001) {
-				status |= kPixelHorizon;
-				throughput = 0.0f;
-				break;
+		if (flat_space) {
+			dvec3 obs_c = dvec3(r * sin_t * cos_p, r * sin_t * sin_p, r * cos_t);
+			vec4 limb_rgba = vec4(0.0f, 0.0f, 0.0f, 1.0f);
+			dvec3 bent_dir = world_dir;
+			if (bodies_traced) {
+				vec3 b_col;
+				uint b_stat;
+				if (tile_intersect_bodies(obs_c, world_dir, 1.0e30, b_col, b_stat, limb_rgba, bent_dir)) {
+					accumulated_radiance = b_col;
+					status |= b_stat;
+					throughput = 0.0f;
+				}
 			}
-
-			if (r >= pc.escape_radius) {
+			if (throughput > 0.01f) {
+				float u_sky = float((atan(float(bent_dir.y), float(bent_dir.x)) + kPi) / (2.0 * kPi));
+				float v_sky = float(acos(float(clamp(bent_dir.z, -1.0, 1.0))) / kPi);
+				vec3 sky = texture(sky_panorama, vec2(u_sky, v_sky)).rgb;
+				accumulated_radiance = limb_rgba.rgb + limb_rgba.a * sky;
 				status |= kPixelCelestial;
-				break;
+			}
+		} else {
+			dvec3 curr_cart = bodies_traced ? dvec3(r * sin_t * cos_p, r * sin_t * sin_p, r * cos_t) : dvec3(0.0);
+			uint max_steps = pc.max_integration_steps;
+			for (uint step = 0u; step < max_steps && throughput > 0.01f; ++step) {
+				iters = step + 1u;
+
+				if (r <= rh * 1.0001) {
+					status |= kPixelHorizon;
+					throughput = 0.0f;
+					break;
+				}
+
+				if (r >= pc.escape_radius) {
+					status |= kPixelCelestial;
+					break;
+				}
+
+				double r_scale = max(r - rh, 0.02 * pc.metric_mass);
+				double dt = -clamp(pc.step_size_factor * sqrt(r * r_scale), pc.min_step_size, pc.max_step_size);
+
+				double f = 1.0 - rs / r;
+				double dr = f * pr;
+				double dtheta = ptheta;
+				double dphi = pphi;
+
+				double dpr = -(rs / (2.0 * r * r * f)) * pr * pr + r * (ptheta * ptheta + sin_t * sin_t * pphi * pphi);
+				double dptheta = -2.0 / r * pr * ptheta + sin_t * cos_t * pphi * pphi;
+				double dpphi = -2.0 / r * pr * pphi - 2.0 * (cos_t / max(sin_t, 1e-6)) * ptheta * pphi;
+
+				r += dr * dt;
+				theta += dtheta * dt;
+				phi += dphi * dt;
+				pr += dpr * dt;
+				ptheta += dptheta * dt;
+				pphi += dpphi * dt;
+
+				sin_t = double(sin(float(theta)));
+				cos_t = double(cos(float(theta)));
+				sin_p = double(sin(float(phi)));
+				cos_p = double(cos(float(phi)));
+
+				if (bodies_traced) {
+					dvec3 next_cart = dvec3(r * sin_t * cos_p, r * sin_t * sin_p, r * cos_t);
+					dvec3 seg = next_cart - curr_cart;
+					double seg_len = length(seg);
+					if (seg_len > 1e-12) {
+						dvec3 seg_dir = seg / seg_len;
+						dvec3 bent_dir = seg_dir;
+						vec3 b_col;
+						uint b_stat;
+						vec4 s_limb;
+						bool b_hit = tile_intersect_bodies(curr_cart, seg_dir, seg_len, b_col, b_stat, s_limb, bent_dir);
+						if (s_limb.a < 0.9999f) {
+							accumulated_radiance += throughput * s_limb.rgb;
+							throughput *= s_limb.a;
+						}
+						if (!b_hit && dot(bent_dir - seg_dir, bent_dir - seg_dir) > 1e-18) {
+							dvec3 v_cur = dvec3(
+								pr * sin_t * cos_p + r * ptheta * cos_t * cos_p - r * sin_t * pphi * sin_p,
+								pr * sin_t * sin_p + r * ptheta * cos_t * sin_p + r * sin_t * pphi * cos_p,
+								pr * cos_t - r * ptheta * sin_t
+							);
+							double v_spd = length(v_cur);
+							if (v_spd > 1e-12) {
+								dvec3 v_new = bent_dir * v_spd;
+								double safe_st = (abs(sin_t) > 1e-9) ? sin_t : ((sin_t >= 0.0) ? 1e-9 : -1e-9);
+								pr = v_new.x * sin_t * cos_p + v_new.y * sin_t * sin_p + v_new.z * cos_t;
+								ptheta = (v_new.x * cos_t * cos_p + v_new.y * cos_t * sin_p - v_new.z * sin_t) / max(r, 1e-9);
+								pphi = (-v_new.x * sin_p + v_new.y * cos_p) / max(r * safe_st, 1e-9);
+							}
+						}
+						if (b_hit) {
+							accumulated_radiance += throughput * b_col;
+							status |= b_stat;
+							throughput = 0.0f;
+							break;
+						}
+					}
+					curr_cart = next_cart;
+				}
 			}
 
-			double r_scale = max(r - rh, 0.02 * pc.metric_mass);
-			double dt = -clamp(pc.step_size_factor * sqrt(r * r_scale), pc.min_step_size, pc.max_step_size);
-
-			double f = 1.0 - rs / r;
-			double dr = f * pr;
-			double dtheta = ptheta;
-			double dphi = pphi;
-
-			double dpr = -(rs / (2.0 * r * r * f)) * pr * pr + r * (ptheta * ptheta + sin_t * sin_t * pphi * pphi);
-			double dptheta = -2.0 / r * pr * ptheta + sin_t * cos_t * pphi * pphi;
-			double dpphi = -2.0 / r * pr * pphi - 2.0 * (cos_t / max(sin_t, 1e-6)) * ptheta * pphi;
-
-			r += dr * dt;
-			theta += dtheta * dt;
-			phi += dphi * dt;
-			pr += dpr * dt;
-			ptheta += dptheta * dt;
-			pphi += dpphi * dt;
-
-			sin_t = double(sin(float(theta)));
-			cos_t = double(cos(float(theta)));
-		}
-
-		if ((status & kPixelHorizon) == 0u) {
-			float u_sky = float((phi + kPi) / (2.0 * kPi));
-			float v_sky = float(theta / kPi);
-			vec3 sky = texture(sky_panorama, vec2(u_sky, v_sky)).rgb;
-			accumulated_radiance += throughput * sky;
-			status |= kPixelCelestial;
+			if ((status & kPixelHorizon) == 0u && throughput > 0.01f) {
+				vec4 exit_limb = vec4(0.0f, 0.0f, 0.0f, 1.0f);
+				bool exit_hit = false;
+				dvec3 exit_dir = normalize(dvec3(sin_t * cos_p, sin_t * sin_p, cos_t));
+				if (bodies_traced) {
+					vec3 exit_col;
+					uint exit_stat;
+					exit_hit = tile_intersect_bodies(dvec3(r * sin_t * cos_p, r * sin_t * sin_p, r * cos_t), exit_dir, 1.0e30, exit_col, exit_stat, exit_limb, exit_dir);
+					if (exit_limb.a < 0.9999f) {
+						accumulated_radiance += throughput * exit_limb.rgb;
+						throughput *= exit_limb.a;
+					}
+					if (exit_hit) {
+						accumulated_radiance += throughput * exit_col;
+						status |= exit_stat;
+					}
+				}
+				if (!exit_hit) {
+					float u_sky = float((atan(float(exit_dir.y), float(exit_dir.x)) + kPi) / (2.0 * kPi));
+					float v_sky = float(acos(float(clamp(exit_dir.z, -1.0, 1.0))) / kPi);
+					vec3 sky = texture(sky_panorama, vec2(u_sky, v_sky)).rgb;
+					accumulated_radiance += throughput * sky;
+					status |= kPixelCelestial;
+				}
+			}
 		}
 	}
 

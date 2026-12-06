@@ -76,6 +76,8 @@ public:
 		object_catalog_tab_.view().sec_orientation_open = settings.body_sec_orientation_open;
 		object_catalog_tab_.view().sec_multipoles_open = settings.body_sec_multipoles_open;
 		object_catalog_tab_.view().sec_material_open = settings.body_sec_material_open;
+		object_catalog_tab_.view().sec_internal_structure_open = settings.body_sec_internal_structure_open;
+		object_catalog_tab_.view().sec_thermal_tidal_open = settings.body_sec_thermal_tidal_open;
 		object_catalog_tab_.view().sec_surface_open = settings.body_sec_surface_open;
 		object_catalog_tab_.view().sec_accretion_disk_open = settings.body_sec_accretion_disk_open;
 		source_catalog_tab_.view().sec_identity_open = settings.body_sec_identity_open;
@@ -130,6 +132,8 @@ public:
 		persisted_settings_->body_sec_orientation_open = object_catalog_tab_.view().sec_orientation_open;
 		persisted_settings_->body_sec_multipoles_open = object_catalog_tab_.view().sec_multipoles_open;
 		persisted_settings_->body_sec_material_open = object_catalog_tab_.view().sec_material_open;
+		persisted_settings_->body_sec_internal_structure_open = object_catalog_tab_.view().sec_internal_structure_open;
+		persisted_settings_->body_sec_thermal_tidal_open = object_catalog_tab_.view().sec_thermal_tidal_open;
 		persisted_settings_->body_sec_surface_open = object_catalog_tab_.view().sec_surface_open;
 		persisted_settings_->body_sec_accretion_disk_open = object_catalog_tab_.view().sec_accretion_disk_open;
 		persisted_settings_->body_creation_sec_template_open = object_creation_tab_.sec_template_open();

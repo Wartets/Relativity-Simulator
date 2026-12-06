@@ -207,6 +207,8 @@ struct BodyEditorViewState {
 	bool sec_orientation_open{false};
 	bool sec_multipoles_open{false};
 	bool sec_material_open{false};
+	bool sec_internal_structure_open{false};
+	bool sec_thermal_tidal_open{false};
 	bool sec_surface_open{true};
 	bool sec_accretion_disk_open{true};
 };

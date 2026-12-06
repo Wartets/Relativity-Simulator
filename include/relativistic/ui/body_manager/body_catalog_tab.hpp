@@ -85,9 +85,14 @@ private:
 		ImGui::Separator();
 
 		Dynamics::BodySurfaceLayerSet layers = ctx.orchestrator().surface_layers().get(body_id);
-		const BodyEditResult result = render_body_editor(ctx, b, &layers, view_, BodyEditorSection::Complete);
+		Render::BodyExtendedPhysicsConfig ext = ctx.orchestrator().extended_physics().get(body_id);
+		const BodyEditResult result = render_body_editor(ctx, b, &layers, view_, BodyEditorSection::Complete, &ext);
 		if (result.layers_changed) {
 			ctx.orchestrator().surface_layers().set(body_id, layers);
+		}
+		if (result.body_changed) {
+			ctx.orchestrator().refresh_body_extended_physics(b, ext);
+			ctx.orchestrator().extended_physics().set(body_id, ext);
 		}
 		if (result.body_changed || result.layers_changed) {
 			sys.update_accelerations();

@@ -2345,7 +2345,7 @@ public:
 		}
 	}
 
-	[[nodiscard]] uint32_t spawn_body(Dynamics::PostNewtonianBody body, const Dynamics::BodySurfaceLayerSet& layers) noexcept {
+	[[nodiscard]] uint32_t spawn_body(Dynamics::PostNewtonianBody body, const Dynamics::BodySurfaceLayerSet& layers, Render::BodyExtendedPhysicsConfig ext = {}) noexcept {
 		auto& sys = orchestrator_.nbody_system();
 		body.id = 0;
 		body.acceleration = {0.0, 0.0, 0.0};
@@ -2356,6 +2356,10 @@ public:
 		}
 		const uint32_t id = sys.add_body(std::move(body));
 		orchestrator_.surface_layers().set(id, layers);
+		if (const auto* added = find_body(id)) {
+			orchestrator_.refresh_body_extended_physics(*added, ext);
+		}
+		orchestrator_.extended_physics().set(id, ext);
 		sys.update_accelerations();
 		orchestrator_.notify_state_changed();
 		return id;
@@ -2365,6 +2369,7 @@ public:
 		auto& sys = orchestrator_.nbody_system();
 		orchestrator_.surface_layers().erase(id);
 		orchestrator_.body_emissions().erase(id);
+		orchestrator_.extended_physics().erase(id);
 		if (sys.remove_body(id)) {
 			sys.update_accelerations();
 		}
@@ -2388,6 +2393,7 @@ public:
 	void clear_all_bodies() noexcept {
 		orchestrator_.surface_layers().clear();
 		orchestrator_.body_emissions().clear();
+		orchestrator_.extended_physics().clear();
 		orchestrator_.nbody_system().clear_bodies();
 		selected_object_id_ = kNoSelection;
 		selected_source_id_ = kNoSelection;

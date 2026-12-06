@@ -157,6 +157,31 @@ public:
 		}
 		repair_disk(body.disk, repair);
 
+		repair.index(body.atmosphere_detail_level, 3U, 0U);
+		repair.index(body.atmosphere_profile_type, 1U, 0U);
+		repair.real(body.atmosphere_scale_height, 0.005f, 0.8f, 0.08f);
+		repair.real(body.atmosphere_surface_density, 0.0f, 50.0f, 1.0f);
+		repair.real(body.atmosphere_refractive_index_n0, 0.0f, 0.5f, 0.00029f);
+		repair.real(body.atmosphere_rayleigh_r, 0.0f, 10.0f, 0.18f);
+		repair.real(body.atmosphere_rayleigh_g, 0.0f, 10.0f, 0.42f);
+		repair.real(body.atmosphere_rayleigh_b, 0.0f, 10.0f, 1.00f);
+		repair.real(body.atmosphere_mie_density, 0.0f, 10.0f, 0.15f);
+		repair.real(body.atmosphere_mie_anisotropy, -0.95f, 0.95f, 0.76f);
+		repair.real(body.atmosphere_absorption_r, 0.0f, 10.0f, 0.05f);
+		repair.real(body.atmosphere_absorption_g, 0.0f, 10.0f, 0.04f);
+		repair.real(body.atmosphere_absorption_b, 0.0f, 10.0f, 0.01f);
+		repair.real(body.atmosphere_adiabatic_index, 1.05f, 2.0f, 1.4f);
+		repair.real(body.thermal_inertia, 0.0f, 1.0f, 0.0f);
+		repair.real(body.surface_conductivity, 0.0f, 1.0f, 0.0f);
+		repair.real(body.thermal_phase_lag_rad, -1.5f, 1.5f, 0.0f);
+		repair.real(body.night_heat_retention, 0.0f, 1.0f, 0.0f);
+		repair.real(body.tidal_love_k2, 0.0f, 1.5f, 0.3f);
+		repair.real(body.tidal_rigidity, 0.0f, 1.0e15f, 6.5e10f);
+		repair.real(body.tidal_heating_power, 0.0f, 20.0f, 0.0f);
+		repair.real(body.geothermal_fissure_glow, 0.0f, 25.0f, 0.0f);
+		repair.real(body.geothermal_fissure_scale, 0.5f, 64.0f, 8.0f);
+		repair.real(body.moment_of_inertia_factor, 0.05f, 0.67f, 0.4f);
+
 		if (repaired != nullptr) {
 			*repaired = repair.applied;
 		}

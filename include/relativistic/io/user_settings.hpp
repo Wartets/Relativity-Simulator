@@ -97,6 +97,8 @@ struct UserSettings {
 	bool body_sec_orientation_open{false};
 	bool body_sec_multipoles_open{false};
 	bool body_sec_material_open{false};
+	bool body_sec_internal_structure_open{false};
+	bool body_sec_thermal_tidal_open{false};
 	bool body_sec_surface_open{false};
 	bool body_sec_accretion_disk_open{false};
 	bool body_creation_sec_template_open{true};
@@ -875,6 +877,8 @@ struct UserSettings {
 		body_sec_orientation_open = get_bool(kv, "body_sec_orientation_open", body_sec_orientation_open);
 		body_sec_multipoles_open = get_bool(kv, "body_sec_multipoles_open", body_sec_multipoles_open);
 		body_sec_material_open = get_bool(kv, "body_sec_material_open", body_sec_material_open);
+		body_sec_internal_structure_open = get_bool(kv, "body_sec_internal_structure_open", body_sec_internal_structure_open);
+		body_sec_thermal_tidal_open = get_bool(kv, "body_sec_thermal_tidal_open", body_sec_thermal_tidal_open);
 		body_sec_surface_open = get_bool(kv, "body_sec_surface_open", body_sec_surface_open);
 		body_sec_accretion_disk_open = get_bool(kv, "body_sec_accretion_disk_open", body_sec_accretion_disk_open);
 		body_creation_sec_template_open = get_bool(kv, "body_creation_sec_template_open", body_creation_sec_template_open);
@@ -1429,6 +1433,8 @@ struct UserSettings {
 		out << "body_sec_orientation_open=" << (body_sec_orientation_open ? 1 : 0) << "\n";
 		out << "body_sec_multipoles_open=" << (body_sec_multipoles_open ? 1 : 0) << "\n";
 		out << "body_sec_material_open=" << (body_sec_material_open ? 1 : 0) << "\n";
+		out << "body_sec_internal_structure_open=" << (body_sec_internal_structure_open ? 1 : 0) << "\n";
+		out << "body_sec_thermal_tidal_open=" << (body_sec_thermal_tidal_open ? 1 : 0) << "\n";
 		out << "body_sec_surface_open=" << (body_sec_surface_open ? 1 : 0) << "\n";
 		out << "body_sec_accretion_disk_open=" << (body_sec_accretion_disk_open ? 1 : 0) << "\n";
 		out << "body_creation_sec_template_open=" << (body_creation_sec_template_open ? 1 : 0) << "\n";

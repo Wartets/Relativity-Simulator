@@ -5050,23 +5050,27 @@ dvec3 ms_to_world(uint i, dvec3 l) {
 
 void ms_build_sources() {
 	ms_source_count = 0u;
-	if (pc.metric_type != 1u && pc.metric_type != 2u && pc.metric_type != 3u) {
+	bool primary_allowed = (pc.metric_type == 1u || pc.metric_type == 2u || pc.metric_type == 3u);
+	if (pc.metric_type != 0u && !primary_allowed) {
 		return;
 	}
-	double m = max(pc.metric_mass, 1e-4);
-	double a = (pc.metric_type == 1u) ? 0.0 : clamp(pc.metric_spin, -0.999 * m, 0.999 * m);
-	double rh = m + sqrt(max(m * m - a * a, 0.0));
-	double isco = kerr_isco_radius_prograde_retrograde(m, a);
-	double inner = isco * double(max(pc.primary_disk.inner_radius_scale, 1.0));
-	double outer = max(double(pc.primary_disk.outer_radius_mass_units) * m, inner * 1.05);
-	bool primary_disk_on = pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model != 2u;
-	ms_position_mass[0] = dvec4(0.0, 0.0, 0.0, m);
-	ms_axis_spin[0] = dvec4(0.0, 0.0, 1.0, a);
-	ms_frame_x_horizon[0] = dvec4(1.0, 0.0, 0.0, rh);
-	ms_frame_y_equatorial[0] = dvec4(0.0, 1.0, 0.0, sqrt(rh * rh + a * a));
-	ms_disk_range[0] = primary_disk_on ? dvec2(inner, outer) : dvec2(-1.0, -1.0);
-	ms_body_slot[0] = 0xFFFFFFFFu;
-	uint count = 1u;
+	uint count = 0u;
+	if (primary_allowed && pc.metric_mass > 0.0) {
+		double m = pc.metric_mass;
+		double a = (pc.metric_type == 1u) ? 0.0 : clamp(pc.metric_spin, -0.999 * m, 0.999 * m);
+		double rh = m + sqrt(max(m * m - a * a, 0.0));
+		double isco = kerr_isco_radius_prograde_retrograde(m, a);
+		double inner = isco * double(max(pc.primary_disk.inner_radius_scale, 1.0));
+		double outer = max(double(pc.primary_disk.outer_radius_mass_units) * m, inner * 1.05);
+		bool primary_disk_on = pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model != 2u;
+		ms_position_mass[0] = dvec4(0.0, 0.0, 0.0, m);
+		ms_axis_spin[0] = dvec4(0.0, 0.0, 1.0, a);
+		ms_frame_x_horizon[0] = dvec4(1.0, 0.0, 0.0, rh);
+		ms_frame_y_equatorial[0] = dvec4(0.0, 1.0, 0.0, sqrt(rh * rh + a * a));
+		ms_disk_range[0] = primary_disk_on ? dvec2(inner, outer) : dvec2(-1.0, -1.0);
+		ms_body_slot[0] = 0xFFFFFFFFu;
+		count = 1u;
+	}
 	for (uint bi = 0u; bi < pc.body_count && count < MS_MAX; ++bi) {
 		if (bodies[bi].preset_3d != 8u) continue;
 		double mb = max(bodies[bi].mass, 1e-9);
@@ -5287,11 +5291,13 @@ void trace_multi_source(dvec3 ray_dir, out dvec3 accum_out, out uint status_out,
 	}
 
 	dvec3 p = ms_initial_momentum(x, ray_dir);
+	bool has_primary_source = (ms_source_count > 0u && ms_body_slot[0] == 0xFFFFFFFFu);
 	bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u;
 	bool dark_matter_enabled = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
-	bool torus_enabled = pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model == 2u;
-	double primary_mass = ms_position_mass[0].w;
-	double primary_spin = ms_axis_spin[0].w;
+	bool torus_enabled = has_primary_source && pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model == 2u;
+	bool jet_enabled = has_primary_source && pc.jet.enabled > 0.5;
+	double primary_mass = has_primary_source ? ms_position_mass[0].w : 0.0;
+	double primary_spin = has_primary_source ? ms_axis_spin[0].w : 0.0;
 	double angular_pixel_size = pc.field_of_view_rad / max(double(pc.screen_width), 1.0);
 	double crossing_t[MS_MAX];
 	double c_rad[MS_MAX];
@@ -5354,29 +5360,6 @@ void trace_multi_source(dvec3 ray_dir, out dvec3 accum_out, out uint status_out,
 		double segment_length = length(segment);
 		if (segment_length <= 1.0e-14) continue;
 
-		if (torus_enabled) {
-			double torus_ratio = x_prev.x * p_prev.y - x_prev.y * p_prev.x;
-			vec3 torus_rgb;
-			double torus_opacity;
-			double torus_redshift;
-			torus_integrate_segment(x_prev, x, torus_ratio, primary_mass, primary_spin, torus_rgb, torus_opacity, torus_redshift);
-			if (torus_opacity > 1e-6) {
-				status |= 4u;
-				redshift = torus_redshift;
-				accum += throughput * dvec3(torus_rgb);
-				throughput *= (1.0 - torus_opacity);
-			}
-		}
-		if (pc.jet.enabled > 0.5) {
-			vec3 jet_rgb;
-			double jet_transmittance;
-			if (jet_integrate_segment(x_prev, x, jet_rgb, jet_transmittance)) {
-				accum += throughput * dvec3(jet_rgb);
-				throughput *= jet_transmittance;
-				status |= 32u;
-			}
-		}
-
 		double absorb_t = 2.0;
 		for (uint i = 0u; i < ms_source_count; ++i) {
 			double horizon_t;
@@ -5408,6 +5391,33 @@ void trace_multi_source(dvec3 ray_dir, out dvec3 accum_out, out uint status_out,
 		}
 
 		double limit_t = min(absorb_t, body_t);
+		double clip_t = min(limit_t, 1.0);
+		if (clip_t > 0.0 && (torus_enabled || jet_enabled)) {
+			dvec3 x_clipped = (clip_t < 1.0) ? (x_prev + clip_t * segment) : x;
+			if (torus_enabled) {
+				double torus_ratio = x_prev.x * p_prev.y - x_prev.y * p_prev.x;
+				vec3 torus_rgb;
+				double torus_opacity;
+				double torus_redshift;
+				torus_integrate_segment(x_prev, x_clipped, torus_ratio, primary_mass, primary_spin, torus_rgb, torus_opacity, torus_redshift);
+				if (torus_opacity > 1e-6) {
+					status |= 4u;
+					redshift = torus_redshift;
+					accum += throughput * dvec3(torus_rgb);
+					throughput *= (1.0 - torus_opacity);
+				}
+			}
+			if (jet_enabled && throughput > 0.01) {
+				vec3 jet_rgb;
+				double jet_transmittance;
+				if (jet_integrate_segment(x_prev, x_clipped, jet_rgb, jet_transmittance)) {
+					accum += throughput * dvec3(jet_rgb);
+					throughput *= jet_transmittance;
+					status |= 32u;
+				}
+			}
+		}
+
 		for (uint pass = 0u; pass < ms_source_count && throughput > 0.01; ++pass) {
 			uint pick = MS_MAX;
 			double best = limit_t;
@@ -5432,7 +5442,7 @@ void trace_multi_source(dvec3 ray_dir, out dvec3 accum_out, out uint status_out,
 			double detail = clamp((2.0 * ms_frame_x_horizon[pick].w / view_distance) / max(angular_pixel_size * 24.0, 1.0e-9), 0.0, 1.0);
 			vec3 shaded_rgb;
 			double shaded_opacity;
-			if (pick == 0u) {
+			if (ms_body_slot[pick] == 0xFFFFFFFFu) {
 				double nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_c, pm.w, spin_s) : -1.0;
 				disk_shade_with_base(pc.primary_disk, pm.w, spin_s, range.x, range.y, r_c, az_c, g_doppler, pc.time, detail, nt_base, shaded_rgb, shaded_opacity);
 			} else {
@@ -5907,7 +5917,7 @@ void main() {
 		}
 	}
 
-	if (!early_done && ms_source_count > 1u) {
+	if (!early_done && (ms_source_count > 1u || (ms_source_count == 1u && ms_body_slot[0] != 0xFFFFFFFFu))) {
 		dvec3 ms_accum;
 		uint ms_status;
 		uint ms_iters;

@@ -3310,7 +3310,8 @@ private:
 		std::span<const GpuBodyData> bodies,
 		std::span<const uint32_t> body_candidates
 	) noexcept {
-		std::array<double, 3> x = spherical_to_cartesian(r_obs, theta_obs, phi_obs);
+		const std::array<double, 3> origin = spherical_to_cartesian(std::max(r_obs, 1.0e-6), theta_obs, phi_obs);
+		std::array<double, 3> x = origin;
 		std::array<double, 3> accum = {0.0, 0.0, 0.0};
 		double throughput = 1.0;
 		uint32_t status = 0;
@@ -3327,7 +3328,17 @@ private:
 		}
 
 		std::array<double, 3> p = ms_initial_momentum(ms, x, ray_dir);
+		const bool has_primary_source = (ms.count > 0 && ms.body_slot[0] == 0xFFFFFFFFU);
 		const bool bodies_traced = ((params.render_flags & RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U) && !bodies.empty();
+		const bool dark_matter_enabled = DarkMatter::DarkMatterLensing::is_active(params.dark_matter);
+		const bool torus_enabled = has_primary_source && (disk_profile.enabled > 0.5f) && uses_fishbone_moncrief_disk(params);
+		const bool jet_enabled = has_primary_source && (params.jet.enabled > 0.5f);
+		const double primary_mass = has_primary_source ? ms.position_mass[0][3] : 0.0;
+		const double primary_spin = has_primary_source ? ms.axis_spin[0][3] : 0.0;
+		const double primary_isco = has_primary_source ? kerr_isco_radius(primary_mass, primary_spin) : 0.0;
+		const double primary_disk_inner = primary_isco * static_cast<double>(std::max(disk_profile.inner_radius_scale, 1.0f));
+		const double primary_disk_outer = std::max(static_cast<double>(disk_profile.outer_radius_mass_units) * primary_mass, primary_disk_inner * 1.05);
+		const double angular_pixel_size = params.field_of_view_rad / std::max(static_cast<double>(params.screen_width), 1.0);
 		std::array<double, MultiSourceData::kMaxSources> c_rad{};
 		std::array<double, MultiSourceData::kMaxSources> c_az{};
 		std::array<double, MultiSourceData::kMaxSources> c_lz{};
@@ -3361,7 +3372,11 @@ private:
 				far_blend = std::min(far_blend, std::clamp((r - 20.0 * rh_i) / std::max(80.0 * rh_i, 1e-9), 0.0, 1.0));
 			}
 			const double far_factor = 1.0 + (params.far_field_step_scale - 1.0) * far_blend;
-			const double dt = -std::clamp(params.step_size_factor * scale * far_factor, params.min_step_size, params.max_step_size * far_factor);
+			double dt_mag = std::clamp(params.step_size_factor * scale * far_factor, params.min_step_size, params.max_step_size * far_factor);
+			if (dark_matter_enabled) {
+				dt_mag = std::min(dt_mag, DarkMatter::DarkMatterLensing::step_limit(params.dark_matter, x));
+			}
+			const double dt = -dt_mag;
 			
 			std::array<double, 3> x_prev = x;
 			std::array<double, 3> p_prev = p;
@@ -3371,6 +3386,12 @@ private:
 				status |= 1u;
 				throughput = 0.0;
 				break;
+			}
+
+			if (dark_matter_enabled) {
+				const std::array<double, 3> middle{0.5 * (x_prev[0] + x[0]), 0.5 * (x_prev[1] + x[1]), 0.5 * (x_prev[2] + x[2])};
+				p = DarkMatter::DarkMatterLensing::kick(params.dark_matter, middle, p, dt);
+				accumulate_dark_matter_emission(params, x_prev, x, accum[0], accum[1], accum[2], throughput);
 			}
 			
 			std::array<double, 3> segment = {x[0] - x_prev[0], x[1] - x_prev[1], x[2] - x_prev[2]};
@@ -3409,6 +3430,24 @@ private:
 			}
 			
 			double limit_t = std::min(absorb_t, body_t);
+			const double clip_t = std::min(limit_t, 1.0);
+			if (clip_t > 0.0 && (torus_enabled || jet_enabled)) {
+				const std::array<double, 3> x_clipped = (clip_t < 1.0)
+					? std::array<double, 3>{x_prev[0] + clip_t * segment[0], x_prev[1] + clip_t * segment[1], x_prev[2] + clip_t * segment[2]}
+					: x;
+				if (torus_enabled) {
+					const double torus_ratio = x_prev[0] * p_prev[1] - x_prev[1] * p_prev[0];
+					accumulate_fishbone_moncrief_segment(
+						params, disk_profile, primary_mass, primary_spin, primary_disk_inner, primary_disk_outer,
+						x_prev, x_clipped, torus_ratio,
+						accum[0], accum[1], accum[2], throughput, redshift, status
+					);
+				}
+				if (jet_enabled && throughput > 0.01) {
+					accumulate_jet_segment(params, x_prev, x_clipped, accum[0], accum[1], accum[2], throughput, status);
+				}
+			}
+
 			for (size_t pass = 0; pass < ms.count && throughput > 0.01; ++pass) {
 				size_t pick = MultiSourceData::kMaxSources;
 				double best = limit_t;
@@ -3430,25 +3469,37 @@ private:
 				double inner_b = ms.disk_range[pick][0];
 				double outer_b = ms.disk_range[pick][1];
 				double g_doppler = AccretionDiskModel::redshift_at(m_b, a_b, r_c, lz_c);
+				const double dx_o = origin[0] - ms.position_mass[pick][0];
+				const double dy_o = origin[1] - ms.position_mass[pick][1];
+				const double dz_o = origin[2] - ms.position_mass[pick][2];
+				const double view_distance = std::max(std::sqrt(dx_o * dx_o + dy_o * dy_o + dz_o * dz_o), 1.0e-9);
+				const double detail = std::clamp((2.0 * ms.frame_x_horizon[pick][3] / view_distance) / std::max(angular_pixel_size * 24.0, 1.0e-9), 0.0, 1.0);
 				
 				DiskSurfacePoint dsp{
 					.mass = m_b, .spin = a_b, .inner_radius = inner_b, .outer_radius = outer_b,
 					.radius = r_c, .azimuth = az_c, .redshift = g_doppler,
-					.time = params.time, .detail_scale = 1.0
+					.time = params.time, .detail_scale = detail
 				};
 				
-				DiskShadingResult shaded;
-				if (ms.body_slot[pick] == 0xFFFFFFFFU) {
-					shaded = AccretionDiskModel::shade(disk_profile, dsp);
-				} else {
-					shaded = AccretionDiskModel::shade(bodies[ms.body_slot[pick]].disk, dsp);
-				}
 				redshift = g_doppler;
 				status |= 4u;
-				accum[0] += throughput * static_cast<double>(shaded.radiance[0]);
-				accum[1] += throughput * static_cast<double>(shaded.radiance[1]);
-				accum[2] += throughput * static_cast<double>(shaded.radiance[2]);
-				throughput *= (1.0 - shaded.opacity);
+				if (ms.body_slot[pick] == 0xFFFFFFFFU) {
+					if (uses_novikov_thorne_disk(params)) {
+						accumulate_novikov_thorne_crossing(params, disk_profile, dsp, accum[0], accum[1], accum[2], throughput);
+					} else {
+						const auto shaded = AccretionDiskModel::shade(disk_profile, dsp);
+						accum[0] += throughput * static_cast<double>(shaded.radiance[0]);
+						accum[1] += throughput * static_cast<double>(shaded.radiance[1]);
+						accum[2] += throughput * static_cast<double>(shaded.radiance[2]);
+						throughput *= (1.0 - shaded.opacity);
+					}
+				} else {
+					const auto shaded = AccretionDiskModel::shade(bodies[ms.body_slot[pick]].disk, dsp);
+					accum[0] += throughput * static_cast<double>(shaded.radiance[0]);
+					accum[1] += throughput * static_cast<double>(shaded.radiance[1]);
+					accum[2] += throughput * static_cast<double>(shaded.radiance[2]);
+					throughput *= (1.0 - shaded.opacity);
+				}
 			}
 			
 			if (throughput > 0.01 && body_t <= absorb_t && body_t <= 1.0) {

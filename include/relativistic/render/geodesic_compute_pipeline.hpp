@@ -485,8 +485,11 @@ private:
 		}
 	}
 
-	[[nodiscard]] static bool has_subsidiary_sources_without_primary(const GpuCameraPushConstants& params, std::span<const GpuBodyData> bodies) noexcept {
+	[[nodiscard]] static bool has_unsupported_subsidiary_sources(const GpuCameraPushConstants& params, std::span<const GpuBodyData> bodies, bool supports_multi_source) noexcept {
 		if (params.metric_type != 0U && params.metric_mass > 0.0) {
+			return false;
+		}
+		if (supports_multi_source && params.metric_type <= 3U) {
 			return false;
 		}
 		for (const auto& body : bodies) {
@@ -541,7 +544,8 @@ private:
 
 	[[nodiscard]] bool try_gpu_dispatch(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyData> bodies, const std::atomic<bool>* cancel = nullptr) noexcept {
 		const bool want_ds = is_double_single_active(params) || !context_.supports_fp64();
-		if (has_subsidiary_sources_without_primary(params, bodies)) {
+		const bool multi_source_capable = context_.supports_fp64() || !embedded_geodesic_tracer_ds().empty();
+		if (has_unsupported_subsidiary_sources(params, bodies, multi_source_capable)) {
 			return false;
 		}
 		if (!bodies.empty() && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 17U) {
@@ -1032,10 +1036,11 @@ public:
 		std::vector<uint32_t> sorted(tiles.begin(), tiles.end());
 		std::sort(sorted.begin(), sorted.end());
 		std::vector<uint32_t> software;
+		const bool tile_multi_source_capable = context_.supports_fp64() || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready());
 		const bool gpu_ready = use_gpu_compute_.load(std::memory_order_relaxed)
 			&& ((tile_executor_ != nullptr && tile_executor_->is_ready()) || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready()))
 			&& gpu_path_supported(constants, bodies.size())
-			&& !has_subsidiary_sources_without_primary(constants, bodies);
+			&& !has_unsupported_subsidiary_sources(constants, bodies, tile_multi_source_capable);
 		if (!gpu_ready) {
 			return Distributed::ClusterOrchestrator::render_tiles_software(constants, sorted, bodies, sink, cancel);
 		}
@@ -1170,11 +1175,12 @@ public:
 		if (is_double_single_active(effective_constants)) {
 			effective_constants.precision_mode = static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation);
 		}
-		if (use_gpu_compute_.load(std::memory_order_relaxed) && !has_subsidiary_sources_without_primary(effective_constants, bodies)) {
+		if (use_gpu_compute_.load(std::memory_order_relaxed)) {
 			if (gpu_path_supported(effective_constants, bodies.size())) {
 				std::lock_guard<std::mutex> gpu_lock(gpu_mutex_);
 				VulkanComputeExecutor* executor = select_tile_executor(effective_constants);
-				if (executor != nullptr && executor->is_ready()) {
+				const bool executor_supports_multi_source = context_.supports_fp64() || (executor != nullptr && executor == ds_tile_executor_.get());
+				if (executor != nullptr && executor->is_ready() && !has_unsupported_subsidiary_sources(effective_constants, bodies, executor_supports_multi_source)) {
 					GpuCameraPushConstants tile_params = effective_constants;
 					tile_params.interlace_mode = 0U;
 					tile_params.interlace_phase = 0U;

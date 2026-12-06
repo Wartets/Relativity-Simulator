@@ -4253,22 +4253,27 @@ ds_vec3 ms_to_world(uint i, ds_vec3 l) {
 
 void ms_build_sources() {
 	ms_source_count = 0u;
-	if (pc.metric_type != 1u && pc.metric_type != 2u && pc.metric_type != 3u) return;
-	vec2 m = ds_max(ds_from_u64(pc.metric_mass), vec2(1e-4, 0.0));
-	vec2 a = (pc.metric_type == 1u) ? DS_ZERO : ds_clamp(ds_from_u64(pc.metric_spin), ds_mul(vec2(-0.999, 0.0), m), ds_mul(vec2(0.999, 0.0), m));
-	vec2 rh = ds_add(m, ds_sqrt(ds_max(ds_sub(ds_mul(m, m), ds_mul(a, a)), DS_ZERO)));
-	vec2 isco = kerr_isco_ds(m, a);
-	vec2 inner = ds_mul(isco, ds_from_f(max(pc.primary_disk.inner_radius_scale, 1.0)));
-	vec2 outer = ds_max(ds_mul(ds_from_f(pc.primary_disk.outer_radius_mass_units), m), ds_mul(inner, vec2(1.05, 0.0)));
-	bool pd_on = pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model != 2u;
-	ms_position_mass[0] = dsv4(DS_ZERO, DS_ZERO, DS_ZERO, m);
-	ms_axis_spin[0] = dsv4(DS_ZERO, DS_ZERO, DS_ONE, a);
-	ms_frame_x_horizon[0] = dsv4(DS_ONE, DS_ZERO, DS_ZERO, rh);
-	ms_frame_y_equatorial[0] = dsv4(DS_ZERO, DS_ONE, DS_ZERO, ds_sqrt(ds_add(ds_mul(rh, rh), ds_mul(a, a))));
-	ms_disk_inner[0] = pd_on ? inner : vec2(-1.0, 0.0);
-	ms_disk_outer[0] = pd_on ? outer : vec2(-1.0, 0.0);
-	ms_body_slot[0] = 0xFFFFFFFFu;
-	uint count = 1u;
+	bool primary_allowed = (pc.metric_type == 1u || pc.metric_type == 2u || pc.metric_type == 3u);
+	if (pc.metric_type != 0u && !primary_allowed) return;
+	vec2 raw_mass = ds_from_u64(pc.metric_mass);
+	uint count = 0u;
+	if (primary_allowed && raw_mass.x > 0.0) {
+		vec2 m = raw_mass;
+		vec2 a = (pc.metric_type == 1u) ? DS_ZERO : ds_clamp(ds_from_u64(pc.metric_spin), ds_mul(vec2(-0.999, 0.0), m), ds_mul(vec2(0.999, 0.0), m));
+		vec2 rh = ds_add(m, ds_sqrt(ds_max(ds_sub(ds_mul(m, m), ds_mul(a, a)), DS_ZERO)));
+		vec2 isco = kerr_isco_ds(m, a);
+		vec2 inner = ds_mul(isco, ds_from_f(max(pc.primary_disk.inner_radius_scale, 1.0)));
+		vec2 outer = ds_max(ds_mul(ds_from_f(pc.primary_disk.outer_radius_mass_units), m), ds_mul(inner, vec2(1.05, 0.0)));
+		bool pd_on = pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model != 2u;
+		ms_position_mass[0] = dsv4(DS_ZERO, DS_ZERO, DS_ZERO, m);
+		ms_axis_spin[0] = dsv4(DS_ZERO, DS_ZERO, DS_ONE, a);
+		ms_frame_x_horizon[0] = dsv4(DS_ONE, DS_ZERO, DS_ZERO, rh);
+		ms_frame_y_equatorial[0] = dsv4(DS_ZERO, DS_ONE, DS_ZERO, ds_sqrt(ds_add(ds_mul(rh, rh), ds_mul(a, a))));
+		ms_disk_inner[0] = pd_on ? inner : vec2(-1.0, 0.0);
+		ms_disk_outer[0] = pd_on ? outer : vec2(-1.0, 0.0);
+		ms_body_slot[0] = 0xFFFFFFFFu;
+		count = 1u;
+	}
 	for (uint bi = 0u; bi < pc.body_count && count < MS_MAX; ++bi) {
 		if (bodies[bi].preset_3d != 8u) continue;
 		vec2 mb = ds_max(ds_from_u64(bodies[bi].mass), vec2(1e-9, 0.0));
@@ -4437,10 +4442,13 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 	if (ms_inside_horizon_ds(x)) { accum_out = accum; status_out = 1u; iters_out = 0u; redshift_out = 0.0; return; }
 
 	ds_vec3 p = ms_initial_momentum_ds(x, ray_dir);
+	bool has_primary_source = (ms_source_count > 0u && ms_body_slot[0] == 0xFFFFFFFFu);
 	bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u;
 	bool dm_on = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
-	bool torus_on = pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model == 2u;
-	float p_mass = ms_position_mass[0].w.x, p_spin = ms_axis_spin[0].w.x;
+	bool torus_on = has_primary_source && pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model == 2u;
+	bool jet_on = has_primary_source && pc.jet.enabled > 0.5;
+	float p_mass = has_primary_source ? ms_position_mass[0].w.x : 0.0;
+	float p_spin = has_primary_source ? ms_axis_spin[0].w.x : 0.0;
 	float ang_px = f64(pc.field_of_view_rad) / max(float(pc.screen_width), 1.0);
 	float escape_r = f64(pc.escape_radius), min_st = f64(pc.min_step_size), max_st = f64(pc.max_step_size), step_f = f64(pc.step_size_factor), far_sc = f64(pc.far_field_step_scale), time_f = f64(pc.time);
 	float crossing_t[MS_MAX], c_rad[MS_MAX], c_az[MS_MAX], c_lz[MS_MAX];
@@ -4477,17 +4485,6 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 		float seg_len = dsv3_len(seg).x;
 		if (seg_len <= 1e-12) continue;
 
-		if (torus_on) {
-			vec3 xp = dsv3_to_vec3(x_prev), pp = dsv3_to_vec3(p_prev);
-			vec3 torus_rgb; float torus_op, torus_z;
-			torus_integrate_segment(x_prev, x, xp.x * pp.y - xp.y * pp.x, p_mass, p_spin, torus_rgb, torus_op, torus_z);
-			if (torus_op > 1e-6) { status |= 4u; redshift = torus_z; accum += throughput * torus_rgb; throughput *= (1.0 - torus_op); }
-		}
-		if (pc.jet.enabled > 0.5) {
-			vec3 jet_rgb; float jet_tr;
-			if (jet_integrate_segment(x_prev, x, jet_rgb, jet_tr)) { accum += throughput * jet_rgb; throughput *= jet_tr; status |= 32u; }
-		}
-
 		float absorb_t = 2.0;
 		for (uint i = 0u; i < ms_source_count; ++i) {
 			float ht;
@@ -4503,6 +4500,20 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 			if (intersect_bodies(x_prev, dsv3_scale(seg, ds_from_f(1.0 / seg_len)), seg_len, body_col, bs, bd)) body_t = bd / seg_len;
 		}
 		float limit_t = min(absorb_t, body_t);
+		float clip_t = min(limit_t, 1.0);
+		if (clip_t > 0.0 && (torus_on || jet_on)) {
+			ds_vec3 x_clipped = (clip_t < 1.0) ? dsv3_add(x_prev, dsv3_scale(seg, ds_from_f(clip_t))) : x;
+			if (torus_on) {
+				vec3 xp = dsv3_to_vec3(x_prev), pp = dsv3_to_vec3(p_prev);
+				vec3 torus_rgb; float torus_op, torus_z;
+				torus_integrate_segment(x_prev, x_clipped, xp.x * pp.y - xp.y * pp.x, p_mass, p_spin, torus_rgb, torus_op, torus_z);
+				if (torus_op > 1e-6) { status |= 4u; redshift = torus_z; accum += throughput * torus_rgb; throughput *= (1.0 - torus_op); }
+			}
+			if (jet_on && throughput > 0.01) {
+				vec3 jet_rgb; float jet_tr;
+				if (jet_integrate_segment(x_prev, x_clipped, jet_rgb, jet_tr)) { accum += throughput * jet_rgb; throughput *= jet_tr; status |= 32u; }
+			}
+		}
 		for (uint pass = 0u; pass < ms_source_count && throughput > 0.01; ++pass) {
 			uint pick = MS_MAX; float best = limit_t;
 			for (uint i = 0u; i < ms_source_count; ++i) if (crossing_t[i] >= 0.0 && crossing_t[i] < best) { best = crossing_t[i]; pick = i; }
@@ -4514,7 +4525,7 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 			float vd = max(dsv3_len(dsv3_sub(origin, dsv3(pm.x, pm.y, pm.z))).x, 1e-9);
 			float detail = clamp((2.0 * ms_frame_x_horizon[pick].w.x / vd) / max(ang_px * 24.0, 1e-9), 0.0, 1.0);
 			vec3 s_rgb; float s_op;
-			if (pick == 0u) {
+			if (ms_body_slot[pick] == 0xFFFFFFFFu) {
 				float nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_c, pm.w.x, spin_s) : -1.0;
 				disk_shade_with_base(pc.primary_disk, pm.w.x, spin_s, ms_disk_inner[0].x, ms_disk_outer[0].x, r_c, az_c, g_dop, time_f, detail, nt_base, s_rgb, s_op);
 			} else {
@@ -5510,7 +5521,7 @@ void main() {
 			}
 		}
 
-		if (!early_done && ms_source_count > 1u) {
+		if (!early_done && (ms_source_count > 1u || (ms_source_count == 1u && ms_body_slot[0] != 0xFFFFFFFFu))) {
 			vec3 ms_accum; uint ms_status, ms_iters; float ms_z;
 			trace_multi_source_ds(ray_dir, ms_accum, ms_status, ms_iters, ms_z);
 			pixels[pixel_index].rgba = vec4(apply_tonemapping(ms_accum, pc.tonemapping_mode, cam_exp), 1.0);

@@ -428,12 +428,7 @@ private:
 
 	[[nodiscard]] static bool is_metric_gpu_accelerable(const GpuCameraPushConstants& params) noexcept {
 		switch (params.metric_type) {
-			case 6U:
-				if (std::abs(params.cosmological_lambda) > 1e-18) {
-					return false;
-				}
-				[[fallthrough]];
-			case 0U: case 1U: case 2U: case 3U: case 4U: case 5U: case 7U: case 8U: case 9U:
+			case 0U: case 1U: case 2U: case 3U: case 4U: case 5U: case 6U: case 7U: case 8U: case 9U:
 			case 10U: case 11U: case 12U: case 13U: case 14U: case 15U: case 16U: case 17U:
 				return true;
 			default:
@@ -557,7 +552,7 @@ private:
 		if (has_unsupported_subsidiary_sources(params, bodies, multi_source_capable)) {
 			return false;
 		}
-		if (!bodies.empty() && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 4U && params.metric_type != 5U && params.metric_type != 17U) {
+		if (!bodies.empty() && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 4U && params.metric_type != 5U && params.metric_type != 6U && params.metric_type != 17U) {
 			return false;
 		}
 		if (!is_metric_gpu_accelerable(params)) {
@@ -1167,7 +1162,7 @@ public:
 	}
 
 	[[nodiscard]] static bool gpu_path_supported(const GpuCameraPushConstants& params, size_t body_count, bool supports_fp64) noexcept {
-		if (body_count > 0U && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 4U && params.metric_type != 5U && params.metric_type != 17U) {
+		if (body_count > 0U && SoftwareComputeEngine::requires_exact_metric_path(params) && params.metric_type != 1U && params.metric_type != 2U && params.metric_type != 3U && params.metric_type != 4U && params.metric_type != 5U && params.metric_type != 6U && params.metric_type != 17U) {
 			return false;
 		}
 		if (!is_metric_gpu_accelerable(params)) {

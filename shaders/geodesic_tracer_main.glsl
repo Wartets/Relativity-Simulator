@@ -282,14 +282,81 @@ void rt_bend_velocity_spherical(RT_VEC3 bent_dir, RT_SCALAR ray_r, RT_SCALAR ray
 	}
 }
 
-RT_VEC3 rt_schwarzschild_exit_dir(RT_SCALAR ray_r, RT_SCALAR ray_th, RT_SCALAR ray_phi, RT_SCALAR ray_pr, RT_SCALAR ray_pth, RT_SCALAR ray_pphi, RT_SCALAR rs) {
+RT_SCALAR rt_sds_lapse(RT_SCALAR r, RT_SCALAR rs, RT_SCALAR lambda) {
+	RT_SCALAR safe_r = RT_MAX(r, RT_FROM_C(1e-12));
+	RT_SCALAR one_minus_rs_r = RT_SUB(RT_ONE, RT_DIV(rs, safe_r));
+	RT_SCALAR lambda_term = RT_DIV(RT_MUL(lambda, RT_MUL(safe_r, safe_r)), RT_FROM_C(3.0));
+	return RT_SUB(one_minus_rs_r, lambda_term);
+}
+
+bool rt_carter_certain_absorption(
+	RT_SCALAR m, RT_SCALAR a, RT_SCALAR q2,
+	RT_SCALAR r_obs, RT_SCALAR rh,
+	RT_SCALAR xi, RT_SCALAR eta
+) {
+	if (RT_HI(r_obs) <= RT_HI(rh)) return true;
+	RT_SCALAR a2 = RT_MUL(a, a);
+	RT_SCALAR xi_m_a = RT_SUB(xi, a);
+	RT_SCALAR k_const = RT_ADD(eta, RT_MUL(xi_m_a, xi_m_a));
+	if (RT_HI(k_const) <= RT_DIST(1e-18)) return true;
+
+	RT_SCALAR xi2 = RT_MUL(xi, xi);
+	RT_SCALAR p_coef = RT_SUB(RT_ADD(xi2, eta), a2);
+	RT_SCALAR four = RT_FROM_C(4.0);
+	RT_SCALAR two_mk = RT_MUL(RT_TWO, RT_MUL(m, k_const));
+	RT_SCALAR m4 = RT_MUL(m, RT_MUL(m, RT_MUL(m, m)));
+
+	if (RT_HI(p_coef) <= RT_DIST(0.0)) {
+		RT_SCALAR rh2 = RT_MUL(rh, rh);
+		RT_SCALAR t_h = RT_SUB(RT_ADD(rh2, a2), RT_MUL(a, xi));
+		return RT_HI(RT_MUL(t_h, t_h)) > RT_DIST(1e-12) * RT_HI(m4);
+	}
+
+	RT_SCALAR r_star = RT_SQRT(RT_DIV(p_coef, RT_FROM_C(6.0)));
+	RT_SCALAR r_star3 = RT_MUL(r_star, RT_MUL(r_star, r_star));
+	RT_SCALAR deriv_star = RT_SUB(RT_ADD(RT_MUL(four, r_star3), two_mk), RT_MUL(RT_TWO, RT_MUL(p_coef, r_star)));
+	if (RT_HI(deriv_star) > RT_DIST(0.0)) {
+		RT_SCALAR rh2 = RT_MUL(rh, rh);
+		RT_SCALAR t_h = RT_SUB(RT_ADD(rh2, a2), RT_MUL(a, xi));
+		return RT_HI(RT_MUL(t_h, t_h)) > RT_DIST(1e-12) * RT_HI(m4);
+	}
+
+	RT_SCALAR r_lo = RT_MAX(r_star, rh);
+	if (RT_HI(r_lo) >= RT_HI(r_obs)) {
+		RT_SCALAR r2 = RT_MUL(r_obs, r_obs);
+		RT_SCALAR t_c = RT_SUB(RT_ADD(r2, a2), RT_MUL(a, xi));
+		RT_SCALAR delta_c = RT_ADD(RT_SUB(r2, RT_MUL(RT_TWO, RT_MUL(m, r_obs))), RT_ADD(a2, q2));
+		RT_SCALAR rad_pot = RT_SUB(RT_MUL(t_c, t_c), RT_MUL(delta_c, k_const));
+		return RT_HI(rad_pot) > RT_DIST(1e-9) * RT_HI(m4);
+	}
+
+	RT_SCALAR r_hi = r_obs;
+	for (int it = 0; it < 20; ++it) {
+		RT_SCALAR r_mid = RT_MUL(RT_HALF, RT_ADD(r_lo, r_hi));
+		RT_SCALAR r_mid3 = RT_MUL(r_mid, RT_MUL(r_mid, r_mid));
+		RT_SCALAR d_mid = RT_SUB(RT_ADD(RT_MUL(four, r_mid3), two_mk), RT_MUL(RT_TWO, RT_MUL(p_coef, r_mid)));
+		if (RT_HI(d_mid) < RT_DIST(0.0)) {
+			r_lo = r_mid;
+		} else {
+			r_hi = r_mid;
+		}
+	}
+	RT_SCALAR r_min = RT_MUL(RT_HALF, RT_ADD(r_lo, r_hi));
+	RT_SCALAR r2 = RT_MUL(r_min, r_min);
+	RT_SCALAR t_min = RT_SUB(RT_ADD(r2, a2), RT_MUL(a, xi));
+	RT_SCALAR delta_min = RT_ADD(RT_SUB(r2, RT_MUL(RT_TWO, RT_MUL(m, r_min))), RT_ADD(a2, q2));
+	RT_SCALAR rad_pot_min = RT_SUB(RT_MUL(t_min, t_min), RT_MUL(delta_min, k_const));
+	return RT_HI(rad_pot_min) > RT_DIST(1e-6) * RT_HI(m4);
+}
+
+RT_VEC3 rt_schwarzschild_exit_dir(RT_SCALAR ray_r, RT_SCALAR ray_th, RT_SCALAR ray_phi, RT_SCALAR ray_pr, RT_SCALAR ray_pth, RT_SCALAR ray_pphi, RT_SCALAR rs, RT_SCALAR sds_lambda) {
 	RT_SCALAR st;
 	RT_SCALAR ct;
 	RT_SCALAR sp;
 	RT_SCALAR cp;
 	rt_sincos(ray_th, st, ct);
 	rt_sincos(ray_phi, sp, cp);
-	RT_SCALAR er_v = RT_DIV(ray_pr, RT_SQRT(RT_MAX(RT_SUB(RT_ONE, RT_DIV(rs, ray_r)), RT_FROM_C(1e-6))));
+	RT_SCALAR er_v = RT_DIV(ray_pr, RT_SQRT(RT_MAX(rt_sds_lapse(ray_r, rs, sds_lambda), RT_FROM_C(1e-6))));
 	RT_SCALAR r_pth = RT_MUL(ray_r, ray_pth);
 	RT_SCALAR r_st_pph = RT_MUL(RT_MUL(ray_r, st), ray_pphi);
 	RT_VEC3 dir = RT_V3_NEG(RT_V3(
@@ -450,11 +517,16 @@ void main() {
 		}
 
 		if (!early_done) {
-			RT_SCALAR m = (pc.metric_type == 0u) ? RT_ZERO : RT_MAX(RT_FROM_U64(metric_mass), RT_FROM_C(1e-4));
-			bool spin_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 5u);
+			RT_SCALAR raw_mass = RT_FROM_U64(metric_mass);
+			RT_SCALAR raw_lambda = RT_FROM_U64(cosmological_lambda);
+			bool is_sds_with_lambda = (pc.metric_type == 6u) && (abs(RT_HI(raw_lambda)) > RT_DIST(1e-18));
+			RT_SCALAR sds_lambda = is_sds_with_lambda ? raw_lambda : RT_ZERO;
+			bool is_flat_metric = (pc.metric_type == 0u) || (!is_sds_with_lambda && RT_HI(raw_mass) <= RT_DIST(0.0));
+			RT_SCALAR m = is_flat_metric ? RT_ZERO : ((pc.metric_type == 6u && RT_HI(raw_mass) <= RT_DIST(0.0)) ? RT_ZERO : RT_MAX(raw_mass, RT_FROM_C(1e-4)));
+			bool spin_metric = !is_flat_metric && (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 5u);
 			RT_SCALAR raw_spin = RT_CLAMP(RT_FROM_U64(metric_spin), RT_MUL(RT_FROM_C(-0.999), m), RT_MUL(RT_FROM_C(0.999), m));
 			RT_SCALAR a_spin = spin_metric ? raw_spin : RT_ZERO;
-			RT_SCALAR chg = (pc.metric_type == 4u || pc.metric_type == 5u) ? RT_FROM_U64(metric_charge) : RT_ZERO;
+			RT_SCALAR chg = (!is_flat_metric && (pc.metric_type == 4u || pc.metric_type == 5u)) ? RT_FROM_U64(metric_charge) : RT_ZERO;
 			RT_SCALAR kn_charge_sq = RT_MUL(chg, chg);
 			RT_SCALAR rs = RT_MUL(RT_TWO, m);
 			RT_SCALAR m_sq = RT_MUL(m, m);
@@ -462,13 +534,25 @@ void main() {
 			RT_SCALAR rh = (abs(RT_HI(a_spin)) > RT_SPIN_EPS || RT_HI(kn_charge_sq) > RT_CHARGE_EPS * RT_HI(m_sq))
 				? RT_ADD(m, RT_SQRT(RT_MAX(RT_SUB(RT_SUB(m_sq, a_spin_sq), kn_charge_sq), RT_ZERO)))
 				: rs;
+			if (is_sds_with_lambda && RT_HI(m) > RT_DIST(0.0)) {
+				RT_SCALAR sds_rh = rs;
+				for (int sds_it = 0; sds_it < 24; ++sds_it) {
+					RT_SCALAR sds_lapse = rt_sds_lapse(sds_rh, rs, sds_lambda);
+					RT_SCALAR sds_slope = RT_SUB(RT_DIV(rs, RT_MUL(sds_rh, sds_rh)), RT_DIV(RT_MUL(RT_TWO, RT_MUL(sds_lambda, sds_rh)), RT_FROM_C(3.0)));
+					if (abs(RT_HI(sds_slope)) < RT_DIST(1e-30)) break;
+					sds_rh = RT_SUB(sds_rh, RT_DIV(sds_lapse, sds_slope));
+				}
+				if (!R_ISBAD(sds_rh) && RT_HI(sds_rh) > RT_DIST(0.0)) {
+					rh = sds_rh;
+				}
+			}
 
 			uint status = 0u;
 			uint iters = 0u;
 			RT_ACCUM accum = RT_V3_FROM_ACC(vec3(0.0));
 			RT_DIST redshift_rec = RT_DIST(1.0);
 
-			bool needs_ray_march = (pc.metric_type != 0u)
+			bool needs_ray_march = !is_flat_metric
 				|| (subsidiary_sources_present && (pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u && (pc.render_flags & (1u << 17)) == 0u)
 				|| (dark_matter_active && (pc.render_flags & (1u << 17)) == 0u);
 
@@ -478,8 +562,8 @@ void main() {
 				accum = RT_V3_FROM_ACC(flat_limb.rgb + flat_limb.a * sky);
 				status |= 2u;
 			} else {
-				bool has_event_horizon = (pc.metric_type != 0u);
-				bool has_accretion_disk = (pc.metric_type == 1u || pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u);
+				bool has_event_horizon = !is_flat_metric && !(is_sds_with_lambda && RT_HI(m) <= RT_DIST(0.0));
+				bool has_accretion_disk = !is_flat_metric && (pc.metric_type == 1u || pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u);
 				bool use_kerr_newman_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u)
 					&& (abs(RT_HI(a_spin)) > RT_KN_EPS * RT_HI(m) || RT_HI(kn_charge_sq) > RT_CHARGE_EPS * RT_HI(m_sq));
 				bool use_kerr_schild = use_kerr_newman_metric && (pc.metric_type == 2u || pc.metric_type == 3u);
@@ -523,6 +607,8 @@ void main() {
 				RT_SCALAR ray_p0 = RT_ONE;
 				RT_SCALAR E_cons = RT_ONE;
 				RT_SCALAR Lz_cons = RT_ZERO;
+				RT_SCALAR carter_xi = RT_ZERO;
+				RT_SCALAR carter_eta = RT_ZERO;
 				RT_VEC3 ks_pos = RT_V3_ZERO;
 				RT_VEC3 ks_mom = RT_V3_ZERO;
 				RT_VEC3 ks_vel = RT_V3_NEG(ray_dir);
@@ -545,6 +631,11 @@ void main() {
 					ray_pphi = RT_SUB(e0_phi, RT_MUL(n_ph, e3_phi));
 					E_cons = RT_NEG(RT_ADD(RT_MUL(g00, ray_p0), RT_MUL(g03, ray_pphi)));
 					Lz_cons = RT_ADD(RT_MUL(g03, ray_p0), RT_MUL(g33, ray_pphi));
+					RT_SCALAR safe_e = RT_MAX(RT_ABS(E_cons), RT_FROM_C(1e-12));
+					carter_xi = RT_DIV(Lz_cons, safe_e);
+					RT_SCALAR pth_over_e = RT_DIV(RT_MUL(g22, ray_pth), safe_e);
+					RT_SCALAR sin2_to = RT_MAX(RT_MUL(sin_to, sin_to), RT_FROM_C(1e-12));
+					carter_eta = RT_ADD(RT_MUL(pth_over_e, pth_over_e), RT_MUL(RT_MUL(cos_to, cos_to), RT_SUB(RT_DIV(RT_MUL(carter_xi, carter_xi), sin2_to), a_spin_sq)));
 					if (use_kerr_schild) {
 						ks_pos = rt_ks_initial_pos(r_obs, sin_to, cos_to, sin_po, cos_po, a_spin);
 						ks_mom = RT_KS_INIT_MOM(ks_pos, m, a_spin, ray_dir);
@@ -552,17 +643,35 @@ void main() {
 						Lz_cons = RT_SUB(RT_MUL(ks_pos.x, ks_mom.y), RT_MUL(ks_pos.y, ks_mom.x));
 					}
 				} else {
-					RT_SCALAR factor_obs = RT_MAX(RT_SUB(RT_ONE, RT_DIV(rs, r_obs)), RT_FROM_C(1e-6));
+					RT_SCALAR factor_obs = RT_MAX(rt_sds_lapse(r_obs, rs, sds_lambda), RT_FROM_C(1e-6));
 					RT_SCALAR sqrt_factor_obs = RT_SQRT(factor_obs);
 					ray_pr = RT_NEG(n_r);
 					ray_pth = RT_DIV(RT_NEG(n_th), RT_MUL(r_obs, sqrt_factor_obs));
 					ray_pphi = RT_DIV(RT_NEG(n_ph), RT_MUL(RT_MUL(r_obs, sin_to), sqrt_factor_obs));
 					Lz_cons = RT_MUL(ray_pphi, RT_MUL(RT_MUL(r_obs, r_obs), RT_MUL(sin_to, sin_to)));
+					carter_xi = Lz_cons;
+					RT_SCALAR r_ptheta = RT_MUL(RT_MUL(r_obs, r_obs), ray_pth);
+					RT_SCALAR sin2_to = RT_MAX(RT_MUL(sin_to, sin_to), RT_FROM_C(1e-12));
+					carter_eta = RT_ADD(RT_MUL(r_ptheta, r_ptheta), RT_DIV(RT_MUL(RT_MUL(Lz_cons, Lz_cons), RT_MUL(cos_to, cos_to)), sin2_to));
 				}
 
 				RT_DIST throughput = RT_DIST(1.0);
 				bool bodies_traced = (pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u && (pc.render_flags & (1u << 17)) == 0u;
 				RT_VEC3 curr_body_cart_pos = bodies_traced ? RT_SPH_TO_CART(ray_r, ray_th, ray_phi) : RT_V3_ZERO;
+
+				bool can_carter_early_out = !is_flat_metric
+					&& (pc.metric_type >= 1u && pc.metric_type <= 5u)
+					&& (RT_HI(n_r) < RT_DIST(0.0))
+					&& !bodies_traced
+					&& !dark_matter_active
+					&& !subsidiary_sources_present
+					&& (pc.jet.enabled <= 0.5)
+					&& (!has_accretion_disk || pc.primary_disk.enabled <= 0.5 || RT_AS_DIST(r_obs) < disk_inner);
+				if (can_carter_early_out && rt_carter_certain_absorption(m, a_spin, kn_charge_sq, r_obs, rh, carter_xi, carter_eta)) {
+					status = 1u;
+					throughput = RT_DIST(0.0);
+					redshift_rec = RT_DIST(0.0);
+				}
 
 				uint effective_max_steps = pc.max_integration_steps;
 				RT_DIST lod_thresh = RT_DIST_FROM_U64(lod_distance_threshold);
@@ -593,12 +702,24 @@ void main() {
 						throughput = RT_DIST(0.0);
 						break;
 					}
+					if (is_sds_with_lambda) {
+						RT_SCALAR lapse_cur = rt_sds_lapse(ray_r, rs, sds_lambda);
+						if (RT_HI(lapse_cur) <= RT_DIST(1e-9)) {
+							if (RT_HI(ray_r) < RT_HI(r_obs)) {
+								status = 1u;
+								throughput = RT_DIST(0.0);
+							} else {
+								status = 2u;
+							}
+							break;
+						}
+					}
 					if (RT_GE(ray_r, esc_r_s)) {
 						status = 2u;
 						break;
 					}
 
-					if (!use_kerr_newman_metric && !subsidiary_sources_present && !dark_matter_active && (pc.render_flags & (1u << 10)) != 0u) {
+					if (!use_kerr_newman_metric && !is_sds_with_lambda && !subsidiary_sources_present && !dark_matter_active && (pc.render_flags & (1u << 10)) != 0u) {
 						RT_DIST eff_skip_d = has_accretion_disk ? max(skip_scale * RT_AS_DIST(m), disk_outer * RT_DIST(1.05)) : max(skip_scale * RT_AS_DIST(m), RT_AS_DIST(rh) * RT_DIST(2.0));
 						if (RT_HI(ray_r) > eff_skip_d) {
 							RT_VEC3 skip_origin = RT_SPH_TO_CART(ray_r, ray_th, ray_phi);
@@ -802,7 +923,7 @@ void main() {
 				if ((status & 2u) != 0u || throughput > RT_DIST(0.01)) {
 					RT_VEC3 dir_out = use_kerr_schild
 						? RT_V3_SCALE(RT_V3_NEG(ks_vel), RT_DIV(RT_ONE, RT_MAX(RT_V3_LEN(ks_vel), RT_FROM_C(1e-12))))
-						: rt_schwarzschild_exit_dir(ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi, rs);
+						: rt_schwarzschild_exit_dir(ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi, rs, sds_lambda);
 
 					bool exit_body_hit = false;
 					if (bodies_traced) {

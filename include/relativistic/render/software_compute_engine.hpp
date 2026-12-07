@@ -194,7 +194,8 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool is_sds_lambda = (metric_id == 6) && (std::abs(params.cosmological_lambda) > 1e-18);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && !is_sds_lambda && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
 		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
@@ -641,7 +642,8 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool is_sds_lambda = (metric_id == 6) && (std::abs(params.cosmological_lambda) > 1e-18);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && !is_sds_lambda && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
 		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
@@ -1050,7 +1052,8 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool is_sds_lambda = (metric_id == 6) && (std::abs(params.cosmological_lambda) > 1e-18);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && !is_sds_lambda && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
 		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
@@ -1452,7 +1455,8 @@ public:
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
-		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
+		const bool is_sds_lambda = (metric_id == 6) && (std::abs(params.cosmological_lambda) > 1e-18);
+		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && !is_sds_lambda && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
 		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 

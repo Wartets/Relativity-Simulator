@@ -193,7 +193,8 @@ dvec2 precise_sincos(double theta) {
 }
 
 dvec2 sincos_wide(double angle) {
-	double h = angle * 0.125;
+	double red = angle - 6.28318530717958647692 * floor((angle + 3.14159265358979323846) / 6.28318530717958647692);
+	double h = red * 0.125;
 	double h2 = h * h;
 	double sin_h = h * (1.0 - h2 * (1.0 / 6.0 - h2 * (1.0 / 120.0 - h2 * (1.0 / 5040.0 - h2 * (1.0 / 362880.0 - h2 / 39916800.0)))));
 	double cos_h = 1.0 - h2 * (0.5 - h2 * (1.0 / 24.0 - h2 * (1.0 / 720.0 - h2 * (1.0 / 40320.0 - h2 * (1.0 / 3628800.0 - h2 / 479001600.0)))));
@@ -220,6 +221,22 @@ double atan2_wide(double y, double x) {
 		}
 	}
 	return angle;
+}
+
+double acos_d(double x) {
+	double xc = clamp(x, -1.0, 1.0);
+	return atan2_wide(sqrt(max(1.0 - xc * xc, 0.0)), xc);
+}
+
+double asin_d(double x) {
+	double xc = clamp(x, -1.0, 1.0);
+	return atan2_wide(xc, sqrt(max(1.0 - xc * xc, 0.0)));
+}
+
+double tan_d(double x) {
+	dvec2 sc = sincos_wide(x);
+	double safe_c = (abs(sc.y) > 1.0e-300) ? sc.y : ((sc.y >= 0.0) ? 1.0e-300 : -1.0e-300);
+	return sc.x / safe_c;
 }
 
 dvec3 spherical_to_cartesian(double r, double theta, double phi) {
@@ -264,6 +281,8 @@ double log_d(double x) {
 }
 
 double ext_tanh(double x) {
+	if (x > 40.0) return 1.0;
+	if (x < -40.0) return -1.0;
 	return 1.0 - 2.0 / (exp_d(2.0 * x) + 1.0);
 }
 
@@ -751,10 +770,128 @@ struct GpuBody {
 #define R_COS(x) sincos_wide(x).y
 #define R_SINCOS(x) sincos_wide(x)
 #define R_ATAN2(y, x) atan2_wide(y, x)
-#define R_ACOS(x) double(acos(float(clamp(x, -1.0, 1.0))))
-#define R_ASIN(x) double(asin(float(clamp(x, -1.0, 1.0))))
-#define R_TAN(x) double(tan(float(x)))
+#define R_ACOS(x) acos_d(x)
+#define R_ASIN(x) asin_d(x)
+#define R_TAN(x) tan_d(x)
 #define R_POW(b, e) exp_d((e) * log_d(max(b, 1.0e-30)))
+#define R_ZERO 0.0
+#define R_ONE 1.0
+#define R_TWO 2.0
+#define R_HALF 0.5
+#define R_LN2 LN2_D
+#define R_CONST(x) double(x)
+#define R_FROM_F(x) double(x)
+#define R_TO_F(x) float(x)
+#define R_FROM_INT(n) double(n)
+#define R_FROM_UINT(n) double(n)
+#define R_TO_INT(x) int(x)
+#define R_TO_UINT(x) uint(x)
+#define R_TO_UINT(x) uint(x)
+#define R_SMOOTHSTEP(e0, e1, x) smoothstep(e0, e1, x)
+#define R_ADD(a, b) ((a) + (b))
+#define R_SUB(a, b) ((a) - (b))
+#define R_MUL(a, b) ((a) * (b))
+#define R_DIV(a, b) ((a) / (b))
+#define R_NEG(a) (-(a))
+#define R_ABS(a) abs(a)
+#define R_MIN(a, b) min(a, b)
+#define R_MAX(a, b) max(a, b)
+#define R_CLAMP(x, lo, hi) clamp(x, lo, hi)
+#define R_FLOOR(x) floor(x)
+#define R_CEIL(x) ceil(x)
+#define R_FRACT(x) fract(x)
+#define R_MOD(a, b) mod(a, b)
+#define R_MIX(a, b, t) mix(a, b, t)
+#define R_SIGN(x) sign(x)
+#define R_LT(a, b) ((a) < (b))
+#define R_LE(a, b) ((a) <= (b))
+#define R_GT(a, b) ((a) > (b))
+#define R_GE(a, b) ((a) >= (b))
+#define R_EQ(a, b) ((a) == (b))
+#define R_NE(a, b) ((a) != (b))
+#define R_SQRT(x) sqrt(x)
+#define R_RSQRT(x) inversesqrt(x)
+#define R_ISNAN(x) isnan(x)
+#define R_ISINF(x) isinf(x)
+#define R_ISBAD(x) (isnan(x) || isinf(x))
+#define R_ISFINITE(x) (!(isnan(x) || isinf(x)))
+#define R_ISFINITE(x) (!(isnan(x) || isinf(x)))
+#define R_V2(x, y) dvec2(x, y)
+#define R_V2_ZERO dvec2(0.0)
+#define R_V2_FROM_F(v) dvec2(v)
+#define R_V2_TO_F(v) vec2(v)
+#define R_V2_ADD(a, b) ((a) + (b))
+#define R_V2_SUB(a, b) ((a) - (b))
+#define R_V2_NEG(a) (-(a))
+#define R_V2_SCALE(a, s) ((a) * (s))
+#define R_V2_DIV(a, s) ((a) / (s))
+#define R_V2_MUL(a, b) ((a) * (b))
+#define R_V2_DIV_COMP(a, b) ((a) / (b))
+#define R_V2_ABS(a) abs(a)
+#define R_V2_MIN(a, b) min(a, b)
+#define R_V2_MAX(a, b) max(a, b)
+#define R_V2_CLAMP(v, lo, hi) clamp(v, lo, hi)
+#define R_V2_MIX(a, b, t) mix(a, b, t)
+#define R_V2_DOT(a, b) dot(a, b)
+#define R_V2_LEN2(a) dot(a, a)
+#define R_V2_LEN(a) length(a)
+#define R_V2_NORM(a) normalize(a)
+#define R_V2_ISNAN(a) any(isnan(a))
+#define R_V2_ISINF(a) any(isinf(a))
+#define R_V2_ISBAD(a) (any(isnan(a)) || any(isinf(a)))
+#define R_V3(x, y, z) dvec3(x, y, z)
+#define R_V3_ZERO dvec3(0.0)
+#define R_V3_FROM_F(v) dvec3(v)
+#define R_V3_TO_F(v) vec3(v)
+#define R_V3_FROM_V2S(v2, z) dvec3((v2).x, (v2).y, z)
+#define R_V3_XY(v) dvec2((v).x, (v).y)
+#define R_V3_ADD(a, b) ((a) + (b))
+#define R_V3_SUB(a, b) ((a) - (b))
+#define R_V3_NEG(a) (-(a))
+#define R_V3_SCALE(a, s) ((a) * (s))
+#define R_V3_DIV(a, s) ((a) / (s))
+#define R_V3_MUL(a, b) ((a) * (b))
+#define R_V3_DIV_COMP(a, b) ((a) / (b))
+#define R_V3_ABS(a) abs(a)
+#define R_V3_MIN(a, b) min(a, b)
+#define R_V3_MAX(a, b) max(a, b)
+#define R_V3_CLAMP(v, lo, hi) clamp(v, lo, hi)
+#define R_V3_MIX(a, b, t) mix(a, b, t)
+#define R_V3_DOT(a, b) dot(a, b)
+#define R_V3_CROSS(a, b) cross(a, b)
+#define R_V3_LEN2(a) dot(a, a)
+#define R_V3_LEN(a) length(a)
+#define R_V3_NORM(a) normalize(a)
+#define R_V3_ISNAN(a) any(isnan(a))
+#define R_V3_ISINF(a) any(isinf(a))
+#define R_V3_ISBAD(a) (any(isnan(a)) || any(isinf(a)))
+#define R_V4(x, y, z, w) dvec4(x, y, z, w)
+#define R_V4_ZERO dvec4(0.0)
+#define R_V4_FROM_F(v) dvec4(v)
+#define R_V4_TO_F(v) vec4(v)
+#define R_V4_FROM_SV3(s, v) dvec4(s, (v).x, (v).y, (v).z)
+#define R_V4_FROM_V3S(v, s) dvec4((v).x, (v).y, (v).z, s)
+#define R_V4_XYZ(v) dvec3((v).x, (v).y, (v).z)
+#define R_V4_YZW(v) dvec3((v).y, (v).z, (v).w)
+#define R_V4_ADD(a, b) ((a) + (b))
+#define R_V4_SUB(a, b) ((a) - (b))
+#define R_V4_NEG(a) (-(a))
+#define R_V4_SCALE(a, s) ((a) * (s))
+#define R_V4_DIV(a, s) ((a) / (s))
+#define R_V4_MUL(a, b) ((a) * (b))
+#define R_V4_DIV_COMP(a, b) ((a) / (b))
+#define R_V4_ABS(a) abs(a)
+#define R_V4_MIN(a, b) min(a, b)
+#define R_V4_MAX(a, b) max(a, b)
+#define R_V4_CLAMP(v, lo, hi) clamp(v, lo, hi)
+#define R_V4_MIX(a, b, t) mix(a, b, t)
+#define R_V4_DOT(a, b) dot(a, b)
+#define R_V4_LEN2(a) dot(a, a)
+#define R_V4_LEN(a) length(a)
+#define R_V4_NORM(a) normalize(a)
+#define R_V4_ISNAN(a) any(isnan(a))
+#define R_V4_ISINF(a) any(isinf(a))
+#define R_V4_ISBAD(a) (any(isnan(a)) || any(isinf(a)))
 #define R_KN_SPIN_EPS 1e-9
 #define R_KN_CHARGE_EPS 1e-18
 #define R_KN_HORIZON_SPIN_EPS 1e-12
@@ -763,6 +900,7 @@ struct GpuBody {
 #define R_DIR_BENT_EPS 1e-18
 #define PC_REAL(f) pc.f
 #define PC_OBS_POS() pc.observer_position
+#define PC_TETRAD_E0() pc.tetrad_e0
 #define PC_TETRAD_E1() pc.tetrad_e1
 #define PC_TETRAD_E2() pc.tetrad_e2
 #define PC_TETRAD_E3() pc.tetrad_e3
@@ -1269,6 +1407,11 @@ float safe_atan2(float y, float x) {
 	return (abs(x) + abs(y) > 1.0e-30) ? atan(y, x) : 0.0;
 }
 
+float cbrt_f(float x) {
+	if (x == 0.0) return 0.0;
+	return sign(x) * pow(abs(x), 1.0 / 3.0);
+}
+
 #define real_t float
 #define rvec2 vec2
 #define rvec3 vec3
@@ -1278,7 +1421,7 @@ float safe_atan2(float y, float x) {
 #define R_HALF_PI 1.5707963267948966
 #define R_EXP(x) exp(clamp(x, -85.0, 85.0))
 #define R_LOG(x) log(max(x, 1.0e-30))
-#define R_CBRT(x) (((x) == 0.0) ? 0.0 : (sign(x) * pow(abs(x), 1.0 / 3.0)))
+#define R_CBRT(x) cbrt_f(x)
 #define R_TANH(x) tanh(clamp(x, -20.0, 20.0))
 #define R_SIN(x) sin(x)
 #define R_COS(x) cos(x)
@@ -1288,6 +1431,124 @@ float safe_atan2(float y, float x) {
 #define R_ASIN(x) asin(clamp(x, -1.0, 1.0))
 #define R_TAN(x) tan(x)
 #define R_POW(b, e) pow(max(b, 1.0e-30), e)
+#define R_ZERO 0.0
+#define R_ONE 1.0
+#define R_TWO 2.0
+#define R_HALF 0.5
+#define R_LN2 0.6931471805599453
+#define R_CONST(x) float(x)
+#define R_FROM_F(x) float(x)
+#define R_TO_F(x) float(x)
+#define R_FROM_INT(n) float(n)
+#define R_FROM_UINT(n) float(n)
+#define R_TO_INT(x) int(x)
+#define R_TO_UINT(x) uint(x)
+#define R_TO_UINT(x) uint(x)
+#define R_SMOOTHSTEP(e0, e1, x) smoothstep(e0, e1, x)
+#define R_ADD(a, b) ((a) + (b))
+#define R_SUB(a, b) ((a) - (b))
+#define R_MUL(a, b) ((a) * (b))
+#define R_DIV(a, b) ((a) / (b))
+#define R_NEG(a) (-(a))
+#define R_ABS(a) abs(a)
+#define R_MIN(a, b) min(a, b)
+#define R_MAX(a, b) max(a, b)
+#define R_CLAMP(x, lo, hi) clamp(x, lo, hi)
+#define R_FLOOR(x) floor(x)
+#define R_CEIL(x) ceil(x)
+#define R_FRACT(x) fract(x)
+#define R_MOD(a, b) mod(a, b)
+#define R_MIX(a, b, t) mix(a, b, t)
+#define R_SIGN(x) sign(x)
+#define R_LT(a, b) ((a) < (b))
+#define R_LE(a, b) ((a) <= (b))
+#define R_GT(a, b) ((a) > (b))
+#define R_GE(a, b) ((a) >= (b))
+#define R_EQ(a, b) ((a) == (b))
+#define R_NE(a, b) ((a) != (b))
+#define R_SQRT(x) sqrt(x)
+#define R_RSQRT(x) inversesqrt(x)
+#define R_ISNAN(x) isnan(x)
+#define R_ISINF(x) isinf(x)
+#define R_ISBAD(x) (isnan(x) || isinf(x))
+#define R_ISFINITE(x) (!(isnan(x) || isinf(x)))
+#define R_ISFINITE(x) (!(isnan(x) || isinf(x)))
+#define R_V2(x, y) vec2(x, y)
+#define R_V2_ZERO vec2(0.0)
+#define R_V2_FROM_F(v) (v)
+#define R_V2_TO_F(v) (v)
+#define R_V2_ADD(a, b) ((a) + (b))
+#define R_V2_SUB(a, b) ((a) - (b))
+#define R_V2_NEG(a) (-(a))
+#define R_V2_SCALE(a, s) ((a) * (s))
+#define R_V2_DIV(a, s) ((a) / (s))
+#define R_V2_MUL(a, b) ((a) * (b))
+#define R_V2_DIV_COMP(a, b) ((a) / (b))
+#define R_V2_ABS(a) abs(a)
+#define R_V2_MIN(a, b) min(a, b)
+#define R_V2_MAX(a, b) max(a, b)
+#define R_V2_CLAMP(v, lo, hi) clamp(v, lo, hi)
+#define R_V2_MIX(a, b, t) mix(a, b, t)
+#define R_V2_DOT(a, b) dot(a, b)
+#define R_V2_LEN2(a) dot(a, a)
+#define R_V2_LEN(a) length(a)
+#define R_V2_NORM(a) normalize(a)
+#define R_V2_ISNAN(a) any(isnan(a))
+#define R_V2_ISINF(a) any(isinf(a))
+#define R_V2_ISBAD(a) (any(isnan(a)) || any(isinf(a)))
+#define R_V3(x, y, z) vec3(x, y, z)
+#define R_V3_ZERO vec3(0.0)
+#define R_V3_FROM_F(v) (v)
+#define R_V3_TO_F(v) (v)
+#define R_V3_FROM_V2S(v2, z) vec3((v2).x, (v2).y, z)
+#define R_V3_XY(v) vec2((v).x, (v).y)
+#define R_V3_ADD(a, b) ((a) + (b))
+#define R_V3_SUB(a, b) ((a) - (b))
+#define R_V3_NEG(a) (-(a))
+#define R_V3_SCALE(a, s) ((a) * (s))
+#define R_V3_DIV(a, s) ((a) / (s))
+#define R_V3_MUL(a, b) ((a) * (b))
+#define R_V3_DIV_COMP(a, b) ((a) / (b))
+#define R_V3_ABS(a) abs(a)
+#define R_V3_MIN(a, b) min(a, b)
+#define R_V3_MAX(a, b) max(a, b)
+#define R_V3_CLAMP(v, lo, hi) clamp(v, lo, hi)
+#define R_V3_MIX(a, b, t) mix(a, b, t)
+#define R_V3_DOT(a, b) dot(a, b)
+#define R_V3_CROSS(a, b) cross(a, b)
+#define R_V3_LEN2(a) dot(a, a)
+#define R_V3_LEN(a) length(a)
+#define R_V3_NORM(a) normalize(a)
+#define R_V3_ISNAN(a) any(isnan(a))
+#define R_V3_ISINF(a) any(isinf(a))
+#define R_V3_ISBAD(a) (any(isnan(a)) || any(isinf(a)))
+#define R_V4(x, y, z, w) vec4(x, y, z, w)
+#define R_V4_ZERO vec4(0.0)
+#define R_V4_FROM_F(v) (v)
+#define R_V4_TO_F(v) (v)
+#define R_V4_FROM_SV3(s, v) vec4(s, (v).x, (v).y, (v).z)
+#define R_V4_FROM_V3S(v, s) vec4((v).x, (v).y, (v).z, s)
+#define R_V4_XYZ(v) vec3((v).x, (v).y, (v).z)
+#define R_V4_YZW(v) vec3((v).y, (v).z, (v).w)
+#define R_V4_ADD(a, b) ((a) + (b))
+#define R_V4_SUB(a, b) ((a) - (b))
+#define R_V4_NEG(a) (-(a))
+#define R_V4_SCALE(a, s) ((a) * (s))
+#define R_V4_DIV(a, s) ((a) / (s))
+#define R_V4_MUL(a, b) ((a) * (b))
+#define R_V4_DIV_COMP(a, b) ((a) / (b))
+#define R_V4_ABS(a) abs(a)
+#define R_V4_MIN(a, b) min(a, b)
+#define R_V4_MAX(a, b) max(a, b)
+#define R_V4_CLAMP(v, lo, hi) clamp(v, lo, hi)
+#define R_V4_MIX(a, b, t) mix(a, b, t)
+#define R_V4_DOT(a, b) dot(a, b)
+#define R_V4_LEN2(a) dot(a, a)
+#define R_V4_LEN(a) length(a)
+#define R_V4_NORM(a) normalize(a)
+#define R_V4_ISNAN(a) any(isnan(a))
+#define R_V4_ISINF(a) any(isinf(a))
+#define R_V4_ISBAD(a) (any(isnan(a)) || any(isinf(a)))
 #define R_KN_SPIN_EPS 1e-6
 #define R_KN_CHARGE_EPS 1e-12
 #define R_KN_HORIZON_SPIN_EPS 1e-6
@@ -1296,6 +1557,7 @@ float safe_atan2(float y, float x) {
 #define R_DIR_BENT_EPS 1e-12
 #define PC_REAL(f) f64(pc.f)
 #define PC_OBS_POS() vec4(f64(pc.observer_position_xy.xy), f64(pc.observer_position_xy.zw), f64(pc.observer_position_zw.xy), f64(pc.observer_position_zw.zw))
+#define PC_TETRAD_E0() vec4(f64(pc.tetrad_e0_xy.xy), f64(pc.tetrad_e0_xy.zw), f64(pc.tetrad_e0_zw.xy), f64(pc.tetrad_e0_zw.zw))
 #define PC_TETRAD_E1() vec4(f64(pc.tetrad_e1_xy.xy), f64(pc.tetrad_e1_xy.zw), f64(pc.tetrad_e1_zw.xy), f64(pc.tetrad_e1_zw.zw))
 #define PC_TETRAD_E2() vec4(f64(pc.tetrad_e2_xy.xy), f64(pc.tetrad_e2_xy.zw), f64(pc.tetrad_e2_zw.xy), f64(pc.tetrad_e2_zw.zw))
 #define PC_TETRAD_E3() vec4(f64(pc.tetrad_e3_xy.xy), f64(pc.tetrad_e3_xy.zw), f64(pc.tetrad_e3_zw.xy), f64(pc.tetrad_e3_zw.zw))
@@ -1315,6 +1577,164 @@ vec3 spherical_to_cartesian(float r, float theta, float phi) {
 	float r_sin_t = r * sin_t;
 	return vec3(r_sin_t * cos(phi), r_sin_t * sin(phi), r * cos_t);
 }
+#elif defined(RELATIVISTIC_DOUBLE_SINGLE)
+#define real_t vec2
+#define rvec2 ds_vec2
+#define rvec3 ds_vec3
+#define rvec4 ds_vec4
+#define R_ZERO DS_ZERO
+#define R_ONE DS_ONE
+#define R_TWO DS_TWO
+#define R_HALF DS_HALF
+#define R_PI DS_PI
+#define R_TWO_PI DS_TWO_PI
+#define R_HALF_PI DS_HALF_PI
+#define R_LN2 DS_LN2
+#define R_CONST(x) vec2(float(x), 0.0)
+#define R_FROM_F(x) ds_from_f(x)
+#define R_TO_F(x) ds_to_f(x)
+#define R_FROM_INT(n) ds_from_f(float(n))
+#define R_FROM_UINT(n) ds_from_f(float(n))
+#define R_TO_INT(x) int(ds_to_f(x))
+#define R_TO_UINT(x) uint(ds_to_f(x))
+#define R_SMOOTHSTEP(e0, e1, x) ds_smoothstep(e0, e1, x)
+#define R_ADD(a, b) ds_add(a, b)
+#define R_SUB(a, b) ds_sub(a, b)
+#define R_MUL(a, b) ds_mul(a, b)
+#define R_DIV(a, b) ds_div(a, b)
+#define R_NEG(a) ds_neg(a)
+#define R_ABS(a) ds_abs(a)
+#define R_MIN(a, b) ds_min(a, b)
+#define R_MAX(a, b) ds_max(a, b)
+#define R_CLAMP(x, lo, hi) ds_clamp(x, lo, hi)
+#define R_FLOOR(x) ds_floor(x)
+#define R_CEIL(x) ds_ceil(x)
+#define R_FRACT(x) ds_fract(x)
+#define R_MOD(a, b) ds_mod(a, b)
+#define R_MIX(a, b, t) ds_mix(a, b, t)
+#define R_SIGN(x) ds_sign(x)
+#define R_LT(a, b) ds_lt(a, b)
+#define R_LE(a, b) ds_le(a, b)
+#define R_GT(a, b) ds_gt(a, b)
+#define R_GE(a, b) ds_ge(a, b)
+#define R_EQ(a, b) ds_eq(a, b)
+#define R_NE(a, b) ds_ne(a, b)
+#define R_SQRT(x) ds_sqrt(x)
+#define R_RSQRT(x) ds_inversesqrt(x)
+#define R_EXP(x) ds_exp(x)
+#define R_LOG(x) ds_log(x)
+#define R_POW(b, e) ds_pow(b, e)
+#define R_CBRT(x) ds_cbrt(x)
+#define R_TANH(x) ds_tanh(x)
+#define R_SIN(x) ds_sin(x)
+#define R_COS(x) ds_cos(x)
+#define R_SINCOS(x) ds_sincos_pair(x)
+#define R_TAN(x) ds_tan(x)
+#define R_ATAN2(y, x) ds_atan2(y, x)
+#define R_ACOS(x) ds_acos(x)
+#define R_ASIN(x) ds_asin(x)
+#define R_ISNAN(x) ds_isnan(x)
+#define R_ISINF(x) ds_isinf(x)
+#define R_ISBAD(x) ds_bad(x)
+#define R_ISFINITE(x) ds_isfinite(x)
+#define R_V2(x, y) dsv2(x, y)
+#define R_V2_ZERO dsv2_zero()
+#define R_V2_FROM_F(v) dsv2_from_vec2(v)
+#define R_V2_TO_F(v) dsv2_to_vec2(v)
+#define R_V2_ADD(a, b) dsv2_add(a, b)
+#define R_V2_SUB(a, b) dsv2_sub(a, b)
+#define R_V2_NEG(a) dsv2_neg(a)
+#define R_V2_SCALE(a, s) dsv2_scale(a, s)
+#define R_V2_DIV(a, s) dsv2_div(a, s)
+#define R_V2_MUL(a, b) dsv2_mul_comp(a, b)
+#define R_V2_DIV_COMP(a, b) dsv2_div_comp(a, b)
+#define R_V2_ABS(a) dsv2_abs(a)
+#define R_V2_MIN(a, b) dsv2_min(a, b)
+#define R_V2_MAX(a, b) dsv2_max(a, b)
+#define R_V2_CLAMP(v, lo, hi) dsv2_clamp(v, lo, hi)
+#define R_V2_MIX(a, b, t) dsv2_mix(a, b, t)
+#define R_V2_DOT(a, b) dsv2_dot(a, b)
+#define R_V2_LEN2(a) dsv2_len2(a)
+#define R_V2_LEN(a) dsv2_len(a)
+#define R_V2_NORM(a) dsv2_norm(a)
+#define R_V2_ISNAN(a) dsv2_isnan(a)
+#define R_V2_ISINF(a) dsv2_isinf(a)
+#define R_V2_ISBAD(a) dsv2_bad(a)
+#define R_V3(x, y, z) dsv3(x, y, z)
+#define R_V3_ZERO dsv3_zero()
+#define R_V3_FROM_F(v) dsv3_from_vec3(v)
+#define R_V3_TO_F(v) dsv3_to_vec3(v)
+#define R_V3_FROM_V2S(v2, z) dsv3((v2).x, (v2).y, z)
+#define R_V3_XY(v) dsv2((v).x, (v).y)
+#define R_V3_ADD(a, b) dsv3_add(a, b)
+#define R_V3_SUB(a, b) dsv3_sub(a, b)
+#define R_V3_NEG(a) dsv3_neg(a)
+#define R_V3_SCALE(a, s) dsv3_scale(a, s)
+#define R_V3_DIV(a, s) dsv3_div(a, s)
+#define R_V3_MUL(a, b) dsv3_mul_comp(a, b)
+#define R_V3_DIV_COMP(a, b) dsv3_div_comp(a, b)
+#define R_V3_ABS(a) dsv3_abs(a)
+#define R_V3_MIN(a, b) dsv3_min(a, b)
+#define R_V3_MAX(a, b) dsv3_max(a, b)
+#define R_V3_CLAMP(v, lo, hi) dsv3_clamp(v, lo, hi)
+#define R_V3_MIX(a, b, t) dsv3_mix(a, b, t)
+#define R_V3_DOT(a, b) dsv3_dot(a, b)
+#define R_V3_CROSS(a, b) dsv3_cross(a, b)
+#define R_V3_LEN2(a) dsv3_len2(a)
+#define R_V3_LEN(a) dsv3_len(a)
+#define R_V3_NORM(a) dsv3_norm(a)
+#define R_V3_ISNAN(a) dsv3_isnan(a)
+#define R_V3_ISINF(a) dsv3_isinf(a)
+#define R_V3_ISBAD(a) dsv3_bad(a)
+#define R_V4(x, y, z, w) dsv4(x, y, z, w)
+#define R_V4_ZERO dsv4_zero()
+#define R_V4_FROM_F(v) dsv4_from_vec4(v)
+#define R_V4_TO_F(v) dsv4_to_vec4(v)
+#define R_V4_FROM_SV3(s, v) dsv4(s, (v).x, (v).y, (v).z)
+#define R_V4_FROM_V3S(v, s) dsv4((v).x, (v).y, (v).z, s)
+#define R_V4_XYZ(v) dsv3((v).x, (v).y, (v).z)
+#define R_V4_YZW(v) dsv3((v).y, (v).z, (v).w)
+#define R_V4_ADD(a, b) dsv4_add(a, b)
+#define R_V4_SUB(a, b) dsv4_sub(a, b)
+#define R_V4_NEG(a) dsv4_neg(a)
+#define R_V4_SCALE(a, s) dsv4_scale(a, s)
+#define R_V4_DIV(a, s) dsv4_div(a, s)
+#define R_V4_MUL(a, b) dsv4_mul_comp(a, b)
+#define R_V4_DIV_COMP(a, b) dsv4_div_comp(a, b)
+#define R_V4_ABS(a) dsv4_abs(a)
+#define R_V4_MIN(a, b) dsv4_min(a, b)
+#define R_V4_MAX(a, b) dsv4_max(a, b)
+#define R_V4_CLAMP(v, lo, hi) dsv4_clamp(v, lo, hi)
+#define R_V4_MIX(a, b, t) dsv4_mix(a, b, t)
+#define R_V4_DOT(a, b) dsv4_dot(a, b)
+#define R_V4_LEN2(a) dsv4_len2(a)
+#define R_V4_LEN(a) dsv4_len(a)
+#define R_V4_NORM(a) dsv4_norm(a)
+#define R_V4_ISNAN(a) dsv4_isnan(a)
+#define R_V4_ISINF(a) dsv4_isinf(a)
+#define R_V4_ISBAD(a) dsv4_bad(a)
+#define R_KN_SPIN_EPS 1e-9
+#define R_KN_CHARGE_EPS 1e-18
+#define R_KN_HORIZON_SPIN_EPS 1e-12
+#define R_SEG_LEN_EPS 1e-12
+#define R_RHO_POLE_EPS 1e-10
+#define R_DIR_BENT_EPS 1e-18
+#define PC_REAL(f) ds_from_u64(pc.f)
+#define PC_OBS_POS() dsv4(ds_from_u64(pc.observer_position_xy.xy), ds_from_u64(pc.observer_position_xy.zw), ds_from_u64(pc.observer_position_zw.xy), ds_from_u64(pc.observer_position_zw.zw))
+#define PC_TETRAD_E0() dsv4(ds_from_u64(pc.tetrad_e0_xy.xy), ds_from_u64(pc.tetrad_e0_xy.zw), ds_from_u64(pc.tetrad_e0_zw.xy), ds_from_u64(pc.tetrad_e0_zw.zw))
+#define PC_TETRAD_E1() dsv4(ds_from_u64(pc.tetrad_e1_xy.xy), ds_from_u64(pc.tetrad_e1_xy.zw), ds_from_u64(pc.tetrad_e1_zw.xy), ds_from_u64(pc.tetrad_e1_zw.zw))
+#define PC_TETRAD_E2() dsv4(ds_from_u64(pc.tetrad_e2_xy.xy), ds_from_u64(pc.tetrad_e2_xy.zw), ds_from_u64(pc.tetrad_e2_zw.xy), ds_from_u64(pc.tetrad_e2_zw.zw))
+#define PC_TETRAD_E3() dsv4(ds_from_u64(pc.tetrad_e3_xy.xy), ds_from_u64(pc.tetrad_e3_xy.zw), ds_from_u64(pc.tetrad_e3_zw.xy), ds_from_u64(pc.tetrad_e3_zw.zw))
+#define PC_OBS_BOOST() dsv4(ds_from_u64(pc.observer_boost_xy.xy), ds_from_u64(pc.observer_boost_xy.zw), ds_from_u64(pc.observer_boost_zw.xy), ds_from_u64(pc.observer_boost_zw.zw))
+#define BODY_REAL(i, f) ds_from_u64(bodies[i].f)
+#define BODY_POS_R(i) dsv3(ds_from_u64(bodies[i].position_xy.xy), ds_from_u64(bodies[i].position_xy.zw), ds_from_u64(bodies[i].position_zw.xy))
+#define BODY_VEL_R(i) dsv3(ds_from_u64(bodies[i].velocity_xy.xy), ds_from_u64(bodies[i].velocity_xy.zw), ds_from_u64(bodies[i].velocity_zw.xy))
+#define BODY_QUAT_R(i) dsv4(ds_from_u64(bodies[i].orientation_w), ds_from_u64(bodies[i].orientation_x), ds_from_u64(bodies[i].orientation_y), ds_from_u64(bodies[i].orientation_z))
+#define BODY_SPIN_AXIS_R(i) dsv3(ds_from_u64(bodies[i].spin_axis_x), ds_from_u64(bodies[i].spin_axis_y), ds_from_u64(bodies[i].spin_axis_z))
+#define BODY_ATMO_COL_R(i) BODY_VEC3(bodies[i].atmosphere_color_xy, bodies[i].atmosphere_color_zw)
+#define BODY_ATMO_ALPHA_R(i) f64(bodies[i].atmosphere_color_zw.zw)
+#define BODY_SURF_COL_R(i) BODY_VEC3(bodies[i].color_primary_xy, bodies[i].color_primary_zw)
+#define spherical_to_cartesian(r, th, ph) spherical_to_cartesian_ds(r, th, ph)
 #endif
 
 #endif

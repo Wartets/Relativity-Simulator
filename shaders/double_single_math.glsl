@@ -290,7 +290,7 @@ vec2 ds_cos(vec2 theta) {
 vec2 ds_atan2(vec2 y, vec2 x) {
 	vec2 ay = ds_abs(y);
 	vec2 ax = ds_abs(x);
-	if (ax.x + ay.x < 1e-30) return DS_ZERO;
+	if (!(ax.x + ay.x >= 1e-30)) return DS_ZERO;
 	int ex = 0;
 	int ey = 0;
 	frexp(max(ax.x, 1e-30), ex);
@@ -333,6 +333,16 @@ vec2 ds_tan(vec2 x) {
 vec2 ds_tanh(vec2 x) {
 	if (x.x > 40.0) return DS_ONE;
 	if (x.x < -40.0) return vec2(-1.0, 0.0);
+	if (abs(x.x) < 0.02) {
+		vec2 x2 = ds_mul(x, x);
+		vec2 c1 = ds_div(DS_ONE, vec2(3.0, 0.0));
+		vec2 c2 = ds_div(DS_TWO, vec2(15.0, 0.0));
+		vec2 c3 = ds_div(vec2(17.0, 0.0), vec2(315.0, 0.0));
+		vec2 poly = ds_sub(c2, ds_mul(x2, c3));
+		poly = ds_sub(c1, ds_mul(x2, poly));
+		poly = ds_sub(DS_ONE, ds_mul(x2, poly));
+		return ds_mul(x, poly);
+	}
 	vec2 e2 = ds_exp(ds_mul(DS_TWO, x));
 	return ds_sub(DS_ONE, ds_div(DS_TWO, ds_add(e2, DS_ONE)));
 }

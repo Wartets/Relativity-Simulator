@@ -294,12 +294,15 @@ void warp_shape_ds(vec2 rs, out vec2 f, out vec2 df) {
 vec2 flrw_hubble_ds(vec2 a) {
 	if (pc.metric_type == 11u || pc.metric_type == 12u) {
 		uint n = min(pc.cosmology.table_size, 192u);
-		if (n < 2u) return ds_from_f(max(pc.cosmology.hubble0, 1e-6));
-		float log_min = pc.cosmology.table_log_a_min, span = max(pc.cosmology.table_log_a_max - log_min, 1e-6);
-		float x = clamp((log(max(a.x, 1e-6)) - log_min) / span, 0.0, 1.0) * float(n - 1u);
-		uint i0 = min(uint(x), n - 2u);
-		float f = x - float(i0);
-		return ds_from_f(pc.cosmology.hubble0 * exp(mix(pc.cosmology.log_hubble[i0], pc.cosmology.log_hubble[i0 + 1u], f)));
+		if (n < 2u) return ds_from_f(max(pc.cosmology.hubble0, 1.0e-6));
+		vec2 log_min = ds_from_f(pc.cosmology.table_log_a_min);
+		vec2 span = ds_max(ds_sub(ds_from_f(pc.cosmology.table_log_a_max), log_min), vec2(1.0e-9, 0.0));
+		vec2 norm_a = ds_clamp(ds_div(ds_sub(ds_log(ds_max(a, vec2(1.0e-6, 0.0))), log_min), span), DS_ZERO, DS_ONE);
+		vec2 x = ds_mul(norm_a, ds_from_f(float(n - 1u)));
+		uint i0 = min(uint(max(x.x, 0.0)), n - 2u);
+		vec2 f = ds_sub(x, ds_from_f(float(i0)));
+		vec2 log_e = ds_mix(ds_from_f(pc.cosmology.log_hubble[i0]), ds_from_f(pc.cosmology.log_hubble[i0 + 1u]), f);
+		return ds_mul(ds_from_f(pc.cosmology.hubble0), ds_exp(log_e));
 	}
 	vec2 h0 = ds_max(ds_sqrt(ds_div(ds_max(ds_from_u64(pc.cosmological_lambda), DS_ZERO), vec2(2.1, 0.0))), vec2(1e-3, 0.0));
 	vec2 inv_a = ds_div(DS_ONE, ds_max(a, vec2(1e-6, 0.0)));
@@ -423,41 +426,52 @@ void trace_extended_metric_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint stat
 	bool exited = false;
 	bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u;
 	bool dm_active = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u && kind != 8u;
-	float escape = max(f64(pc.escape_radius), 1.0);
-	float warp_r = max(f64(pc.warp_bubble_radius), 1e-3);
-	float warp_s = max(f64(pc.warp_wall_sharpness), 1e-3);
-	float far_sc = f64(pc.far_field_step_scale), step_f = f64(pc.step_size_factor), min_st = f64(pc.min_step_size), max_st = f64(pc.max_step_size);
-	float pole_sc = f64(pc.pole_guard_precision_scale);
+	vec2 escape_ds = ds_max(ds_from_u64(pc.escape_radius), DS_ONE);
+	vec2 warp_r_ds = ds_max(ds_from_u64(pc.warp_bubble_radius), vec2(1.0e-3, 0.0));
+	vec2 warp_s_ds = ds_max(ds_from_u64(pc.warp_wall_sharpness), vec2(1.0e-3, 0.0));
+	vec2 far_sc_ds = ds_from_u64(pc.far_field_step_scale);
+	vec2 step_f_ds = ds_from_u64(pc.step_size_factor);
+	vec2 min_st_ds = ds_from_u64(pc.min_step_size);
+	vec2 max_st_ds = ds_from_u64(pc.max_step_size);
+	vec2 pole_sc_ds = ds_from_u64(pc.pole_guard_precision_scale);
 	ds_vec3 prev_cart = ext_cartesian_ds(kind, x, b0);
 	bool prev_valid = (kind != 8u) || (x.y.x > 0.0);
 
 	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
 		iters = step + 1u;
-		float rad_xyz = dsv3_len(dsv3(x.y, x.z, x.w)).x;
-		if (kind == 8u && abs(x.y.x) >= escape) { exited = true; break; }
-		if (kind == 9u && rad_xyz >= escape) { exited = true; break; }
+		vec2 rad_xyz_ds = dsv3_len(dsv3(x.y, x.z, x.w));
+		if (kind == 8u && ds_ge(ds_abs(x.y), escape_ds)) { exited = true; break; }
+		if (kind == 9u && ds_ge(rad_xyz_ds, escape_ds)) { exited = true; break; }
 		if (kind == 7u) {
-			if (x.x.x < 1e-3) { status = 1u; throughput = 0.0; break; }
-			if (rad_xyz >= escape) { exited = true; break; }
+			if (ds_lt(x.x, vec2(1.0e-3, 0.0))) { status = 1u; throughput = 0.0; break; }
+			if (ds_ge(rad_xyz_ds, escape_ds)) { exited = true; break; }
 		}
 
-		float dt_mag;
+		vec2 dt;
 		if (kind == 8u) {
-			float r_ar = sqrt(x.y.x * x.y.x + b0.x * b0.x);
-			float pg = clamp(abs(sin(x.z.x)) * 12.0 * pole_sc, 0.02, 1.0);
-			float ff = 1.0 + (far_sc - 1.0) * clamp((r_ar - 20.0 * b0.x) / max(80.0 * b0.x, 1e-9), 0.0, 1.0);
-			dt_mag = clamp(step_f * sqrt(r_ar * b0.x) * ff, min_st, max_st * far_sc) * pg;
+			vec2 r_ar = ds_sqrt(ds_add(ds_mul(x.y, x.y), ds_mul(b0, b0)));
+			vec2 pg = ds_clamp(ds_mul(ds_mul(ds_abs(ds_sin(x.z)), vec2(12.0, 0.0)), pole_sc_ds), vec2(0.02, 0.0), DS_ONE);
+			vec2 far_denom = ds_max(ds_mul(vec2(80.0, 0.0), b0), vec2(1.0e-9, 0.0));
+			vec2 far_blend = ds_clamp(ds_div(ds_sub(r_ar, ds_mul(vec2(20.0, 0.0), b0)), far_denom), DS_ZERO, DS_ONE);
+			vec2 ff = ds_add(DS_ONE, ds_mul(ds_sub(far_sc_ds, DS_ONE), far_blend));
+			dt = ds_mul(ds_clamp(ds_mul(ds_mul(step_f_ds, ds_sqrt(ds_mul(r_ar, b0))), ff), min_st_ds, ds_mul(max_st_ds, far_sc_ds)), pg);
 		} else if (kind == 9u) {
-			float ws = abs(rad_xyz - warp_r) + 1.0 / warp_s;
-			float ff = 1.0 + (far_sc - 1.0) * clamp((rad_xyz - 3.0 * warp_r) / max(10.0 * warp_r, 1e-9), 0.0, 1.0);
-			dt_mag = clamp(step_f * ws * ff, min_st, max_st * far_sc);
+			vec2 ws = ds_add(ds_abs(ds_sub(rad_xyz_ds, warp_r_ds)), ds_div(DS_ONE, warp_s_ds));
+			vec2 far_denom = ds_max(ds_mul(vec2(10.0, 0.0), warp_r_ds), vec2(1.0e-9, 0.0));
+			vec2 far_blend = ds_clamp(ds_div(ds_sub(rad_xyz_ds, ds_mul(vec2(3.0, 0.0), warp_r_ds)), far_denom), DS_ZERO, DS_ONE);
+			vec2 ff = ds_add(DS_ONE, ds_mul(ds_sub(far_sc_ds, DS_ONE), far_blend));
+			dt = ds_clamp(ds_mul(ds_mul(step_f_ds, ws), ff), min_st_ds, ds_mul(max_st_ds, far_sc_ds));
 		} else {
-			float h = flrw_hubble_ds(x.x).x;
-			float spd = max(dsv3_len(dsv3(u.y, u.z, u.w)).x, 1e-9);
-			dt_mag = clamp(min(step_f * 30.0 / spd, 0.03 / max(h * abs(u.x.x), 1e-12)), 1e-9, max_st * far_sc);
+			vec2 h = flrw_hubble_ds(x.x);
+			vec2 spd = ds_max(dsv3_len(dsv3(u.y, u.z, u.w)), vec2(1.0e-9, 0.0));
+			vec2 spatial_step = ds_div(ds_mul(step_f_ds, vec2(30.0, 0.0)), spd);
+			vec2 time_step = ds_div(vec2(0.03, 0.0), ds_max(ds_mul(h, ds_abs(u.x)), vec2(1.0e-12, 0.0)));
+			dt = ds_clamp(ds_min(spatial_step, time_step), vec2(1.0e-9, 0.0), ds_mul(max_st_ds, far_sc_ds));
 		}
-		if (dm_active) dt_mag = min(dt_mag, dark_matter_step_limit(dsv3_to_vec3(prev_cart)) / max(dsv3_len(dsv3(u.y, u.z, u.w)).x, 1.0));
-		vec2 dt = ds_from_f(dt_mag);
+		if (dm_active) {
+			vec2 dm_limit = ds_div(ds_from_f(dark_matter_step_limit(dsv3_to_vec3(prev_cart))), ds_max(dsv3_len(dsv3(u.y, u.z, u.w)), DS_ONE));
+			dt = ds_min(dt, dm_limit);
+		}
 
 		ext_rk4_ds(kind, x, u, dt);
 		if (dsv4_bad(x) || dsv4_bad(u)) { status = 1u; throughput = 0.0; break; }

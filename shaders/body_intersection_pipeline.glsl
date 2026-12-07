@@ -998,7 +998,7 @@ bool intersect_subsidiary_sources_ds(ds_vec3 seg_start, ds_vec3 seg_end, out vec
 				vec3 seg_local = vec3(lv.x * req, lv.y * req, lv.z * rh);
 				float l_over_e = -(cross_x * seg_local.y - cross_y * seg_local.x) / max(length(seg_local), 1e-30);
 				float g_dop = disk_redshift_ds(ds_from_f(m), ds_from_f(a_spin), ds_from_f(r_cross), ds_from_f(l_over_e));
-				float azimuth = atan(cross_y, cross_x) - atan(a_spin, max(r_cross, 1e-12));
+				float azimuth = ds_atan2(ds_from_f(cross_y), ds_from_f(cross_x)).x - ds_atan2(ds_from_f(a_spin), ds_from_f(max(r_cross, 1e-12))).x;
 				vec3 shaded_rgb;
 				float shaded_op;
 				disk_shade(bodies[bi].disk, m, a_spin, disk_inner, disk_outer, r_cross, azimuth, g_dop, time_f, 1.0, shaded_rgb, shaded_op);
@@ -1031,15 +1031,15 @@ struct LightSample {
 const float EMITTER_THRESHOLD = 1e-3;
 const uint BEACON_BODY_ID_BASE = 0xFFFF0000u;
 
-void place_light(inout LightSample s, vec3 position, vec3 hit, bool at_origin) {
-	vec3 delta = position - hit;
+void place_light(inout LightSample s, ds_vec3 position_ds, ds_vec3 hit_ds, bool at_origin) {
+	vec3 delta = dsv3_to_vec3(dsv3_sub(position_ds, hit_ds));
 	float d = length(delta);
 	s.dist = d;
 	s.direction = (d > 1e-9) ? (delta / d) : vec3(0.0, 0.0, 1.0);
 	s.at_origin = at_origin;
 }
 
-LightSample resolve_body_light(vec3 hit, uint self_index) {
+LightSample resolve_body_light(ds_vec3 hit_ds, uint self_index) {
 	LightSample s;
 	s.direction = vec3(0.0, 0.0, 1.0);
 	s.dist = 1e30;
@@ -1057,13 +1057,13 @@ LightSample resolve_body_light(vec3 hit, uint self_index) {
 	if (mode == 6u) { s.lit = false; return s; }
 
 	if (mode == 1u) {
-		place_light(s, dsv3_to_vec3(spherical_to_cartesian_ds(ds_from_u64(pc.observer_position_xy.zw), ds_from_u64(pc.observer_position_zw.xy), ds_from_u64(pc.observer_position_zw.zw))), hit, false);
+		place_light(s, spherical_to_cartesian_ds(ds_from_u64(pc.observer_position_xy.zw), ds_from_u64(pc.observer_position_zw.xy), ds_from_u64(pc.observer_position_zw.zw)), hit_ds, false);
 	} else if (mode == 2u) {
 		vec3 d = vec3(pc.light_direction_x, pc.light_direction_y, pc.light_direction_z);
 		float dl = length(d);
 		s.direction = (dl > 1e-9) ? (d / dl) : vec3(0.0, 0.0, 1.0);
 	} else if (mode == 3u) {
-		place_light(s, vec3(pc.light_position_x, pc.light_position_y, pc.light_position_z), hit, false);
+		place_light(s, dsv3_from_vec3(vec3(pc.light_position_x, pc.light_position_y, pc.light_position_z)), hit_ds, false);
 	} else if (mode == 4u || mode == 5u) {
 		int found = -1;
 		float best = 1e30;
@@ -1072,20 +1072,20 @@ LightSample resolve_body_light(vec3 hit, uint self_index) {
 			if (mode == 5u) {
 				if (bodies[bi].body_id == pc.light_source_body_id) { found = int(bi); break; }
 			} else if (bodies[bi].preset_3d != 8u && f64(bodies[bi].emission_intensity) > EMITTER_THRESHOLD && bodies[bi].emission_illuminates_others != 0u) {
-				vec3 delta = body_center_f(bi) - hit;
+				vec3 delta = dsv3_to_vec3(dsv3_sub(body_center_ds(bi), hit_ds));
 				float d2 = dot(delta, delta);
 				if (d2 < best) { best = d2; found = int(bi); }
 			}
 		}
 		if (found >= 0) {
-			place_light(s, body_center_f(uint(found)), hit, false);
+			place_light(s, body_center_ds(uint(found)), hit_ds, false);
 			s.source_index = found;
 			s.color *= body_emission_color(uint(found));
 		} else {
-			place_light(s, vec3(0.0), hit, true);
+			place_light(s, dsv3_zero(), hit_ds, true);
 		}
 	} else {
-		place_light(s, vec3(0.0), hit, true);
+		place_light(s, dsv3_zero(), hit_ds, true);
 	}
 	if (pc.light_attenuation_mode == 1u && s.dist < 5e29) {
 		float ratio = pc.light_reference_distance / max(s.dist, 1e-6);
@@ -1094,7 +1094,7 @@ LightSample resolve_body_light(vec3 hit, uint self_index) {
 	return s;
 }
 
-bool light_is_occluded(vec3 hit, LightSample s, uint self_index) {
+bool light_is_occluded(ds_vec3 hit_ds, LightSample s, uint self_index) {
 	if (s.dist < 1e-6) return false;
 	uint casters_tested = 0u, caster_limit = max(pc.body_shadow_caster_limit, 1u);
 	float horizon_r = f64(pc.horizon_radius);
@@ -1102,25 +1102,25 @@ bool light_is_occluded(vec3 hit, LightSample s, uint self_index) {
 		if (casters_tested >= caster_limit) break;
 		if (bi == self_index || int(bi) == s.source_index || bodies[bi].body_id >= BEACON_BODY_ID_BASE) continue;
 		++casters_tested;
-		vec3 bc = body_center_f(bi);
-		vec3 to_body = bc - hit;
+		vec3 to_body = dsv3_to_vec3(dsv3_sub(body_center_ds(bi), hit_ds));
 		float proj = dot(to_body, s.direction);
 		if (proj <= 1e-6 || proj >= s.dist) continue;
-		vec3 closest = hit + s.direction * proj - bc;
+		vec3 closest = s.direction * proj - to_body;
 		float occ_r = max(f64(bodies[bi].radius), 1e-6) * max(f64(bodies[bi].oblateness_ratio), 1.0);
 		if (dot(closest, closest) < occ_r * occ_r) return true;
 	}
 	if (!s.at_origin && horizon_r > 0.0) {
-		float proj_h = dot(-hit, s.direction);
+		vec3 to_origin = dsv3_to_vec3(dsv3_neg(hit_ds));
+		float proj_h = dot(to_origin, s.direction);
 		if (proj_h > 1e-6 && proj_h < s.dist) {
-			vec3 closest_h = hit + s.direction * proj_h;
+			vec3 closest_h = s.direction * proj_h - to_origin;
 			if (dot(closest_h, closest_h) < horizon_r * horizon_r) return true;
 		}
 	}
 	return false;
 }
 
-vec3 emitted_irradiance(vec3 hit, vec3 nrm, uint self_index, int excluded_index) {
+vec3 emitted_irradiance(ds_vec3 hit_ds, vec3 nrm, uint self_index, int excluded_index) {
 	vec3 total = vec3(0.0);
 	float reference = pc.body_emission_lighting_reference_distance;
 	float gain = pc.body_emission_lighting_gain;
@@ -1131,7 +1131,7 @@ vec3 emitted_irradiance(vec3 hit, vec3 nrm, uint self_index, int excluded_index)
 		float emission = f64(bodies[bi].emission_intensity);
 		if (bodies[bi].preset_3d == 8u || emission <= EMITTER_THRESHOLD || bodies[bi].emission_illuminates_others == 0u) continue;
 		++sources_used;
-		vec3 delta = body_center_f(bi) - hit;
+		vec3 delta = dsv3_to_vec3(dsv3_sub(body_center_ds(bi), hit_ds));
 		float d = length(delta);
 		if (d < 1e-9 || (bodies[bi].emission_range > 0.0 && d >= bodies[bi].emission_range)) continue;
 		float n_dot_l = dot(nrm, delta) / d;
@@ -1379,7 +1379,7 @@ void march_curved_refractive_atmosphere(
 
 bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist, out vec3 out_color, out uint out_status, out float out_hit_dist, out vec4 out_limb_rgba, inout ds_vec3 inout_ray_dir) {
 	bool hit_any = false;
-	float best_t = max_dist;
+	vec2 best_t_ds = ds_from_f(max_dist);
 	vec3 best_color = vec3(0.0);
 	out_limb_rgba = vec4(0.0, 0.0, 0.0, 1.0);
 	uint lighting_detail = min(pc.body_lighting_detail, 2u);
@@ -1392,60 +1392,62 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 	for (uint bi = 0u; bi < pc.body_count; ++bi) {
 		if (bodies[bi].preset_3d == 8u) continue;
 		ds_vec3 bpos_ds = body_center_ds(bi);
-		float b_rad_raw = f64(bodies[bi].radius);
-		if (dsv3_bad(bpos_ds) || isnan(b_rad_raw) || isinf(b_rad_raw)) continue;
-		float radius = clamp(b_rad_raw, 1e-6, 1e15);
-		float oblateness = clamp(f64(bodies[bi].oblateness_ratio), 0.1, 5.0);
+		vec2 b_rad_raw_ds = ds_from_u64(bodies[bi].radius);
+		if (dsv3_bad(bpos_ds) || ds_bad(b_rad_raw_ds)) continue;
+		vec2 radius_ds = ds_clamp(b_rad_raw_ds, vec2(1.0e-6, 0.0), vec2(1.0e15, 0.0));
+		vec2 oblateness_ds = ds_clamp(ds_from_u64(bodies[bi].oblateness_ratio), vec2(0.1, 0.0), vec2(5.0, 0.0));
 
-		float scale_a = radius, scale_b = radius, scale_c = radius;
+		vec2 scale_a_ds = radius_ds, scale_b_ds = radius_ds, scale_c_ds = radius_ds;
 		uint geom = bodies[bi].geometry_model;
-		if (geom == 0u) scale_c = radius * oblateness;
-		else if (geom == 2u) scale_c = radius / max(oblateness, 0.1);
-		else if (geom == 3u) { scale_b = radius * 0.85; scale_c = radius * oblateness; }
+		if (geom == 0u) scale_c_ds = ds_mul(radius_ds, oblateness_ds);
+		else if (geom == 2u) scale_c_ds = ds_div(radius_ds, ds_max(oblateness_ds, vec2(0.1, 0.0)));
+		else if (geom == 3u) { scale_b_ds = ds_mul(radius_ds, vec2(0.85, 0.0)); scale_c_ds = ds_mul(radius_ds, oblateness_ds); }
 
 		float atmo_thick = f64(bodies[bi].atmosphere_thickness);
 		bool has_extended_atmo = enable_atmo && (bodies[bi].atmosphere_mode != 2u) && (bodies[bi].atmosphere_detail_level > 0u) && (atmo_thick > 0.0) && (global_atmo > 0.0);
 		float atmo_outer_mult = has_extended_atmo ? (1.0 + atmo_shell_fraction_f(bi)) : 1.0;
 
 		ds_vec3 o_ds = dsv3_sub(ray_pos_ds, bpos_ds);
-		vec3 o = dsv3_to_vec3(o_ds);
-		float bound_radius = max(scale_a, max(scale_b, scale_c)) * atmo_outer_mult;
-		float max_reach = bound_radius + best_t;
-		float dist_sq = dot(o, o);
-		if (best_t < 1.0e18 && dist_sq > max_reach * max_reach) continue;
-		float bound_b = dot(o, ray_dir);
-		float bound_disc = bound_b * bound_b - (dist_sq - bound_radius * bound_radius);
-		if (bound_disc < 0.0) continue;
-		float bound_root = sqrt(bound_disc);
-		if (-bound_b + bound_root < 1e-5 || -bound_b - bound_root > best_t) continue;
+		vec2 bound_radius_ds = ds_mul(ds_max(scale_a_ds, ds_max(scale_b_ds, scale_c_ds)), ds_from_f(atmo_outer_mult));
+		vec2 max_reach_ds = ds_add(bound_radius_ds, best_t_ds);
+		vec2 dist_sq_ds = dsv3_len2(o_ds);
+		if (best_t_ds.x < 1.0e18 && ds_gt(dist_sq_ds, ds_mul(max_reach_ds, max_reach_ds))) continue;
+		vec2 bound_b_ds = dsv3_dot(o_ds, ray_dir_unit_ds);
+		vec2 bound_disc_ds = ds_sub(ds_mul(bound_b_ds, bound_b_ds), ds_sub(dist_sq_ds, ds_mul(bound_radius_ds, bound_radius_ds)));
+		if (bound_disc_ds.x < 0.0) continue;
+		vec2 bound_root_ds = ds_sqrt(bound_disc_ds);
+		if (ds_add(ds_neg(bound_b_ds), bound_root_ds).x < 1.0e-5 || ds_gt(ds_sub(ds_neg(bound_b_ds), bound_root_ds), best_t_ds)) continue;
 
-		float inv_a2 = 1.0 / (scale_a * scale_a), inv_b2 = 1.0 / (scale_b * scale_b), inv_c2 = 1.0 / (scale_c * scale_c);
+		vec2 inv_a2_ds = ds_div(DS_ONE, ds_mul(scale_a_ds, scale_a_ds));
+		vec2 inv_b2_ds = ds_div(DS_ONE, ds_mul(scale_b_ds, scale_b_ds));
+		vec2 inv_c2_ds = ds_div(DS_ONE, ds_mul(scale_c_ds, scale_c_ds));
 		ds_vec4 body_q = body_orientation_ds(bi);
-		vec3 local_o = dsv3_to_vec3(quat_rotate_inverse_ds(body_q, o_ds));
-		vec3 local_d = dsv3_to_vec3(quat_rotate_inverse_ds(body_q, ray_dir_unit_ds));
+		ds_vec3 local_o_ds = quat_rotate_inverse_ds(body_q, o_ds);
+		ds_vec3 local_d_ds = quat_rotate_inverse_ds(body_q, ray_dir_unit_ds);
 
-		float A = local_d.x * local_d.x * inv_a2 + local_d.y * local_d.y * inv_b2 + local_d.z * local_d.z * inv_c2;
-		float B = 2.0 * (local_o.x * local_d.x * inv_a2 + local_o.y * local_d.y * inv_b2 + local_o.z * local_d.z * inv_c2);
-		float C = local_o.x * local_o.x * inv_a2 + local_o.y * local_o.y * inv_b2 + local_o.z * local_o.z * inv_c2 - 1.0;
+		vec2 A_ds = ds_add(ds_add(ds_mul(ds_mul(local_d_ds.x, local_d_ds.x), inv_a2_ds), ds_mul(ds_mul(local_d_ds.y, local_d_ds.y), inv_b2_ds)), ds_mul(ds_mul(local_d_ds.z, local_d_ds.z), inv_c2_ds));
+		vec2 B_ds = ds_mul(DS_TWO, ds_add(ds_add(ds_mul(ds_mul(local_o_ds.x, local_d_ds.x), inv_a2_ds), ds_mul(ds_mul(local_o_ds.y, local_d_ds.y), inv_b2_ds)), ds_mul(ds_mul(local_o_ds.z, local_d_ds.z), inv_c2_ds)));
+		vec2 C_ds = ds_sub(ds_add(ds_add(ds_mul(ds_mul(local_o_ds.x, local_o_ds.x), inv_a2_ds), ds_mul(ds_mul(local_o_ds.y, local_o_ds.y), inv_b2_ds)), ds_mul(ds_mul(local_o_ds.z, local_o_ds.z), inv_c2_ds)), DS_ONE);
 
-		float discr = B * B - 4.0 * A * C;
-		float t = -1.0;
-		vec3 local_hit = vec3(0.0), local_nrm = vec3(0.0, 0.0, 1.0);
+		vec2 discr_ds = ds_sub(ds_mul(B_ds, B_ds), ds_mul(vec2(4.0, 0.0), ds_mul(A_ds, C_ds)));
+		vec2 t_ds = vec2(-1.0, 0.0);
+		ds_vec3 local_hit_ds = dsv3_zero();
+		ds_vec3 local_nrm_ds = dsv3(DS_ZERO, DS_ZERO, DS_ONE);
 		bool march_handled_atmo = false;
 		vec3 march_scatter = vec3(0.0), march_trans = vec3(1.0);
 
 		if (has_extended_atmo && bodies[bi].atmosphere_detail_level == 3u && pc.body_render_low_power_mode == 0u) {
-			LightSample light_pre = resolve_body_light(dsv3_to_vec3(bpos_ds), bi);
+			LightSample light_pre = resolve_body_light(bpos_ds, bi);
 			vec3 local_light = dsv3_to_vec3(quat_rotate_inverse_ds(body_q, dsv3_from_vec3(light_pre.direction)));
 			bool m_crossed, m_hit;
 			float m_t;
 			vec3 m_pos, m_nrm, m_dir;
-			march_curved_refractive_atmosphere(bi, local_o, local_d, local_light, light_pre.color, light_pre.intensity, light_pre.lit, scale_a, scale_b, scale_c, best_t, m_crossed, m_hit, m_t, m_pos, m_nrm, m_dir, march_scatter, march_trans);
+			march_curved_refractive_atmosphere(bi, dsv3_to_vec3(local_o_ds), dsv3_to_vec3(local_d_ds), local_light, light_pre.color, light_pre.intensity, light_pre.lit, scale_a_ds.x, scale_b_ds.x, scale_c_ds.x, best_t_ds.x, m_crossed, m_hit, m_t, m_pos, m_nrm, m_dir, march_scatter, march_trans);
 			if (m_crossed) {
 				march_handled_atmo = true;
 				inout_ray_dir = quat_rotate_ds(body_q, dsv3_from_vec3(m_dir));
-				if (m_hit && m_t > 1e-6 && m_t < best_t) {
-					t = m_t; local_hit = m_pos; local_nrm = m_nrm;
+				if (m_hit && m_t > 1e-6 && m_t < best_t_ds.x) {
+					t_ds = ds_from_f(m_t); local_hit_ds = dsv3_from_vec3(m_pos); local_nrm_ds = dsv3_from_vec3(m_nrm);
 				} else {
 					float trans_avg = (march_trans.x + march_trans.y + march_trans.z) / 3.0;
 					out_limb_rgba.rgb += out_limb_rgba.a * march_scatter;
@@ -1456,24 +1458,33 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 		}
 
 		if (!march_handled_atmo) {
-			if (A > 1e-30 && discr >= 0.0) {
-				float sd = sqrt(discr);
-				float t1 = (-B - sd) / (2.0 * A), t2 = (-B + sd) / (2.0 * A);
-				if (t1 > 1e-6) t = t1;
-				else if (t2 > 1e-6 && C < -1e-5) t = t2;
+			if (A_ds.x > 1.0e-30 && discr_ds.x >= 0.0) {
+				vec2 sd_ds = ds_sqrt(discr_ds);
+				vec2 q_ds = (B_ds.x < 0.0)
+					? ds_mul(DS_HALF, ds_add(ds_neg(B_ds), sd_ds))
+					: ds_mul(vec2(-0.5, 0.0), ds_add(B_ds, sd_ds));
+				vec2 t1_ds = (abs(q_ds.x) > 1.0e-30) ? ds_div(C_ds, q_ds) : ds_div(ds_sub(ds_neg(B_ds), sd_ds), ds_mul(DS_TWO, A_ds));
+				vec2 t2_ds = ds_div(q_ds, A_ds);
+				if (B_ds.x >= 0.0) {
+					vec2 tmp_t = t1_ds;
+					t1_ds = t2_ds;
+					t2_ds = tmp_t;
+				}
+				if (t1_ds.x > 1.0e-6) t_ds = t1_ds;
+				else if (t2_ds.x > 1.0e-6 && C_ds.x < -1.0e-5) t_ds = t2_ds;
 			}
-			if (t <= 1e-6 || t >= best_t) {
-				if (has_extended_atmo && A > 1e-30) {
-					float t_closest = -B / (2.0 * A);
-					if ((t_closest > 0.0 && t_closest <= max_dist) || (C < atmo_outer_mult * atmo_outer_mult - 1.0 && t_closest <= 0.0 && max_dist > 1e10)) {
-						vec3 p_cl = local_o + max(t_closest, 0.0) * local_d;
-						float r_norm_min = sqrt(p_cl.x * p_cl.x * inv_a2 + p_cl.y * p_cl.y * inv_b2 + p_cl.z * p_cl.z * inv_c2);
-						if (r_norm_min > 1.0 && r_norm_min < atmo_outer_mult) {
-							vec3 world_cl = dsv3_to_vec3(quat_rotate_ds(body_q, dsv3_from_vec3(p_cl)));
-							LightSample light_limb = resolve_body_light(dsv3_to_vec3(bpos_ds) + world_cl, bi);
+			if (t_ds.x <= 1.0e-6 || ds_ge(t_ds, best_t_ds)) {
+				if (has_extended_atmo && A_ds.x > 1.0e-30) {
+					vec2 t_closest_ds = ds_div(ds_neg(B_ds), ds_mul(DS_TWO, A_ds));
+					if ((t_closest_ds.x > 0.0 && t_closest_ds.x <= max_dist) || (C_ds.x < atmo_outer_mult * atmo_outer_mult - 1.0 && t_closest_ds.x <= 0.0 && max_dist > 1.0e10)) {
+						ds_vec3 p_cl_ds = dsv3_add(local_o_ds, dsv3_scale(local_d_ds, ds_max(t_closest_ds, DS_ZERO)));
+						vec2 r_norm_min_ds = ds_sqrt(ds_add(ds_add(ds_mul(ds_mul(p_cl_ds.x, p_cl_ds.x), inv_a2_ds), ds_mul(ds_mul(p_cl_ds.y, p_cl_ds.y), inv_b2_ds)), ds_mul(ds_mul(p_cl_ds.z, p_cl_ds.z), inv_c2_ds)));
+						if (r_norm_min_ds.x > 1.0 && r_norm_min_ds.x < atmo_outer_mult) {
+							ds_vec3 world_cl_ds = quat_rotate_ds(body_q, p_cl_ds);
+							LightSample light_limb = resolve_body_light(dsv3_add(bpos_ds, world_cl_ds), bi);
 							vec3 limb_scat;
 							float limb_trans;
-							evaluate_atmosphere_limb(bi, world_cl, ray_dir, light_limb.direction, light_limb.color, light_limb.intensity, light_limb.lit, r_norm_min, limb_scat, limb_trans);
+							evaluate_atmosphere_limb(bi, dsv3_to_vec3(world_cl_ds), ray_dir, light_limb.direction, light_limb.color, light_limb.intensity, light_limb.lit, r_norm_min_ds.x, limb_scat, limb_trans);
 							out_limb_rgba.rgb += out_limb_rgba.a * limb_scat;
 							out_limb_rgba.a *= limb_trans;
 						}
@@ -1481,17 +1492,16 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 				}
 				continue;
 			}
-			local_hit = local_o + local_d * t;
-			local_nrm = vec3(local_hit.x * inv_a2, local_hit.y * inv_b2, local_hit.z * inv_c2);
-			float nl = length(local_nrm);
-			if (nl > 1e-12) local_nrm /= nl;
+			local_hit_ds = dsv3_add(local_o_ds, dsv3_scale(local_d_ds, t_ds));
+			local_nrm_ds = dsv3_norm(dsv3(ds_mul(local_hit_ds.x, inv_a2_ds), ds_mul(local_hit_ds.y, inv_b2_ds), ds_mul(local_hit_ds.z, inv_c2_ds)));
 		}
 
-		vec3 hit_pos = dsv3_to_vec3(ray_pos_ds) + ray_dir * t;
-		vec3 nrm = normalize(dsv3_to_vec3(quat_rotate_ds(body_q, dsv3_from_vec3(local_nrm))));
-		float dist_to_cam = length(o);
+		ds_vec3 hit_pos_ds = dsv3_add(ray_pos_ds, dsv3_scale(ray_dir_unit_ds, t_ds));
+		vec3 local_nrm = dsv3_to_vec3(local_nrm_ds);
+		vec3 nrm = normalize(dsv3_to_vec3(quat_rotate_ds(body_q, local_nrm_ds)));
+		float dist_to_cam = dsv3_len(o_ds).x;
 		float angular_pixel_size = fov_f / max(float(pc.screen_width), 1.0);
-		float max_axis = max(scale_a, max(scale_b, scale_c));
+		float max_axis = max(scale_a_ds.x, max(scale_b_ds.x, scale_c_ds.x));
 		float apparent_radius = asin(clamp(max_axis / max(dist_to_cam, 1e-9), 0.0, 1.0));
 		float coverage = clamp(apparent_radius / max(angular_pixel_size, 1e-12), 0.0, 1e7);
 		bool is_point_lod = (pc.body_render_low_power_mode == 0u) && (coverage < float(max(pc.body_render_point_pixel_threshold, 1u)));
@@ -1501,19 +1511,19 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 		vec3 surface_emissive = vec3(0.0);
 		float surface_city_speckle = 0.0, surface_layer_cover = 0.0;
 		float view_dot_n = max(0.0, dot(-ray_dir, nrm));
-		LightSample body_light = resolve_body_light(hit_pos, bi);
+		LightSample body_light = resolve_body_light(hit_pos_ds, bi);
 		float raw_ndl = body_light.lit ? dot(nrm, body_light.direction) : 1.0;
 		bool photo_surface = (bodies[bi].surface_texture_mode >= 13u) && (pc.body_render_low_power_mode == 0u);
 		float terminator_softness = photo_surface ? max(pc.light_terminator_softness, bodies[bi].earth_terminator_softness) : pc.light_terminator_softness;
 		bool shadowed = false;
 		if (!is_point_lod && lighting_detail != 0u && body_light.lit && raw_ndl > -terminator_softness && (pc.render_flags & (1u << 16)) != 0u) {
-			shadowed = light_is_occluded(hit_pos, body_light, bi);
+			shadowed = light_is_occluded(hit_pos_ds, body_light, bi);
 		}
 		float effective_sun_facing = shadowed ? -1.0 : raw_ndl;
 
 		if (!is_simple_lod || photo_surface) {
-			vec3 radial_pos = normalize(vec3(local_hit.x / scale_a, local_hit.y / scale_b, local_hit.z / scale_c));
-			surf = shade_body_surface(bi, radial_pos, effective_sun_facing, view_dot_n, surface_emissive, surface_city_speckle, surface_layer_cover, coverage * TWO_PI_F);
+			vec3 radial_pos = normalize(dsv3_to_vec3(dsv3(ds_div(local_hit_ds.x, scale_a_ds), ds_div(local_hit_ds.y, scale_b_ds), ds_div(local_hit_ds.z, scale_c_ds))));
+			surf = shade_body_surface(bi, radial_pos, float(effective_sun_facing), view_dot_n, surface_emissive, surface_city_speckle, surface_layer_cover, coverage * TWO_PI_F);
 		}
 
 		vec3 solar_trans = (!is_simple_lod && enable_atmo) ? evaluate_solar_atmosphere_transmittance(bi, nrm, body_light.direction, body_light.lit, shadowed) : vec3(1.0);
@@ -1523,7 +1533,7 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 			float lit_amount = body_light.lit ? (shadowed ? 0.0 : wrapped_diffuse(raw_ndl, terminator_softness)) : 1.0;
 			light_factor = vec3(body_light.lit ? pc.light_ambient : 0.0) + body_light.color * solar_trans * (lit_amount * body_light.intensity);
 			if (pc.body_emission_lighting_enabled != 0u && lighting_detail != 0u) {
-				light_factor += emitted_irradiance(hit_pos, nrm, bi, body_light.source_index);
+				light_factor += emitted_irradiance(hit_pos_ds, nrm, bi, body_light.source_index);
 			}
 			if (lighting_detail != 0u && body_light.lit && !shadowed && raw_ndl > 0.0) {
 				vec3 half_vec = body_light.direction - ray_dir;
@@ -1582,7 +1592,7 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 		}
 		float b_mass = f64(bodies[bi].mass);
 		if ((pc.render_flags & (1u << 14)) != 0u && b_mass > 0.0) {
-			float z_factor = sqrt(max(1.0 - 2.0 * b_mass / radius, 0.05));
+			float z_factor = sqrt(max(1.0 - 2.0 * b_mass / radius_ds.x, 0.05));
 			surf *= vec3(z_factor, z_factor * 0.9, z_factor * 0.7);
 		}
 		if (enable_atmo && !is_simple_lod && bodies[bi].atmosphere_mode != 2u) {
@@ -1590,14 +1600,14 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 			else surf = evaluate_atmosphere_surface(bi, ray_dir, nrm, body_light.direction, body_light.color, body_light.intensity, body_light.lit, shadowed, view_dot_n, surf);
 		}
 
-		best_t = t;
+		best_t_ds = t_ds;
 		if (any(isnan(surf)) || any(isinf(surf))) surf = vec3(0.0);
 		best_color = clamp(surf, 0.0, 10.0);
 		hit_any = true;
 	}
 	out_color = best_color;
 	out_status = hit_any ? 16u : 0u;
-	out_hit_dist = best_t;
+	out_hit_dist = ds_to_f(best_t_ds);
 	return hit_any;
 }
 

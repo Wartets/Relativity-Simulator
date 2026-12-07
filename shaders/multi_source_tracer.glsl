@@ -1475,7 +1475,7 @@ float subsidiary_step_guard(vec3 pos) {
 
 void apply_subsidiary_deflection_ds(inout vec2 ray_r, vec2 ray_th, vec2 ray_phi, inout vec2 ray_pr, inout vec2 ray_pth, inout vec2 ray_pphi, vec2 dt) {
 	if (pc.body_count == 0u) return;
-	vec3 pos = dsv3_to_vec3(spherical_to_cartesian_ds(ray_r, ray_th, ray_phi));
+	ds_vec3 pos_ds = spherical_to_cartesian_ds(ray_r, ray_th, ray_phi);
 	vec2 sin_t, cos_t, sin_p, cos_p;
 	ds_sincos(ray_th, sin_t, cos_t);
 	ds_sincos(ray_phi, sin_p, cos_p);
@@ -1495,7 +1495,7 @@ void apply_subsidiary_deflection_ds(inout vec2 ray_r, vec2 ray_th, vec2 ray_phi,
 		float m = max(f64(bodies[bi].mass), 1e-9);
 		float a_spin = clamp(f64(bodies[bi].spin_parameter), -0.9999, 0.9999) * m;
 		float rh = m + sqrt(max(m * m - a_spin * a_spin, 0.0));
-		vec3 rel = pos - body_center_f(bi);
+		vec3 rel = dsv3_to_vec3(dsv3_sub(pos_ds, body_center_ds(bi)));
 		float r_len = length(rel);
 		ds_vec3 d_ax = source_spin_axis_ds(bi);
 		ds_vec3 d_fx, d_fy;
@@ -1687,44 +1687,53 @@ bool ms_inside_horizon_ds(ds_vec3 x) {
 	return false;
 }
 
-bool ms_horizon_entry_ds(uint i, ds_vec3 from, ds_vec3 to, out float t) {
-	t = 2.0;
+bool ms_horizon_entry_ds(uint i, ds_vec3 from, ds_vec3 to, out vec2 t) {
+	t = vec2(2.0, 0.0);
 	ds_vec4 pm = ms_position_mass[i];
 	ds_vec3 orig = dsv3(pm.x, pm.y, pm.z);
-	float inv_eq = 1.0 / max(ms_frame_y_equatorial[i].w.x * 1.0001, 1e-12);
-	float inv_pol = 1.0 / max(ms_frame_x_horizon[i].w.x * 1.0001, 1e-12);
-	vec3 ls = dsv3_to_vec3(ms_to_local(i, dsv3_sub(from, orig))), le = dsv3_to_vec3(ms_to_local(i, dsv3_sub(to, orig)));
-	vec3 s = vec3(ls.x * inv_eq, ls.y * inv_eq, ls.z * inv_pol), e = vec3(le.x * inv_eq, le.y * inv_eq, le.z * inv_pol), d = e - s;
-	float c = dot(s, s) - 1.0;
-	if (c <= 0.0) { t = 0.0; return true; }
-	float qa = dot(d, d);
-	if (qa <= 1e-30) { if (dot(e, e) <= 1.0) { t = 0.5; return true; } return false; }
-	float qb = 2.0 * dot(s, d), discr = qb * qb - 4.0 * qa * c;
-	if (discr >= 0.0) {
-		float sd = sqrt(discr), t1 = (-qb - sd) / (2.0 * qa), t2 = (-qb + sd) / (2.0 * qa);
-		if (t1 >= 0.0 && t1 <= 1.0) { t = t1; return true; }
-		if (t2 >= 0.0 && t2 <= 1.0) { t = t2; return true; }
+	vec2 inv_eq = ds_div(DS_ONE, ds_max(ds_mul(ms_frame_y_equatorial[i].w, vec2(1.0001, 0.0)), vec2(1.0e-12, 0.0)));
+	vec2 inv_pol = ds_div(DS_ONE, ds_max(ds_mul(ms_frame_x_horizon[i].w, vec2(1.0001, 0.0)), vec2(1.0e-12, 0.0)));
+	ds_vec3 ls = ms_to_local(i, dsv3_sub(from, orig));
+	ds_vec3 le = ms_to_local(i, dsv3_sub(to, orig));
+	ds_vec3 s = dsv3(ds_mul(ls.x, inv_eq), ds_mul(ls.y, inv_eq), ds_mul(ls.z, inv_pol));
+	ds_vec3 e = dsv3(ds_mul(le.x, inv_eq), ds_mul(le.y, inv_eq), ds_mul(le.z, inv_pol));
+	ds_vec3 d = dsv3_sub(e, s);
+	vec2 c = ds_sub(dsv3_len2(s), DS_ONE);
+	if (c.x <= 0.0) { t = DS_ZERO; return true; }
+	vec2 qa = dsv3_len2(d);
+	if (qa.x <= 1.0e-30) { if (ds_le(dsv3_len2(e), DS_ONE)) { t = DS_HALF; return true; } return false; }
+	vec2 qb = ds_mul(DS_TWO, dsv3_dot(s, d));
+	vec2 discr = ds_sub(ds_mul(qb, qb), ds_mul(vec2(4.0, 0.0), ds_mul(qa, c)));
+	vec2 two_qa = ds_mul(DS_TWO, qa);
+	if (discr.x >= 0.0) {
+		vec2 sd = ds_sqrt(discr);
+		vec2 t1 = ds_div(ds_sub(ds_neg(qb), sd), two_qa);
+		vec2 t2 = ds_div(ds_add(ds_neg(qb), sd), two_qa);
+		if (t1.x >= 0.0 && ds_le(t1, DS_ONE)) { t = t1; return true; }
+		if (t2.x >= 0.0 && ds_le(t2, DS_ONE)) { t = t2; return true; }
 	}
-	if (dot(e, e) <= 1.0) { t = clamp(-qb / (2.0 * qa), 0.0, 1.0); return true; }
+	if (ds_le(dsv3_len2(e), DS_ONE)) { t = ds_clamp(ds_div(ds_neg(qb), two_qa), DS_ZERO, DS_ONE); return true; }
 	return false;
 }
 
-bool ms_disk_crossing_ds(uint i, ds_vec3 from, ds_vec3 to, ds_vec3 p_from, ds_vec3 p_to, out float t, out float radius, out float azimuth, out float lz) {
-	t = 2.0; radius = 0.0; azimuth = 0.0; lz = 0.0;
+bool ms_disk_crossing_ds(uint i, ds_vec3 from, ds_vec3 to, ds_vec3 p_from, ds_vec3 p_to, out vec2 t, out vec2 radius, out vec2 azimuth, out vec2 lz) {
+	t = vec2(2.0, 0.0); radius = DS_ZERO; azimuth = DS_ZERO; lz = DS_ZERO;
 	if (ms_disk_inner[i].x < 0.0) return false;
 	ds_vec4 pm = ms_position_mass[i];
 	ds_vec3 orig = dsv3(pm.x, pm.y, pm.z);
-	vec3 ls = dsv3_to_vec3(ms_to_local(i, dsv3_sub(from, orig))), le = dsv3_to_vec3(ms_to_local(i, dsv3_sub(to, orig)));
-	float dz = le.z - ls.z;
-	if (ls.z * le.z > 0.0 || abs(dz) <= 1e-12) return false;
-	float s = clamp(abs(ls.z) / abs(dz), 0.0, 1.0);
-	vec3 c = ls + s * (le - ls);
-	float spin = ms_axis_spin[i].w.x, r = sqrt(max(c.x * c.x + c.y * c.y - spin * spin, 0.0));
-	if (r < ms_disk_inner[i].x || r > ms_disk_outer[i].x || r <= ms_frame_x_horizon[i].w.x * 1.02) return false;
-	vec3 pl = dsv3_to_vec3(ms_to_local(i, dsv3_add(p_from, dsv3_scale(dsv3_sub(p_to, p_from), ds_from_f(s)))));
+	ds_vec3 ls = ms_to_local(i, dsv3_sub(from, orig));
+	ds_vec3 le = ms_to_local(i, dsv3_sub(to, orig));
+	vec2 dz = ds_sub(le.z, ls.z);
+	if (ls.z.x * le.z.x > 0.0 || abs(dz.x) <= 1.0e-15) return false;
+	vec2 s = ds_clamp(ds_div(ds_abs(ls.z), ds_abs(dz)), DS_ZERO, DS_ONE);
+	ds_vec3 c = dsv3_add(ls, dsv3_scale(dsv3_sub(le, ls), s));
+	vec2 spin = ms_axis_spin[i].w;
+	vec2 r = ds_sqrt(ds_max(ds_sub(ds_add(ds_mul(c.x, c.x), ds_mul(c.y, c.y)), ds_mul(spin, spin)), DS_ZERO));
+	if (ds_lt(r, ms_disk_inner[i]) || ds_gt(r, ms_disk_outer[i]) || ds_le(r, ds_mul(ms_frame_x_horizon[i].w, vec2(1.02, 0.0)))) return false;
+	ds_vec3 pl = ms_to_local(i, dsv3_add(p_from, dsv3_scale(dsv3_sub(p_to, p_from), s)));
 	t = s; radius = r;
-	azimuth = atan(c.y, c.x) - atan(spin, r);
-	lz = (c.x * pl.y - c.y * pl.x) / max(length(pl), 1e-30);
+	azimuth = ds_sub(ds_atan2(c.y, c.x), ds_atan2(spin, ds_max(r, vec2(1.0e-12, 0.0))));
+	lz = ds_div(ds_sub(ds_mul(c.x, pl.y), ds_mul(c.y, pl.x)), ds_max(dsv3_len(pl), vec2(1.0e-30, 0.0)));
 	return true;
 }
 
@@ -1748,28 +1757,39 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 	float p_mass = has_primary_source ? ms_position_mass[0].w.x : 0.0;
 	float p_spin = has_primary_source ? ms_axis_spin[0].w.x : 0.0;
 	float ang_px = f64(pc.field_of_view_rad) / max(float(pc.screen_width), 1.0);
-	float escape_r = f64(pc.escape_radius), min_st = f64(pc.min_step_size), max_st = f64(pc.max_step_size), step_f = f64(pc.step_size_factor), far_sc = f64(pc.far_field_step_scale), time_f = f64(pc.time);
-	float crossing_t[MS_MAX], c_rad[MS_MAX], c_az[MS_MAX], c_lz[MS_MAX];
+	vec2 escape_r_ds = ds_from_u64(pc.escape_radius);
+	vec2 min_st_ds = ds_from_u64(pc.min_step_size);
+	vec2 max_st_ds = ds_from_u64(pc.max_step_size);
+	vec2 step_f_ds = ds_from_u64(pc.step_size_factor);
+	vec2 far_sc_ds = ds_from_u64(pc.far_field_step_scale);
+	float time_f = f64(pc.time);
+	vec2 crossing_t[MS_MAX], c_rad[MS_MAX], c_az[MS_MAX], c_lz[MS_MAX];
 
 	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
 		iters = step + 1u;
-		if (dsv3_len(x).x >= escape_r) { escaped = true; break; }
+		if (ds_ge(dsv3_len(x), escape_r_ds)) { escaped = true; break; }
 		if (ms_inside_horizon_ds(x)) { status |= 1u; throughput = 0.0; break; }
 
-		float scale = 1e30, far_blend = 1.0;
+		vec2 scale_ds = vec2(1.0e30, 0.0);
+		vec2 far_blend_ds = DS_ONE;
 		for (uint i = 0u; i < ms_source_count; ++i) {
 			ds_vec4 pm_i = ms_position_mass[i];
-			float rh_i = ms_frame_x_horizon[i].w.x, a = ms_axis_spin[i].w.x, a2 = a * a;
-			vec3 l = dsv3_to_vec3(ms_to_local(i, dsv3_sub(x, dsv3(pm_i.x, pm_i.y, pm_i.z))));
-			float diff = dot(l, l) - a2, r = sqrt(max(0.5 * (diff + sqrt(diff * diff + 4.0 * a2 * l.z * l.z)), 1e-24));
-			float r_dist = max(r - rh_i, 0.005 * pm_i.w.x);
-			scale = min(scale, min(sqrt(r * r_dist), max(0.35 * r_dist, min_st)));
-			far_blend = min(far_blend, clamp((r - 20.0 * rh_i) / max(80.0 * rh_i, 1e-9), 0.0, 1.0));
+			vec2 rh_i = ms_frame_x_horizon[i].w;
+			vec2 a = ms_axis_spin[i].w;
+			vec2 a2 = ds_mul(a, a);
+			ds_vec3 l = ms_to_local(i, dsv3_sub(x, dsv3(pm_i.x, pm_i.y, pm_i.z)));
+			vec2 diff = ds_sub(dsv3_len2(l), a2);
+			vec2 r2 = ds_max(ds_mul(DS_HALF, ds_add(diff, ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, ds_mul(l.z, l.z))))))), vec2(1.0e-24, 0.0));
+			vec2 r = ds_sqrt(r2);
+			vec2 r_dist = ds_max(ds_sub(r, rh_i), ds_mul(vec2(0.005, 0.0), pm_i.w));
+			scale_ds = ds_min(scale_ds, ds_min(ds_sqrt(ds_mul(r, r_dist)), ds_max(ds_mul(vec2(0.35, 0.0), r_dist), min_st_ds)));
+			vec2 far_denom = ds_max(ds_mul(vec2(80.0, 0.0), rh_i), vec2(1.0e-9, 0.0));
+			far_blend_ds = ds_min(far_blend_ds, ds_clamp(ds_div(ds_sub(r, ds_mul(vec2(20.0, 0.0), rh_i)), far_denom), DS_ZERO, DS_ONE));
 		}
-		float far_factor = 1.0 + (far_sc - 1.0) * far_blend;
-		float dt_mag = clamp(step_f * scale * far_factor, min_st, max_st * far_factor);
-		if (dm_on) dt_mag = min(dt_mag, dark_matter_step_limit(dsv3_to_vec3(x)));
-		vec2 dt = ds_from_f(-dt_mag);
+		vec2 far_factor_ds = ds_add(DS_ONE, ds_mul(ds_sub(far_sc_ds, DS_ONE), far_blend_ds));
+		vec2 dt_mag_ds = ds_clamp(ds_mul(ds_mul(step_f_ds, scale_ds), far_factor_ds), min_st_ds, ds_mul(max_st_ds, far_factor_ds));
+		if (dm_on) dt_mag_ds = ds_min(dt_mag_ds, ds_from_f(dark_matter_step_limit(dsv3_to_vec3(x))));
+		vec2 dt = ds_neg(dt_mag_ds);
 
 		ds_vec3 x_prev = x, p_prev = p;
 		ms_rk4_step_ds(x, p, dt);
@@ -1783,24 +1803,24 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 		float seg_len = dsv3_len(seg).x;
 		if (seg_len <= 1e-12) continue;
 
-		float absorb_t = 2.0;
+		vec2 absorb_t = vec2(2.0, 0.0);
 		for (uint i = 0u; i < ms_source_count; ++i) {
-			float ht;
-			if (ms_horizon_entry_ds(i, x_prev, x, ht)) absorb_t = min(absorb_t, ht);
-			float ct, cr, caz, clz;
+			vec2 ht;
+			if (ms_horizon_entry_ds(i, x_prev, x, ht)) absorb_t = ds_min(absorb_t, ht);
+			vec2 ct, cr, caz, clz;
 			if (ms_disk_crossing_ds(i, x_prev, x, p_prev, p, ct, cr, caz, clz)) {
 				crossing_t[i] = ct; c_rad[i] = cr; c_az[i] = caz; c_lz[i] = clz;
-			} else crossing_t[i] = -1.0;
+			} else crossing_t[i] = vec2(-1.0, 0.0);
 		}
-		float body_t = 2.0; vec3 body_col = vec3(0.0);
+		vec2 body_t = vec2(2.0, 0.0); vec3 body_col = vec3(0.0);
 		if (bodies_traced) {
 			uint bs; float bd;
-			if (intersect_bodies(x_prev, dsv3_scale(seg, ds_from_f(1.0 / seg_len)), seg_len, body_col, bs, bd)) body_t = bd / seg_len;
+			if (intersect_bodies(x_prev, dsv3_scale(seg, ds_from_f(1.0 / seg_len)), seg_len, body_col, bs, bd)) body_t = ds_div(ds_from_f(bd), dsv3_len(seg));
 		}
-		float limit_t = min(absorb_t, body_t);
-		float clip_t = min(limit_t, 1.0);
-		if (clip_t > 0.0 && (torus_on || jet_on)) {
-			ds_vec3 x_clipped = (clip_t < 1.0) ? dsv3_add(x_prev, dsv3_scale(seg, ds_from_f(clip_t))) : x;
+		vec2 limit_t = ds_min(absorb_t, body_t);
+		vec2 clip_t = ds_min(limit_t, DS_ONE);
+		if (clip_t.x > 0.0 && (torus_on || jet_on)) {
+			ds_vec3 x_clipped = ds_lt(clip_t, DS_ONE) ? dsv3_add(x_prev, dsv3_scale(seg, clip_t)) : x;
 			if (torus_on) {
 				vec3 xp = dsv3_to_vec3(x_prev), pp = dsv3_to_vec3(p_prev);
 				vec3 torus_rgb; float torus_op, torus_z;
@@ -1813,26 +1833,27 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 			}
 		}
 		for (uint pass = 0u; pass < ms_source_count && throughput > 0.01; ++pass) {
-			uint pick = MS_MAX; float best = limit_t;
-			for (uint i = 0u; i < ms_source_count; ++i) if (crossing_t[i] >= 0.0 && crossing_t[i] < best) { best = crossing_t[i]; pick = i; }
+			uint pick = MS_MAX; vec2 best = limit_t;
+			for (uint i = 0u; i < ms_source_count; ++i) if (crossing_t[i].x >= 0.0 && ds_lt(crossing_t[i], best)) { best = crossing_t[i]; pick = i; }
 			if (pick == MS_MAX) break;
-			crossing_t[pick] = -1.0;
+			crossing_t[pick] = vec2(-1.0, 0.0);
 			ds_vec4 pm = ms_position_mass[pick];
-			float spin_s = ms_axis_spin[pick].w.x, r_c = c_rad[pick], az_c = c_az[pick], lz_c = c_lz[pick];
-			float g_dop = disk_redshift_ds(pm.w, ms_axis_spin[pick].w, ds_from_f(r_c), ds_from_f(lz_c));
+			float spin_s = ms_axis_spin[pick].w.x;
+			vec2 r_c = c_rad[pick], az_c = c_az[pick], lz_c = c_lz[pick];
+			float g_dop = disk_redshift_ds(pm.w, ms_axis_spin[pick].w, r_c, lz_c);
 			float vd = max(dsv3_len(dsv3_sub(origin, dsv3(pm.x, pm.y, pm.z))).x, 1e-9);
 			float detail = clamp((2.0 * ms_frame_x_horizon[pick].w.x / vd) / max(ang_px * 24.0, 1e-9), 0.0, 1.0);
 			vec3 s_rgb; float s_op;
 			if (ms_body_slot[pick] == 0xFFFFFFFFu) {
-				float nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_c, pm.w.x, spin_s) : -1.0;
-				disk_shade_with_base(pc.primary_disk, pm.w.x, spin_s, ms_disk_inner[0].x, ms_disk_outer[0].x, r_c, az_c, g_dop, time_f, detail, nt_base, s_rgb, s_op);
+				float nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_c.x, pm.w.x, spin_s) : -1.0;
+				disk_shade_with_base(pc.primary_disk, pm.w.x, spin_s, ms_disk_inner[0].x, ms_disk_outer[0].x, r_c.x, az_c.x, g_dop, time_f, detail, nt_base, s_rgb, s_op);
 			} else {
-				disk_shade(bodies[ms_body_slot[pick]].disk, pm.w.x, spin_s, ms_disk_inner[pick].x, ms_disk_outer[pick].x, r_c, az_c, g_dop, time_f, detail, s_rgb, s_op);
+				disk_shade(bodies[ms_body_slot[pick]].disk, pm.w.x, spin_s, ms_disk_inner[pick].x, ms_disk_outer[pick].x, r_c.x, az_c.x, g_dop, time_f, detail, s_rgb, s_op);
 			}
 			redshift = g_dop; status |= 4u; accum += throughput * s_rgb; throughput *= (1.0 - s_op);
 		}
-		if (throughput > 0.01 && body_t <= absorb_t && body_t <= 1.0) { accum += throughput * body_col; status |= 16u; throughput = 0.0; break; }
-		if (absorb_t <= 1.0) { status |= 1u; throughput = 0.0; break; }
+		if (throughput > 0.01 && ds_le(body_t, absorb_t) && ds_le(body_t, DS_ONE)) { accum += throughput * body_col; status |= 16u; throughput = 0.0; break; }
+		if (ds_le(absorb_t, DS_ONE)) { status |= 1u; throughput = 0.0; break; }
 	}
 	if (!escaped && (status & 1u) == 0u && throughput > 0.01) {
 		for (uint i = 0u; i < ms_source_count; ++i) {

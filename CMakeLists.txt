@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.2.000
+	VERSION 0.5.2.001
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -419,6 +419,24 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 endif()
 
 if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
+	set(RELATIVISTIC_GEODESIC_SHADER_DEPS
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_main.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/common_bindings.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/double_single_math.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/procedural_noise.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/color_spectral.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox_procedural.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_shading_common.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_quantum_tracer.glsl
+	)
 	set(RELATIVISTIC_COMPUTE_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp64.comp)
 	set(RELATIVISTIC_COMPUTE_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp64.comp.spv)
 	set(RELATIVISTIC_COMPUTE_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/geodesic_tracer_fp64.spv.hpp)
@@ -427,7 +445,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_COMPUTE_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_SHADER_SPV}
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn geodesic_tracer_fp64_spv ${RELATIVISTIC_COMPUTE_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_SHADER_HPP}
-		DEPENDS ${RELATIVISTIC_COMPUTE_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/common_bindings.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/procedural_noise.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/color_spectral.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox_procedural.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_shading_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_quantum_tracer.glsl
+		DEPENDS ${RELATIVISTIC_COMPUTE_SHADER_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
 		COMMENT "Compiling geodesic_tracer_fp64.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
@@ -439,7 +457,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_COMPUTE_FP32_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV}
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn geodesic_tracer_fp32_spv ${RELATIVISTIC_COMPUTE_FP32_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
-		DEPENDS ${RELATIVISTIC_COMPUTE_FP32_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/common_bindings.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/procedural_noise.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/color_spectral.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox_procedural.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_shading_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_quantum_tracer.glsl
+		DEPENDS ${RELATIVISTIC_COMPUTE_FP32_SHADER_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
 		COMMENT "Compiling geodesic_tracer_fp32.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
@@ -451,7 +469,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_DS_SHADER_SPV}
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 --vn geodesic_tracer_ds_spv ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} -o ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
-		DEPENDS ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/common_bindings.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/double_single_math.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/procedural_noise.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/color_spectral.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox_procedural.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_shading_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_quantum_tracer.glsl
+		DEPENDS ${RELATIVISTIC_COMPUTE_DS_SHADER_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
 		COMMENT "Compiling geodesic_tracer_ds.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
@@ -473,6 +491,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		${RELATIVISTIC_COMPUTE_DS_SHADER_SPV} ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
 		${RELATIVISTIC_MC_SHADOW_SHADER_SPV} ${RELATIVISTIC_MC_SHADOW_SHADER_HPP}
 	)
+	add_dependencies(relativistic_core relativistic_compute_shaders)
 
 	if (ENGINE_ENABLE_DISTRIBUTED)
 		set(RELATIVISTIC_TILE_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp64.comp)
@@ -483,7 +502,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE ${RELATIVISTIC_TILE_SHADER_SRC} -o ${RELATIVISTIC_TILE_SHADER_SPV}
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE --vn cluster_tile_tracer_fp64_spv ${RELATIVISTIC_TILE_SHADER_SRC} -o ${RELATIVISTIC_TILE_SHADER_HPP}
-			DEPENDS ${RELATIVISTIC_TILE_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/common_bindings.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/procedural_noise.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/color_spectral.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox_procedural.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_shading_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_quantum_tracer.glsl
+			DEPENDS ${RELATIVISTIC_TILE_SHADER_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
 			COMMENT "Compiling cluster_tile_tracer_fp64.comp to SPIR-V and embedded C++ header"
 			VERBATIM
 		)
@@ -497,7 +516,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE ${RELATIVISTIC_TILE_FP32_SHADER_SRC} -o ${RELATIVISTIC_TILE_FP32_SHADER_SPV}
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE --vn cluster_tile_tracer_fp32_spv ${RELATIVISTIC_TILE_FP32_SHADER_SRC} -o ${RELATIVISTIC_TILE_FP32_SHADER_HPP}
-			DEPENDS ${RELATIVISTIC_TILE_FP32_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/common_bindings.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/procedural_noise.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/color_spectral.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox_procedural.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_shading_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_quantum_tracer.glsl
+			DEPENDS ${RELATIVISTIC_TILE_FP32_SHADER_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
 			COMMENT "Compiling cluster_tile_tracer_fp32.comp to SPIR-V and embedded C++ header"
 			VERBATIM
 		)
@@ -511,7 +530,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE ${RELATIVISTIC_TILE_DS_SHADER_SRC} -o ${RELATIVISTIC_TILE_DS_SHADER_SPV}
 			COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 -DRELATIVISTIC_CLUSTER_TILE --vn cluster_tile_tracer_ds_spv ${RELATIVISTIC_TILE_DS_SHADER_SRC} -o ${RELATIVISTIC_TILE_DS_SHADER_HPP}
-			DEPENDS ${RELATIVISTIC_TILE_DS_SHADER_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/common_bindings.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/double_single_math.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/procedural_noise.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/color_spectral.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybox_procedural.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_shading_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_teves_metric.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_spherical_tracer.glsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_quantum_tracer.glsl
+			DEPENDS ${RELATIVISTIC_TILE_DS_SHADER_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
 			COMMENT "Compiling cluster_tile_tracer_ds.comp to SPIR-V and embedded C++ header"
 			VERBATIM
 		)
@@ -532,7 +551,6 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		add_custom_target(relativistic_nbody_shaders ALL DEPENDS ${RELATIVISTIC_NBODY_SHADER_SPV} ${RELATIVISTIC_NBODY_SHADER_HPP})
 		add_dependencies(relativistic_distributed relativistic_cluster_tile_shaders relativistic_cluster_tile_fp32_shaders relativistic_cluster_tile_ds_shaders relativistic_nbody_shaders)
 		add_dependencies(relativistic_core
-			relativistic_compute_shaders
 			relativistic_cluster_tile_shaders
 			relativistic_cluster_tile_fp32_shaders
 			relativistic_cluster_tile_ds_shaders

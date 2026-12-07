@@ -863,8 +863,19 @@ public:
 				const auto uv = Observer::direction_to_screen_uv(proj_mode, fwd, right, up, fov_rad);
 				if (!uv.has_value()) continue;
 
-				const double u_screen = is_allsky ? uv->first : (uv->first / std::max(aspect, 1e-9));
-				const double v_screen = uv->second;
+				double u_screen = uv->first;
+				double v_screen = uv->second;
+				if (is_allsky) {
+					if ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U) {
+						if (aspect < 2.0) {
+							u_screen /= std::max(aspect * 0.5, 1e-9);
+						} else if (aspect > 2.0) {
+							v_screen /= std::max(2.0 / aspect, 1e-9);
+						}
+					}
+				} else {
+					u_screen /= std::max(aspect, 1e-9);
+				}
 				if (!std::isfinite(u_screen) || !std::isfinite(v_screen)) continue;
 
 				any_visible = true;
@@ -882,8 +893,8 @@ public:
 			constexpr double margin = 0.03;
 			const double px0 = ((u_min - margin) * 0.5 + 0.5) * static_cast<double>(width);
 			const double px1 = ((u_max + margin) * 0.5 + 0.5) * static_cast<double>(width);
-			const double py0 = ((v_min - margin) * 0.5 + 0.5) * static_cast<double>(height);
-			const double py1 = ((v_max + margin) * 0.5 + 0.5) * static_cast<double>(height);
+			const double py0 = (1.0 - (v_max + margin)) * 0.5 * static_cast<double>(height);
+			const double py1 = (1.0 - (v_min - margin)) * 0.5 * static_cast<double>(height);
 
 			if (px1 < 0.0 || py1 < 0.0 || px0 > static_cast<double>(width) || py0 > static_cast<double>(height)) {
 				cover_all[bi] = 2U;

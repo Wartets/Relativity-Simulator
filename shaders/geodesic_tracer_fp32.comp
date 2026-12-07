@@ -4,434 +4,34 @@
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
+#define RELATIVISTIC_FP32
 #include "common_bindings.glsl"
-#include "double_single_math.glsl"
 #include "procedural_noise.glsl"
 #include "color_spectral.glsl"
 #include "skybox_procedural.glsl"
 #include "body_shading_common.glsl"
+#include "camera_projection.glsl"
 #include "accretion_jet_radiative.glsl"
 #include "dark_matter_lensing.glsl"
-
-vec3 apply_observer_boost_f(vec3 n, vec3 b) {
-	float b2 = dot(b, b);
-	if (b2 <= 1.0e-12) return n;
-	float b_mag = sqrt(min(b2, 0.9999999));
-	float gamma = 1.0 / sqrt(1.0 - b_mag * b_mag);
-	float b_dot_n = dot(b, n);
-	float denom = gamma * (1.0 - b_dot_n);
-	if (abs(denom) < 1.0e-12) return n;
-	float factor = (gamma - 1.0) / b2;
-	vec3 n_prime = (n + (factor * b_dot_n - gamma) * b) / denom;
-	float len = length(n_prime);
-	return (len > 1.0e-12) ? (n_prime / len) : n;
-}
-
-vec3 spherical_to_cartesian(float r, float theta, float phi) {
-	float sin_t = sin(theta);
-	float cos_t = cos(theta);
-	float sin_p = sin(phi);
-	float cos_p = cos(phi);
-	return vec3(r * sin_t * cos_p, r * sin_t * sin_p, r * cos_t);
-}
-
-vec3 compute_ray_direction(uint mode, float u, float v, float fov) {
-	if (mode == 2u) {
-		float max_fov = clamp(fov * 1.6, 0.1, 260.0 * 0.0174532925);
-		float r = sqrt(u * u + v * v);
-		if (r < 1e-7) return vec3(1.0, 0.0, 0.0);
-		float theta = 2.0 * atan(r * tan(max_fov * 0.25));
-		return normalize(vec3(cos(theta), v * (sin(theta) / r), u * (sin(theta) / r)));
-	}
-	if (mode == 3u) {
-		float fov_scale = fov / (60.0 * 0.0174532925);
-		float phi = u * PI_F * fov_scale;
-		float theta = clamp((PI_F * 0.5) - v * (PI_F * 0.5) * fov_scale, 0.0001, PI_F - 0.0001);
-		return normalize(vec3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi)));
-	}
-	if (mode == 4u) {
-		float r = sqrt(u * u + v * v);
-		if (r < 1e-7) return vec3(1.0, 0.0, 0.0);
-		float theta = min(r * fov * 0.5, PI_F);
-		return normalize(vec3(cos(theta), v * (sin(theta) / r), u * (sin(theta) / r)));
-	}
-	if (mode == 5u) {
-		float r = sqrt(u * u + v * v);
-		if (r < 1e-7) return vec3(1.0, 0.0, 0.0);
-		float sin_t = clamp(r * sin(clamp(fov * 0.5, 0.01, PI_F * 0.499)), 0.0, 1.0);
-		float cos_t = sqrt(max(1.0 - sin_t * sin_t, 0.0));
-		return normalize(vec3(cos_t, v * (sin_t / r), u * (sin_t / r)));
-	}
-	if (mode == 6u) {
-		float tan_h = tan(fov * 0.5);
-		float px = u * tan_h;
-		float py = v * tan_h;
-		float s = 2.0 / (1.0 + sqrt(1.0));
-		float sin_phi = (px * s) * 0.5;
-		float cos_phi = sqrt(max(1.0 - sin_phi * sin_phi, 0.0));
-		return normalize(vec3(cos_phi, py, sin_phi));
-	}
-	if (mode == 7u) {
-		float zoom = (60.0 * 0.0174532925) / max(fov, 0.01);
-		float sqrt2 = 1.41421356;
-		float x = clamp(u * zoom * sqrt2, -sqrt2, sqrt2);
-		float y = clamp(v * zoom * sqrt2 * 0.5, -sqrt2 * 0.5, sqrt2 * 0.5);
-		float z = sqrt(max(1.0 - (x * x * 0.25) - (y * y), 1e-7));
-		float phi = 2.0 * atan(z * x, 2.0 * (2.0 * z * z - 1.0));
-		float theta = (PI_F * 0.5) - asin(clamp(z * y * sqrt2, -1.0, 1.0));
-		return normalize(vec3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi)));
-	}
-	float tan_half = tan(fov * 0.5);
-	return normalize(vec3(1.0, v * tan_half, u * tan_half));
-}
-
-vec4 fp32_body_quat(uint bi) {
-	vec4 q = vec4(f64(bodies[bi].orientation_w), f64(bodies[bi].orientation_x), f64(bodies[bi].orientation_y), f64(bodies[bi].orientation_z));
-	float l2 = dot(q, q);
-	return (l2 > 1e-12) ? (q * inversesqrt(l2)) : vec4(1.0, 0.0, 0.0, 0.0);
-}
-
-vec3 fp32_quat_rotate(vec4 q, vec3 v) {
-	vec3 u = q.yzw;
-	vec3 t = 2.0 * cross(u, v);
-	return v + q.x * t + cross(u, t);
-}
-
-vec3 fp32_quat_rotate_inv(vec4 q, vec3 v) {
-	return fp32_quat_rotate(vec4(q.x, -q.yzw), v);
-}
-
-
-
-vec3 fp32_solar_atmo_trans(uint bi, vec3 nrm, vec3 light_dir, bool light_lit, bool shadowed) {
-	if (!light_lit || shadowed || bodies[bi].atmosphere_detail_level == 0u || bodies[bi].atmosphere_mode == 2u || bodies[bi].atmosphere_mode == 5u) {
-		return vec3(1.0);
-	}
-	float sh = clamp(bodies[bi].atmosphere_scale_height, 0.005, 0.8);
-	float sqrt_sh = sqrt(sh);
-	float col_factor = atmo_profile_column_factor_f(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
-	float n0m1 = bodies[bi].atmosphere_refractive_index_n0 * max(bodies[bi].atmosphere_surface_density, 0.0);
-	float r_body = max(f64(bodies[bi].radius), 1e-6);
-	float c_f = f64(pc.speed_of_light);
-	float g_over_c2 = f64(pc.gravitational_constant) / max(c_f * c_f, 1e-12);
-	float b_mass = f64(bodies[bi].mass);
-	float grav_gm = (b_mass > 0.0) ? (2.0 * b_mass * g_over_c2) : 0.0;
-	float dip = (bodies[bi].atmosphere_detail_level >= 3u) ? (n0m1 * sqrt(2.0 / sh) + grav_gm / r_body) : 0.0;
-	float mu_sun = dot(nrm, light_dir) + dip;
-	float sun_airmass = (mu_sun >= 0.0) ? (1.0 / max(mu_sun + 0.12 * sqrt_sh, 0.04)) : ((1.0 + 4.0 * abs(mu_sun)) / max(0.12 * sqrt_sh, 0.04));
-	float density = bodies[bi].atmosphere_surface_density * max(f64(pc.body_atmosphere_global_intensity), 0.0) * (0.25 + 2.0 * f64(bodies[bi].atmosphere_thickness)) * (0.5 + 3.5 * sh) * col_factor;
-	vec3 beta_r = vec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * density;
-	vec3 beta_abs = vec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * density;
-	float beta_m = bodies[bi].atmosphere_mie_density * density;
-	return exp(-(beta_r + vec3(beta_m) + beta_abs) * (sun_airmass * 0.16));
-}
-
-bool fp32_intersect_bodies(vec3 ray_pos, vec3 ray_dir, float max_dist, out vec3 out_color, out uint out_status, out vec4 out_limb, inout vec3 inout_dir) {
-	bool hit_any = false;
-	float best_t = max_dist;
-	vec3 best_color = vec3(0.0);
-	out_limb = vec4(0.0, 0.0, 0.0, 1.0);
-	bool enable_atmo = (pc.render_flags & (1u << 15)) != 0u;
-	float g_atmo = max(f64(pc.body_atmosphere_global_intensity), 0.0);
-	float c_f = f64(pc.speed_of_light);
-	float g_over_c2 = f64(pc.gravitational_constant) / max(c_f * c_f, 1e-12);
-
-	for (uint bi = 0u; bi < pc.body_count; ++bi) {
-		if (bodies[bi].preset_3d == 8u) continue;
-		vec3 bpos = body_center_f(bi);
-		float radius = clamp(f64(bodies[bi].radius), 1e-5, 1e15);
-		float oblateness = clamp(f64(bodies[bi].oblateness_ratio), 0.1, 5.0);
-		float scale_a = radius;
-		float scale_b = radius;
-		float scale_c = (bodies[bi].geometry_model == 0u) ? (radius * oblateness) : ((bodies[bi].geometry_model == 2u) ? (radius / max(oblateness, 0.1)) : radius);
-		if (bodies[bi].geometry_model == 3u) {
-			scale_b = radius * 0.85;
-			scale_c = radius * oblateness;
-		}
-		float atmo_thick = f64(bodies[bi].atmosphere_thickness);
-		bool has_ext_atmo = enable_atmo && (bodies[bi].atmosphere_mode != 2u) && (bodies[bi].atmosphere_detail_level > 0u) && (atmo_thick > 0.0) && (g_atmo > 0.0);
-		float shell_f = clamp(bodies[bi].atmosphere_scale_height * 5.5, 0.03, 0.75);
-		float outer_mult = has_ext_atmo ? (1.0 + shell_f) : 1.0;
-
-		vec3 o = ray_pos - bpos;
-		float max_r = max(scale_a, max(scale_b, scale_c)) * outer_mult;
-		float dist_sq = dot(o, o);
-		float max_reach = max_r + best_t;
-		if (dist_sq > max_reach * max_reach) continue;
-
-		vec4 bq = fp32_body_quat(bi);
-		vec3 lo = fp32_quat_rotate_inv(bq, o);
-		vec3 ld = fp32_quat_rotate_inv(bq, ray_dir);
-		float inv_a2 = 1.0 / (scale_a * scale_a);
-		float inv_b2 = 1.0 / (scale_b * scale_b);
-		float inv_c2 = 1.0 / (scale_c * scale_c);
-		float A = ld.x * ld.x * inv_a2 + ld.y * ld.y * inv_b2 + ld.z * ld.z * inv_c2;
-		float B = 2.0 * (lo.x * ld.x * inv_a2 + lo.y * ld.y * inv_b2 + lo.z * ld.z * inv_c2);
-		float C = lo.x * lo.x * inv_a2 + lo.y * lo.y * inv_b2 + lo.z * lo.z * inv_c2 - 1.0;
-
-		vec3 light_dir = normalize(-bpos);
-		if (pc.light_source_mode == 1u) {
-			vec3 obs_c = spherical_to_cartesian(f64(pc.observer_position_xy.zw), f64(pc.observer_position_zw.xy), f64(pc.observer_position_zw.zw));
-			light_dir = normalize(obs_c - bpos);
-		} else if (pc.light_source_mode == 2u) {
-			light_dir = normalize(vec3(pc.light_direction_x, pc.light_direction_y, pc.light_direction_z));
-		} else if (pc.light_source_mode == 3u) {
-			light_dir = normalize(vec3(pc.light_position_x, pc.light_position_y, pc.light_position_z) - bpos);
-		}
-		bool light_lit = (pc.light_source_mode != 6u) && (bodies[bi].body_id < 0xFFFF0000u);
-		vec3 light_col = vec3(pc.light_color_r, pc.light_color_g, pc.light_color_b);
-		vec3 acol = vec3(f64(bodies[bi].atmosphere_color_xy.xy), f64(bodies[bi].atmosphere_color_xy.zw), f64(bodies[bi].atmosphere_color_zw.xy));
-
-		float t = -1.0;
-		vec3 l_hit = vec3(0.0);
-		vec3 l_nrm = vec3(0.0, 0.0, 1.0);
-		bool marched = false;
-		vec3 m_scatter = vec3(0.0);
-		vec3 m_trans = vec3(1.0);
-
-		if (has_ext_atmo && bodies[bi].atmosphere_detail_level == 3u && pc.body_render_low_power_mode == 0u) {
-			float oa = scale_a * outer_mult;
-			float ob = scale_b * outer_mult;
-			float oc = scale_c * outer_mult;
-			float oA = ld.x * ld.x / (oa * oa) + ld.y * ld.y / (ob * ob) + ld.z * ld.z / (oc * oc);
-			float oB = 2.0 * (lo.x * ld.x / (oa * oa) + lo.y * ld.y / (ob * ob) + lo.z * ld.z / (oc * oc));
-			float oC = lo.x * lo.x / (oa * oa) + lo.y * lo.y / (ob * ob) + lo.z * lo.z / (oc * oc) - 1.0;
-			float oD = oB * oB - 4.0 * oA * oC;
-			if (oA > 1e-12 && oD >= 0.0) {
-				float sqd = sqrt(oD);
-				float t_enter = max((-oB - sqd) / (2.0 * oA), 0.0);
-				float t_exit = min((-oB + sqd) / (2.0 * oA), best_t);
-				if (t_exit > t_enter + 1e-6) {
-					marched = true;
-					float ds = (t_exit - t_enter) / 14.0;
-					float sh = clamp(bodies[bi].atmosphere_scale_height, 0.005, 0.8);
-					float sqrt_sh = sqrt(sh);
-					float n0m1 = bodies[bi].atmosphere_refractive_index_n0 * max(bodies[bi].atmosphere_surface_density, 0.0);
-					float b_mass = f64(bodies[bi].mass);
-					float grav_gm = (b_mass > 0.0) ? (2.0 * b_mass * g_over_c2) : 0.0;
-					float dip_base = n0m1 * sqrt(2.0 / sh) + grav_gm / radius;
-					float col_f = atmo_profile_column_factor_f(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
-					float dens = bodies[bi].atmosphere_surface_density * g_atmo * (0.25 + 2.0 * atmo_thick) * (0.5 + 3.5 * sh) * col_f;
-					vec3 beta_r = vec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * dens;
-					vec3 beta_abs = vec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * dens;
-					float beta_m = bodies[bi].atmosphere_mie_density * dens;
-					float g_an = clamp(bodies[bi].atmosphere_mie_anisotropy, -0.95, 0.95);
-					float g2 = g_an * g_an;
-					vec3 l_light = fp32_quat_rotate_inv(bq, light_dir);
-					bool is_cor = (bodies[bi].atmosphere_mode == 5u);
-					float cor_gain = is_cor ? max(f64(bodies[bi].emission_intensity), 0.5) : 1.0;
-
-					vec3 p = lo + t_enter * ld;
-					vec3 d = ld;
-					float r_norm_c = sqrt(p.x * p.x * inv_a2 + p.y * p.y * inv_b2 + p.z * p.z * inv_c2);
-					bool m_hit = false;
-					for (int s = 0; s < 14; ++s) {
-						if (r_norm_c <= 1.0 + 1e-5) {
-							m_hit = true;
-							t = t_enter + float(s) * ds;
-							l_hit = p;
-							break;
-						}
-						if (s > 0 && r_norm_c > outer_mult * 1.01) break;
-						float rc = max(length(p), 1e-6);
-						vec3 rh = p / rc;
-						float rho_rel, drho_dh;
-						atmo_density_and_deriv_f(max(r_norm_c - 1.0, 0.0), bodies[bi].atmosphere_profile_type, sh, bodies[bi].atmosphere_adiabatic_index, rho_rel, drho_dh);
-						float n_val = 1.0 + n0m1 * rho_rel;
-						float dn_dr = n0m1 * (drho_dh / radius);
-						float bend = (dn_dr / max(n_val, 1.0) - grav_gm / max(rc * rc, 1e-6)) * ds;
-						d = normalize(d + bend * (rh - dot(rh, d) * d));
-						vec3 p_next = p + d * ds;
-						float r_norm_n = sqrt(p_next.x * p_next.x * inv_a2 + p_next.y * p_next.y * inv_b2 + p_next.z * p_next.z * inv_c2);
-						float frac = (r_norm_n <= 1.0) ? clamp((r_norm_c - 1.0) / max(r_norm_c - r_norm_n, 1e-6), 0.0, 1.0) : 1.0;
-						float ds_eff = ds * frac;
-						if (rho_rel > 1e-6 && ds_eff > 1e-7) {
-							float cos_sc = (light_lit && !is_cor) ? -dot(d, l_light) : 0.0;
-							float r_ph = 0.75 * (1.0 + cos_sc * cos_sc);
-							float m_den = max(1.0 + g2 - 2.0 * g_an * cos_sc, 1e-4);
-							float m_ph = (1.0 - g2) / (4.0 * PI_F * m_den * sqrt(m_den));
-							float mu_loc = (light_lit && !is_cor) ? dot(rh, l_light) : 1.0;
-							float ds_norm = (ds_eff / max(sh * radius, 1e-6)) * rho_rel * 0.20;
-							vec3 disp = vec3(0.97, 1.00, 1.045);
-							for (int c = 0; c < 3; ++c) {
-								float mu_e = mu_loc + dip_base * disp[c] * rho_rel;
-								float s_path = (mu_e >= 0.0) ? (1.0 / max(mu_e + 0.12 * sqrt_sh, 0.04)) : ((1.0 + 3.5 * abs(mu_e)) / max(0.12 * sqrt_sh, 0.04));
-								float twi = (!light_lit || is_cor) ? 1.0 : smoothstep(-0.28 - 0.35 * sh, 0.22, mu_e);
-								float ext_c = beta_r[c] + beta_m + beta_abs[c];
-								float tau_s = (light_lit && !is_cor) ? (ext_c * s_path * rho_rel * 0.14) : 0.0;
-								float in_s = (beta_r[c] * r_ph + beta_m * m_ph) * ds_norm * exp(-tau_s) * twi;
-								float lc_v = (light_lit && !is_cor) ? (light_col[c] * pc.light_intensity) : cor_gain;
-								m_scatter[c] += m_trans[c] * in_s * lc_v * (0.5 + 0.5 * acol[c]);
-								m_trans[c] *= exp(-ext_c * ds_norm);
-							}
-						}
-						if (r_norm_n <= 1.0) {
-							m_hit = true;
-							t = t_enter + (float(s) + frac) * ds;
-							l_hit = p + d * ds_eff;
-							break;
-						}
-						p = p_next;
-						r_norm_c = r_norm_n;
-					}
-					inout_dir = fp32_quat_rotate(bq, d);
-					if (m_hit) {
-						l_nrm = normalize(vec3(l_hit.x * inv_a2, l_hit.y * inv_b2, l_hit.z * inv_c2));
-					} else {
-						float ta = (m_trans.x + m_trans.y + m_trans.z) / 3.0;
-						out_limb.rgb += out_limb.a * m_scatter;
-						out_limb.a *= ta;
-						continue;
-					}
-				}
-			}
-		}
-
-		if (!marched) {
-			float discr = B * B - 4.0 * A * C;
-			if (A > 1e-12 && discr >= 0.0) {
-				float sqd = sqrt(discr);
-				float t1 = (-B - sqd) / (2.0 * A);
-				float t2 = (-B + sqd) / (2.0 * A);
-				t = (t1 > 1e-5) ? t1 : ((t2 > 1e-5 && C < -1e-4) ? t2 : -1.0);
-			}
-			if (t <= 1e-5 || t >= best_t) {
-				if (has_ext_atmo && A > 1e-12) {
-					float t_cl = -B / (2.0 * A);
-					if ((t_cl > 0.0 && t_cl <= max_dist) || (C < outer_mult * outer_mult - 1.0 && t_cl <= 0.0 && max_dist > 1e10)) {
-						vec3 pcl = lo + max(t_cl, 0.0) * ld;
-						float rn = sqrt(pcl.x * pcl.x * inv_a2 + pcl.y * pcl.y * inv_b2 + pcl.z * pcl.z * inv_c2);
-						if (rn > 1.0 && rn < outer_mult) {
-							float sh = clamp(bodies[bi].atmosphere_scale_height, 0.005, 0.8);
-							float rho_l, unused_dr;
-							atmo_density_and_deriv_f(max(rn - 1.0, 0.0), bodies[bi].atmosphere_profile_type, sh, bodies[bi].atmosphere_adiabatic_index, rho_l, unused_dr);
-							if (rho_l > 1e-5) {
-								float col_f = atmo_profile_column_factor_f(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
-								float dens = bodies[bi].atmosphere_surface_density * g_atmo * (0.25 + 2.0 * atmo_thick) * (0.5 + 3.5 * sh) * col_f;
-								float chap = sqrt(2.0 * PI_F / sh) * rho_l * 0.22;
-								vec3 wcl = fp32_quat_rotate(bq, pcl);
-								vec3 rhat = normalize(wcl);
-								bool is_cor = (bodies[bi].atmosphere_mode == 5u);
-								float mu_s = (light_lit && !is_cor) ? dot(rhat, light_dir) : 1.0;
-								float c_sc = (light_lit && !is_cor) ? -dot(ray_dir, light_dir) : 0.0;
-								float r_ph = 0.75 * (1.0 + c_sc * c_sc);
-								float g_an = clamp(bodies[bi].atmosphere_mie_anisotropy, -0.95, 0.95);
-								float m_den = max(1.0 + g_an * g_an - 2.0 * g_an * c_sc, 1e-4);
-								float m_ph = (1.0 - g_an * g_an) / (4.0 * PI_F * m_den * sqrt(m_den));
-								float s_am = (mu_s >= 0.0) ? (1.0 / max(mu_s + 0.12 * sqrt(sh), 0.04)) : ((1.0 + 4.0 * abs(mu_s)) / max(0.12 * sqrt(sh), 0.04));
-								float twi = (!light_lit || is_cor) ? 1.0 : smoothstep(-0.25 - 0.35 * sh, 0.20, mu_s);
-								float mtwi = (!light_lit || is_cor) ? 1.0 : smoothstep(-0.45 - 0.45 * sh, 0.25, mu_s);
-								vec3 beta_r = vec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * dens;
-								vec3 beta_abs = vec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * dens;
-								float beta_m = bodies[bi].atmosphere_mie_density * dens;
-								float cor_g = is_cor ? max(f64(bodies[bi].emission_intensity), 0.5) : 1.0;
-								vec3 scat = vec3(0.0);
-								float tsum = 0.0;
-								for (int c = 0; c < 3; ++c) {
-									float ext_c = beta_r[c] + beta_m + beta_abs[c];
-									float tl = exp(-ext_c * chap * 0.22);
-									float ts = (light_lit && !is_cor) ? exp(-ext_c * s_am * rho_l * 0.16) : 0.0;
-									float om0 = (beta_r[c] + beta_m) / max(ext_c, 1e-5);
-									float pmix = (beta_r[c] * r_ph + beta_m * m_ph) / max(beta_r[c] + beta_m, 1e-5);
-									float ss = (1.0 - tl) * om0 * pmix * ts * twi * 0.65;
-									float ms = (bodies[bi].atmosphere_detail_level >= 2u) ? ((1.0 - tl) * om0 * 0.14 * mtwi) : 0.0;
-									float lcv = (light_lit && !is_cor) ? (light_col[c] * pc.light_intensity) : cor_g;
-									scat[c] = (ss + ms) * lcv * (0.55 + 0.45 * acol[c]);
-									tsum += tl;
-								}
-								out_limb.rgb += out_limb.a * scat;
-								out_limb.a *= (tsum / 3.0);
-							}
-						}
-					}
-				}
-				continue;
-			}
-			l_hit = lo + ld * t;
-			l_nrm = normalize(vec3(l_hit.x * inv_a2, l_hit.y * inv_b2, l_hit.z * inv_c2));
-		}
-
-		vec3 nrm = fp32_quat_rotate(bq, l_nrm);
-		float vdn = max(0.0, dot(-ray_dir, nrm));
-		vec3 c1 = vec3(f64(bodies[bi].color_primary_xy.xy), f64(bodies[bi].color_primary_xy.zw), f64(bodies[bi].color_primary_zw.xy));
-		vec3 c2 = vec3(f64(bodies[bi].color_secondary_xy.xy), f64(bodies[bi].color_secondary_xy.zw), f64(bodies[bi].color_secondary_zw.xy));
-		float n_val = surface_fbm(l_nrm * max(f64(bodies[bi].noise_scale), 0.1), clamp(pc.body_noise_octaves, 1u, 6u), clamp(f64(bodies[bi].noise_roughness), 0.05, 1.0));
-		vec3 surf = mix(c1, c2, clamp((n_val + 1.0) * 0.5, 0.0, 1.0));
-		if (bodies[bi].surface_texture_mode >= 13u) {
-			float phi = atan(l_nrm.y, l_nrm.x);
-			float th = acos(clamp(l_nrm.z, -1.0, 1.0));
-			vec2 uv = vec2(fract((phi + PI_F) / TWO_PI_F), clamp(th / PI_F, 0.0, 1.0));
-			uint cid = bodies[bi].surface_texture_mode - 13u;
-			surf = textureLod(celestial_samplers[min(cid, 13u)], uv, 0.0).rgb;
-		}
-		float ndl = light_lit ? dot(nrm, light_dir) : 1.0;
-		float lit = light_lit ? clamp((ndl + pc.light_terminator_softness) / (1.0 + pc.light_terminator_softness), 0.0, 1.0) : 1.0;
-		vec3 sol_t = enable_atmo ? fp32_solar_atmo_trans(bi, nrm, light_dir, light_lit, false) : vec3(1.0);
-		float self_g = max(f64(bodies[bi].emission_intensity), 0.0) * max(bodies[bi].emission_self_glow, 0.0);
-		surf *= (vec3(light_lit ? pc.light_ambient : 0.0) + light_col * sol_t * (lit * pc.light_intensity) + vec3(self_g));
-
-		if (bodies[bi].thermal_inertia > 0.0) {
-			vec3 sax = normalize(fp32_quat_rotate(bq, vec3(f64(bodies[bi].spin_axis_x), f64(bodies[bi].spin_axis_y), f64(bodies[bi].spin_axis_z))));
-			float c_l = cos(bodies[bi].thermal_phase_lag_rad);
-			float s_l = sin(bodies[bi].thermal_phase_lag_rad);
-			vec3 l_lag = light_dir * c_l + cross(sax, light_dir) * s_l + sax * dot(sax, light_dir) * (1.0 - c_l);
-			float t_ndl = light_lit ? dot(nrm, l_lag) : 1.0;
-			float cond = clamp(bodies[bi].surface_conductivity, 0.0, 1.0);
-			float ret = clamp(bodies[bi].night_heat_retention, 0.0, 1.0);
-			float tw = clamp((t_ndl + 0.15 + 0.65 * cond) / (1.15 + 0.65 * cond), 0.0, 1.0);
-			float rh = (ret * 0.55 + (1.0 - ret * 0.55) * tw) * bodies[bi].thermal_inertia;
-			float b_temp = f64(bodies[bi].temperature);
-			float eff_t = b_temp * (0.65 + 0.75 * rh) + bodies[bi].tidal_heating_power * 180.0;
-			float hot_e = clamp((eff_t - 550.0) / 1400.0, 0.0, 3.0) * rh;
-			float w_ir = rh * clamp(b_temp / 1500.0, 0.02, 0.35) * 0.32;
-			surf += body_blackbody_rgb(eff_t) * hot_e + vec3(1.10, 0.42, 0.12) * w_ir;
-		}
-		if (bodies[bi].tidal_heating_power > 0.0) {
-			float fs = clamp(bodies[bi].geothermal_fissure_scale, 0.5, 64.0);
-			float fn1 = abs(surface_fbm(l_nrm * fs, 3u, 0.55));
-			float fn2 = abs(surface_fbm(l_nrm * fs * 1.9 + vec3(13.7, -7.1, 5.3), 2u, 0.5));
-			float crack = pow(clamp(1.0 - min(fn1, fn2) * 2.8, 0.0, 1.0), 4.0);
-			float hp = bodies[bi].tidal_heating_power * (0.75 + 0.5 * clamp(bodies[bi].tidal_love_k2, 0.0, 1.5) * max(1.0 - l_nrm.z * l_nrm.z, 0.0));
-			surf += vec3(1.55, 0.62, 0.14) * (crack * hp * bodies[bi].geothermal_fissure_glow) + vec3(1.10, 0.28, 0.04) * (hp * 0.14);
-		}
-		if (enable_atmo && bodies[bi].atmosphere_mode != 2u) {
-			if (marched) {
-				surf = surf * m_trans + m_scatter;
-			} else if (bodies[bi].atmosphere_detail_level == 0u) {
-				float rim = pow(1.0 - vdn, 3.0);
-				float aa = f64(bodies[bi].atmosphere_color_zw.zw);
-				surf = surf * (1.0 - rim * aa) + acol * rim * float(atmo_thick * g_atmo * 2.5);
-			} else {
-				float sh = clamp(bodies[bi].atmosphere_scale_height, 0.005, 0.8);
-				float col_f = atmo_profile_column_factor_f(bodies[bi].atmosphere_profile_type, bodies[bi].atmosphere_adiabatic_index);
-				float dens = bodies[bi].atmosphere_surface_density * g_atmo * (0.25 + 2.0 * atmo_thick) * (0.5 + 3.5 * sh) * col_f;
-				float pam = 1.0 / max(vdn + 0.15 * sqrt(sh), 0.04);
-				bool is_cor = (bodies[bi].atmosphere_mode == 5u);
-				float c_sc = (light_lit && !is_cor) ? -dot(ray_dir, light_dir) : 0.0;
-				float r_ph = 0.75 * (1.0 + c_sc * c_sc);
-				float twi = (!light_lit || is_cor) ? 1.0 : smoothstep(-0.22 - 0.35 * sh, 0.22, ndl);
-				vec3 beta_r = vec3(bodies[bi].atmosphere_rayleigh_r, bodies[bi].atmosphere_rayleigh_g, bodies[bi].atmosphere_rayleigh_b) * dens;
-				vec3 beta_abs = vec3(bodies[bi].atmosphere_absorption_r, bodies[bi].atmosphere_absorption_g, bodies[bi].atmosphere_absorption_b) * dens;
-				vec3 ext_v = beta_r + vec3(bodies[bi].atmosphere_mie_density * dens) + beta_abs;
-				vec3 tv = exp(-ext_v * (pam * 0.18));
-				vec3 sc = (beta_r * r_ph + vec3(bodies[bi].atmosphere_mie_density * dens * 0.25)) * (pam * 0.22 * twi) * sol_t;
-				if (bodies[bi].atmosphere_detail_level >= 2u) {
-					vec3 om0 = (beta_r + vec3(bodies[bi].atmosphere_mie_density * dens)) / max(ext_v, vec3(1e-5));
-					sc += (om0 / max(vec3(1.0) - 0.5 * om0, vec3(0.2))) * (vec3(1.0) - tv) * 0.14;
-				}
-				surf = surf * tv + sc * (light_lit ? (light_col * pc.light_intensity) : vec3(1.0)) * (vec3(0.55) + 0.45 * acol);
-			}
-		}
-		best_t = t;
-		best_color = clamp(surf, vec3(0.0), vec3(10.0));
-		hit_any = true;
-	}
-	out_color = best_color;
-	out_status = hit_any ? 16u : 0u;
-	return hit_any;
-}
+#include "body_intersection_pipeline.glsl"
+#include "multi_source_tracer.glsl"
+#include "spacetime_extended_tracer.glsl"
+#include "spacetime_teves_metric.glsl"
+#include "spacetime_spherical_tracer.glsl"
+#include "spacetime_quantum_tracer.glsl"
 
 void main() {
+	uint spectral_index = gl_LocalInvocationIndex;
+	if (spectral_index < 33u) {
+		float spectral_lambda_nm = 380.0 + float(spectral_index) * (400.0 / 32.0);
+		float trapezoid_weight = (spectral_index == 0u || spectral_index == 32u) ? 0.5 : 1.0;
+		cie_weight_table[spectral_index] = trapezoid_weight * vec3(cie_x_bar(spectral_lambda_nm), cie_y_bar(spectral_lambda_nm), cie_z_bar(spectral_lambda_nm));
+	}
+	if (gl_LocalInvocationIndex == 0u) {
+		ms_build_sources();
+	}
+	memoryBarrierShared();
+	barrier();
 	uint tile_x = gl_WorkGroupID.x * 16u;
 	uint tile_y = gl_WorkGroupID.y * 16u;
 #ifdef RELATIVISTIC_CLUSTER_TILE
@@ -465,257 +65,483 @@ void main() {
 	float u_coord = is_allsky ? ((preserve_allsky && aspect < 2.0) ? (u_raw * aspect * 0.5) : u_raw) : (u_raw * aspect);
 	float v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
 
-	float fov = f64(pc.field_of_view_rad);
+	float fov = PC_REAL(field_of_view_rad);
+	float cam_exp = PC_REAL(camera_exposure);
 	vec3 n_local = compute_ray_direction(pc.projection_mode, u_coord, v_norm, fov);
-	vec3 obs_b = vec3(f64(pc.observer_boost_xy.xy), f64(pc.observer_boost_xy.zw), f64(pc.observer_boost_zw.xy));
-	n_local = apply_observer_boost_f(n_local, obs_b);
+	n_local = apply_observer_boost(n_local, PC_OBS_BOOST());
 
-	vec3 fwd = vec3(f64(pc.tetrad_e1_xy.zw), f64(pc.tetrad_e1_zw.xy), f64(pc.tetrad_e1_zw.zw));
-	vec3 rgt = vec3(f64(pc.tetrad_e2_xy.zw), f64(pc.tetrad_e2_zw.xy), f64(pc.tetrad_e2_zw.zw));
-	vec3 up  = vec3(f64(pc.tetrad_e3_xy.zw), f64(pc.tetrad_e3_zw.xy), f64(pc.tetrad_e3_zw.zw));
+	vec3 fwd = PC_TETRAD_E1().yzw;
+	vec3 rgt = PC_TETRAD_E2().yzw;
+	vec3 up  = PC_TETRAD_E3().yzw;
 
 	vec3 ray_dir = normalize(n_local.x * fwd + n_local.z * rgt + n_local.y * up);
 
-	float r_obs = max(f64(pc.observer_position_xy.zw), f64(pc.horizon_radius) * 1.02);
-	float th_obs = clamp(f64(pc.observer_position_zw.xy), 0.001, PI_F - 0.001);
-	float phi_obs = f64(pc.observer_position_zw.zw);
+	bool subsidiary_sources_present = false;
+	for (uint sbi = 0u; sbi < pc.body_count; ++sbi) {
+		if (bodies[sbi].preset_3d == 8u) { subsidiary_sources_present = true; break; }
+	}
 
-	float sin_to = sin(th_obs);
-	float cos_to = cos(th_obs);
-	float sin_po = sin(phi_obs);
-	float cos_po = cos(phi_obs);
-
-	vec3 er = vec3(sin_to * cos_po, sin_to * sin_po, cos_to);
-	vec3 eth = vec3(cos_to * cos_po, cos_to * sin_po, -sin_to);
-	vec3 eph = vec3(-sin_po, cos_po, 0.0);
-
-	float n_r = dot(ray_dir, er);
-	float n_th = dot(ray_dir, eth);
-	float n_ph = dot(ray_dir, eph);
-
-	float m = (pc.metric_type == 0u) ? 0.0 : max(f64(pc.metric_mass), 1e-4);
-	bool spin_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 5u);
-	bool charge_metric = (pc.metric_type == 4u || pc.metric_type == 5u);
-	float a_spin = spin_metric ? clamp(f64(pc.metric_spin), -0.999 * m, 0.999 * m) : 0.0;
-	float charge_f = charge_metric ? f64(pc.metric_charge) : 0.0;
-	float kn_charge_sq = charge_f * charge_f;
-	float rs = 2.0 * m;
-	float rh = (abs(a_spin) > 1e-6 || kn_charge_sq > 1e-12 * m * m) ? (m + sqrt(max(m * m - a_spin * a_spin - kn_charge_sq, 0.0))) : rs;
-	float f_obs = max(1.0 - rs / r_obs, 1e-6);
-	float sqrt_f_obs = sqrt(f_obs);
-
-	float ray_r = r_obs;
-	float ray_th = th_obs;
-	float ray_phi = phi_obs;
-	float ray_pr = -n_r;
-	float ray_pth = -n_th / (r_obs * sqrt_f_obs);
-	float ray_pphi = -n_ph / (r_obs * sin_to * sqrt_f_obs);
-
-	float escape_r = f64(pc.escape_radius);
-	float step_factor = f64(pc.step_size_factor);
-	float min_step = f64(pc.min_step_size);
-	float max_step = f64(pc.max_step_size);
-
-	vec3 accum = vec3(0.0);
-	float throughput = 1.0;
-	uint status = 0u;
-	uint iters = 0u;
-	uint max_steps = pc.max_integration_steps;
-	bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u;
-	bool bodies_only = (pc.render_flags & (1u << 17)) != 0u;
-	bool flat_space = (pc.metric_type == 0u) || bodies_only;
-
-	if (flat_space) {
-		vec3 obs_c = spherical_to_cartesian(r_obs, th_obs, phi_obs);
-		vec4 limb_rgba = vec4(0.0, 0.0, 0.0, 1.0);
-		vec3 bent_dir = ray_dir;
-		if (bodies_traced) {
-			vec3 b_col;
-			uint b_stat;
-			if (fp32_intersect_bodies(obs_c, ray_dir, 1e30, b_col, b_stat, limb_rgba, bent_dir)) {
-				accum = b_col;
-				status = b_stat;
-				throughput = 0.0;
-			}
-		}
-		if (throughput > 0.01) {
-			accum = limb_rgba.rgb + limb_rgba.a * compute_sky_radiance_f(bent_dir);
-			status |= 2u;
-		}
-	} else {
-		vec3 curr_cart = bodies_traced ? spherical_to_cartesian(ray_r, ray_th, ray_phi) : vec3(0.0);
-		for (uint step = 0u; step < max_steps && throughput > 0.01; ++step) {
-			iters = step + 1u;
-
-			if (ray_r <= rh * 1.0001) {
-				status |= 1u;
-				throughput = 0.0;
-				break;
-			}
-
-			if (ray_r >= escape_r) {
-				status |= 2u;
-				break;
-			}
-
-			float r_scale = max(ray_r - rh, 0.02 * m);
-			float dt = -clamp(step_factor * sqrt(ray_r * r_scale), min_step, max_step);
-
-			float r_st = ray_r, th_st = ray_th, pr_st = ray_pr, pth_st = ray_pth, pph_st = ray_pphi;
-			float st1 = sin(th_st), ct1 = cos(th_st), ss1 = (abs(st1) > 1e-5) ? st1 : ((st1 >= 0.0) ? 1e-5 : -1e-5);
-			float f1 = max(1.0 - rs / max(r_st, 1e-6), 1e-6);
-			float k1_r = f1 * pr_st, k1_th = pth_st, k1_ph = pph_st;
-			float k1_pr = -(rs / (2.0 * r_st * r_st * f1)) * pr_st * pr_st + r_st * (pth_st * pth_st + st1 * st1 * pph_st * pph_st);
-			float k1_pth = -2.0 / r_st * pr_st * pth_st + st1 * ct1 * pph_st * pph_st;
-			float k1_pph = -2.0 / r_st * pr_st * pph_st - 2.0 * (ct1 / ss1) * pth_st * pph_st;
-
-			float r2 = max(r_st + 0.5 * dt * k1_r, 1e-6), th2 = th_st + 0.5 * dt * k1_th;
-			float pr2 = pr_st + 0.5 * dt * k1_pr, pth2 = pth_st + 0.5 * dt * k1_pth, pph2 = pph_st + 0.5 * dt * k1_pph;
-			float st2 = sin(th2), ct2 = cos(th2), ss2 = (abs(st2) > 1e-5) ? st2 : ((st2 >= 0.0) ? 1e-5 : -1e-5);
-			float f2 = max(1.0 - rs / r2, 1e-6);
-			float k2_r = f2 * pr2, k2_th = pth2, k2_ph = pph2;
-			float k2_pr = -(rs / (2.0 * r2 * r2 * f2)) * pr2 * pr2 + r2 * (pth2 * pth2 + st2 * st2 * pph2 * pph2);
-			float k2_pth = -2.0 / r2 * pr2 * pth2 + st2 * ct2 * pph2 * pph2;
-			float k2_pph = -2.0 / r2 * pr2 * pph2 - 2.0 * (ct2 / ss2) * pth2 * pph2;
-
-			float r3 = max(r_st + 0.5 * dt * k2_r, 1e-6), th3 = th_st + 0.5 * dt * k2_th;
-			float pr3 = pr_st + 0.5 * dt * k2_pr, pth3 = pth_st + 0.5 * dt * k2_pth, pph3 = pph_st + 0.5 * dt * k2_pph;
-			float st3 = sin(th3), ct3 = cos(th3), ss3 = (abs(st3) > 1e-5) ? st3 : ((st3 >= 0.0) ? 1e-5 : -1e-5);
-			float f3 = max(1.0 - rs / r3, 1e-6);
-			float k3_r = f3 * pr3, k3_th = pth3, k3_ph = pph3;
-			float k3_pr = -(rs / (2.0 * r3 * r3 * f3)) * pr3 * pr3 + r3 * (pth3 * pth3 + st3 * st3 * pph3 * pph3);
-			float k3_pth = -2.0 / r3 * pr3 * pth3 + st3 * ct3 * pph3 * pph3;
-			float k3_pph = -2.0 / r3 * pr3 * pph3 - 2.0 * (ct3 / ss3) * pth3 * pph3;
-
-			float r4 = max(r_st + dt * k3_r, 1e-6), th4 = th_st + dt * k3_th;
-			float pr4 = pr_st + dt * k3_pr, pth4 = pth_st + dt * k3_pth, pph4 = pph_st + dt * k3_pph;
-			float st4 = sin(th4), ct4 = cos(th4), ss4 = (abs(st4) > 1e-5) ? st4 : ((st4 >= 0.0) ? 1e-5 : -1e-5);
-			float f4 = max(1.0 - rs / r4, 1e-6);
-			float k4_r = f4 * pr4, k4_th = pth4, k4_ph = pph4;
-			float k4_pr = -(rs / (2.0 * r4 * r4 * f4)) * pr4 * pr4 + r4 * (pth4 * pth4 + st4 * st4 * pph4 * pph4);
-			float k4_pth = -2.0 / r4 * pr4 * pth4 + st4 * ct4 * pph4 * pph4;
-			float k4_pph = -2.0 / r4 * pr4 * pph4 - 2.0 * (ct4 / ss4) * pth4 * pph4;
-
-			float sixth = dt / 6.0;
-			ray_r += sixth * (k1_r + 2.0 * k2_r + 2.0 * k3_r + k4_r);
-			ray_th += sixth * (k1_th + 2.0 * k2_th + 2.0 * k3_th + k4_th);
-			ray_phi += sixth * (k1_ph + 2.0 * k2_ph + 2.0 * k3_ph + k4_ph);
-			ray_pr += sixth * (k1_pr + 2.0 * k2_pr + 2.0 * k3_pr + k4_pr);
-			ray_pth += sixth * (k1_pth + 2.0 * k2_pth + 2.0 * k3_pth + k4_pth);
-			ray_pphi += sixth * (k1_pph + 2.0 * k2_pph + 2.0 * k3_pph + k4_pph);
-
-			if (ray_th < 0.0) {
-				ray_th = -ray_th;
-				ray_phi += PI_F;
-				ray_pth = -ray_pth;
-			} else if (ray_th > PI_F) {
-				ray_th = 2.0 * PI_F - ray_th;
-				ray_phi += PI_F;
-				ray_pth = -ray_pth;
-			}
-
-			if (pc.primary_disk.enabled > 0.5) {
-				float mid_plane = PI_F * 0.5;
-				if ((th_st - mid_plane) * (ray_th - mid_plane) <= 0.0) {
-					float d_th = abs(ray_th - th_st);
-					float s = (d_th > 1e-6) ? clamp(abs(th_st - mid_plane) / d_th, 0.0, 1.0) : 0.5;
-					float r_cr = r_st + s * (ray_r - r_st);
-					float phi_cr = ray_phi;
-					float isco_f = disk_kerr_isco_f(m, a_spin);
-					float d_in = isco_f * max(pc.primary_disk.inner_radius_scale, 1.0);
-					float d_out = max(pc.primary_disk.outer_radius_mass_units * m, d_in * 1.05);
-					if (r_cr >= d_in && r_cr <= d_out && r_cr > rh * 1.02) {
-						status |= 4u;
-						float lz = pph_st * (r_cr * r_cr);
-						vec2 om_d, dil_d;
-						disk_orbital_frame_ds(vec2(m, 0.0), vec2(a_spin, 0.0), vec2(r_cr, 0.0), om_d, dil_d);
-						float g_dop = disk_redshift_ds(vec2(m, 0.0), vec2(a_spin, 0.0), vec2(r_cr, 0.0), vec2(lz, 0.0));
-						vec3 drad;
-						float dopac;
-						disk_shade(pc.primary_disk, m, a_spin, d_in, d_out, r_cr, phi_cr, g_dop, f64(pc.time), 1.0, drad, dopac);
-						accum += throughput * drad;
-						throughput *= (1.0 - dopac);
-					}
-				}
-			}
-
-			if (bodies_traced) {
-				vec3 next_cart = spherical_to_cartesian(ray_r, ray_th, ray_phi);
-				vec3 seg = next_cart - curr_cart;
-				float seg_len = length(seg);
-				if (seg_len > 1e-6) {
-					vec3 seg_dir = seg / seg_len;
-					vec3 bent_dir = seg_dir;
-					vec3 b_col;
-					uint b_stat;
-					vec4 s_limb;
-					bool b_hit = fp32_intersect_bodies(curr_cart, seg_dir, seg_len, b_col, b_stat, s_limb, bent_dir);
-					if (s_limb.a < 0.9999) {
-						accum += throughput * s_limb.rgb;
-						throughput *= s_limb.a;
-					}
-					if (!b_hit && dot(bent_dir - seg_dir, bent_dir - seg_dir) > 1e-12) {
-						float st = sin(ray_th), ct = cos(ray_th), sp = sin(ray_phi), cp = cos(ray_phi);
-						vec3 v_cur = vec3(
-							ray_pr * st * cp + ray_r * ray_pth * ct * cp - ray_r * st * ray_pphi * sp,
-							ray_pr * st * sp + ray_r * ray_pth * ct * sp + ray_r * st * ray_pphi * cp,
-							ray_pr * ct - ray_r * ray_pth * st
-						);
-						float v_spd = length(v_cur);
-						if (v_spd > 1e-9) {
-							vec3 v_new = bent_dir * v_spd;
-							float safe_st = (abs(st) > 1e-6) ? st : ((st >= 0.0) ? 1e-6 : -1e-6);
-							ray_pr = v_new.x * st * cp + v_new.y * st * sp + v_new.z * ct;
-							ray_pth = (v_new.x * ct * cp + v_new.y * ct * sp - v_new.z * st) / max(ray_r, 1e-6);
-							ray_pphi = (-v_new.x * sp + v_new.y * cp) / max(ray_r * safe_st, 1e-6);
-						}
-					}
-					if (b_hit) {
-						accum += throughput * b_col;
-						status |= b_stat;
-						throughput = 0.0;
-						break;
-					}
-				}
-				curr_cart = next_cart;
+	bool dark_matter_active = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
+	bool early_done = false;
+	vec4 flat_limb = vec4(0.0, 0.0, 0.0, 1.0);
+	vec3 flat_bent_dir = ray_dir;
+	vec4 obs_p0 = PC_OBS_POS();
+	{
+		vec3 obs_pos0 = spherical_to_cartesian(obs_p0.y, obs_p0.z, obs_p0.w);
+		if ((pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u && ((pc.metric_type == 0u && !subsidiary_sources_present && !dark_matter_active) || (pc.render_flags & (1u << 17)) != 0u)) {
+			vec3 body_color;
+			uint body_status;
+			float body_dist;
+			if (intersect_bodies_ext(obs_pos0, ray_dir, 1e30, body_color, body_status, body_dist, flat_limb, flat_bent_dir)) {
+				vec3 mapped_body = apply_tonemapping(body_color, pc.tonemapping_mode, cam_exp);
+				pixels[pixel_index].rgba = vec4(mapped_body, 1.0);
+				pixels[pixel_index].redshift = 1.0;
+				pixels[pixel_index].affine_parameter = 0.0;
+				pixels[pixel_index].status_flags = body_status;
+				pixels[pixel_index].iterations_used = 0u;
+				early_done = true;
 			}
 		}
 
-		if ((status & 1u) == 0u && throughput > 0.01) {
-			float st = sin(ray_th), ct = cos(ray_th), sp = sin(ray_phi), cp = cos(ray_phi);
-			float er_v = ray_pr / sqrt(max(1.0 - rs / ray_r, 1e-6));
-			vec3 exit_dir = -normalize(vec3(
-				er_v * st * cp + ray_r * ray_pth * ct * cp - ray_r * st * ray_pphi * sp,
-				er_v * st * sp + ray_r * ray_pth * ct * sp + ray_r * st * ray_pphi * cp,
-				er_v * ct - ray_r * ray_pth * st
-			));
-			vec4 exit_limb = vec4(0.0, 0.0, 0.0, 1.0);
-			bool exit_hit = false;
-			if (bodies_traced) {
-				vec3 exit_col;
-				uint exit_stat;
-				exit_hit = fp32_intersect_bodies(spherical_to_cartesian(ray_r, ray_th, ray_phi), exit_dir, 1e30, exit_col, exit_stat, exit_limb, exit_dir);
-				if (exit_limb.a < 0.9999) {
-					accum += throughput * exit_limb.rgb;
-					throughput *= exit_limb.a;
-				}
-				if (exit_hit) {
-					accum += throughput * exit_col;
-					status |= exit_stat;
-				}
-			}
-			if (!exit_hit) {
-				accum += throughput * compute_sky_radiance_f(exit_dir);
-				status |= 2u;
-			}
+		if (!early_done && (pc.render_flags & (1u << 17)) != 0u) {
+			vec3 sky_only = compute_sky_radiance(flat_bent_dir);
+			vec3 mapped_sky = apply_tonemapping(flat_limb.rgb + flat_limb.a * sky_only, pc.tonemapping_mode, cam_exp);
+			pixels[pixel_index].rgba = vec4(mapped_sky, 1.0);
+			pixels[pixel_index].redshift = 1.0;
+			pixels[pixel_index].affine_parameter = 0.0;
+			pixels[pixel_index].status_flags = 2u;
+			pixels[pixel_index].iterations_used = 0u;
+			early_done = true;
 		}
 	}
 
-	vec3 mapped = apply_tonemapping(accum, pc.tonemapping_mode, f64(pc.camera_exposure));
+	if (!early_done && (ms_source_count > 1u || (ms_source_count == 1u && ms_body_slot[0] != 0xFFFFFFFFu))) {
+		vec3 ms_accum;
+		uint ms_status;
+		uint ms_iters;
+		float ms_redshift;
+		trace_multi_source(ray_dir, ms_accum, ms_status, ms_iters, ms_redshift);
+		pixels[pixel_index].rgba = vec4(apply_tonemapping(ms_accum, pc.tonemapping_mode, cam_exp), 1.0);
+		pixels[pixel_index].redshift = ms_redshift;
+		pixels[pixel_index].affine_parameter = float(ms_iters) * 0.05;
+		pixels[pixel_index].status_flags = ms_status;
+		pixels[pixel_index].iterations_used = ms_iters;
+		early_done = true;
+	}
 
-	pixels[pixel_index].rgba = vec4(mapped, 1.0);
-	pixels[pixel_index].redshift = 1.0;
-	pixels[pixel_index].affine_parameter = float(iters) * 0.05;
-	pixels[pixel_index].status_flags = status;
-	pixels[pixel_index].iterations_used = iters;
+	if (!early_done && pc.metric_type >= 10u && pc.metric_type <= 16u && pc.metric_type != 11u && pc.metric_type != 12u) {
+		vec3 sph_accum;
+		uint sph_status;
+		uint sph_iters;
+		float sph_redshift;
+		trace_spherical_spacetime(ray_dir, sph_accum, sph_status, sph_iters, sph_redshift);
+		pixels[pixel_index].rgba = vec4(apply_tonemapping(sph_accum, pc.tonemapping_mode, cam_exp), 1.0);
+		pixels[pixel_index].redshift = sph_redshift;
+		pixels[pixel_index].affine_parameter = float(sph_iters) * 0.05;
+		pixels[pixel_index].status_flags = sph_status;
+		pixels[pixel_index].iterations_used = sph_iters;
+		early_done = true;
+	}
+
+	if (!early_done && ((pc.metric_type >= 7u && pc.metric_type <= 9u) || pc.metric_type == 11u || pc.metric_type == 12u)) {
+		vec3 ext_accum;
+		uint ext_status;
+		uint ext_iters;
+		float ext_redshift;
+		trace_extended_metric(ray_dir, ext_accum, ext_status, ext_iters, ext_redshift);
+		pixels[pixel_index].rgba = vec4(apply_tonemapping(ext_accum, pc.tonemapping_mode, cam_exp), 1.0);
+		pixels[pixel_index].redshift = ext_redshift;
+		pixels[pixel_index].affine_parameter = float(ext_iters) * 0.05;
+		pixels[pixel_index].status_flags = ext_status;
+		pixels[pixel_index].iterations_used = ext_iters;
+		early_done = true;
+	}
+
+	if (!early_done && pc.metric_type == 17u) {
+		vec3 qm_accum;
+		uint qm_status;
+		uint qm_iters;
+		float qm_redshift;
+		trace_null_cone_quantum_black_hole(ray_dir, qm_accum, qm_status, qm_iters, qm_redshift);
+		pixels[pixel_index].rgba = vec4(apply_tonemapping(qm_accum, pc.tonemapping_mode, cam_exp), 1.0);
+		pixels[pixel_index].redshift = qm_redshift;
+		pixels[pixel_index].affine_parameter = float(qm_iters) * 0.05;
+		pixels[pixel_index].status_flags = qm_status;
+		pixels[pixel_index].iterations_used = qm_iters;
+		early_done = true;
+	}
+
+	if (!early_done) {
+		float m = (pc.metric_type == 0u) ? 0.0 : max(PC_REAL(metric_mass), 1e-4);
+		bool spin_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 5u);
+		float raw_spin = clamp(PC_REAL(metric_spin), -0.999 * m, 0.999 * m);
+		float a_spin = spin_metric ? raw_spin : 0.0;
+		float charge_f = (pc.metric_type == 4u || pc.metric_type == 5u) ? PC_REAL(metric_charge) : 0.0;
+		float kn_charge_sq = charge_f * charge_f;
+		float rs = 2.0 * m;
+		float rh = (abs(a_spin) > 1e-6 || kn_charge_sq > 1e-12 * m * m) ? (m + sqrt(max(m * m - a_spin * a_spin - kn_charge_sq, 0.0))) : rs;
+
+		uint status = 0u;
+		uint iters = 0u;
+		vec3 accum = vec3(0.0);
+		float redshift_rec = 1.0;
+
+		bool needs_ray_march = (pc.metric_type != 0u) || (subsidiary_sources_present && (pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u && (pc.render_flags & (1u << 17)) == 0u) || (dark_matter_active && (pc.render_flags & (1u << 17)) == 0u);
+
+		if (!needs_ray_march) {
+			iters = 1u;
+			accum = flat_limb.rgb + flat_limb.a * compute_sky_radiance(flat_bent_dir);
+			status |= 2u;
+		} else {
+			bool has_event_horizon = (pc.metric_type != 0u);
+			bool has_accretion_disk = (pc.metric_type == 1u || pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u);
+			bool use_kerr_newman_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 4u || pc.metric_type == 5u) && (abs(a_spin) > 1e-6 * m || kn_charge_sq > 1e-12 * m * m);
+			bool use_kerr_schild = use_kerr_newman_metric && (pc.metric_type == 2u || pc.metric_type == 3u);
+			float isco = use_kerr_newman_metric ? kerr_isco_radius_prograde_retrograde(m, a_spin) : ((abs(a_spin) > 1e-6) ? max(rh * 1.05, 6.0 * m - 4.0 * a_spin) : (6.0 * m));
+			float disk_inner = isco * max(pc.primary_disk.inner_radius_scale, 1.0);
+			float disk_outer = max(pc.primary_disk.outer_radius_mass_units * m, disk_inner * 1.05);
+
+			float r_obs = max(obs_p0.y, rh * 1.02);
+			float th_obs = clamp(obs_p0.z, 0.001, PI_F - 0.001);
+			float phi_obs = obs_p0.w;
+
+			float angular_pixel_size = fov / max(float(pc.screen_width), 1.0);
+			float bh_angular_diameter = (2.0 * rh) / r_obs;
+			float turbulence_aa_factor = clamp(bh_angular_diameter / max(angular_pixel_size * 24.0, 1e-9), 0.0, 1.0);
+
+			float sin_to = sin(th_obs);
+			float cos_to = cos(th_obs);
+			float sin_po = sin(phi_obs);
+			float cos_po = cos(phi_obs);
+
+			vec3 er = vec3(sin_to * cos_po, sin_to * sin_po, cos_to);
+			vec3 eth = vec3(cos_to * cos_po, cos_to * sin_po, -sin_to);
+			vec3 eph = vec3(-sin_po, cos_po, 0.0);
+
+			float n_r = dot(ray_dir, er);
+			float n_th = dot(ray_dir, eth);
+			float n_ph = dot(ray_dir, eph);
+
+			float ray_r = r_obs;
+			float ray_th = th_obs;
+			float ray_phi = phi_obs;
+			float ray_pr;
+			float ray_pth;
+			float ray_pphi;
+			float ray_p0 = 1.0;
+			float E_cons = 1.0;
+			float Lz_cons = 0.0;
+			vec3 ks_pos = vec3(0.0);
+			vec3 ks_mom = vec3(0.0);
+			vec3 ks_vel = -ray_dir;
+
+			if (use_kerr_newman_metric) {
+				float g00, g03, g11, g22, g33;
+				float e0_t, e0_phi, e1_r, e2_th, e3_phi;
+				kerr_newman_zamo_frame(r_obs, th_obs, m, a_spin, kn_charge_sq, g00, g03, g11, g22, g33, e0_t, e0_phi, e1_r, e2_th, e3_phi);
+				ray_p0 = e0_t;
+				ray_pr = -n_r * e1_r;
+				ray_pth = -n_th * e2_th;
+				ray_pphi = e0_phi - n_ph * e3_phi;
+				E_cons = -(g00 * ray_p0 + g03 * ray_pphi);
+				Lz_cons = g03 * ray_p0 + g33 * ray_pphi;
+				if (use_kerr_schild) {
+					ks_pos = vec3((r_obs * cos_po - a_spin * sin_po) * sin_to, (r_obs * sin_po + a_spin * cos_po) * sin_to, r_obs * cos_to);
+					ks_mom = ks_initial_momentum(ks_pos, m, a_spin, ray_dir);
+					E_cons = 1.0;
+					Lz_cons = ks_pos.x * ks_mom.y - ks_pos.y * ks_mom.x;
+				}
+			} else {
+				float factor_obs = max(1.0 - rs / r_obs, 1e-6);
+				float sqrt_f_obs = sqrt(factor_obs);
+				ray_pr = -n_r;
+				ray_pth = -n_th / (r_obs * sqrt_f_obs);
+				ray_pphi = -n_ph / (r_obs * sin_to * sqrt_f_obs);
+				Lz_cons = ray_pphi * (r_obs * r_obs * sin_to * sin_to);
+			}
+
+			float escape_r = PC_REAL(escape_radius);
+			float step_factor = PC_REAL(step_size_factor);
+			float min_step = PC_REAL(min_step_size);
+			float max_step = PC_REAL(max_step_size);
+			float far_scale = PC_REAL(far_field_step_scale);
+			float pole_scale = PC_REAL(pole_guard_precision_scale);
+			float skip_scale = PC_REAL(space_skip_radius_scale);
+			float time_val = PC_REAL(time);
+			float throughput = 1.0;
+			bool bodies_traced = (pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u && (pc.render_flags & (1u << 17)) == 0u;
+			vec3 curr_cart = bodies_traced ? spherical_to_cartesian(ray_r, ray_th, ray_phi) : vec3(0.0);
+			uint max_steps = pc.max_integration_steps;
+			float lod_thresh = PC_REAL(lod_distance_threshold);
+			if ((pc.render_flags & (1u << 9)) != 0u && lod_thresh > 0.0 && r_obs > lod_thresh) {
+				max_steps = min(pc.max_integration_steps, pc.lod_reduced_steps);
+			}
+		for (uint step = 0u; step < max_steps && throughput > 0.01; ++step) {
+				iters = step + 1u;
+
+				float delta_kn = kerr_newman_delta(ray_r, m, a_spin, kn_charge_sq);
+				if (has_event_horizon && (ray_r <= rh * 1.0001 || delta_kn <= 0.0)) {
+					status = 1u;
+					throughput = 0.0;
+					break;
+				}
+				if (ray_r >= escape_r) {
+					status = 2u;
+					break;
+				}
+
+				if (!use_kerr_newman_metric && !subsidiary_sources_present && !dark_matter_active && (pc.render_flags & (1u << 10)) != 0u) {
+					float effective_skip_r = has_accretion_disk ? max(skip_scale * m, disk_outer * 1.05) : max(skip_scale * m, rh * 2.0);
+					if (ray_r > effective_skip_r) {
+						vec3 skip_origin = spherical_to_cartesian(ray_r, ray_th, ray_phi);
+						if (attempt_analytic_space_skip(ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi, effective_skip_r, escape_r, m)) {
+							if (bodies_traced) {
+								vec3 skip_vector = spherical_to_cartesian(ray_r, ray_th, ray_phi) - skip_origin;
+								float skip_length = length(skip_vector);
+								vec3 skip_color;
+								uint skip_status;
+								float skip_dist;
+								if (skip_length > 1e-6 && intersect_bodies(skip_origin, skip_vector / skip_length, skip_length, skip_color, skip_status, skip_dist)) {
+									accum += throughput * skip_color;
+									status |= 16u;
+									throughput = 0.0;
+									break;
+								}
+								curr_cart = spherical_to_cartesian(ray_r, ray_th, ray_phi);
+							}
+							continue;
+						}
+					}
+				}
+
+				float r_scale = max(ray_r - rh, 0.02 * m);
+				float sin_t = sin(ray_th);
+				float pole_guard = (use_kerr_newman_metric && !use_kerr_schild) ? clamp(abs(sin_t) * 12.0 * pole_scale, 0.02, 1.0) : 1.0;
+				float far_field_factor = 1.0 + (far_scale - 1.0) * clamp((ray_r - 20.0 * rh) / max(80.0 * rh, 1e-6), 0.0, 1.0);
+				float subsidiary_guard = subsidiary_step_guard(spherical_to_cartesian(ray_r, ray_th, ray_phi));
+				float dt_magnitude = clamp(step_factor * sqrt(ray_r * r_scale) * far_field_factor, min_step, max_step * far_scale) * pole_guard * subsidiary_guard;
+				if (dark_matter_active) {
+					dt_magnitude = min(dt_magnitude, dark_matter_step_limit(spherical_to_cartesian(ray_r, ray_th, ray_phi)));
+				}
+				float dt = -dt_magnitude;
+
+				float prev_r = ray_r;
+				float prev_th = ray_th;
+				float prev_phi = ray_phi;
+				float prev_pphi = ray_pphi;
+
+				if (use_kerr_newman_metric) {
+					vec4 u_state = vec4(ray_p0, ray_pr, ray_pth, ray_pphi);
+					if (use_kerr_schild) {
+						ks_rk4_step(ks_pos, ks_mom, dt, m, a_spin);
+						vec3 ks_unused_dp;
+						ks_rhs(ks_pos, ks_mom, m, a_spin, ks_vel, ks_unused_dp);
+						float ks_a2 = a_spin * a_spin;
+						float ks_diff = dot(ks_pos, ks_pos) - ks_a2;
+						float ks_r2 = max(0.5 * (ks_diff + sqrt(ks_diff * ks_diff + 4.0 * ks_a2 * ks_pos.z * ks_pos.z)), 1e-24);
+						ray_r = sqrt(ks_r2);
+						ray_th = safe_atan2(sqrt(max(ks_r2 - ks_pos.z * ks_pos.z, 0.0)), ks_pos.z);
+						float ks_phi = safe_atan2(ks_pos.y, ks_pos.x) - safe_atan2(a_spin, ray_r);
+						float ks_delta = ks_phi - ray_phi;
+						ks_delta -= TWO_PI_F * floor(ks_delta / TWO_PI_F + 0.5);
+						ray_phi += ks_delta;
+					} else {
+						kerr_newman_rk4_step(ray_r, ray_th, ray_phi, u_state, dt, m, a_spin, kn_charge_sq);
+					}
+					ray_p0 = u_state.x;
+					ray_pr = u_state.y;
+					ray_pth = u_state.z;
+					ray_pphi = u_state.w;
+				} else {
+					schwarzschild_null_step(ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi, dt, rs);
+				}
+
+				if (bodies_traced) {
+					apply_subsidiary_deflection(ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi, dt);
+				}
+
+				if (dark_matter_active) {
+					vec3 dm_previous = spherical_to_cartesian(prev_r, prev_th, prev_phi);
+					vec3 dm_current = spherical_to_cartesian(ray_r, ray_th, ray_phi);
+					vec3 dm_middle = 0.5 * (dm_previous + dm_current);
+					if (use_kerr_schild) {
+						ks_mom = dark_matter_kick(dm_middle, ks_mom, dt);
+						vec3 ks_dm_dp;
+						ks_rhs(ks_pos, ks_mom, m, a_spin, ks_vel, ks_dm_dp);
+					} else {
+						dark_matter_apply_spherical(dm_previous, ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi, dt);
+					}
+					accum += throughput * dark_matter_emission(dm_middle, length(dm_current - dm_previous));
+				}
+
+				if (ray_th < 0.0) {
+					ray_th = -ray_th;
+					ray_phi += PI_F;
+					ray_pth = -ray_pth;
+				} else if (ray_th > PI_F) {
+					ray_th = 2.0 * PI_F - ray_th;
+					ray_phi += PI_F;
+					ray_pth = -ray_pth;
+				}
+
+				vec3 body_segment_color = vec3(0.0);
+				bool body_segment_hit = false;
+				if (bodies_traced) {
+					vec3 next_cart = spherical_to_cartesian(ray_r, ray_th, ray_phi);
+					vec3 segment_vector = next_cart - curr_cart;
+					float segment_length = length(segment_vector);
+					if (segment_length > 1e-6) {
+						uint segment_status;
+						float segment_dist;
+						vec4 segment_limb;
+						vec3 segment_dir = segment_vector / segment_length;
+						vec3 bent_dir = segment_dir;
+						body_segment_hit = intersect_bodies_ext(curr_cart, segment_dir, segment_length, body_segment_color, segment_status, segment_dist, segment_limb, bent_dir);
+						if (segment_limb.a < 0.9999) {
+							accum += throughput * segment_limb.rgb;
+							throughput *= segment_limb.a;
+						}
+						if (!body_segment_hit && !use_kerr_newman_metric && dot(bent_dir - segment_dir, bent_dir - segment_dir) > 1e-12) {
+							float seg_st = sin(ray_th), seg_ct = cos(ray_th), seg_sp = sin(ray_phi), seg_cp = cos(ray_phi);
+							vec3 v_cur = vec3(
+								ray_pr * seg_st * seg_cp + ray_r * ray_pth * seg_ct * seg_cp - ray_r * seg_st * ray_pphi * seg_sp,
+								ray_pr * seg_st * seg_sp + ray_r * ray_pth * seg_ct * seg_sp + ray_r * seg_st * ray_pphi * seg_cp,
+								ray_pr * seg_ct - ray_r * ray_pth * seg_st
+							);
+							float v_spd = length(v_cur);
+							if (v_spd > 1e-9) {
+								vec3 v_new = bent_dir * v_spd;
+								float safe_st = (abs(seg_st) > 1e-6) ? seg_st : ((seg_st >= 0.0) ? 1e-6 : -1e-6);
+								ray_pr = v_new.x * seg_st * seg_cp + v_new.y * seg_st * seg_sp + v_new.z * seg_ct;
+								ray_pth = (v_new.x * seg_ct * seg_cp + v_new.y * seg_ct * seg_sp - v_new.z * seg_st) / max(ray_r, 1e-6);
+								ray_pphi = (-v_new.x * seg_sp + v_new.y * seg_cp) / max(ray_r * safe_st, 1e-6);
+							}
+						}
+					}
+
+					vec3 subsidiary_color;
+					float subsidiary_opacity;
+					bool subsidiary_absorbed;
+					if (intersect_subsidiary_sources(curr_cart, next_cart, subsidiary_color, subsidiary_opacity, subsidiary_absorbed)) {
+						if (subsidiary_absorbed) {
+							status = 1u;
+							throughput = 0.0;
+							break;
+						}
+						accum += throughput * subsidiary_color;
+						throughput *= (1.0 - subsidiary_opacity);
+					}
+
+					curr_cart = next_cart;
+				}
+
+				if (has_accretion_disk && pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model == 2u) {
+					vec3 torus_from = spherical_to_cartesian(prev_r, prev_th, prev_phi);
+					vec3 torus_to = spherical_to_cartesian(ray_r, ray_th, ray_phi);
+					float torus_sin = sin(ray_th);
+					float torus_angular_ratio = ((use_kerr_newman_metric && !use_kerr_schild) ? (ray_pphi * ray_r * ray_r * torus_sin * torus_sin) : Lz_cons) / max(abs(E_cons), 1e-12);
+					vec3 torus_rgb;
+					float torus_opacity;
+					float torus_redshift;
+					torus_integrate_segment(torus_from, torus_to, torus_angular_ratio, m, use_kerr_newman_metric ? a_spin : 0.0, torus_rgb, torus_opacity, torus_redshift);
+					if (torus_opacity > 1e-6) {
+						status |= 4u;
+						redshift_rec = torus_redshift;
+						accum += throughput * torus_rgb;
+						throughput *= (1.0 - torus_opacity);
+					}
+				}
+
+				if (pc.jet.enabled > 0.5) {
+					vec3 jet_rgb;
+					float jet_transmittance;
+					if (jet_integrate_segment(spherical_to_cartesian(prev_r, prev_th, prev_phi), spherical_to_cartesian(ray_r, ray_th, ray_phi), jet_rgb, jet_transmittance)) {
+						accum += throughput * jet_rgb;
+						throughput *= jet_transmittance;
+						status |= 32u;
+					}
+				}
+
+				float mid_plane = PI_F * 0.5;
+				if (has_accretion_disk && pc.hydro_disk.model != 2u && (prev_th - mid_plane) * (ray_th - mid_plane) <= 0.0) {
+					float d_th_span = abs(ray_th - prev_th);
+					float s_cross = (d_th_span > 1e-6) ? clamp(abs(prev_th - mid_plane) / d_th_span, 0.0, 1.0) : 0.5;
+					float r_cross = prev_r + s_cross * (ray_r - prev_r);
+					float phi_cross = prev_phi + s_cross * (ray_phi - prev_phi);
+					float pphi_cross = prev_pphi + s_cross * (ray_pphi - prev_pphi);
+
+					if (pc.primary_disk.enabled > 0.5 && r_cross >= disk_inner && r_cross <= disk_outer) {
+						status |= 4u;
+
+						float lz_at_cross = (use_kerr_newman_metric && !use_kerr_schild && (dark_matter_active || subsidiary_sources_present)) ? (pphi_cross * r_cross * r_cross) : Lz_cons;
+						float l_over_e = lz_at_cross / max(abs(E_cons), 1e-12);
+						float g_doppler = disk_redshift(m, use_kerr_newman_metric ? a_spin : 0.0, r_cross, l_over_e);
+						redshift_rec = g_doppler;
+
+						vec3 shaded_rgb;
+						float shaded_opacity;
+						float disk_spin_used = use_kerr_newman_metric ? a_spin : 0.0;
+						float nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_cross, m, disk_spin_used) : -1.0;
+						disk_shade_with_base(pc.primary_disk, m, disk_spin_used, disk_inner, disk_outer, r_cross, phi_cross, g_doppler, time_val, turbulence_aa_factor, nt_base, shaded_rgb, shaded_opacity);
+
+						accum += throughput * shaded_rgb;
+						throughput *= (1.0 - shaded_opacity);
+					}
+				}
+				if (body_segment_hit && throughput > 0.01) {
+					accum += throughput * body_segment_color;
+					status |= 16u;
+					throughput = 0.0;
+					break;
+				}
+			}
+
+			if (has_event_horizon && (status & 3u) == 0u && ray_r < 3.0 * rs) {
+				throughput = 0.0;
+			}
+
+			if ((status & 2u) != 0u || throughput > 0.01) {
+				float sin_t = sin(ray_th), cos_t = cos(ray_th), sin_p = sin(ray_phi), cos_p = cos(ray_phi);
+				float exit_radial = ray_pr / sqrt(max(1.0 - rs / ray_r, 1e-6));
+				float pxr = -(exit_radial * sin_t * cos_p + ray_r * ray_pth * cos_t * cos_p - ray_r * sin_t * ray_pphi * sin_p);
+				float pyr = -(exit_radial * sin_t * sin_p + ray_r * ray_pth * cos_t * sin_p + ray_r * sin_t * ray_pphi * cos_p);
+				float pzr = -(exit_radial * cos_t - ray_r * ray_pth * sin_t);
+
+				float p_len = sqrt(pxr * pxr + pyr * pyr + pzr * pzr);
+				float inv_plen = (p_len > 1e-12) ? (1.0 / p_len) : 1.0;
+				vec3 dir_out = vec3(pxr * inv_plen, pyr * inv_plen, pzr * inv_plen);
+				if (use_kerr_schild) {
+					dir_out = -ks_vel / max(length(ks_vel), 1e-12);
+				}
+
+				bool exit_body_hit = false;
+				if (bodies_traced) {
+					vec3 exit_color;
+					uint exit_status;
+					float exit_dist;
+					vec4 exit_limb;
+					vec3 exit_origin = spherical_to_cartesian(ray_r, ray_th, ray_phi);
+					exit_body_hit = intersect_bodies_ext(exit_origin, dir_out, 1e30, exit_color, exit_status, exit_dist, exit_limb, dir_out);
+					if (exit_limb.a < 0.9999) {
+						accum += throughput * exit_limb.rgb;
+						throughput *= exit_limb.a;
+					}
+					if (exit_body_hit) {
+						accum += throughput * exit_color;
+						status |= 16u;
+					}
+				}
+				if (!exit_body_hit) {
+					accum += throughput * compute_sky_radiance(dir_out);
+					status |= 2u;
+				}
+			}
+		}
+
+		pixels[pixel_index].rgba = vec4(apply_tonemapping(accum, pc.tonemapping_mode, cam_exp), 1.0);
+		pixels[pixel_index].redshift = redshift_rec;
+		pixels[pixel_index].affine_parameter = float(iters) * 0.05;
+		pixels[pixel_index].status_flags = status;
+		pixels[pixel_index].iterations_used = iters;
+	}
 }

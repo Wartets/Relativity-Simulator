@@ -539,6 +539,7 @@ bool jet_integrate_segment(dvec3 from_pos, dvec3 to_pos, out vec3 radiance, out 
 
 #else
 
+#ifndef RELATIVISTIC_FP32
 void disk_orbital_frame_ds(vec2 mass, vec2 spin, vec2 radius, out vec2 omega, out vec2 dilation) {
 	vec2 spin_mag = ds_abs(spin);
 	vec2 sqrt_m = ds_sqrt(ds_max(mass, vec2(1e-12, 0.0)));
@@ -557,6 +558,27 @@ float disk_redshift_ds(vec2 mass, vec2 spin, vec2 radius, vec2 angular_momentum_
 	disk_orbital_frame_ds(mass, spin, radius, omega, dilation);
 	vec2 denominator = ds_mul(dilation, ds_sub(DS_ONE, ds_mul(omega, angular_momentum_ratio)));
 	return (abs(denominator.x) > 1e-9) ? clamp(1.0 / denominator.x, 0.05, 4.0) : 1.0;
+}
+#endif
+
+void disk_orbital_frame(float mass, float spin, float radius, out float omega, out float dilation) {
+	float spin_mag = abs(spin);
+	float sqrt_m = sqrt(max(mass, 1e-12));
+	float sqrt_r = sqrt(max(radius, 1e-12));
+	float r15 = radius * sqrt_r;
+	float term = r15 + spin_mag * sqrt_m;
+	float angular = sqrt_m / term;
+	float bracket = max(r15 - 3.0 * mass * sqrt_r + 2.0 * spin_mag * sqrt_m, 1e-9);
+	omega = (spin < 0.0) ? -angular : angular;
+	dilation = term / (sqrt(r15) * sqrt(bracket));
+}
+
+float disk_redshift(float mass, float spin, float radius, float angular_momentum_ratio) {
+	float omega;
+	float dilation;
+	disk_orbital_frame(mass, spin, radius, omega, dilation);
+	float denominator = dilation * (1.0 - omega * angular_momentum_ratio);
+	return (abs(denominator) > 1e-9) ? clamp(1.0 / denominator, 0.05, 4.0) : 1.0;
 }
 
 float disk_reduce_angle(float angle) {
@@ -577,13 +599,13 @@ void disk_shade_with_base(DiskProfile disk, float mass_in, float spin, float inn
 	float envelope = disk_smooth_unit((radius - inner) / (0.8 * softness * mass)) * disk_smooth_unit((outer - radius) / (1.5 * softness * mass));
 
 	float rotation = disk.rotation_speed_scale * time;
-	vec2 om_loc;
-	vec2 om_pat;
-	vec2 unused_dil;
-	disk_orbital_frame_ds(ds_from_f(mass), ds_from_f(spin), ds_from_f(radius), om_loc, unused_dil);
-	disk_orbital_frame_ds(ds_from_f(mass), ds_from_f(spin), ds_from_f(sqrt(inner * outer)), om_pat, unused_dil);
-	float shear_phase = disk_reduce_angle(azimuth - om_loc.x * rotation);
-	float pattern_phase = disk_reduce_angle(azimuth - om_pat.x * rotation);
+	float om_loc;
+	float om_pat;
+	float unused_dil;
+	disk_orbital_frame(mass, spin, radius, om_loc, unused_dil);
+	disk_orbital_frame(mass, spin, sqrt(inner * outer), om_pat, unused_dil);
+	float shear_phase = disk_reduce_angle(azimuth - om_loc * rotation);
+	float pattern_phase = disk_reduce_angle(azimuth - om_pat * rotation);
 
 	float log_ratio = log(max(radius / inner, 1.0));
 	float log_span = max(log(max(outer / inner, 1.0001)), 1e-4);
@@ -628,6 +650,10 @@ float disk_kerr_isco_f(float mass, float a) {
 	float z1 = 1.0 + cbrt_term * (pow(1.0 + abs_a, 1.0 / 3.0) + pow(1.0 - abs_a, 1.0 / 3.0));
 	float z2 = sqrt(3.0 * abs_a * abs_a + z1 * z1);
 	return (3.0 + z2 + orbit_sign * sqrt(max((3.0 - z1) * (3.0 + z1 + 2.0 * z2), 0.0))) * mass;
+}
+
+float disk_kerr_isco(float mass, float a) {
+	return disk_kerr_isco_f(mass, a);
 }
 
 float nt_page_thorne_f(float x, float x0, float a_star) {
@@ -703,14 +729,12 @@ void fm_orbital_frame(float radius, float cos_theta, float potential, float mass
 	omega = (u_t > 1e-12) ? (u_phi / u_t) : 0.0;
 }
 
-void torus_integrate_segment(ds_vec3 from_ds, ds_vec3 to_ds, float l_ratio, float mass, float spin, out vec3 radiance, out float opacity, out float redshift_average) {
+void torus_integrate_segment(vec3 from_pos, vec3 to_pos, float l_ratio, float mass, float spin, out vec3 radiance, out float opacity, out float redshift_average) {
 	radiance = vec3(0.0);
 	opacity = 0.0;
 	redshift_average = 1.0;
 	if ((pc.hydro_disk.flags & 1u) == 0u) return;
 
-	vec3 from_pos = dsv3_to_vec3(from_ds);
-	vec3 to_pos = dsv3_to_vec3(to_ds);
 	vec3 delta = to_pos - from_pos;
 	float length_sq = dot(delta, delta);
 	if (length_sq < 1e-20) return;
@@ -778,6 +802,12 @@ void torus_integrate_segment(ds_vec3 from_ds, ds_vec3 to_ds, float l_ratio, floa
 	redshift_average = (weight_sum > 1e-30) ? (redshift_sum / weight_sum) : 1.0;
 }
 
+#ifndef RELATIVISTIC_FP32
+void torus_integrate_segment(ds_vec3 from_ds, ds_vec3 to_ds, float l_ratio, float mass, float spin, out vec3 radiance, out float opacity, out float redshift_average) {
+	torus_integrate_segment(dsv3_to_vec3(from_ds), dsv3_to_vec3(to_ds), l_ratio, mass, spin, radiance, opacity, redshift_average);
+}
+#endif
+
 float jet_smooth_unit(float x) {
 	float t = clamp(x, 0.0, 1.0);
 	return t * t * (3.0 - 2.0 * t);
@@ -841,11 +871,9 @@ void jet_field_and_frame(float r, float theta, out vec3 field, out float footpoi
 	field = vec3(d_theta * scale, -d_r * sqrt(delta) * scale, toroidal / phi_radius);
 }
 
-bool jet_integrate_segment(ds_vec3 from_ds, ds_vec3 to_ds, out vec3 radiance, out float transmittance) {
+bool jet_integrate_segment(vec3 from_pos, vec3 to_pos, out vec3 radiance, out float transmittance) {
 	radiance = vec3(0.0);
 	transmittance = 1.0;
-	vec3 from_pos = dsv3_to_vec3(from_ds);
-	vec3 to_pos = dsv3_to_vec3(to_ds);
 	vec3 delta = to_pos - from_pos;
 	float segment_length = length(delta);
 	if (segment_length < 1e-12) return false;
@@ -944,5 +972,11 @@ bool jet_integrate_segment(ds_vec3 from_ds, ds_vec3 to_ds, out vec3 radiance, ou
 	}
 	return any_emission;
 }
+
+#ifndef RELATIVISTIC_FP32
+bool jet_integrate_segment(ds_vec3 from_ds, ds_vec3 to_ds, out vec3 radiance, out float transmittance) {
+	return jet_integrate_segment(dsv3_to_vec3(from_ds), dsv3_to_vec3(to_ds), radiance, transmittance);
+}
+#endif
 
 #endif

@@ -579,6 +579,12 @@ public:
 			std::array<float, 3> body_color = {0.0f, 0.0f, 0.0f};
 			if (bodies_traced) {
 				const auto seg_hit = BodyRaytracer::evaluate_3d_body_segment(x_prev, x, bodies, params, body_candidates);
+				if (seg_hit.atmosphere_limb[3] < 0.9999f) {
+					accum[0] += throughput * static_cast<double>(seg_hit.atmosphere_limb[0]);
+					accum[1] += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
+					accum[2] += throughput * static_cast<double>(seg_hit.atmosphere_limb[2]);
+					throughput *= static_cast<double>(seg_hit.atmosphere_limb[3]);
+				}
 				if (seg_hit.hit) {
 					body_t = seg_hit.t_hit / segment_length;
 					body_color = {seg_hit.color.r, seg_hit.color.g, seg_hit.color.b};
@@ -688,8 +694,18 @@ public:
 				: std::array<double, 3>{0.0, 0.0, -1.0};
 
 			bool exit_body_hit = false;
+			std::array<double, 3> sky_exit_dir = dir_out;
 			if (bodies_traced) {
 				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(x, dir_out, bodies, params, body_candidates);
+				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
+					accum[0] += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
+					accum[1] += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
+					accum[2] += throughput * static_cast<double>(exit_hit.atmosphere_limb[2]);
+					throughput *= static_cast<double>(exit_hit.atmosphere_limb[3]);
+				}
+				if (exit_hit.dir_refracted) {
+					sky_exit_dir = exit_hit.refracted_dir;
+				}
 				if (exit_hit.hit) {
 					accum[0] += throughput * static_cast<double>(exit_hit.color.r);
 					accum[1] += throughput * static_cast<double>(exit_hit.color.g);
@@ -699,7 +715,7 @@ public:
 				}
 			}
 			if (!exit_body_hit) {
-				const auto sky_rgb = RaytraceCommon::compute_sky_radiance(dir_out[0], dir_out[1], dir_out[2], params);
+				const auto sky_rgb = RaytraceCommon::compute_sky_radiance(sky_exit_dir[0], sky_exit_dir[1], sky_exit_dir[2], params);
 				accum[0] += throughput * static_cast<double>(sky_rgb[0]);
 				accum[1] += throughput * static_cast<double>(sky_rgb[1]);
 				accum[2] += throughput * static_cast<double>(sky_rgb[2]);

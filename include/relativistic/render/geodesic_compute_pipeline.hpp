@@ -553,7 +553,7 @@ private:
 
 	[[nodiscard]] bool try_gpu_dispatch(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyData> bodies, const std::atomic<bool>* cancel = nullptr) noexcept {
 		const bool want_ds = is_double_single_active(params) || !context_.supports_fp64();
-		const bool multi_source_capable = context_.supports_fp64() || !embedded_geodesic_tracer_ds().empty();
+		const bool multi_source_capable = context_.supports_fp64() || !embedded_geodesic_tracer_ds().empty() || !embedded_geodesic_tracer_fp32().empty();
 		if (has_unsupported_subsidiary_sources(params, bodies, multi_source_capable)) {
 			return false;
 		}
@@ -579,7 +579,7 @@ private:
 			ensure_ds_gpu_executor();
 			if (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready()) {
 				active_executor = ds_gpu_executor_.get();
-			} else if (!context_.supports_fp64() && params.metric_type < 6U) {
+			} else if (!context_.supports_fp64()) {
 				ensure_fp64_gpu_executor();
 				if (gpu_executor_ != nullptr && gpu_executor_->is_ready()) {
 					active_executor = gpu_executor_.get();
@@ -758,8 +758,8 @@ private:
 						auto& local = partials[w];
 						for (size_t i = start; i < end; ++i) {
 							const auto& px = back_buffer_[i];
-							if (px.status_flags == PixelFlags::HORIZON_ABSORBED) ++local.absorbed;
-							else if (px.status_flags == PixelFlags::CELESTIAL_HIT) ++local.celestial;
+							if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++local.absorbed;
+							else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++local.celestial;
 							if ((px.status_flags & PixelFlags::ACCRETION_DISK_HIT) != 0U) ++local.disk_hits;
 							if ((px.status_flags & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U) ++local.saturated;
 							local.iteration_sum += static_cast<double>(px.iterations_used);
@@ -779,8 +779,8 @@ private:
 				}
 			} else {
 				for (const auto& px : back_buffer_) {
-					if (px.status_flags == PixelFlags::HORIZON_ABSORBED) ++absorbed;
-					else if (px.status_flags == PixelFlags::CELESTIAL_HIT) ++celestial;
+					if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++absorbed;
+					else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++celestial;
 					if ((px.status_flags & PixelFlags::ACCRETION_DISK_HIT) != 0U) ++disk_hits;
 					if ((px.status_flags & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U) ++saturated;
 					iteration_sum += static_cast<double>(px.iterations_used);
@@ -1063,7 +1063,7 @@ public:
 		std::vector<uint32_t> sorted(tiles.begin(), tiles.end());
 		std::sort(sorted.begin(), sorted.end());
 		std::vector<uint32_t> software;
-		const bool tile_multi_source_capable = context_.supports_fp64() || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready());
+		const bool tile_multi_source_capable = context_.supports_fp64() || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready()) || (tile_executor_ != nullptr && tile_executor_->is_ready());
 		const bool gpu_ready = use_gpu_compute_.load(std::memory_order_relaxed)
 			&& ((tile_executor_ != nullptr && tile_executor_->is_ready()) || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready()))
 			&& gpu_path_supported(constants, bodies.size())
@@ -1173,7 +1173,7 @@ public:
 		if (!is_metric_gpu_accelerable(params)) {
 			return false;
 		}
-		if (!supports_fp64 && params.precision_mode != static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation) && embedded_geodesic_tracer_ds().empty() && params.metric_type >= 6U) {
+		if (!supports_fp64 && params.precision_mode != static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation) && embedded_geodesic_tracer_ds().empty() && embedded_geodesic_tracer_fp32().empty() && params.metric_type >= 6U) {
 			return false;
 		}
 		if (params.interlace_mode != 0U) {

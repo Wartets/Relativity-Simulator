@@ -838,7 +838,9 @@ Relativity-Simulator/
 │
 ├── shaders/
 │   ├── accretion_jet_radiative.glsl
+│   ├── body_intersection_pipeline.glsl
 │   ├── body_shading_common.glsl
+│   ├── camera_projection.glsl
 │   ├── cluster_tile_tracer_fp64.comp
 │   ├── color_spectral.glsl
 │   ├── common_bindings.glsl
@@ -848,9 +850,12 @@ Relativity-Simulator/
 │   ├── geodesic_tracer_fp32.comp
 │   ├── geodesic_tracer_fp64.comp
 │   ├── monte_carlo_shadow.comp
+│   ├── multi_source_tracer.glsl
 │   ├── nbody_accel_fp64.comp
 │   ├── procedural_noise.glsl
 │   ├── skybox_procedural.glsl
+│   ├── spacetime_extended_tracer.glsl
+│   ├── spacetime_quantum_tracer.glsl
 │   ├── spacetime_spherical_tracer.glsl
 │   └── spacetime_teves_metric.glsl
 │

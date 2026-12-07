@@ -223,7 +223,7 @@ public:
 
 		const bool use_exact_metric_path = requires_exact_metric_path(params) || !subsidiary_sources.empty();
 		const bool lod_active = (params.render_flags & RenderFlags::USE_LOD_SYSTEM) != 0U && params.lod_distance_threshold > 0.0;
-		const double r_obs_frame = std::max(params.observer_position[1], rh * 1.02);
+		const double r_obs_frame = std::max(params.observer_position[1], std::max(rh * 1.02, 1e-6));
 		uint32_t effective_max_steps = (lod_active && r_obs_frame > params.lod_distance_threshold)
 			? std::min(params.max_integration_steps, params.lod_reduced_steps)
 			: params.max_integration_steps;
@@ -315,7 +315,7 @@ public:
 						continue;
 					}
 
-					const double r_obs = std::max(static_cast<double>(params.observer_position[1]), rh * 1.02);
+					const double r_obs = std::max(static_cast<double>(params.observer_position[1]), std::max(rh * 1.02, 1e-6));
 					const double theta_obs = std::clamp(params.observer_position[2], 0.001, std::numbers::pi_v<double> - 0.001);
 					const double phi_obs = params.observer_position[3];
 
@@ -669,12 +669,12 @@ public:
 			: std::max(params.space_skip_radius_scale * m, rh * 2.0);
 
 		const bool lod_active_simd = (params.render_flags & RenderFlags::USE_LOD_SYSTEM) != 0U && params.lod_distance_threshold > 0.0;
-		const double r_obs_pre = std::max(params.observer_position[1], rh * 1.02);
+		const double r_obs_pre = std::max(params.observer_position[1], std::max(rh * 1.02, 1e-6));
 		const uint32_t effective_max_steps_simd = (lod_active_simd && r_obs_pre > params.lod_distance_threshold)
 			? std::min(params.max_integration_steps, params.lod_reduced_steps)
 			: params.max_integration_steps;
 
-		const double r_obs = std::max(params.observer_position[1], rh * 1.02);
+		const double r_obs = r_obs_pre;
 		const double theta_obs = std::clamp(params.observer_position[2], 0.001, std::numbers::pi_v<double> - 0.001);
 		const double phi_obs = params.observer_position[3];
 
@@ -1082,7 +1082,7 @@ public:
 
 		const bool use_exact_metric_path = requires_exact_metric_path(params);
 		const bool lod_active = (params.render_flags & RenderFlags::USE_LOD_SYSTEM) != 0U && params.lod_distance_threshold > 0.0;
-		const double r_obs_frame = std::max(params.observer_position[1], static_cast<double>(rh) * 1.02);
+		const double r_obs_frame = std::max(params.observer_position[1], std::max(static_cast<double>(rh) * 1.02, 1e-6));
 		const uint32_t effective_max_steps = (lod_active && r_obs_frame > params.lod_distance_threshold)
 			? std::min(params.max_integration_steps, params.lod_reduced_steps)
 			: params.max_integration_steps;
@@ -1111,10 +1111,15 @@ public:
 					const float u_coord = is_allsky
 						? ((preserve_allsky && aspect < 2.0f) ? (u_base * aspect * 0.5f) : u_base)
 						: (u_base * aspect);
-					const auto n_local = Observer::CameraProjector<float>::compute_ray_direction(
+					const auto n_local_d = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
 						static_cast<Observer::ProjectionMode>(params.projection_mode),
-						u_coord, v_norm, static_cast<float>(params.field_of_view_rad)
-					);
+						static_cast<double>(u_coord), static_cast<double>(v_norm), params.field_of_view_rad
+					), params.observer_boost);
+					const std::array<float, 3> n_local{
+						static_cast<float>(n_local_d[0]),
+						static_cast<float>(n_local_d[1]),
+						static_cast<float>(n_local_d[2])
+					};
 
 					const float ray_dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
 					const float ray_dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
@@ -1157,7 +1162,7 @@ public:
 						continue;
 					}
 
-					const float r_obs = std::max(static_cast<float>(params.observer_position[1]), rh * 1.02f);
+					const float r_obs = std::max(static_cast<float>(params.observer_position[1]), std::max(rh * 1.02f, 1e-6f));
 					const float theta_obs = std::clamp(static_cast<float>(params.observer_position[2]), 0.001f, pi_f - 0.001f);
 					const float phi_obs = static_cast<float>(params.observer_position[3]);
 
@@ -1257,7 +1262,8 @@ public:
 
 						const float r_scale = std::max(ray_r - rh, 0.02f * m);
 						const float smooth_dt = static_cast<float>(params.step_size_factor) * std::sqrt(ray_r * r_scale);
-						const float dt = -std::clamp(smooth_dt, static_cast<float>(params.min_step_size), static_cast<float>(params.max_step_size));
+						const float far_field_factor = 1.0f + (static_cast<float>(params.far_field_step_scale) - 1.0f) * std::clamp((ray_r - 20.0f * rh) / std::max(80.0f * rh, 1e-6f), 0.0f, 1.0f);
+						const float dt = -std::clamp(smooth_dt * far_field_factor, static_cast<float>(params.min_step_size), static_cast<float>(params.max_step_size) * static_cast<float>(params.far_field_step_scale));
 
 						const float prev_r = ray_r;
 						const float prev_theta = ray_theta;
@@ -1480,7 +1486,7 @@ public:
 			? std::min(params.max_integration_steps, params.lod_reduced_steps)
 			: params.max_integration_steps;
 
-		const float r_obs = std::max(static_cast<float>(params.observer_position[1]), rh * 1.02f);
+		const float r_obs = std::max(static_cast<float>(params.observer_position[1]), std::max(rh * 1.02f, 1e-6f));
 		const float theta_obs = std::clamp(static_cast<float>(params.observer_position[2]), 0.001f, std::numbers::pi_v<float> - 0.001f);
 		const float phi_obs = static_cast<float>(params.observer_position[3]);
 
@@ -1601,7 +1607,8 @@ public:
 							if (bundle.active_mask[l]) {
 								const float r_scale = std::max(bundle.x1[l] - rh, 0.02f * m);
 								const float smooth_dt = static_cast<float>(params.step_size_factor) * std::sqrt(bundle.x1[l] * r_scale);
-								bundle.step_size[l] = -std::clamp(smooth_dt, static_cast<float>(params.min_step_size), static_cast<float>(params.max_step_size));
+								const float far_field_factor = 1.0f + (static_cast<float>(params.far_field_step_scale) - 1.0f) * std::clamp((bundle.x1[l] - 20.0f * rh) / std::max(80.0f * rh, 1e-6f), 0.0f, 1.0f);
+								bundle.step_size[l] = -std::clamp(smooth_dt * far_field_factor, static_cast<float>(params.min_step_size), static_cast<float>(params.max_step_size) * static_cast<float>(params.far_field_step_scale));
 							} else {
 								bundle.step_size[l] = -0.01f;
 							}
@@ -1742,7 +1749,7 @@ public:
 			dispatch_fp64(params, output_framebuffer, bodies, pool, cancel_flag, stage_stats);
 			return;
 		}
-		if (requires_exact_kerr || (params.render_flags & RenderFlags::USE_SCALAR_PIPELINE)) {
+		if (requires_exact_kerr || Observer::has_observer_boost(params.observer_boost) || (params.render_flags & RenderFlags::USE_SCALAR_PIPELINE)) {
 			dispatch_fp32_scalar(params, output_framebuffer, bodies, pool, cancel_flag);
 			return;
 		}
@@ -1875,7 +1882,7 @@ public:
 		const DoubleSingle escape_r_ds(params.escape_radius);
 
 		const bool lod_active = (params.render_flags & RenderFlags::USE_LOD_SYSTEM) != 0U && params.lod_distance_threshold > 0.0;
-		const DoubleSingle r_obs_ds = ds_max(DoubleSingle(params.observer_position[1]), rh * 1.02f);
+		const DoubleSingle r_obs_ds = ds_max(DoubleSingle(params.observer_position[1]), ds_max(rh * 1.02f, DoubleSingle(1e-6f)));
 		const uint32_t effective_max_steps = (lod_active && static_cast<double>(r_obs_ds) > params.lod_distance_threshold)
 			? std::min(params.max_integration_steps, params.lod_reduced_steps)
 			: params.max_integration_steps;
@@ -1933,9 +1940,10 @@ public:
 					const std::span<const uint32_t> body_candidates = RaytraceCommon::tile_body_candidates(width, x, y, tile_offsets, tile_counts, candidate_pool);
 
 					const bool bodies_only_active = (params.render_flags & RenderFlags::BODIES_ONLY_MODE) != 0U;
-					const bool bodies_curved = has_event_horizon && !bodies_only_active && ((params.render_flags & RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U) && !bodies.empty();
+					const bool tile_has_bodies = !bodies.empty() && (tile_counts.empty() || !body_candidates.empty());
+					const bool bodies_curved = has_event_horizon && !bodies_only_active && ((params.render_flags & RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U) && tile_has_bodies;
 
-					if (((params.render_flags & RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U) && !bodies.empty() && !bodies_curved) {
+					if (((params.render_flags & RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U) && tile_has_bodies && !bodies_curved) {
 						const std::array<double, 3> ray_orig{
 							static_cast<double>(r_obs_ds * er_x),
 							static_cast<double>(r_obs_ds * er_y),
@@ -1957,7 +1965,7 @@ public:
 							output_framebuffer[pixel_idx] = GpuPixelOutput{.r = mapped[0], .g = mapped[1], .b = mapped[2], .a = 1.0f, .redshift = 1.0f, .affine_parameter = 0.0f, .status_flags = PixelFlags::CELESTIAL_HIT, .iterations_used = 0};
 							continue;
 						}
-					} else if (bodies_only_active) {
+					} else if (bodies_only_active || !has_event_horizon) {
 						const auto sky_rgb = RaytraceCommon::compute_sky_radiance(static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z), params);
 						const auto mapped = ColorTonemapping::apply_tonemapping({sky_rgb[0], sky_rgb[1], sky_rgb[2]}, params.tonemapping_mode, params.camera_exposure);
 						output_framebuffer[pixel_idx] = GpuPixelOutput{.r = mapped[0], .g = mapped[1], .b = mapped[2], .a = 1.0f, .redshift = 1.0f, .affine_parameter = 0.0f, .status_flags = PixelFlags::CELESTIAL_HIT, .iterations_used = 0};
@@ -2047,6 +2055,24 @@ public:
 									accum_g += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
 									accum_b += throughput * static_cast<double>(seg_hit.atmosphere_limb[2]);
 									throughput *= static_cast<double>(seg_hit.atmosphere_limb[3]);
+								}
+								if (seg_hit.dir_refracted && (!seg_hit.hit || seg_hit.t_hit > seg_len + 1e-6)) {
+									const auto curr_v = RaytraceCommon::spherical_state_to_cartesian_velocity(
+										static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi),
+										static_cast<double>(ray_pr), static_cast<double>(ray_ptheta), static_cast<double>(ray_pphi)
+									);
+									const double v_speed = std::sqrt(curr_v[0] * curr_v[0] + curr_v[1] * curr_v[1] + curr_v[2] * curr_v[2]);
+									if (v_speed > 1e-12) {
+										const std::array<double, 3> bent_v{seg_hit.refracted_dir[0] * v_speed, seg_hit.refracted_dir[1] * v_speed, seg_hit.refracted_dir[2] * v_speed};
+										double new_pr = 0.0, new_pth = 0.0, new_pph = 0.0;
+										RaytraceCommon::cartesian_velocity_to_spherical_state(
+											static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi),
+											bent_v, new_pr, new_pth, new_pph
+										);
+										ray_pr = DoubleSingle(new_pr);
+										ray_ptheta = DoubleSingle(new_pth);
+										ray_pphi = DoubleSingle(new_pph);
+									}
 								}
 								if (seg_hit.hit && seg_hit.t_hit <= seg_len + 1e-6) {
 									accum_r += throughput * static_cast<double>(seg_hit.color.r);
@@ -2142,9 +2168,17 @@ public:
 		const std::atomic<bool>* cancel_flag = nullptr,
 		RenderStageStats* stage_stats = nullptr
 	) noexcept {
-		static_cast<void>(stage_stats);
 		Optics::EarthTextureLoader::instance().trim_when_idle(EarthTextureRequirements::gather(bodies).any());
-		dispatch_ds_scalar(params, output_framebuffer, bodies, pool, cancel_flag);
+		if (bodies.empty()) {
+			dispatch_ds_scalar(params, output_framebuffer, bodies, pool, cancel_flag);
+			return;
+		}
+		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies);
+		if (stage_stats != nullptr) {
+			stage_stats->body_tile_count.store(cull.marked_tile_count, std::memory_order_relaxed);
+			stage_stats->total_tile_count.store(cull.total_tile_count, std::memory_order_relaxed);
+		}
+		dispatch_ds_scalar(params, output_framebuffer, bodies, pool, cancel_flag, {}, cull.tile_offsets, cull.tile_counts, cull.candidate_pool);
 	}
 };
 

@@ -1,129 +1,132 @@
-const double LTB_PI = 3.14159265358979323846LF;
-const double SPH_TWO_PI = 6.28318530717958647692LF;
+#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 
-double g_ltb_present = 0.0;
+real_t g_ltb_present = 0.0;
 
 struct SphericalMetric {
-	dvec3 g;
-	dvec3 dg_t;
-	dvec3 dg_r;
-	double s;
-	double ds_t;
-	double ds_r;
+	rvec3 g;
+	rvec3 dg_t;
+	rvec3 dg_r;
+	real_t s;
+	real_t ds_t;
+	real_t ds_r;
 	bool regular;
 };
 
 struct LtbShell {
-	double radius;
-	double velocity;
-	double curvature;
+	real_t radius;
+	real_t velocity;
+	real_t curvature;
 	bool regular;
 };
 
 struct LtbState {
-	double radius;
-	double velocity;
-	double radius_r;
-	double velocity_r;
-	double radius_rr;
-	double curvature;
-	double curvature_r;
+	real_t radius;
+	real_t velocity;
+	real_t radius_r;
+	real_t velocity_r;
+	real_t radius_rr;
+	real_t curvature;
+	real_t curvature_r;
 	bool regular;
 };
 
-double ltb_eta_minus_trig(double eta, double s) {
-	double e2 = eta * eta;
+real_t ltb_eta_minus_trig(real_t eta, real_t s) {
+	real_t e2 = eta * eta;
 	if (e2 < 0.04) {
 		return eta * e2 / 6.0 * (1.0 + s * e2 / 20.0 * (1.0 + s * e2 / 42.0 * (1.0 + s * e2 / 72.0)));
 	}
 	if (s > 0.0) {
-		return 0.5 * (exp_d(eta) - exp_d(-eta)) - eta;
+		return 0.5 * (R_EXP(eta) - R_EXP(-eta)) - eta;
 	}
-	dvec2 sc = sincos_wide(eta);
+	rvec2 sc = R_SINCOS(eta);
 	return eta - sc.x;
 }
 
-double ltb_one_minus_trig(double eta, double s) {
-	double e2 = eta * eta;
+real_t ltb_one_minus_trig(real_t eta, real_t s) {
+	real_t e2 = eta * eta;
 	if (e2 < 0.04) {
 		return 0.5 * e2 * (1.0 + s * e2 / 12.0 * (1.0 + s * e2 / 30.0 * (1.0 + s * e2 / 56.0)));
 	}
 	if (s > 0.0) {
-		return 0.5 * (exp_d(eta) + exp_d(-eta)) - 1.0;
+		return 0.5 * (R_EXP(eta) + R_EXP(-eta)) - 1.0;
 	}
-	dvec2 sc = sincos_wide(eta);
+	rvec2 sc = R_SINCOS(eta);
 	return 1.0 - sc.y;
 }
 
-double ltb_solve_eta(double y, double s) {
+real_t ltb_solve_eta(real_t y, real_t s) {
 	if (!(y > 0.0)) return 0.0;
-	double bound = cbrt_d(6.0 * y);
-	double eta = (s > 0.0) ? min(bound, log_d(2.0 * y + 2.0 * bound + 1.0)) : LTB_PI;
+	real_t bound = R_CBRT(6.0 * y);
+	real_t eta = (s > 0.0) ? min(bound, R_LOG(2.0 * y + 2.0 * bound + 1.0)) : R_PI;
 	for (int i = 0; i < 40; ++i) {
-		double slope = ltb_one_minus_trig(eta, s);
+		real_t slope = ltb_one_minus_trig(eta, s);
 		if (slope < 1.0e-18) break;
-		double update = (ltb_eta_minus_trig(eta, s) - y) / slope;
+		real_t update = (ltb_eta_minus_trig(eta, s) - y) / slope;
 		eta = max(eta - update, 0.0);
+#ifdef RELATIVISTIC_FP32
+		if (abs(update) < 1.0e-7 * max(eta, 1.0e-3)) break;
+#else
 		if (abs(update) < 1.0e-14 * max(eta, 1.0e-3)) break;
+#endif
 	}
 	return eta;
 }
 
-double ltb_omega(double r) {
-	double width = max(double(pc.cosmology.ltb_void_width), 1.0e-9);
-	double radius = double(pc.cosmology.ltb_void_radius);
-	double inner = double(pc.cosmology.ltb_omega_inner);
-	double outer = double(pc.cosmology.ltb_omega_outer);
-	double step_value = (1.0 - ext_tanh((r - radius) / (2.0 * width))) / (1.0 + ext_tanh(radius / (2.0 * width)));
+real_t ltb_omega(real_t r) {
+	real_t width = max(real_t(pc.cosmology.ltb_void_width), 1.0e-9);
+	real_t radius = real_t(pc.cosmology.ltb_void_radius);
+	real_t inner = real_t(pc.cosmology.ltb_omega_inner);
+	real_t outer = real_t(pc.cosmology.ltb_omega_outer);
+	real_t step_value = (1.0 - R_TANH((r - radius) / (2.0 * width))) / (1.0 + R_TANH(radius / (2.0 * width)));
 	return outer + (inner - outer) * step_value;
 }
 
-double ltb_omega_derivative(double r) {
-	double width = max(double(pc.cosmology.ltb_void_width), 1.0e-9);
-	double radius = double(pc.cosmology.ltb_void_radius);
-	double t = ext_tanh((r - radius) / (2.0 * width));
-	double norm = 1.0 + ext_tanh(radius / (2.0 * width));
-	return (double(pc.cosmology.ltb_omega_inner) - double(pc.cosmology.ltb_omega_outer)) * (-(1.0 - t * t) / (2.0 * width)) / norm;
+real_t ltb_omega_derivative(real_t r) {
+	real_t width = max(real_t(pc.cosmology.ltb_void_width), 1.0e-9);
+	real_t radius = real_t(pc.cosmology.ltb_void_radius);
+	real_t t = R_TANH((r - radius) / (2.0 * width));
+	real_t norm = 1.0 + R_TANH(radius / (2.0 * width));
+	return (real_t(pc.cosmology.ltb_omega_inner) - real_t(pc.cosmology.ltb_omega_outer)) * (-(1.0 - t * t) / (2.0 * width)) / norm;
 }
 
-double ltb_age(double omega) {
-	double h0 = double(pc.cosmology.ltb_hubble0);
-	double d = 1.0 - omega;
+real_t ltb_age(real_t omega) {
+	real_t h0 = real_t(pc.cosmology.ltb_hubble0);
+	real_t d = 1.0 - omega;
 	if (abs(d) < 1.0e-9) return 2.0 / (3.0 * h0);
-	double c = (2.0 - omega) / omega;
+	real_t c = (2.0 - omega) / omega;
 	if (d > 0.0) {
-		double eta = log_d(max(c, 1.0) + sqrt(max(c * c - 1.0, 0.0)));
+		real_t eta = R_LOG(max(c, 1.0) + sqrt(max(c * c - 1.0, 0.0)));
 		return omega / (2.0 * h0 * d * sqrt(d)) * ltb_eta_minus_trig(eta, 1.0);
 	}
-	double eta = double(acos(float(clamp(c, -1.0, 1.0))));
+	real_t eta = R_ACOS(clamp(c, -1.0, 1.0));
 	for (int i = 0; i < 2; ++i) {
-		dvec2 sc = sincos_wide(eta);
+		rvec2 sc = R_SINCOS(eta);
 		if (abs(sc.x) > 1.0e-6) eta += (sc.y - c) / sc.x;
 	}
-	return omega / (2.0 * h0 * (-d) * sqrt(-d)) * ltb_eta_minus_trig(clamp(eta, 0.0, SPH_TWO_PI), -1.0);
+	return omega / (2.0 * h0 * (-d) * sqrt(-d)) * ltb_eta_minus_trig(clamp(eta, 0.0, R_TWO_PI), -1.0);
 }
 
-LtbShell ltb_shell(double r, double t) {
-	double h0 = double(pc.cosmology.ltb_hubble0);
-	double omega = ltb_omega(r);
-	double d = 1.0 - omega;
+LtbShell ltb_shell(real_t r, real_t t) {
+	real_t h0 = real_t(pc.cosmology.ltb_hubble0);
+	real_t omega = ltb_omega(r);
+	real_t d = 1.0 - omega;
 	LtbShell shell;
 	shell.radius = 1.0e-9;
 	shell.velocity = 0.0;
 	shell.curvature = h0 * h0 * d * r * r;
 	shell.regular = false;
-	double tau = t - (g_ltb_present - ltb_age(omega));
+	real_t tau = t - (g_ltb_present - ltb_age(omega));
 	if (!(tau > 1.0e-9)) return shell;
-	double areal;
+	real_t areal;
 	if (abs(d) < 1.0e-9) {
-		areal = r * cbrt_d(2.25 * h0 * h0 * tau * tau);
+		areal = r * R_CBRT(2.25 * h0 * h0 * tau * tau);
 	} else if (d > 0.0) {
-		double scale = omega / (2.0 * h0 * d * sqrt(d));
-		double eta = ltb_solve_eta(tau / scale, 1.0);
+		real_t scale = omega / (2.0 * h0 * d * sqrt(d));
+		real_t eta = ltb_solve_eta(tau / scale, 1.0);
 		areal = r * omega / (2.0 * d) * ltb_one_minus_trig(eta, 1.0);
 	} else {
-		double scale = omega / (2.0 * h0 * (-d) * sqrt(-d));
-		double eta = ltb_solve_eta(min(tau / scale, LTB_PI), -1.0);
+		real_t scale = omega / (2.0 * h0 * (-d) * sqrt(-d));
+		real_t eta = ltb_solve_eta(min(tau / scale, R_PI), -1.0);
 		areal = r * omega / (2.0 * (-d)) * ltb_one_minus_trig(eta, -1.0);
 	}
 	shell.radius = max(areal, 1.0e-12);
@@ -132,10 +135,10 @@ LtbShell ltb_shell(double r, double t) {
 	return shell;
 }
 
-LtbState ltb_state(double r, double t) {
-	double h0 = double(pc.cosmology.ltb_hubble0);
-	double h = 5.0e-3 * max(r, 1.0);
-	double rc = max(r, 2.0 * h);
+LtbState ltb_state(real_t r, real_t t) {
+	real_t h0 = real_t(pc.cosmology.ltb_hubble0);
+	real_t h = 5.0e-3 * max(r, 1.0);
+	real_t rc = max(r, 2.0 * h);
 	LtbShell center = ltb_shell(rc, t);
 	LtbShell plus = ltb_shell(rc + h, t);
 	LtbShell minus = ltb_shell(rc - h, t);
@@ -145,8 +148,8 @@ LtbState ltb_state(double r, double t) {
 	state.radius = at_point.radius;
 	state.velocity = at_point.velocity;
 	state.curvature = at_point.curvature;
-	double rs = max(r, 1.0e-9);
-	double omega = ltb_omega(rs);
+	real_t rs = max(r, 1.0e-9);
+	real_t omega = ltb_omega(rs);
 	state.curvature_r = h0 * h0 * (-ltb_omega_derivative(rs) * rs * rs + 2.0 * (1.0 - omega) * rs);
 	state.radius_r = (plus.radius - minus.radius) / (2.0 * h);
 	state.velocity_r = (plus.velocity - minus.velocity) / (2.0 * h);
@@ -154,118 +157,118 @@ LtbState ltb_state(double r, double t) {
 	return state;
 }
 
-double ltb_comoving_radius(double areal_target, double t) {
-	double r = areal_target;
+real_t ltb_comoving_radius(real_t areal_target, real_t t) {
+	real_t r = areal_target;
 	for (int i = 0; i < 8; ++i) {
 		LtbState state = ltb_state(r, t);
 		if (!state.regular || abs(state.radius_r) < 1.0e-9) break;
-		double update = (state.radius - areal_target) / state.radius_r;
+		real_t update = (state.radius - areal_target) / state.radius_r;
 		r = max(r - update, 1.0e-6);
 		if (abs(update) < 1.0e-10 * max(r, 1.0)) break;
 	}
 	return r;
 }
 
-double spherical_mass_at(double v) {
-	double m0 = max(pc.metric_mass, 1.0e-4);
-	double cubed = m0 * m0 * m0 - 3.0 * double(pc.cosmology.evaporation_rate) * v;
-	return max(cbrt_d(max(cubed, 1.0e-12)), 1.0e-4);
+real_t spherical_mass_at(real_t v) {
+	real_t m0 = max(PC_REAL(metric_mass), 1.0e-4);
+	real_t cubed = m0 * m0 * m0 - 3.0 * real_t(pc.cosmology.evaporation_rate) * v;
+	return max(R_CBRT(max(cubed, 1.0e-12)), 1.0e-4);
 }
 
-double spherical_horizon_radius(uint kind, double t) {
+real_t spherical_horizon_radius(uint kind, real_t t) {
 	if (kind == 13u) return 2.0 * spherical_mass_at(t);
-	if (kind == 14u || kind == 15u || kind == 16u) return 2.0 * max(pc.metric_mass, 1.0e-4);
+	if (kind == 14u || kind == 15u || kind == 16u) return 2.0 * max(PC_REAL(metric_mass), 1.0e-4);
 	return 0.0;
 }
 
-SphericalMetric spherical_metric_at(uint kind, double t, double r) {
+SphericalMetric spherical_metric_at(uint kind, real_t t, real_t r) {
 	SphericalMetric m;
-	m.g = dvec3(-1.0, 0.0, 1.0);
-	m.dg_t = dvec3(0.0);
-	m.dg_r = dvec3(0.0);
+	m.g = rvec3(-1.0, 0.0, 1.0);
+	m.dg_t = rvec3(0.0);
+	m.dg_r = rvec3(0.0);
 	m.s = max(abs(r), 1.0e-9);
 	m.ds_t = 0.0;
 	m.ds_r = 1.0;
 	m.regular = true;
 	if (kind == 10u) {
 		LtbState state = ltb_state(m.s, t);
-		double one = max(1.0 + state.curvature, 1.0e-9);
+		real_t one = max(1.0 + state.curvature, 1.0e-9);
 		m.regular = state.regular;
-		m.g = dvec3(-1.0, 0.0, state.radius_r * state.radius_r / one);
-		m.dg_t = dvec3(0.0, 0.0, 2.0 * state.radius_r * state.velocity_r / one);
-		m.dg_r = dvec3(0.0, 0.0, 2.0 * state.radius_r * state.radius_rr / one - state.radius_r * state.radius_r * state.curvature_r / (one * one));
+		m.g = rvec3(-1.0, 0.0, state.radius_r * state.radius_r / one);
+		m.dg_t = rvec3(0.0, 0.0, 2.0 * state.radius_r * state.velocity_r / one);
+		m.dg_r = rvec3(0.0, 0.0, 2.0 * state.radius_r * state.radius_rr / one - state.radius_r * state.radius_r * state.curvature_r / (one * one));
 		m.s = state.radius;
 		m.ds_t = state.velocity;
 		m.ds_r = state.radius_r;
 		return m;
 	}
 	if (kind == 16u) {
-		double coordinate_radius = m.s;
+		real_t coordinate_radius = m.s;
 		teves_spherical_terms(coordinate_radius, m.g, m.dg_r, m.s, m.ds_r);
 		return m;
 	}
-	double rr = m.s;
-	double mass0 = max(pc.metric_mass, 1.0e-4);
+	real_t rr = m.s;
+	real_t mass0 = max(PC_REAL(metric_mass), 1.0e-4);
 	if (kind == 13u) {
-		double mass = spherical_mass_at(t);
-		double rate = -double(pc.cosmology.evaporation_rate) / (mass * mass);
-		m.g = dvec3(-(1.0 - 2.0 * mass / rr), 1.0, 0.0);
-		m.dg_t = dvec3(2.0 * rate / rr, 0.0, 0.0);
-		m.dg_r = dvec3(-2.0 * mass / (rr * rr), 0.0, 0.0);
+		real_t mass = spherical_mass_at(t);
+		real_t rate = -real_t(pc.cosmology.evaporation_rate) / (mass * mass);
+		m.g = rvec3(-(1.0 - 2.0 * mass / rr), 1.0, 0.0);
+		m.dg_t = rvec3(2.0 * rate / rr, 0.0, 0.0);
+		m.dg_r = rvec3(-2.0 * mass / (rr * rr), 0.0, 0.0);
 	} else if (kind == 14u) {
-		double rs = 2.0 * mass0;
-		m.g = dvec3(-(1.0 - rs / rr), 1.0, 0.0);
-		m.dg_r = dvec3(-rs / (rr * rr), 0.0, 0.0);
+		real_t rs = 2.0 * mass0;
+		m.g = rvec3(-(1.0 - rs / rr), 1.0, 0.0);
+		m.dg_r = rvec3(-rs / (rr * rr), 0.0, 0.0);
 	} else {
-		double rs = 2.0 * mass0;
-		m.g = dvec3(-(1.0 - rs / rr), sqrt(rs / rr), 1.0);
-		m.dg_r = dvec3(-rs / (rr * rr), -0.5 * sqrt(rs) / (rr * sqrt(rr)), 0.0);
+		real_t rs = 2.0 * mass0;
+		m.g = rvec3(-(1.0 - rs / rr), sqrt(rs / rr), 1.0);
+		m.dg_r = rvec3(-rs / (rr * rr), -0.5 * sqrt(rs) / (rr * sqrt(rr)), 0.0);
 	}
 	return m;
 }
 
-double spherical_dot(dvec3 g, dvec2 a, dvec2 b) {
+real_t spherical_dot(rvec3 g, rvec2 a, rvec2 b) {
 	return g.x * a.x * b.x + g.y * (a.x * b.y + a.y * b.x) + g.z * a.y * b.y;
 }
 
-void spherical_frame(SphericalMetric m, out dvec2 u, out dvec2 e) {
-	double gtt = min(m.g.x, -1.0e-12);
-	double ut = 1.0 / sqrt(-gtt);
-	double er = 1.0 / sqrt(max(m.g.z - m.g.y * m.g.y / gtt, 1.0e-12));
-	u = dvec2(ut, 0.0);
-	e = dvec2(-m.g.y * er / gtt, er);
+void spherical_frame(SphericalMetric m, out rvec2 u, out rvec2 e) {
+	real_t gtt = min(m.g.x, -1.0e-12);
+	real_t ut = 1.0 / sqrt(-gtt);
+	real_t er = 1.0 / sqrt(max(m.g.z - m.g.y * m.g.y / gtt, 1.0e-12));
+	u = rvec2(ut, 0.0);
+	e = rvec2(-m.g.y * er / gtt, er);
 }
 
-void spherical_plane_dirs(double psi, dvec3 e_radial, dvec3 e_tangent, out dvec3 radial_hat, out dvec3 tangent_hat) {
-	double reduced = psi - SPH_TWO_PI * floor(psi / SPH_TWO_PI + 0.5);
-	dvec2 sc = sincos_wide(reduced);
+void spherical_plane_dirs(real_t psi, rvec3 e_radial, rvec3 e_tangent, out rvec3 radial_hat, out rvec3 tangent_hat) {
+	real_t reduced = psi - R_TWO_PI * floor(psi / R_TWO_PI + 0.5);
+	rvec2 sc = R_SINCOS(reduced);
 	radial_hat = sc.y * e_radial + sc.x * e_tangent;
 	tangent_hat = -sc.x * e_radial + sc.y * e_tangent;
 }
 
-void spherical_rhs(uint kind, double t, double r, dvec2 k, double l, out dvec2 dk, out double dpsi, out bool regular) {
+void spherical_rhs(uint kind, real_t t, real_t r, rvec2 k, real_t l, out rvec2 dk, out real_t dpsi, out bool regular) {
 	SphericalMetric m = spherical_metric_at(kind, t, r);
 	regular = m.regular;
-	double det = m.g.x * m.g.z - m.g.y * m.g.y;
+	real_t det = m.g.x * m.g.z - m.g.y * m.g.y;
 	if (abs(det) < 1.0e-30) det = (det < 0.0) ? -1.0e-30 : 1.0e-30;
-	dvec3 inv = dvec3(m.g.z, -m.g.y, m.g.x) / det;
-	dvec3 d[2];
+	rvec3 inv = rvec3(m.g.z, -m.g.y, m.g.x) / det;
+	rvec3 d[2];
 	d[0] = m.dg_t;
 	d[1] = m.dg_r;
-	double kv[2];
+	real_t kv[2];
 	kv[0] = k.x;
 	kv[1] = k.y;
-	double ds[2];
+	real_t ds[2];
 	ds[0] = m.ds_t;
 	ds[1] = m.ds_r;
-	double s = max(m.s, 1.0e-12);
-	double centrifugal = l * l / (s * s * s);
-	double acc[2];
+	real_t s = max(m.s, 1.0e-12);
+	real_t centrifugal = l * l / (s * s * s);
+	real_t acc[2];
 	for (int a = 0; a < 2; ++a) {
-		double sum = 0.0;
+		real_t sum = 0.0;
 		for (int b = 0; b < 2; ++b) {
 			for (int c = 0; c < 2; ++c) {
-				double gamma_sum = 0.0;
+				real_t gamma_sum = 0.0;
 				for (int e = 0; e < 2; ++e) {
 					gamma_sum += inv[a + e] * (d[b][e + c] + d[c][e + b] - d[e][b + c]);
 				}
@@ -275,36 +278,36 @@ void spherical_rhs(uint kind, double t, double r, dvec2 k, double l, out dvec2 d
 		}
 		acc[a] = sum;
 	}
-	dk = dvec2(acc[0], acc[1]);
+	dk = rvec2(acc[0], acc[1]);
 	dpsi = l / (s * s);
 }
 
-bool spherical_rk4(uint kind, inout double t, inout double r, inout double psi, inout dvec2 k, double l, double h) {
-	dvec2 x0 = dvec2(t, r);
-	dvec2 dk1;
-	dvec2 dk2;
-	dvec2 dk3;
-	dvec2 dk4;
-	double dp1;
-	double dp2;
-	double dp3;
-	double dp4;
+bool spherical_rk4(uint kind, inout real_t t, inout real_t r, inout real_t psi, inout rvec2 k, real_t l, real_t h) {
+	rvec2 x0 = rvec2(t, r);
+	rvec2 dk1;
+	rvec2 dk2;
+	rvec2 dk3;
+	rvec2 dk4;
+	real_t dp1;
+	real_t dp2;
+	real_t dp3;
+	real_t dp4;
 	bool ok1;
 	bool ok2;
 	bool ok3;
 	bool ok4;
 	spherical_rhs(kind, x0.x, x0.y, k, l, dk1, dp1, ok1);
-	dvec2 x2 = x0 + 0.5 * h * k;
-	dvec2 k2 = k + 0.5 * h * dk1;
+	rvec2 x2 = x0 + 0.5 * h * k;
+	rvec2 k2 = k + 0.5 * h * dk1;
 	spherical_rhs(kind, x2.x, x2.y, k2, l, dk2, dp2, ok2);
-	dvec2 x3 = x0 + 0.5 * h * k2;
-	dvec2 k3 = k + 0.5 * h * dk2;
+	rvec2 x3 = x0 + 0.5 * h * k2;
+	rvec2 k3 = k + 0.5 * h * dk2;
 	spherical_rhs(kind, x3.x, x3.y, k3, l, dk3, dp3, ok3);
-	dvec2 x4 = x0 + h * k3;
-	dvec2 k4 = k + h * dk3;
+	rvec2 x4 = x0 + h * k3;
+	rvec2 k4 = k + h * dk3;
 	spherical_rhs(kind, x4.x, x4.y, k4, l, dk4, dp4, ok4);
-	double sixth = h / 6.0;
-	dvec2 advanced = x0 + sixth * (k + 2.0 * k2 + 2.0 * k3 + k4);
+	real_t sixth = h / 6.0;
+	rvec2 advanced = x0 + sixth * (k + 2.0 * k2 + 2.0 * k3 + k4);
 	k += sixth * (dk1 + 2.0 * dk2 + 2.0 * dk3 + dk4);
 	psi += sixth * (dp1 + 2.0 * dp2 + 2.0 * dp3 + dp4);
 	t = advanced.x;
@@ -312,33 +315,34 @@ bool spherical_rk4(uint kind, inout double t, inout double r, inout double psi, 
 	return ok1 && ok2 && ok3 && ok4;
 }
 
-void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint status_out, out uint iters_out, out double redshift_out) {
+void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out) {
 	uint kind = pc.metric_type;
-	double mass = max(pc.metric_mass, 1.0e-4);
-	double obs_r = max(pc.observer_position.y, 1.0e-6);
-	double obs_th = clamp(pc.observer_position.z, 0.001, PI_D - 0.001);
-	double obs_ph = pc.observer_position.w;
-	dvec3 obs_cart = spherical_to_cartesian(obs_r, obs_th, obs_ph);
-	dvec3 e_radial = obs_cart / max(length(obs_cart), 1.0e-12);
-	dvec3 direction = ray_dir / max(length(ray_dir), 1.0e-12);
-	double n_radial = dot(direction, e_radial);
-	dvec3 lateral = direction - n_radial * e_radial;
-	double n_tangent = length(lateral);
-	dvec3 e_tangent;
+	real_t mass = max(PC_REAL(metric_mass), 1.0e-4);
+	rvec4 obs_pos = PC_OBS_POS();
+	real_t obs_r = max(obs_pos.y, 1.0e-6);
+	real_t obs_th = clamp(obs_pos.z, 0.001, R_PI - 0.001);
+	real_t obs_ph = obs_pos.w;
+	rvec3 obs_cart = spherical_to_cartesian(obs_r, obs_th, obs_ph);
+	rvec3 e_radial = obs_cart / max(length(obs_cart), 1.0e-12);
+	rvec3 direction = ray_dir / max(length(ray_dir), 1.0e-12);
+	real_t n_radial = dot(direction, e_radial);
+	rvec3 lateral = direction - n_radial * e_radial;
+	real_t n_tangent = length(lateral);
+	rvec3 e_tangent;
 	if (n_tangent > 1.0e-12) {
 		e_tangent = lateral / n_tangent;
 	} else {
-		dvec3 helper = (abs(e_radial.z) < 0.9) ? dvec3(0.0, 0.0, 1.0) : dvec3(1.0, 0.0, 0.0);
+		rvec3 helper = (abs(e_radial.z) < 0.9) ? rvec3(0.0, 0.0, 1.0) : rvec3(1.0, 0.0, 0.0);
 		e_tangent = normalize(cross(helper, e_radial));
 		n_tangent = 0.0;
 	}
-	dvec3 plane_normal = cross(e_radial, e_tangent);
+	rvec3 plane_normal = cross(e_radial, e_tangent);
 
-	double t = 0.0;
-	double r = obs_r;
+	real_t t = 0.0;
+	real_t r = obs_r;
 	g_ltb_present = 0.0;
 	if (kind == 10u) {
-		g_ltb_present = max(ltb_age(double(pc.cosmology.ltb_omega_inner)), ltb_age(double(pc.cosmology.ltb_omega_outer)));
+		g_ltb_present = max(ltb_age(real_t(pc.cosmology.ltb_omega_inner)), ltb_age(real_t(pc.cosmology.ltb_omega_outer)));
 		t = g_ltb_present;
 		r = ltb_comoving_radius(obs_r, t);
 	} else if (kind == 16u) {
@@ -346,27 +350,27 @@ void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint stat
 	}
 
 	SphericalMetric start = spherical_metric_at(kind, t, r);
-	dvec2 start_u;
-	dvec2 start_e;
+	rvec2 start_u;
+	rvec2 start_e;
 	spherical_frame(start, start_u, start_e);
-	dvec2 k = -start_u + n_radial * start_e;
-	double l = start.s * n_tangent;
-	double psi = 0.0;
+	rvec2 k = -start_u + n_radial * start_e;
+	real_t l = start.s * n_tangent;
+	real_t psi = 0.0;
 
 	bool has_disk = (kind >= 13u) && pc.primary_disk.enabled > 0.5;
-	double disk_inner = 6.0 * mass * double(max(pc.primary_disk.inner_radius_scale, 1.0));
-	double disk_outer = max(double(pc.primary_disk.outer_radius_mass_units) * mass, disk_inner * 1.05);
+	real_t disk_inner = 6.0 * mass * real_t(max(pc.primary_disk.inner_radius_scale, 1.0));
+	real_t disk_outer = max(real_t(pc.primary_disk.outer_radius_mass_units) * mass, disk_inner * 1.05);
 	bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u && ((pc.render_flags & (1u << 17)) == 0u);
 	bool dark_active = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
 	bool need_cart = bodies_traced || has_disk || dark_active;
 
-	dvec3 accum = dvec3(0.0);
-	double throughput = 1.0;
+	rvec3 accum = rvec3(0.0);
+	real_t throughput = 1.0;
 	uint status = 0u;
 	uint iters = 0u;
-	double redshift_rec = 1.0;
+	real_t redshift_rec = 1.0;
 	bool exited = false;
-	dvec3 prev_cart = obs_cart;
+	rvec3 prev_cart = obs_cart;
 
 	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
 		iters = step + 1u;
@@ -376,32 +380,32 @@ void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint stat
 			throughput = 0.0;
 			break;
 		}
-		double horizon = spherical_horizon_radius(kind, t);
+		real_t horizon = spherical_horizon_radius(kind, t);
 		if (horizon > 0.0 && r <= horizon * 1.0001) {
 			status = 1u;
 			throughput = 0.0;
 			break;
 		}
-		if (current.s >= pc.escape_radius) {
+		if (current.s >= PC_REAL(escape_radius)) {
 			exited = true;
 			break;
 		}
 
-		double dt_mag;
+		real_t dt_mag;
 		if (horizon > 0.0) {
-			double r_scale = max(r - horizon, 0.02 * mass);
-			double far_factor = 1.0 + (pc.far_field_step_scale - 1.0) * clamp((r - 20.0 * horizon) / max(80.0 * horizon, 1.0e-9), 0.0, 1.0);
-			dt_mag = clamp(pc.step_size_factor * sqrt(r * r_scale) * far_factor, pc.min_step_size, pc.max_step_size * pc.far_field_step_scale);
+			real_t r_scale = max(r - horizon, 0.02 * mass);
+			real_t far_factor = 1.0 + (PC_REAL(far_field_step_scale) - 1.0) * clamp((r - 20.0 * horizon) / max(80.0 * horizon, 1.0e-9), 0.0, 1.0);
+			dt_mag = clamp(PC_REAL(step_size_factor) * sqrt(r * r_scale) * far_factor, PC_REAL(min_step_size), PC_REAL(max_step_size) * PC_REAL(far_field_step_scale));
 		} else {
-			double hubble = abs(current.ds_t) / max(current.s, 1.0e-9);
-			double scale = min(current.s, 0.1 / max(hubble, 1.0e-6));
-			dt_mag = clamp(pc.step_size_factor * scale, pc.min_step_size, pc.max_step_size * pc.far_field_step_scale);
+			real_t hubble = abs(current.ds_t) / max(current.s, 1.0e-9);
+			real_t scale = min(current.s, 0.1 / max(hubble, 1.0e-6));
+			dt_mag = clamp(PC_REAL(step_size_factor) * scale, PC_REAL(min_step_size), PC_REAL(max_step_size) * PC_REAL(far_field_step_scale));
 		}
 		if (dark_active) {
 			dt_mag = min(dt_mag, dark_matter_step_limit(prev_cart));
 		}
 
-		dvec2 k_before = k;
+		rvec2 k_before = k;
 		bool regular = spherical_rk4(kind, t, r, psi, k, l, dt_mag);
 		if (!regular || any(isnan(k)) || any(isinf(k)) || isnan(r) || isinf(r) || isnan(psi) || isinf(psi)) {
 			status = 1u;
@@ -411,34 +415,34 @@ void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint stat
 		if (r < 0.0) {
 			r = -r;
 			k.y = -k.y;
-			psi += LTB_PI;
+			psi += R_PI;
 		}
 
 		if (need_cart) {
 			SphericalMetric after = spherical_metric_at(kind, t, r);
-			dvec3 radial_hat;
-			dvec3 tangent_hat;
+			rvec3 radial_hat;
+			rvec3 tangent_hat;
 			spherical_plane_dirs(psi, e_radial, e_tangent, radial_hat, tangent_hat);
-			dvec3 cart = after.s * radial_hat;
+			rvec3 cart = after.s * radial_hat;
 
 			if (dark_active) {
-				dvec3 middle = 0.5 * (prev_cart + cart);
-				accum += throughput * dvec3(dark_matter_emission(middle, length(cart - prev_cart)));
-				dvec2 frame_u;
-				dvec2 frame_e;
+				rvec3 middle = 0.5 * (prev_cart + cart);
+				accum += throughput * rvec3(dark_matter_emission(middle, length(cart - prev_cart)));
+				rvec2 frame_u;
+				rvec2 frame_e;
 				spherical_frame(after, frame_u, frame_e);
-				double omega = spherical_dot(after.g, k, frame_u);
-				double radial_part = spherical_dot(after.g, k, frame_e);
-				double tangent_part = l / max(after.s, 1.0e-12);
-				double norm = length(dvec2(radial_part, tangent_part));
+				real_t omega = spherical_dot(after.g, k, frame_u);
+				real_t radial_part = spherical_dot(after.g, k, frame_e);
+				real_t tangent_part = l / max(after.s, 1.0e-12);
+				real_t norm = length(rvec2(radial_part, tangent_part));
 				if (norm > 1.0e-12) {
-					dvec3 look = (radial_part * radial_hat + tangent_part * tangent_hat) / norm;
-					dvec3 kicked = dark_matter_kick(middle, look, dt_mag);
-					dvec2 plane = dvec2(dot(kicked, radial_hat), dot(kicked, tangent_hat));
-					double plane_norm = length(plane);
+					rvec3 look = (radial_part * radial_hat + tangent_part * tangent_hat) / norm;
+					rvec3 kicked = dark_matter_kick(middle, look, dt_mag);
+					rvec2 plane = rvec2(dot(kicked, radial_hat), dot(kicked, tangent_hat));
+					real_t plane_norm = length(plane);
 					if (plane_norm > 1.0e-12) {
-						double new_radial = omega * plane.x / plane_norm;
-						double new_tangent = omega * plane.y / plane_norm;
+						real_t new_radial = omega * plane.x / plane_norm;
+						real_t new_tangent = omega * plane.y / plane_norm;
 						k = -omega * frame_u + new_radial * frame_e;
 						l = after.s * new_tangent;
 					}
@@ -446,14 +450,14 @@ void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint stat
 			}
 
 			if (bodies_traced) {
-				dvec3 segment = cart - prev_cart;
-				double segment_length = length(segment);
+				rvec3 segment = cart - prev_cart;
+				real_t segment_length = length(segment);
 				if (segment_length > 1.0e-12) {
 					vec3 body_color;
 					uint body_status;
-					double body_dist;
+					real_t body_dist;
 					if (intersect_bodies(prev_cart, segment / segment_length, segment_length, body_color, body_status, body_dist)) {
-						accum += throughput * dvec3(body_color);
+						accum += throughput * rvec3(body_color);
 						status |= 16u;
 						throughput = 0.0;
 						break;
@@ -461,35 +465,35 @@ void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint stat
 				}
 			}
 
-			if (has_disk && prev_cart.z * cart.z <= 0.0) {
-				double energy = max(abs(current.g.x * k_before.x + current.g.y * k_before.y), 1.0e-12);
-				double l_over_e = -l * plane_normal.z / energy;
+			if (has_disk) {
+				real_t energy = max(abs(current.g.x * k_before.x + current.g.y * k_before.y), 1.0e-12);
+				real_t l_over_e = -l * plane_normal.z / energy;
 				if (pc.hydro_disk.model == 2u) {
 					vec3 torus_rgb;
-					double torus_opacity;
-					double torus_redshift;
+					real_t torus_opacity;
+					real_t torus_redshift;
 					torus_integrate_segment(prev_cart, cart, l_over_e, mass, 0.0, torus_rgb, torus_opacity, torus_redshift);
 					if (torus_opacity > 1.0e-6) {
 						status |= 4u;
 						redshift_rec = torus_redshift;
-						accum += throughput * dvec3(torus_rgb);
+						accum += throughput * rvec3(torus_rgb);
 						throughput *= (1.0 - torus_opacity);
 					}
-				} else {
-					double z_span = abs(prev_cart.z) + abs(cart.z);
-					double s_cross = (z_span > 1.0e-15) ? abs(prev_cart.z) / z_span : 0.5;
-					dvec3 cross_pos = prev_cart + s_cross * (cart - prev_cart);
-					double r_cross = length(cross_pos.xy);
+				} else if (prev_cart.z * cart.z <= 0.0) {
+					real_t z_span = abs(prev_cart.z) + abs(cart.z);
+					real_t s_cross = (z_span > 1.0e-15) ? abs(prev_cart.z) / z_span : 0.5;
+					rvec3 cross_pos = prev_cart + s_cross * (cart - prev_cart);
+					real_t r_cross = length(cross_pos.xy);
 					if (r_cross >= disk_inner && r_cross <= disk_outer && r_cross > horizon * 1.02) {
-						double azimuth = double(atan(float(cross_pos.y), float(cross_pos.x)));
-						double g_doppler = disk_redshift(mass, 0.0, r_cross, l_over_e);
-						double nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_cross, mass, 0.0) : -1.0;
+						real_t azimuth = R_ATAN2(cross_pos.y, cross_pos.x);
+						real_t g_doppler = disk_redshift(mass, 0.0, r_cross, l_over_e);
+						real_t nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_cross, mass, 0.0) : -1.0;
 						vec3 shaded_rgb;
-						double shaded_opacity;
-						disk_shade_with_base(pc.primary_disk, mass, 0.0, disk_inner, disk_outer, r_cross, azimuth, g_doppler, pc.time, 1.0, nt_base, shaded_rgb, shaded_opacity);
+						real_t shaded_opacity;
+						disk_shade_with_base(pc.primary_disk, mass, 0.0, disk_inner, disk_outer, r_cross, azimuth, g_doppler, PC_REAL(time), 1.0, nt_base, shaded_rgb, shaded_opacity);
 						status |= 4u;
 						redshift_rec = g_doppler;
-						accum += throughput * dvec3(shaded_rgb);
+						accum += throughput * rvec3(shaded_rgb);
 						throughput *= (1.0 - shaded_opacity);
 					}
 				}
@@ -500,18 +504,18 @@ void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint stat
 
 	if (exited) {
 		SphericalMetric final_metric = spherical_metric_at(kind, t, r);
-		dvec2 final_u;
-		dvec2 final_e;
+		rvec2 final_u;
+		rvec2 final_e;
 		spherical_frame(final_metric, final_u, final_e);
-		double omega = spherical_dot(final_metric.g, k, final_u);
-		double radial_part = spherical_dot(final_metric.g, k, final_e);
-		double tangent_part = l / max(final_metric.s, 1.0e-12);
-		double norm = max(length(dvec2(radial_part, tangent_part)), 1.0e-12);
-		dvec3 radial_hat;
-		dvec3 tangent_hat;
+		real_t omega = spherical_dot(final_metric.g, k, final_u);
+		real_t radial_part = spherical_dot(final_metric.g, k, final_e);
+		real_t tangent_part = l / max(final_metric.s, 1.0e-12);
+		real_t norm = max(length(rvec2(radial_part, tangent_part)), 1.0e-12);
+		rvec3 radial_hat;
+		rvec3 tangent_hat;
 		spherical_plane_dirs(psi, e_radial, e_tangent, radial_hat, tangent_hat);
-		dvec3 sky_dir = (radial_part * radial_hat + tangent_part * tangent_hat) / norm;
-		accum += throughput * dvec3(compute_sky_radiance(sky_dir, pc.sky_rotation_rad));
+		rvec3 sky_dir = (radial_part * radial_hat + tangent_part * tangent_hat) / norm;
+		accum += throughput * rvec3(compute_sky_radiance(sky_dir));
 		status |= 2u;
 		if (kind == 10u) {
 			redshift_rec = 1.0 / max(omega, 1.0e-6);
@@ -523,3 +527,403 @@ void trace_spherical_spacetime(dvec3 ray_dir, out dvec3 accum_out, out uint stat
 	iters_out = iters;
 	redshift_out = redshift_rec;
 }
+
+#else
+
+vec2 g_ltb_present_ds = DS_ZERO;
+
+struct SphericalMetricDS {
+	vec2 g0;
+	vec2 g1;
+	vec2 g2;
+	vec2 dg_t0;
+	vec2 dg_t1;
+	vec2 dg_t2;
+	vec2 dg_r0;
+	vec2 dg_r1;
+	vec2 dg_r2;
+	vec2 s;
+	vec2 ds_t;
+	vec2 ds_r;
+	bool regular;
+};
+
+float ltb_eta_minus_trig(float eta, float s) {
+	float e2 = eta * eta;
+	if (e2 < 0.04) return eta * e2 / 6.0 * (1.0 + s * e2 / 20.0 * (1.0 + s * e2 / 42.0 * (1.0 + s * e2 / 72.0)));
+	return (s > 0.0) ? (0.5 * (exp(eta) - exp(-eta)) - eta) : (eta - sin(eta));
+}
+
+float ltb_one_minus_trig(float eta, float s) {
+	float e2 = eta * eta;
+	if (e2 < 0.04) return 0.5 * e2 * (1.0 + s * e2 / 12.0 * (1.0 + s * e2 / 30.0 * (1.0 + s * e2 / 56.0)));
+	return (s > 0.0) ? (0.5 * (exp(eta) + exp(-eta)) - 1.0) : (1.0 - cos(eta));
+}
+
+float ltb_solve_eta(float y, float s) {
+	if (!(y > 0.0)) return 0.0;
+	float bound = pow(6.0 * y, 1.0 / 3.0);
+	float eta = (s > 0.0) ? min(bound, log(2.0 * y + 2.0 * bound + 1.0)) : PI_F;
+	for (int i = 0; i < 32; ++i) {
+		float slope = ltb_one_minus_trig(eta, s);
+		if (slope < 1e-12) break;
+		float upd = (ltb_eta_minus_trig(eta, s) - y) / slope;
+		eta = max(eta - upd, 0.0);
+		if (abs(upd) < 1e-7 * max(eta, 1e-3)) break;
+	}
+	return eta;
+}
+
+float ltb_omega(float r) {
+	float w = max(pc.cosmology.ltb_void_width, 1e-9), rad = pc.cosmology.ltb_void_radius;
+	float sv = (1.0 - tanh((r - rad) / (2.0 * w))) / (1.0 + tanh(rad / (2.0 * w)));
+	return pc.cosmology.ltb_omega_outer + (pc.cosmology.ltb_omega_inner - pc.cosmology.ltb_omega_outer) * sv;
+}
+
+float ltb_age(float omega) {
+	float h0 = pc.cosmology.ltb_hubble0, d = 1.0 - omega;
+	if (abs(d) < 1e-7) return 2.0 / (3.0 * h0);
+	float c = (2.0 - omega) / omega;
+	if (d > 0.0) {
+		float eta = log(max(c, 1.0) + sqrt(max(c * c - 1.0, 0.0)));
+		return omega / (2.0 * h0 * d * sqrt(d)) * ltb_eta_minus_trig(eta, 1.0);
+	}
+	float eta = acos(clamp(c, -1.0, 1.0));
+	return omega / (2.0 * h0 * (-d) * sqrt(-d)) * ltb_eta_minus_trig(clamp(eta, 0.0, TWO_PI_F), -1.0);
+}
+
+void ltb_shell_f(float r, float t, out float radius, out float velocity, out float curvature, out bool regular) {
+	float h0 = pc.cosmology.ltb_hubble0, omega = ltb_omega(r), d = 1.0 - omega;
+	radius = 1e-9; velocity = 0.0; curvature = h0 * h0 * d * r * r; regular = false;
+	float tau = t - (g_ltb_present_ds.x - ltb_age(omega));
+	if (!(tau > 1e-7)) return;
+	float areal;
+	if (abs(d) < 1e-7) areal = r * pow(2.25 * h0 * h0 * tau * tau, 1.0 / 3.0);
+	else if (d > 0.0) { float sc = omega / (2.0 * h0 * d * sqrt(d)); areal = r * omega / (2.0 * d) * ltb_one_minus_trig(ltb_solve_eta(tau / sc, 1.0), 1.0); }
+	else { float sc = omega / (2.0 * h0 * (-d) * sqrt(-d)); areal = r * omega / (2.0 * (-d)) * ltb_one_minus_trig(ltb_solve_eta(min(tau / sc, PI_F), -1.0), -1.0); }
+	radius = max(areal, 1e-12);
+	velocity = sqrt(max(h0 * h0 * omega * r * r * r / radius + curvature, 0.0));
+	regular = true;
+}
+
+void ltb_state_f(float r, float t, out float rad, out float vel, out float rad_r, out float vel_r, out float rad_rr, out float curv, out float curv_r, out bool regular) {
+	float h0 = pc.cosmology.ltb_hubble0, h = 5e-3 * max(r, 1.0), rc = max(r, 2.0 * h);
+	float c_r, c_v, c_k, p_r, p_v, p_k, m_r, m_v, m_k, a_r, a_v, a_k;
+	bool c_ok, p_ok, m_ok, a_ok;
+	ltb_shell_f(rc, t, c_r, c_v, c_k, c_ok);
+	ltb_shell_f(rc + h, t, p_r, p_v, p_k, p_ok);
+	ltb_shell_f(rc - h, t, m_r, m_v, m_k, m_ok);
+	if (r >= 2.0 * h) { a_r = c_r; a_v = c_v; a_k = c_k; a_ok = c_ok; } else ltb_shell_f(max(r, 1e-9), t, a_r, a_v, a_k, a_ok);
+	regular = a_ok && c_ok && p_ok && m_ok;
+	rad = a_r; vel = a_v; curv = a_k;
+	float rs = max(r, 1e-9), omega = ltb_omega(rs), w = max(pc.cosmology.ltb_void_width, 1e-9), tr = tanh((rs - pc.cosmology.ltb_void_radius) / (2.0 * w));
+	float d_omega = (pc.cosmology.ltb_omega_inner - pc.cosmology.ltb_omega_outer) * (-(1.0 - tr * tr) / (2.0 * w)) / (1.0 + tanh(pc.cosmology.ltb_void_radius / (2.0 * w)));
+	curv_r = h0 * h0 * (-d_omega * rs * rs + 2.0 * (1.0 - omega) * rs);
+	rad_r = (p_r - m_r) / (2.0 * h);
+	vel_r = (p_v - m_v) / (2.0 * h);
+	rad_rr = (p_r - 2.0 * c_r + m_r) / (h * h);
+}
+
+vec2 spherical_mass_at_ds(vec2 v) {
+	vec2 m0 = ds_max(ds_from_u64(pc.metric_mass), vec2(1e-4, 0.0));
+	vec2 cubed = ds_sub(ds_mul(m0, ds_mul(m0, m0)), ds_mul(vec2(3.0, 0.0), ds_mul(ds_from_f(pc.cosmology.evaporation_rate), v)));
+	return ds_max(ds_cbrt(ds_max(cubed, vec2(1e-12, 0.0))), vec2(1e-4, 0.0));
+}
+
+float spherical_horizon_radius_f(uint kind, vec2 t) {
+	if (kind == 13u) return 2.0 * spherical_mass_at_ds(t).x;
+	if (kind == 14u || kind == 15u || kind == 16u) return 2.0 * max(f64(pc.metric_mass), 1e-4);
+	return 0.0;
+}
+
+SphericalMetricDS spherical_metric_at_ds(uint kind, vec2 t, vec2 r) {
+	SphericalMetricDS m;
+	m.g0 = vec2(-1.0, 0.0); m.g1 = DS_ZERO; m.g2 = DS_ONE;
+	m.dg_t0 = DS_ZERO; m.dg_t1 = DS_ZERO; m.dg_t2 = DS_ZERO;
+	m.dg_r0 = DS_ZERO; m.dg_r1 = DS_ZERO; m.dg_r2 = DS_ZERO;
+	m.s = ds_max(ds_abs(r), vec2(1e-9, 0.0));
+	m.ds_t = DS_ZERO; m.ds_r = DS_ONE; m.regular = true;
+	if (kind == 10u) {
+		float rad, vel, rr, vr, rrr, k, kr; bool ok;
+		ltb_state_f(m.s.x, t.x, rad, vel, rr, vr, rrr, k, kr, ok);
+		float one = max(1.0 + k, 1e-9);
+		m.regular = ok;
+		m.g2 = ds_from_f(rr * rr / one);
+		m.dg_t2 = ds_from_f(2.0 * rr * vr / one);
+		m.dg_r2 = ds_from_f(2.0 * rr * rrr / one - rr * rr * kr / (one * one));
+		m.s = ds_from_f(rad); m.ds_t = ds_from_f(vel); m.ds_r = ds_from_f(rr);
+		return m;
+	}
+	if (kind == 16u) {
+		teves_spherical_terms_ds(m.s, m.g0, m.g2, m.dg_r0, m.dg_r2, m.s, m.ds_r);
+		return m;
+	}
+	vec2 rr = m.s;
+	vec2 mass0 = ds_max(ds_from_u64(pc.metric_mass), vec2(1e-4, 0.0));
+	if (kind == 13u) {
+		vec2 mass = spherical_mass_at_ds(t);
+		vec2 rate = ds_neg(ds_div(ds_from_f(pc.cosmology.evaporation_rate), ds_mul(mass, mass)));
+		m.g0 = ds_neg(ds_sub(DS_ONE, ds_div(ds_mul(DS_TWO, mass), rr)));
+		m.g1 = DS_ONE; m.g2 = DS_ZERO;
+		m.dg_t0 = ds_div(ds_mul(DS_TWO, rate), rr);
+		m.dg_r0 = ds_neg(ds_div(ds_mul(DS_TWO, mass), ds_mul(rr, rr)));
+	} else if (kind == 14u) {
+		vec2 rs = ds_mul(DS_TWO, mass0);
+		m.g0 = ds_neg(ds_sub(DS_ONE, ds_div(rs, rr)));
+		m.g1 = DS_ONE; m.g2 = DS_ZERO;
+		m.dg_r0 = ds_neg(ds_div(rs, ds_mul(rr, rr)));
+	} else {
+		vec2 rs = ds_mul(DS_TWO, mass0);
+		m.g0 = ds_neg(ds_sub(DS_ONE, ds_div(rs, rr)));
+		m.g1 = ds_sqrt(ds_div(rs, rr)); m.g2 = DS_ONE;
+		m.dg_r0 = ds_neg(ds_div(rs, ds_mul(rr, rr)));
+		m.dg_r1 = ds_neg(ds_div(ds_mul(DS_HALF, ds_sqrt(rs)), ds_mul(rr, ds_sqrt(rr))));
+	}
+	return m;
+}
+
+vec2 spherical_dot_ds(vec2 g0, vec2 g1, vec2 g2, vec2 a0, vec2 a1, vec2 b0, vec2 b1) {
+	return ds_add(ds_add(ds_mul(g0, ds_mul(a0, b0)), ds_mul(g1, ds_add(ds_mul(a0, b1), ds_mul(a1, b0)))), ds_mul(g2, ds_mul(a1, b1)));
+}
+
+void spherical_frame_ds(SphericalMetricDS m, out vec2 u0, out vec2 u1, out vec2 e0, out vec2 e1) {
+	vec2 gtt = ds_min(m.g0, vec2(-1e-12, 0.0));
+	vec2 ut = ds_div(DS_ONE, ds_sqrt(ds_neg(gtt)));
+	vec2 er = ds_div(DS_ONE, ds_sqrt(ds_max(ds_sub(m.g2, ds_div(ds_mul(m.g1, m.g1), gtt)), vec2(1e-12, 0.0))));
+	u0 = ut; u1 = DS_ZERO;
+	e0 = ds_div(ds_neg(ds_mul(m.g1, er)), gtt); e1 = er;
+}
+
+void spherical_rhs_ds(uint kind, vec2 t, vec2 r, vec2 k0, vec2 k1, vec2 l, out vec2 dk0, out vec2 dk1, out vec2 dpsi, out bool regular) {
+	SphericalMetricDS m = spherical_metric_at_ds(kind, t, r);
+	regular = m.regular;
+	vec2 det = ds_sub(ds_mul(m.g0, m.g2), ds_mul(m.g1, m.g1));
+	if (abs(det.x) < 1e-30) det = vec2(det.x < 0.0 ? -1e-30 : 1e-30, 0.0);
+	vec2 inv[3];
+	inv[0] = ds_div(m.g2, det); inv[1] = ds_div(ds_neg(m.g1), det); inv[2] = ds_div(m.g0, det);
+	vec2 dg[2][3];
+	dg[0][0] = m.dg_t0; dg[0][1] = m.dg_t1; dg[0][2] = m.dg_t2;
+	dg[1][0] = m.dg_r0; dg[1][1] = m.dg_r1; dg[1][2] = m.dg_r2;
+	vec2 kv[2]; kv[0] = k0; kv[1] = k1;
+	vec2 dsv[2]; dsv[0] = m.ds_t; dsv[1] = m.ds_r;
+	vec2 s = ds_max(m.s, vec2(1e-12, 0.0));
+	vec2 cent = ds_div(ds_mul(l, l), ds_mul(s, ds_mul(s, s)));
+	vec2 acc[2];
+	for (int a = 0; a < 2; ++a) {
+		vec2 sum = DS_ZERO;
+		for (int b = 0; b < 2; ++b) {
+			for (int c = 0; c < 2; ++c) {
+				vec2 gs = DS_ZERO;
+				for (int e = 0; e < 2; ++e) {
+					gs = ds_add(gs, ds_mul(inv[a + e], ds_sub(ds_add(dg[b][e + c], dg[c][e + b]), dg[e][b + c])));
+				}
+				sum = ds_sub(sum, ds_mul(DS_HALF, ds_mul(gs, ds_mul(kv[b], kv[c]))));
+			}
+			sum = ds_add(sum, ds_mul(cent, ds_mul(inv[a + b], dsv[b])));
+		}
+		acc[a] = sum;
+	}
+	dk0 = acc[0]; dk1 = acc[1];
+	dpsi = ds_div(l, ds_mul(s, s));
+}
+
+bool spherical_rk4_ds(uint kind, inout vec2 t, inout vec2 r, inout vec2 psi, inout vec2 k0, inout vec2 k1, vec2 l, vec2 h) {
+	vec2 t0 = t, r0 = r, h2 = ds_mul(DS_HALF, h);
+	vec2 dk10, dk11, dk20, dk21, dk30, dk31, dk40, dk41, dp1, dp2, dp3, dp4;
+	bool ok1, ok2, ok3, ok4;
+	spherical_rhs_ds(kind, t0, r0, k0, k1, l, dk10, dk11, dp1, ok1);
+	vec2 t2 = ds_add(t0, ds_mul(h2, k0)), r2 = ds_add(r0, ds_mul(h2, k1));
+	vec2 k20 = ds_add(k0, ds_mul(h2, dk10)), k21 = ds_add(k1, ds_mul(h2, dk11));
+	spherical_rhs_ds(kind, t2, r2, k20, k21, l, dk20, dk21, dp2, ok2);
+	vec2 t3 = ds_add(t0, ds_mul(h2, k20)), r3 = ds_add(r0, ds_mul(h2, k21));
+	vec2 k30 = ds_add(k0, ds_mul(h2, dk20)), k31 = ds_add(k1, ds_mul(h2, dk21));
+	spherical_rhs_ds(kind, t3, r3, k30, k31, l, dk30, dk31, dp3, ok3);
+	vec2 t4 = ds_add(t0, ds_mul(h, k30)), r4 = ds_add(r0, ds_mul(h, k31));
+	vec2 k40 = ds_add(k0, ds_mul(h, dk30)), k41 = ds_add(k1, ds_mul(h, dk31));
+	spherical_rhs_ds(kind, t4, r4, k40, k41, l, dk40, dk41, dp4, ok4);
+	vec2 sixth = ds_div(h, vec2(6.0, 0.0));
+	t = ds_add(t0, ds_mul(sixth, ds_add(ds_add(k0, k40), ds_mul(DS_TWO, ds_add(k20, k30)))));
+	r = ds_add(r0, ds_mul(sixth, ds_add(ds_add(k1, k41), ds_mul(DS_TWO, ds_add(k21, k31)))));
+	k0 = ds_add(k0, ds_mul(sixth, ds_add(ds_add(dk10, dk40), ds_mul(DS_TWO, ds_add(dk20, dk30)))));
+	k1 = ds_add(k1, ds_mul(sixth, ds_add(ds_add(dk11, dk41), ds_mul(DS_TWO, ds_add(dk21, dk31)))));
+	psi = ds_add(psi, ds_mul(sixth, ds_add(ds_add(dp1, dp4), ds_mul(DS_TWO, ds_add(dp2, dp3)))));
+	return ok1 && ok2 && ok3 && ok4;
+}
+
+void spherical_plane_dirs_ds(vec2 psi, ds_vec3 er, ds_vec3 et, out ds_vec3 rh, out ds_vec3 th) {
+	vec2 red = ds_sub(psi, ds_mul(DS_TWO_PI, ds_floor(ds_add(ds_div(psi, DS_TWO_PI), DS_HALF))));
+	vec2 s, c;
+	ds_sincos(red, s, c);
+	rh = dsv3_add(dsv3_scale(er, c), dsv3_scale(et, s));
+	th = dsv3_add(dsv3_scale(er, ds_neg(s)), dsv3_scale(et, c));
+}
+
+void trace_spherical_spacetime_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out) {
+	uint kind = pc.metric_type;
+	vec2 mass = ds_max(ds_from_u64(pc.metric_mass), vec2(1e-4, 0.0));
+	vec2 obs_r = ds_max(ds_from_u64(pc.observer_position_xy.zw), vec2(1e-6, 0.0));
+	vec2 obs_th = ds_clamp(ds_from_u64(pc.observer_position_zw.xy), vec2(0.001, 0.0), ds_sub(DS_PI, vec2(0.001, 0.0)));
+	vec2 obs_ph = ds_from_u64(pc.observer_position_zw.zw);
+	ds_vec3 obs_cart = spherical_to_cartesian_ds(obs_r, obs_th, obs_ph);
+	ds_vec3 e_radial = dsv3_norm(obs_cart);
+	ds_vec3 direction = dsv3_norm(ray_dir);
+	vec2 n_radial = dsv3_dot(direction, e_radial);
+	ds_vec3 lateral = dsv3_sub(direction, dsv3_scale(e_radial, n_radial));
+	vec2 n_tangent = dsv3_len(lateral);
+	ds_vec3 e_tangent;
+	if (n_tangent.x > 1e-12) {
+		e_tangent = dsv3_scale(lateral, ds_div(DS_ONE, n_tangent));
+	} else {
+		ds_vec3 helper = (abs(e_radial.z.x) < 0.9) ? dsv3(DS_ZERO, DS_ZERO, DS_ONE) : dsv3(DS_ONE, DS_ZERO, DS_ZERO);
+		e_tangent = dsv3_norm(dsv3_cross(helper, e_radial));
+		n_tangent = DS_ZERO;
+	}
+	ds_vec3 plane_normal = dsv3_cross(e_radial, e_tangent);
+
+	vec2 t = DS_ZERO, r = obs_r;
+	g_ltb_present_ds = DS_ZERO;
+	if (kind == 10u) {
+		g_ltb_present_ds = ds_from_f(max(ltb_age(pc.cosmology.ltb_omega_inner), ltb_age(pc.cosmology.ltb_omega_outer)));
+		t = g_ltb_present_ds;
+		float cr = obs_r.x;
+		for (int it = 0; it < 8; ++it) {
+			float rad, vel, rr, vr, rrr, k, kr; bool ok;
+			ltb_state_f(cr, t.x, rad, vel, rr, vr, rrr, k, kr, ok);
+			if (!ok || abs(rr) < 1e-9) break;
+			float upd = (rad - obs_r.x) / rr;
+			cr = max(cr - upd, 1e-6);
+			if (abs(upd) < 1e-7 * max(cr, 1.0)) break;
+		}
+		r = ds_from_f(cr);
+	} else if (kind == 16u) {
+		r = teves_coordinate_radius_ds(obs_r);
+	}
+
+	SphericalMetricDS start = spherical_metric_at_ds(kind, t, r);
+	vec2 su0, su1, se0, se1;
+	spherical_frame_ds(start, su0, su1, se0, se1);
+	vec2 k0 = ds_add(ds_neg(su0), ds_mul(n_radial, se0)), k1 = ds_add(ds_neg(su1), ds_mul(n_radial, se1));
+	vec2 l = ds_mul(start.s, n_tangent), psi = DS_ZERO;
+
+	bool has_disk = (kind >= 13u) && pc.primary_disk.enabled > 0.5;
+	float disk_inner = 6.0 * mass.x * max(pc.primary_disk.inner_radius_scale, 1.0);
+	float disk_outer = max(pc.primary_disk.outer_radius_mass_units * mass.x, disk_inner * 1.05);
+	bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u && ((pc.render_flags & (1u << 17)) == 0u);
+	bool dark_active = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
+	bool need_cart = bodies_traced || has_disk || dark_active;
+
+	float escape_r = f64(pc.escape_radius), step_f = f64(pc.step_size_factor), min_st = f64(pc.min_step_size), max_st = f64(pc.max_step_size), far_sc = f64(pc.far_field_step_scale), time_f = f64(pc.time);
+	vec3 accum = vec3(0.0);
+	float throughput = 1.0, redshift_rec = 1.0;
+	uint status = 0u, iters = 0u;
+	bool exited = false;
+	ds_vec3 prev_cart = obs_cart;
+
+	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
+		iters = step + 1u;
+		SphericalMetricDS cur = spherical_metric_at_ds(kind, t, r);
+		if (!cur.regular) { status = 1u; throughput = 0.0; break; }
+		float horizon = spherical_horizon_radius_f(kind, t);
+		if (horizon > 0.0 && r.x <= horizon * 1.0001) { status = 1u; throughput = 0.0; break; }
+		if (cur.s.x >= escape_r) { exited = true; break; }
+
+		float dt_mag;
+		if (horizon > 0.0) {
+			float rs_c = max(r.x - horizon, 0.02 * mass.x);
+			float ff = 1.0 + (far_sc - 1.0) * clamp((r.x - 20.0 * horizon) / max(80.0 * horizon, 1e-9), 0.0, 1.0);
+			dt_mag = clamp(step_f * sqrt(r.x * rs_c) * ff, min_st, max_st * far_sc);
+		} else {
+			float hub = abs(cur.ds_t.x) / max(cur.s.x, 1e-9);
+			dt_mag = clamp(step_f * min(cur.s.x, 0.1 / max(hub, 1e-6)), min_st, max_st * far_sc);
+		}
+		if (dark_active) dt_mag = min(dt_mag, dark_matter_step_limit(dsv3_to_vec3(prev_cart)));
+
+		vec2 kb0 = k0, kb1 = k1;
+		bool reg = spherical_rk4_ds(kind, t, r, psi, k0, k1, l, ds_from_f(dt_mag));
+		if (!reg || ds_isnan(k0) || ds_isinf(k0) || ds_isnan(k1) || ds_isinf(k1) || ds_isnan(r) || ds_isinf(r) || ds_isnan(psi) || ds_isinf(psi)) {
+			status = 1u; throughput = 0.0; break;
+		}
+		if (r.x < 0.0) { r = ds_neg(r); k1 = ds_neg(k1); psi = ds_add(psi, DS_PI); }
+
+		if (need_cart) {
+			SphericalMetricDS after = spherical_metric_at_ds(kind, t, r);
+			ds_vec3 rh, th;
+			spherical_plane_dirs_ds(psi, e_radial, e_tangent, rh, th);
+			ds_vec3 cart = dsv3_scale(rh, after.s);
+			if (dark_active) {
+				ds_vec3 mid = dsv3_scale(dsv3_add(prev_cart, cart), DS_HALF);
+				accum += throughput * dark_matter_emission(dsv3_to_vec3(mid), dsv3_len(dsv3_sub(cart, prev_cart)).x);
+				vec2 fu0, fu1, fe0, fe1;
+				spherical_frame_ds(after, fu0, fu1, fe0, fe1);
+				vec2 om = spherical_dot_ds(after.g0, after.g1, after.g2, k0, k1, fu0, fu1);
+				vec2 rp = spherical_dot_ds(after.g0, after.g1, after.g2, k0, k1, fe0, fe1);
+				vec2 tp = ds_div(l, ds_max(after.s, vec2(1e-12, 0.0)));
+				float nrm = length(vec2(rp.x, tp.x));
+				if (nrm > 1e-12) {
+					ds_vec3 look = dsv3_scale(dsv3_add(dsv3_scale(rh, rp), dsv3_scale(th, tp)), ds_from_f(1.0 / nrm));
+					ds_vec3 kicked = dark_matter_kick_ds(mid, look, ds_from_f(dt_mag));
+					vec2 pr = dsv3_dot(kicked, rh), pt = dsv3_dot(kicked, th);
+					float pn = length(vec2(pr.x, pt.x));
+					if (pn > 1e-12) {
+						vec2 nr = ds_div(ds_mul(om, pr), ds_from_f(pn)), nt = ds_div(ds_mul(om, pt), ds_from_f(pn));
+						k0 = ds_add(ds_neg(ds_mul(om, fu0)), ds_mul(nr, fe0));
+						k1 = ds_add(ds_neg(ds_mul(om, fu1)), ds_mul(nr, fe1));
+						l = ds_mul(after.s, nt);
+					}
+				}
+			}
+			if (bodies_traced) {
+				ds_vec3 seg = dsv3_sub(cart, prev_cart);
+				float slen = dsv3_len(seg).x;
+				if (slen > 1e-12) {
+					vec3 bc; uint bs; float bd;
+					if (intersect_bodies(prev_cart, dsv3_scale(seg, ds_from_f(1.0 / slen)), slen, bc, bs, bd)) {
+						accum += throughput * bc; status |= 16u; throughput = 0.0; break;
+					}
+				}
+			}
+			if (has_disk) {
+				vec2 energy = ds_max(ds_abs(ds_add(ds_mul(cur.g0, kb0), ds_mul(cur.g1, kb1))), vec2(1e-12, 0.0));
+				vec2 l_over_e = ds_div(ds_neg(ds_mul(l, plane_normal.z)), energy);
+				if (pc.hydro_disk.model == 2u) {
+					vec3 t_rgb; float t_op, t_z;
+					torus_integrate_segment(prev_cart, cart, l_over_e.x, mass.x, 0.0, t_rgb, t_op, t_z);
+					if (t_op > 1e-6) { status |= 4u; redshift_rec = t_z; accum += throughput * t_rgb; throughput *= (1.0 - t_op); }
+				} else if (prev_cart.z.x * cart.z.x <= 0.0) {
+					float zp = abs(prev_cart.z.x), zc = abs(cart.z.x);
+					float s_cr = (zp + zc > 1e-12) ? (zp / (zp + zc)) : 0.5;
+					vec3 cp = dsv3_to_vec3(prev_cart) + s_cr * (dsv3_to_vec3(cart) - dsv3_to_vec3(prev_cart));
+					float r_cr = length(cp.xy);
+					if (r_cr >= disk_inner && r_cr <= disk_outer && r_cr > horizon * 1.02) {
+						float az = atan(cp.y, cp.x);
+						float g_dop = disk_redshift_ds(mass, DS_ZERO, ds_from_f(r_cr), l_over_e);
+						float nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_cr, mass.x, 0.0) : -1.0;
+						vec3 s_rgb; float s_op;
+						disk_shade_with_base(pc.primary_disk, mass.x, 0.0, disk_inner, disk_outer, r_cr, az, g_dop, time_f, 1.0, nt_base, s_rgb, s_op);
+						status |= 4u; redshift_rec = g_dop; accum += throughput * s_rgb; throughput *= (1.0 - s_op);
+					}
+				}
+			}
+			prev_cart = cart;
+		}
+	}
+
+	if (exited) {
+		SphericalMetricDS fm = spherical_metric_at_ds(kind, t, r);
+		vec2 fu0, fu1, fe0, fe1;
+		spherical_frame_ds(fm, fu0, fu1, fe0, fe1);
+		vec2 om = spherical_dot_ds(fm.g0, fm.g1, fm.g2, k0, k1, fu0, fu1);
+		vec2 rp = spherical_dot_ds(fm.g0, fm.g1, fm.g2, k0, k1, fe0, fe1);
+		vec2 tp = ds_div(l, ds_max(fm.s, vec2(1e-12, 0.0)));
+		vec2 nrm = ds_max(ds_sqrt(ds_add(ds_mul(rp, rp), ds_mul(tp, tp))), vec2(1e-12, 0.0));
+		ds_vec3 rh, th;
+		spherical_plane_dirs_ds(psi, e_radial, e_tangent, rh, th);
+		ds_vec3 sky_dir = dsv3_scale(dsv3_add(dsv3_scale(rh, rp), dsv3_scale(th, tp)), ds_div(DS_ONE, nrm));
+		accum += throughput * compute_sky_radiance(sky_dir);
+		status |= 2u;
+		if (kind == 10u) redshift_rec = 1.0 / max(om.x, 1e-6);
+	}
+	accum_out = accum; status_out = status; iters_out = iters; redshift_out = redshift_rec;
+}
+
+#endif

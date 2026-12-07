@@ -656,10 +656,10 @@ vec3 sample_supernova_remnants_gpu(vec3 dir) {
 	return accum;
 }
 
-vec3 sample_celestial_grid_gpu(vec3 dir, float fov_rad) {
+vec4 sample_celestial_grid_gpu(vec3 dir, float fov_rad) {
 	float g_op = SKY_F(pc.sky.grid_opacity);
 	float gc_op = SKY_F(pc.sky.grid_cell_opacity);
-	if (pc.sky.grid_enabled == 0u || (g_op <= 0.0 && gc_op <= 0.0)) return vec3(0.0);
+	if (pc.sky.grid_enabled == 0u || (g_op <= 0.0 && gc_op <= 0.0)) return vec4(0.0);
 	float d2r = PI_F / 180.0;
 	float dec = asin(clamp(dir.z, -1.0, 1.0));
 	float ra = atan(dir.y, dir.x);
@@ -688,7 +688,7 @@ vec3 sample_celestial_grid_gpu(vec3 dir, float fov_rad) {
 		accum_alpha = clamp(gc_op, 0.0, 1.0);
 	}
 
-	if (g_op <= 0.0) return accum_col * accum_alpha;
+	if (g_op <= 0.0) return vec4(accum_col, accum_alpha);
 
 	float feather = max(pixel_footprint * 0.6, 1e-8);
 	float hw_maj = max(SKY_F(pc.sky.grid_major_width), pixel_footprint) * 0.5;
@@ -727,9 +727,10 @@ vec3 sample_celestial_grid_gpu(vec3 dir, float fov_rad) {
 			float dist_tick_ra = abs(mod(ra + tick_spacing * 0.5, tick_spacing) - tick_spacing * 0.5) * cos_dec;
 			cov_ticks = max(cov_ticks, (1.0 - clamp((dist_tick_ra - (hw_tick - feather)) / (2.0 * feather), 0.0, 1.0)) * (1.0 - clamp((abs(dec) - (tick_extent - feather)) / (2.0 * feather), 0.0, 1.0)));
 		}
-		if (abs(mod(ra + PI_F * 0.5, PI_F * 0.5) - PI_F * 0.25) * cos_dec < tick_extent) {
+		float ra_half_pi_rem = abs(mod(ra + PI_F * 0.25, PI_F * 0.5) - PI_F * 0.25) * cos_dec;
+		if (ra_half_pi_rem < tick_extent) {
 			float dist_tick_dec = abs(mod(dec + tick_spacing * 0.5, tick_spacing) - tick_spacing * 0.5);
-			cov_ticks = max(cov_ticks, (1.0 - clamp((dist_tick_dec - (hw_tick - feather)) / (2.0 * feather), 0.0, 1.0)) * (1.0 - clamp((abs(mod(ra + PI_F * 0.5, PI_F * 0.5) - PI_F * 0.25) * cos_dec - (tick_extent - feather)) / (2.0 * feather), 0.0, 1.0)) * pole_taper);
+			cov_ticks = max(cov_ticks, (1.0 - clamp((dist_tick_dec - (hw_tick - feather)) / (2.0 * feather), 0.0, 1.0)) * (1.0 - clamp((ra_half_pi_rem - (tick_extent - feather)) / (2.0 * feather), 0.0, 1.0)) * pole_taper);
 		}
 	}
 
@@ -743,7 +744,7 @@ vec3 sample_celestial_grid_gpu(vec3 dir, float fov_rad) {
 	if (cov_eq > 0.0) { float a = clamp(cov_eq * g_op, 0.0, 1.0); accum_col = mix(accum_col, vec3(pc.sky.grid_equator_color[0], pc.sky.grid_equator_color[1], pc.sky.grid_equator_color[2]) * 1.2, a); accum_alpha += a * (1.0 - accum_alpha); }
 	if (cov_ticks > 0.0) { float a = clamp(cov_ticks * g_op, 0.0, 1.0); accum_col = mix(accum_col, vec3(pc.sky.grid_tick_color[0], pc.sky.grid_tick_color[1], pc.sky.grid_tick_color[2]) * 1.3, a); accum_alpha += a * (1.0 - accum_alpha); }
 
-	return accum_col * clamp(accum_alpha, 0.0, 1.0);
+	return vec4(accum_col, clamp(accum_alpha, 0.0, 1.0));
 }
 
 vec3 sample_panorama(vec3 dir) {
@@ -806,7 +807,33 @@ vec3 compute_sky_radiance_f(vec3 dir_in) {
 
 	if (pc.sky.grid_enabled != 0u) {
 		vec3 grid_dir = sky_rotate_vector(unit_dir, SKY_F(pc.sky.grid_orientation_yaw_deg), SKY_F(pc.sky.grid_orientation_pitch_deg), SKY_F(pc.sky.grid_orientation_roll_deg));
-		result += sample_celestial_grid_gpu(grid_dir, fov_rad);
+		vec4 grid_sample = sample_celestial_grid_gpu(grid_dir, fov_rad);
+		if (grid_sample.a > 0.0) {
+			result = mix(result, grid_sample.rgb, grid_sample.a);
+		}
 	}
 	return result;
 }
+
+#ifdef RELATIVISTIC_NATIVE_FP64
+vec3 compute_sky_radiance(dvec3 dir_d, double sky_rotation_rad) {
+	return compute_sky_radiance_f(vec3(dir_d));
+}
+vec3 compute_sky_radiance(dvec3 dir_d) {
+	return compute_sky_radiance_f(vec3(dir_d));
+}
+#elif defined(RELATIVISTIC_FP32)
+vec3 compute_sky_radiance(vec3 dir, float sky_rotation_rad) {
+	return compute_sky_radiance_f(dir);
+}
+vec3 compute_sky_radiance(vec3 dir) {
+	return compute_sky_radiance_f(dir);
+}
+#else
+vec3 compute_sky_radiance(ds_vec3 dir_ds, vec2 sky_rotation_rad) {
+	return compute_sky_radiance_f(dsv3_to_vec3(dir_ds));
+}
+vec3 compute_sky_radiance(ds_vec3 dir_ds) {
+	return compute_sky_radiance_f(dsv3_to_vec3(dir_ds));
+}
+#endif

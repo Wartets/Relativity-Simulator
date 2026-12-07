@@ -178,6 +178,94 @@ struct SurfaceLayer {
 #ifdef RELATIVISTIC_NATIVE_FP64
 
 const double PI_D = 3.14159265358979323846;
+const double LN2_D = 0.6931471805599453;
+
+dvec2 precise_sincos(double theta) {
+	double h = theta * 0.25;
+	double h2 = h * h;
+	double sin_h = h * (1.0 - h2 * (1.0 / 6.0 - h2 * (1.0 / 120.0 - h2 * (1.0 / 5040.0 - h2 / 362880.0))));
+	double cos_h = 1.0 - h2 * (0.5 - h2 * (1.0 / 24.0 - h2 * (1.0 / 720.0 - h2 / 40320.0)));
+	double sin_2h = 2.0 * sin_h * cos_h;
+	double cos_2h = 1.0 - 2.0 * sin_h * sin_h;
+	double sin_4h = 2.0 * sin_2h * cos_2h;
+	double cos_4h = 1.0 - 2.0 * sin_2h * sin_2h;
+	return dvec2(sin_4h, cos_4h);
+}
+
+dvec2 sincos_wide(double angle) {
+	double h = angle * 0.125;
+	double h2 = h * h;
+	double sin_h = h * (1.0 - h2 * (1.0 / 6.0 - h2 * (1.0 / 120.0 - h2 * (1.0 / 5040.0 - h2 * (1.0 / 362880.0 - h2 / 39916800.0)))));
+	double cos_h = 1.0 - h2 * (0.5 - h2 * (1.0 / 24.0 - h2 * (1.0 / 720.0 - h2 * (1.0 / 40320.0 - h2 * (1.0 / 3628800.0 - h2 / 479001600.0)))));
+	double sin_2h = 2.0 * sin_h * cos_h;
+	double cos_2h = 1.0 - 2.0 * sin_h * sin_h;
+	double sin_4h = 2.0 * sin_2h * cos_2h;
+	double cos_4h = 1.0 - 2.0 * sin_2h * sin_2h;
+	double sin_8h = 2.0 * sin_4h * cos_4h;
+	double cos_8h = 1.0 - 2.0 * sin_4h * sin_4h;
+	return dvec2(sin_8h, cos_8h);
+}
+
+double atan2_wide(double y, double x) {
+	if (abs(x) + abs(y) < 1e-300) {
+		return 0.0;
+	}
+	double angle = double(atan(float(y), float(x)));
+	for (int iteration = 0; iteration < 2; ++iteration) {
+		dvec2 sc = sincos_wide(angle);
+		double residual = x * sc.x - y * sc.y;
+		double slope = x * sc.y + y * sc.x;
+		if (abs(slope) > 1e-300) {
+			angle -= residual / slope;
+		}
+	}
+	return angle;
+}
+
+dvec3 spherical_to_cartesian(double r, double theta, double phi) {
+	dvec2 sincos_theta = precise_sincos(theta);
+	float phi_f = float(phi);
+	double r_sin_theta = r * sincos_theta.x;
+	return dvec3(r_sin_theta * double(cos(phi_f)), r_sin_theta * double(sin(phi_f)), r * sincos_theta.y);
+}
+
+double cbrt_d(double x) {
+	if (x == 0.0) return 0.0;
+	float xf = float(x);
+	float sign_x = (xf < 0.0) ? -1.0 : 1.0;
+	double y = double(sign_x * pow(abs(xf), 1.0 / 3.0));
+	for (int iteration = 0; iteration < 2; ++iteration) {
+		y -= (y * y * y - x) / (3.0 * y * y);
+	}
+	return y;
+}
+
+double exp_d(double x) {
+	double bounded = clamp(x, -700.0, 700.0);
+	double k = floor(bounded / LN2_D + 0.5);
+	double r = bounded - k * LN2_D;
+	double term = 1.0;
+	double sum = 1.0;
+	for (int n = 1; n <= 14; ++n) {
+		term *= r / double(n);
+		sum += term;
+	}
+	return ldexp(sum, int(k));
+}
+
+double log_d(double x) {
+	if (x <= 0.0) return -1.0e30;
+	double y = double(log(float(x)));
+	for (int iteration = 0; iteration < 2; ++iteration) {
+		double e = exp_d(y);
+		y += 2.0 * (x - e) / (x + e);
+	}
+	return y;
+}
+
+double ext_tanh(double x) {
+	return 1.0 - 2.0 / (exp_d(2.0 * x) + 1.0);
+}
 
 struct GpuSkyProfile {
 	uint enabled;
@@ -550,6 +638,7 @@ layout(scalar, binding = 0) uniform CameraParams {
 	JetProfile jet;
 	DarkMatterField dark_matter;
 	CosmologyProfile cosmology;
+	uint observer_boost_pad;
 	dvec4 observer_boost;
 	uint tile_origin_x;
 	uint tile_origin_y;
@@ -646,6 +735,46 @@ struct GpuBody {
 #define BODY_F(x) float(x)
 #define BODY_VEC3(v_xy, v_zw) vec3(float((v_xy).x), float((v_xy).y), float((v_zw).x))
 #define BODY_VEC4(v_xy, v_zw) vec4(float((v_xy).x), float((v_xy).y), float((v_zw).x), float((v_zw).y))
+
+#define real_t double
+#define rvec2 dvec2
+#define rvec3 dvec3
+#define rvec4 dvec4
+#define R_PI PI_D
+#define R_TWO_PI 6.283185307179586
+#define R_HALF_PI 1.5707963267948966
+#define R_EXP(x) exp_d(x)
+#define R_LOG(x) log_d(x)
+#define R_CBRT(x) cbrt_d(x)
+#define R_TANH(x) ext_tanh(x)
+#define R_SIN(x) sincos_wide(x).x
+#define R_COS(x) sincos_wide(x).y
+#define R_SINCOS(x) sincos_wide(x)
+#define R_ATAN2(y, x) atan2_wide(y, x)
+#define R_ACOS(x) double(acos(float(clamp(x, -1.0, 1.0))))
+#define R_ASIN(x) double(asin(float(clamp(x, -1.0, 1.0))))
+#define R_TAN(x) double(tan(float(x)))
+#define R_POW(b, e) exp_d((e) * log_d(max(b, 1.0e-30)))
+#define R_KN_SPIN_EPS 1e-9
+#define R_KN_CHARGE_EPS 1e-18
+#define R_KN_HORIZON_SPIN_EPS 1e-12
+#define R_SEG_LEN_EPS 1e-12
+#define R_RHO_POLE_EPS 1e-13
+#define R_DIR_BENT_EPS 1e-18
+#define PC_REAL(f) pc.f
+#define PC_OBS_POS() pc.observer_position
+#define PC_TETRAD_E1() pc.tetrad_e1
+#define PC_TETRAD_E2() pc.tetrad_e2
+#define PC_TETRAD_E3() pc.tetrad_e3
+#define PC_OBS_BOOST() pc.observer_boost
+#define BODY_REAL(i, f) bodies[i].f
+#define BODY_POS_R(i) dvec3(bodies[i].position_xy.x, bodies[i].position_xy.y, bodies[i].position_zw.x)
+#define BODY_VEL_R(i) dvec3(bodies[i].velocity_xy.x, bodies[i].velocity_xy.y, bodies[i].velocity_zw.x)
+#define BODY_QUAT_R(i) dvec4(bodies[i].orientation_w, bodies[i].orientation_x, bodies[i].orientation_y, bodies[i].orientation_z)
+#define BODY_SPIN_AXIS_R(i) dvec3(bodies[i].spin_axis_x, bodies[i].spin_axis_y, bodies[i].spin_axis_z)
+#define BODY_ATMO_COL_R(i) vec3(bodies[i].atmosphere_color_xy.x, bodies[i].atmosphere_color_xy.y, bodies[i].atmosphere_color_zw.x)
+#define BODY_ATMO_ALPHA_R(i) float(bodies[i].atmosphere_color_zw.y)
+#define BODY_SURF_COL_R(i) vec3(bodies[i].color_primary_xy.x, bodies[i].color_primary_xy.y, bodies[i].color_primary_zw.x)
 
 #else
 
@@ -1036,6 +1165,7 @@ layout(scalar, binding = 0) uniform CameraParams {
 	JetProfile jet;
 	DarkMatterField dark_matter;
 	CosmologyProfile cosmology;
+	uint observer_boost_pad;
 	uvec4 observer_boost_xy;
 	uvec4 observer_boost_zw;
 	uint tile_origin_x;
@@ -1133,6 +1263,59 @@ struct GpuBody {
 #define BODY_F(x) f64(x)
 #define BODY_VEC3(v_xy, v_zw) vec3(f64((v_xy).xy), f64((v_xy).zw), f64((v_zw).xy))
 #define BODY_VEC4(v_xy, v_zw) vec4(f64((v_xy).xy), f64((v_xy).zw), f64((v_zw).xy), f64((v_zw).zw))
+
+#ifdef RELATIVISTIC_FP32
+float safe_atan2(float y, float x) {
+	return (abs(x) + abs(y) > 1.0e-30) ? atan(y, x) : 0.0;
+}
+
+#define real_t float
+#define rvec2 vec2
+#define rvec3 vec3
+#define rvec4 vec4
+#define R_PI PI_F
+#define R_TWO_PI TWO_PI_F
+#define R_HALF_PI 1.5707963267948966
+#define R_EXP(x) exp(clamp(x, -85.0, 85.0))
+#define R_LOG(x) log(max(x, 1.0e-30))
+#define R_CBRT(x) (((x) == 0.0) ? 0.0 : (sign(x) * pow(abs(x), 1.0 / 3.0)))
+#define R_TANH(x) tanh(clamp(x, -20.0, 20.0))
+#define R_SIN(x) sin(x)
+#define R_COS(x) cos(x)
+#define R_SINCOS(x) vec2(sin(x), cos(x))
+#define R_ATAN2(y, x) safe_atan2(y, x)
+#define R_ACOS(x) acos(clamp(x, -1.0, 1.0))
+#define R_ASIN(x) asin(clamp(x, -1.0, 1.0))
+#define R_TAN(x) tan(x)
+#define R_POW(b, e) pow(max(b, 1.0e-30), e)
+#define R_KN_SPIN_EPS 1e-6
+#define R_KN_CHARGE_EPS 1e-12
+#define R_KN_HORIZON_SPIN_EPS 1e-6
+#define R_SEG_LEN_EPS 1e-6
+#define R_RHO_POLE_EPS 1e-6
+#define R_DIR_BENT_EPS 1e-12
+#define PC_REAL(f) f64(pc.f)
+#define PC_OBS_POS() vec4(f64(pc.observer_position_xy.xy), f64(pc.observer_position_xy.zw), f64(pc.observer_position_zw.xy), f64(pc.observer_position_zw.zw))
+#define PC_TETRAD_E1() vec4(f64(pc.tetrad_e1_xy.xy), f64(pc.tetrad_e1_xy.zw), f64(pc.tetrad_e1_zw.xy), f64(pc.tetrad_e1_zw.zw))
+#define PC_TETRAD_E2() vec4(f64(pc.tetrad_e2_xy.xy), f64(pc.tetrad_e2_xy.zw), f64(pc.tetrad_e2_zw.xy), f64(pc.tetrad_e2_zw.zw))
+#define PC_TETRAD_E3() vec4(f64(pc.tetrad_e3_xy.xy), f64(pc.tetrad_e3_xy.zw), f64(pc.tetrad_e3_zw.xy), f64(pc.tetrad_e3_zw.zw))
+#define PC_OBS_BOOST() vec4(f64(pc.observer_boost_xy.xy), f64(pc.observer_boost_xy.zw), f64(pc.observer_boost_zw.xy), f64(pc.observer_boost_zw.zw))
+#define BODY_REAL(i, f) f64(bodies[i].f)
+#define BODY_POS_R(i) vec3(f64(bodies[i].position_xy.xy), f64(bodies[i].position_xy.zw), f64(bodies[i].position_zw.xy))
+#define BODY_VEL_R(i) vec3(f64(bodies[i].velocity_xy.xy), f64(bodies[i].velocity_xy.zw), f64(bodies[i].velocity_zw.xy))
+#define BODY_QUAT_R(i) vec4(f64(bodies[i].orientation_w), f64(bodies[i].orientation_x), f64(bodies[i].orientation_y), f64(bodies[i].orientation_z))
+#define BODY_SPIN_AXIS_R(i) vec3(f64(bodies[i].spin_axis_x), f64(bodies[i].spin_axis_y), f64(bodies[i].spin_axis_z))
+#define BODY_ATMO_COL_R(i) vec3(f64(bodies[i].atmosphere_color_xy.xy), f64(bodies[i].atmosphere_color_xy.zw), f64(bodies[i].atmosphere_color_zw.xy))
+#define BODY_ATMO_ALPHA_R(i) f64(bodies[i].atmosphere_color_zw.zw)
+#define BODY_SURF_COL_R(i) vec3(f64(bodies[i].color_primary_xy.xy), f64(bodies[i].color_primary_xy.zw), f64(bodies[i].color_primary_zw.xy))
+
+vec3 spherical_to_cartesian(float r, float theta, float phi) {
+	float sin_t = sin(theta);
+	float cos_t = cos(theta);
+	float r_sin_t = r * sin_t;
+	return vec3(r_sin_t * cos(phi), r_sin_t * sin(phi), r * cos_t);
+}
+#endif
 
 #endif
 

@@ -1102,6 +1102,7 @@ struct alignas(16) GpuCameraPushConstants {
 	GpuJetProfile jet{};
 	GpuDarkMatterField dark_matter{};
 	GpuCosmologyProfile cosmology{};
+	uint32_t observer_boost_pad{0};
 	std::array<double, 4> observer_boost{0.0, 0.0, 0.0, 0.0};
 
 	uint32_t tile_origin_x{0};

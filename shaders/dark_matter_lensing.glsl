@@ -442,6 +442,22 @@ vec3 dm_total_acceleration(vec3 position) {
 	return total;
 }
 
+vec3 dark_matter_kick(vec3 position, vec3 velocity, float dt) {
+	float speed_sq = dot(velocity, velocity);
+	if (speed_sq < 1e-24) return velocity;
+	float speed = sqrt(speed_sq);
+	vec3 direction = velocity / speed;
+	vec3 g = dm_total_acceleration(position) * pc.dark_matter.lensing_strength;
+	vec3 g_perp = g - dot(g, direction) * direction;
+	float angle = 2.0 * length(g_perp) * abs(dt) * speed;
+	if (angle < 1e-18) return velocity;
+	float limiter = (angle > 0.2) ? (0.2 / angle) : 1.0;
+	vec3 kicked = velocity + dt * 2.0 * speed_sq * limiter * g_perp;
+	float kicked_len = length(kicked);
+	return (kicked_len > 1e-18) ? (kicked * (speed / kicked_len)) : velocity;
+}
+
+#ifndef RELATIVISTIC_FP32
 ds_vec3 dark_matter_kick_ds(ds_vec3 position, ds_vec3 velocity, vec2 dt) {
 	vec3 vel_f = dsv3_to_vec3(velocity);
 	float speed_sq = dot(vel_f, vel_f);
@@ -475,6 +491,25 @@ void dark_matter_apply_spherical_ds(ds_vec3 prev_pos, vec2 ray_r, vec2 ray_th, v
 	ray_pth = ds_div(ds_sub(ds_add(ds_mul(kicked.x, ds_mul(cos_t, cos_p)), ds_mul(kicked.y, ds_mul(cos_t, sin_p))), ds_mul(kicked.z, sin_t)), ds_max(ray_r, vec2(1e-9, 0.0)));
 	ray_pphi = ds_div(ds_add(ds_mul(ds_neg(kicked.x), sin_p), ds_mul(kicked.y, cos_p)), ds_max(ds_mul(ray_r, safe_st), vec2(1e-9, 0.0)));
 }
+#else
+void dark_matter_apply_spherical(vec3 previous_position, float ray_r, float ray_th, float ray_phi, inout float ray_pr, inout float ray_pth, inout float ray_pphi, float dt) {
+	float sin_t = sin(ray_th);
+	float cos_t = cos(ray_th);
+	float sin_p = sin(ray_phi);
+	float cos_p = cos(ray_phi);
+	vec3 current_position = vec3(ray_r * sin_t * cos_p, ray_r * sin_t * sin_p, ray_r * cos_t);
+	vec3 velocity = vec3(
+		ray_pr * sin_t * cos_p + ray_r * ray_pth * cos_t * cos_p - ray_r * sin_t * ray_pphi * sin_p,
+		ray_pr * sin_t * sin_p + ray_r * ray_pth * cos_t * sin_p + ray_r * sin_t * ray_pphi * cos_p,
+		ray_pr * cos_t - ray_r * ray_pth * sin_t
+	);
+	vec3 kicked = dark_matter_kick(0.5 * (previous_position + current_position), velocity, dt);
+	float safe_sin_t = (abs(sin_t) > 1e-9) ? sin_t : ((sin_t >= 0.0) ? 1e-9 : -1e-9);
+	ray_pr = kicked.x * sin_t * cos_p + kicked.y * sin_t * sin_p + kicked.z * cos_t;
+	ray_pth = (kicked.x * cos_t * cos_p + kicked.y * cos_t * sin_p - kicked.z * sin_t) / max(ray_r, 1e-9);
+	ray_pphi = (-kicked.x * sin_p + kicked.y * cos_p) / max(ray_r * safe_sin_t, 1e-9);
+}
+#endif
 
 float dark_matter_step_limit(vec3 position) {
 	float limit = 1e30;

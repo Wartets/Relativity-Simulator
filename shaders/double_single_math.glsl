@@ -269,6 +269,8 @@ vec2 ds_acos(vec2 x) {
 }
 
 vec2 ds_tanh(vec2 x) {
+	if (x.x > 40.0) return DS_ONE;
+	if (x.x < -40.0) return vec2(-1.0, 0.0);
 	vec2 e2 = ds_exp(ds_mul(DS_TWO, x));
 	return ds_sub(DS_ONE, ds_div(DS_TWO, ds_add(e2, DS_ONE)));
 }

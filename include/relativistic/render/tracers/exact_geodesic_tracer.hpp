@@ -411,6 +411,12 @@ public:
 					RaytraceCommon::spherical_to_cartesian(point.r, point.theta, point.phi),
 					bodies, params, body_candidates
 				);
+				if (segment_hit.atmosphere_limb[3] < 0.9999f) {
+					accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
+					accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
+					accum_b += throughput * static_cast<double>(segment_hit.atmosphere_limb[2]);
+					throughput *= static_cast<double>(segment_hit.atmosphere_limb[3]);
+				}
 				if (segment_hit.hit) {
 					accum_r += throughput * static_cast<double>(segment_hit.color.r);
 					accum_g += throughput * static_cast<double>(segment_hit.color.g);
@@ -658,6 +664,12 @@ public:
 
 			if (!bodies.empty()) {
 				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(from, to, bodies, params, body_candidates);
+				if (segment_hit.atmosphere_limb[3] < 0.9999f) {
+					accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
+					accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
+					accum_b += throughput * static_cast<double>(segment_hit.atmosphere_limb[2]);
+					throughput *= static_cast<double>(segment_hit.atmosphere_limb[3]);
+				}
 				if (segment_hit.hit) {
 					accum_r += throughput * static_cast<double>(segment_hit.color.r);
 					accum_g += throughput * static_cast<double>(segment_hit.color.g);

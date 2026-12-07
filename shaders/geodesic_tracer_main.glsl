@@ -235,7 +235,10 @@ void rt_ks_to_bl(RT_VEC3 ks_pos, RT_SCALAR a_spin, inout RT_SCALAR ray_r, inout 
 	RT_SCALAR ks_diff = RT_SUB(RT_V3_LEN2(ks_pos), ks_a2);
 	RT_SCALAR ks_z2 = RT_MUL(ks_pos.z, ks_pos.z);
 	RT_SCALAR ks_disc = RT_SQRT(RT_ADD(RT_MUL(ks_diff, ks_diff), RT_MUL(RT_FROM_C(4.0), RT_MUL(ks_a2, ks_z2))));
-	RT_SCALAR ks_r2 = RT_MAX(RT_MUL(RT_HALF, RT_ADD(ks_diff, ks_disc)), RT_FROM_C(1e-24));
+	RT_SCALAR ks_r2_raw = (RT_AS_DIST(ks_diff) >= RT_DIST(0.0))
+		? RT_MUL(RT_HALF, RT_ADD(ks_diff, ks_disc))
+		: RT_DIV(RT_MUL(RT_TWO, RT_MUL(ks_a2, ks_z2)), RT_MAX(RT_SUB(ks_disc, ks_diff), RT_FROM_C(1e-30)));
+	RT_SCALAR ks_r2 = RT_MAX(ks_r2_raw, RT_FROM_C(1e-24));
 	ray_r = RT_SQRT(ks_r2);
 #ifdef RELATIVISTIC_DOUBLE_SINGLE
 	ray_th = ds_atan2(ds_sqrt(ds_max(ds_sub(ks_r2, ks_z2), DS_ZERO)), ks_pos.z);
@@ -580,6 +583,11 @@ void main() {
 					iters = step + 1u;
 
 					RT_SCALAR delta_kn = RT_KN_DELTA(ray_r, m, a_spin, kn_charge_sq);
+					if (R_ISBAD(ray_r) || R_ISBAD(ray_th) || R_ISBAD(ray_phi) || R_ISBAD(ray_pr) || R_ISBAD(ray_pth) || R_ISBAD(ray_pphi) || R_ISBAD(ray_p0) || R_ISBAD(delta_kn)) {
+						status = 1u;
+						throughput = RT_DIST(0.0);
+						break;
+					}
 					if (has_event_horizon && (RT_HI(ray_r) <= RT_HI(rh) * RT_DIST(1.0001) || RT_HI(delta_kn) <= RT_DIST(0.0))) {
 						status = 1u;
 						throughput = RT_DIST(0.0);
@@ -667,6 +675,13 @@ void main() {
 							RT_DM_APPLY_SPH(dm_previous, ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi, dt);
 						}
 						accum += throughput * RT_V3_FROM_ACC(dark_matter_emission(RT_DM_POS(dm_middle), RT_AS_DIST(RT_V3_LEN(RT_V3_SUB(dm_current, dm_previous)))));
+					}
+
+					if (R_ISBAD(ray_r) || R_ISBAD(ray_th) || R_ISBAD(ray_phi) || R_ISBAD(ray_pr) || R_ISBAD(ray_pth) || R_ISBAD(ray_pphi) || R_ISBAD(ray_p0)
+						|| (use_kerr_schild && (R_V3_ISBAD(ks_pos) || R_V3_ISBAD(ks_mom) || R_V3_ISBAD(ks_vel)))) {
+						status = 1u;
+						throughput = RT_DIST(0.0);
+						break;
 					}
 
 					if (RT_HI(ray_th) < RT_DIST(0.0)) {

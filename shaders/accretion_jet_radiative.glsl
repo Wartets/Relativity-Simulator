@@ -69,6 +69,25 @@ double disk_reduce_angle(double angle) {
 	return angle - two_pi * floor(angle / two_pi);
 }
 
+double disk_reduce_product_cycles(double rate_cycles_per_unit, double duration, out double cycle_index_wrapped) {
+	double product = rate_cycles_per_unit * duration;
+	if (isnan(product) || isinf(product)) {
+		cycle_index_wrapped = 0.0;
+		return 0.0;
+	}
+	double whole = floor(product);
+	double residual = fma(rate_cycles_per_unit, duration, -whole);
+	double frac_floor = floor(residual);
+	double frac = residual - frac_floor;
+	double wrapped_whole = whole - 256.0 * floor(whole / 256.0) + frac_floor;
+	if (frac >= 1.0) {
+		frac -= 1.0;
+		wrapped_whole += 1.0;
+	}
+	cycle_index_wrapped = wrapped_whole - 256.0 * floor(wrapped_whole / 256.0);
+	return frac;
+}
+
 void disk_shade_with_base(DiskProfile disk, double mass_in, double spin, double inner_in, double outer_in, double radius_in, double azimuth, double redshift_in, double time, double detail_scale, double base_override, out vec3 radiance, out double opacity) {
 	double mass = max(mass_in, 1e-9);
 	double radius = max(radius_in, 1e-9);
@@ -83,36 +102,77 @@ void disk_shade_with_base(DiskProfile disk, double mass_in, double spin, double 
 	float mass_f = float(mass);
 	float envelope = disk_smooth_unit(float(radius - inner) / (0.8 * softness * mass_f)) * disk_smooth_unit(float(outer - radius) / (1.5 * softness * mass_f));
 
+	const double two_pi_d = 6.283185307179586;
 	double rotation = double(disk.rotation_speed_scale) * time;
-	double omega_local;
-	double omega_pattern;
+	double omega_r;
+	double omega_ref;
+	double omega_in_raw;
 	double unused_dilation;
-	disk_orbital_frame(mass, spin, radius, omega_local, unused_dilation);
-	disk_orbital_frame(mass, spin, sqrt(inner * outer), omega_pattern, unused_dilation);
-	double shear_phase = disk_reduce_angle(azimuth - omega_local * rotation);
-	double pattern_phase = disk_reduce_angle(azimuth - omega_pattern * rotation);
+	disk_orbital_frame(mass, spin, radius, omega_r, unused_dilation);
+	disk_orbital_frame(mass, spin, sqrt(inner * outer), omega_ref, unused_dilation);
+	disk_orbital_frame(mass, spin, inner, omega_in_raw, unused_dilation);
+	double omega_in = max(abs(omega_in_raw), 1e-12);
+
+	double unused_pattern_cycle;
+	double pattern_cycles = disk_reduce_product_cycles(omega_ref / two_pi_d, rotation, unused_pattern_cycle);
+	double pattern_phase = disk_reduce_angle(azimuth - pattern_cycles * two_pi_d);
+
+	double shear_period = PI_D / omega_in;
+	double shear_omega = omega_r - omega_ref;
+	double cycle0;
+	double phase0 = disk_reduce_product_cycles(1.0 / shear_period, rotation, cycle0);
+	double phase1 = phase0 + 0.5;
+	double cycle1 = cycle0;
+	if (phase1 >= 1.0) {
+		phase1 -= 1.0;
+		cycle1 += 1.0;
+		if (cycle1 >= 256.0) {
+			cycle1 -= 256.0;
+		}
+	}
+
+	const double golden_angle = 2.39996322972865332;
+	double theta0 = disk_reduce_angle(pattern_phase - shear_omega * (phase0 - 0.5) * shear_period + cycle0 * golden_angle);
+	double theta1 = disk_reduce_angle(pattern_phase - shear_omega * (phase1 - 0.5) * shear_period + cycle1 * golden_angle);
+
+	float w0 = 0.5 - 0.5 * cos(float(two_pi_d * phase0));
+	float w1 = 1.0 - w0;
+	float blend_norm = 1.0 / max(sqrt(w0 * w0 + w1 * w1), 1e-5);
 
 	float log_ratio = log(float(max(radius / inner, 1.0)));
 	float log_span = max(log(float(max(outer / inner, 1.0001))), 1e-4);
 	float radial_coordinate = log_ratio / log_span;
 
-	float ring_wave = 0.5 + 0.5 * cos(6.28318531 * disk.ring_frequency * radial_coordinate);
+	float ring_wave = 0.5 + 0.5 * cos(TWO_PI_F * disk.ring_frequency * radial_coordinate);
 	float ring_sharpness = max(disk.ring_sharpness, 1.0);
 	float ring = max(1.0 + disk.ring_amplitude * (pow(ring_wave, ring_sharpness) * sqrt(PI_F * ring_sharpness) - 1.0), 0.0);
 
 	float arms = floor(disk.spiral_arm_count + 0.5);
 	float spiral = (arms > 0.5) ? max(1.0 + disk.spiral_amplitude * cos(arms * (float(pattern_phase) - disk.spiral_pitch * log_ratio)), 0.0) : 1.0;
 
-	float shear_cos = cos(float(shear_phase));
-	float shear_sin = sin(float(shear_phase));
+	float shear_cos0 = cos(float(theta0));
+	float shear_sin0 = sin(float(theta0));
+	float shear_cos1 = cos(float(theta1));
+	float shear_sin1 = sin(float(theta1));
 	int octaves = clamp(int(disk.turbulence_octaves + 0.5), 1, 6);
 	uint seed = uint(max(disk.noise_seed, 0.0));
 	float detail = float(clamp(detail_scale, 0.0, 1.0));
 
-	float turbulence_noise = disk_fractal_noise(vec3(log_ratio * disk.turbulence_scale * disk.radial_stretch, shear_cos * disk.turbulence_scale, shear_sin * disk.turbulence_scale), octaves, seed);
-	float turbulence = exp(1.5 * disk.turbulence_amplitude * detail * turbulence_noise);
-	float grain_noise = disk_value_noise(vec3(log_ratio * disk.grain_scale * disk.radial_stretch, shear_cos * disk.grain_scale, shear_sin * disk.grain_scale), seed + 104729u);
-	float grain = max(1.0 + disk.grain_amplitude * detail * grain_noise, 0.0);
+	float turbulence = 1.0;
+	if (disk.turbulence_amplitude * detail > 1e-6) {
+		float turb0 = (w0 > 1e-5) ? disk_fractal_noise(vec3(log_ratio * disk.turbulence_scale * disk.radial_stretch, shear_cos0 * disk.turbulence_scale, shear_sin0 * disk.turbulence_scale), octaves, seed) : 0.0;
+		float turb1 = (w1 > 1e-5) ? disk_fractal_noise(vec3(log_ratio * disk.turbulence_scale * disk.radial_stretch, shear_cos1 * disk.turbulence_scale, shear_sin1 * disk.turbulence_scale), octaves, seed) : 0.0;
+		float turbulence_noise = (w0 * turb0 + w1 * turb1) * blend_norm;
+		turbulence = exp(1.5 * disk.turbulence_amplitude * detail * turbulence_noise);
+	}
+
+	float grain = 1.0;
+	if (disk.grain_amplitude * detail > 1e-6) {
+		float grain0 = (w0 > 1e-5) ? disk_value_noise(vec3(log_ratio * disk.grain_scale * disk.radial_stretch, shear_cos0 * disk.grain_scale, shear_sin0 * disk.grain_scale), seed + 104729u) : 0.0;
+		float grain1 = (w1 > 1e-5) ? disk_value_noise(vec3(log_ratio * disk.grain_scale * disk.radial_stretch, shear_cos1 * disk.grain_scale, shear_sin1 * disk.grain_scale), seed + 104729u) : 0.0;
+		float grain_noise = (w0 * grain0 + w1 * grain1) * blend_norm;
+		grain = max(1.0 + disk.grain_amplitude * detail * grain_noise, 0.0);
+	}
 
 	float flux_modulation = clamp(ring * spiral * turbulence * grain, 0.0, 8.0);
 	float temperature_span = max(disk.peak_temperature_k - disk.floor_temperature_k, 0.0);
@@ -397,9 +457,9 @@ double jet_lorentz_factor(double r) {
 	return inner + (double(pc.jet.lorentz_max) - inner) * x / (1.0 + x);
 }
 
-bool jet_plasma_state(double r, double theta, dvec3 photon, out double weight, out double electron_density, out double field_tesla, out double cos_pitch, out double doppler) {
+bool jet_plasma_state(double r, double theta, dvec3 photon, out double weight, out double log_electron_density, out double field_tesla, out double cos_pitch, out double doppler) {
 	weight = 0.0;
-	electron_density = 0.0;
+	log_electron_density = -600.0;
 	field_tesla = 0.0;
 	cos_pitch = 0.0;
 	doppler = 1.0;
@@ -449,8 +509,9 @@ bool jet_plasma_state(double r, double theta, dvec3 photon, out double weight, o
 	if (field_mag <= 1.0e-12) return false;
 	cos_pitch = clamp(dot(photon_comoving, field_comoving) / (max(length(photon_comoving), 1.0e-12) * field_mag), -1.0, 1.0);
 	field_tesla = field_mag * double(pc.jet.horizon_field_tesla);
-	double sigma = max(double(pc.jet.magnetization) * jet_pow(r / double(pc.jet.horizon_radius), double(pc.jet.magnetization_index)), 1.0e-6);
-	electron_density = double(pc.jet.electron_density_constant) * field_tesla * field_tesla / sigma;
+	double log_sigma = disk_log_d(max(double(pc.jet.magnetization), 1.0e-30)) + double(pc.jet.magnetization_index) * disk_log_d(max(r / double(pc.jet.horizon_radius), 1.0e-30));
+	log_sigma = max(log_sigma, disk_log_d(1.0e-6));
+	log_electron_density = disk_log_d(max(double(pc.jet.electron_density_constant), 1.0e-30)) + 2.0 * disk_log_d(max(field_tesla, 1.0e-30)) - log_sigma;
 	return true;
 }
 
@@ -474,10 +535,12 @@ bool jet_integrate_segment(dvec3 from_pos, dvec3 to_pos, out vec3 radiance, out 
 	int sample_count = clamp(int(ceil(segment_length / mass * double(pc.jet.sampling_density))), 1, max(int(pc.jet.max_samples + 0.5), 1));
 	double step_length = segment_length / double(sample_count);
 	double step_meters = step_length * double(pc.jet.meters_per_unit);
+	double log_step_meters = disk_log_d(max(step_meters, 1.0e-30));
 	dvec3 photon = -delta / segment_length;
 	double nu_obs = double(pc.jet.observing_frequency_hz);
 	double p = double(pc.jet.power_law_index);
-	double normalization = disk_exp_d(-double(pc.jet.log_reference_intensity)) * double(pc.jet.brightness);
+	double log_non_thermal = disk_log_d(max(double(pc.jet.non_thermal_fraction), 1.0e-30));
+	double log_abs_scale = disk_log_d(max(double(pc.jet.absorption_scale), 1.0e-30));
 	double coherence = double(pc.jet.polarization_coherence);
 	vec3 tint = vec3(pc.jet.tint_r, pc.jet.tint_g, pc.jet.tint_b);
 	uint display = uint(pc.jet.display_mode + 0.5);
@@ -496,30 +559,38 @@ bool jet_integrate_segment(dvec3 from_pos, dvec3 to_pos, out vec3 radiance, out 
 		dvec3 photon_local = dvec3(dot(photon, e_r), dot(photon, e_theta), dot(photon, e_phi));
 
 		double weight;
-		double electron_density;
+		double log_electron_density;
 		double field_tesla;
 		double cos_pitch;
 		double doppler;
-		if (!jet_plasma_state(r, theta, photon_local, weight, electron_density, field_tesla, cos_pitch, doppler)) continue;
+		if (!jet_plasma_state(r, theta, photon_local, weight, log_electron_density, field_tesla, cos_pitch, doppler)) continue;
 
 		double nu_emit = nu_obs / doppler;
 		double sin_pitch = max(sqrt(max(1.0 - cos_pitch * cos_pitch, 0.0)), 1.0e-4);
-		double nonthermal_density = max(electron_density * weight * double(pc.jet.non_thermal_fraction), 1.0e-30);
+		double log_weight = disk_log_d(max(weight, 1.0e-30));
+		double log_field_total = disk_log_d(max(field_tesla, 1.0e-30));
 		double log_field = disk_log_d(max(field_tesla * sin_pitch, 1.0e-30));
 		double log_nu = disk_log_d(nu_emit);
-		double log_density = disk_log_d(nonthermal_density);
-		double emissivity = disk_exp_d(double(pc.jet.log_emissivity_constant) + log_density + 0.5 * (p + 1.0) * log_field - 0.5 * (p - 1.0) * log_nu);
-		double absorptivity = disk_exp_d(double(pc.jet.log_absorptivity_constant) + log_density + 0.5 * (p + 4.0) * log_field - 0.5 * (p + 4.0) * log_nu);
-		emissivity *= doppler * doppler;
-		absorptivity *= double(pc.jet.absorption_scale) / doppler;
+		double log_doppler = disk_log_d(doppler);
+		double log_density = log_electron_density + log_weight + log_non_thermal;
 
-		double tau = absorptivity * step_meters;
+		double log_tau = double(pc.jet.log_absorptivity_constant) + log_density + 0.5 * (p + 4.0) * log_field - 0.5 * (p + 4.0) * log_nu + log_abs_scale - log_doppler + log_step_meters;
+		double tau = (pc.jet.absorption_scale > 0.0) ? disk_exp_d(min(log_tau, 600.0)) : 0.0;
 		double step_transmittance = disk_exp_d(-min(tau, 600.0));
-		double effective_path = (tau < 1.0e-4) ? step_meters * (1.0 - 0.5 * tau) : (1.0 - step_transmittance) / max(absorptivity, 1.0e-30);
-		double step_intensity = emissivity * effective_path * normalization;
+		double effective_scale = (tau < 1.0e-4) ? (1.0 - 0.5 * tau) : ((1.0 - step_transmittance) / tau);
+		double log_intensity = double(pc.jet.log_emissivity_constant) - double(pc.jet.log_reference_intensity) + log_density + 0.5 * (p + 1.0) * log_field - 0.5 * (p - 1.0) * log_nu + 2.0 * log_doppler + log_step_meters;
+		double step_intensity = disk_exp_d(clamp(log_intensity, -600.0, 600.0)) * effective_scale * double(pc.jet.brightness);
 
-		double faraday_depth = double(pc.jet.faraday_constant) * double(pc.jet.faraday_scale) * electron_density * weight * field_tesla * abs(cos_pitch) / (nu_emit * nu_emit) / doppler * step_meters;
-		double depolarization = (faraday_depth > 1.0e-4) ? double(abs(sin(float(faraday_depth)) / float(faraday_depth))) : 1.0;
+		double depolarization = 1.0;
+		if (pc.jet.faraday_constant > 0.0 && pc.jet.faraday_scale > 0.0 && abs(cos_pitch) > 1.0e-30) {
+			double log_fd = disk_log_d(double(pc.jet.faraday_constant)) + disk_log_d(double(pc.jet.faraday_scale)) + log_electron_density + log_weight + log_field_total + disk_log_d(abs(cos_pitch)) - 2.0 * log_nu - log_doppler + log_step_meters;
+			if (log_fd > 30.0) {
+				depolarization = 0.0;
+			} else if (log_fd > -10.0) {
+				double faraday_depth = disk_exp_d(log_fd);
+				depolarization = (faraday_depth > 1.0e-4) ? double(abs(sin(float(faraday_depth)) / float(faraday_depth))) : 1.0;
+			}
+		}
 		double polarization_fraction = clamp(double(pc.jet.polarization_fraction) * depolarization * coherence, 0.0, 1.0);
 
 		vec3 color;
@@ -585,6 +656,25 @@ float disk_reduce_angle(float angle) {
 	return angle - TWO_PI_F * floor(angle / TWO_PI_F);
 }
 
+float disk_reduce_product_cycles(float rate_cycles_per_unit, float duration, out float cycle_index_wrapped) {
+	float product = rate_cycles_per_unit * duration;
+	if (isnan(product) || isinf(product)) {
+		cycle_index_wrapped = 0.0;
+		return 0.0;
+	}
+	float whole = floor(product);
+	float residual = fma(rate_cycles_per_unit, duration, -whole);
+	float frac_floor = floor(residual);
+	float frac = residual - frac_floor;
+	float wrapped_whole = whole - 256.0 * floor(whole / 256.0) + frac_floor;
+	if (frac >= 1.0) {
+		frac -= 1.0;
+		wrapped_whole += 1.0;
+	}
+	cycle_index_wrapped = wrapped_whole - 256.0 * floor(wrapped_whole / 256.0);
+	return frac;
+}
+
 void disk_shade_with_base(DiskProfile disk, float mass_in, float spin, float inner_in, float outer_in, float radius_in, float azimuth, float redshift_in, float time, float detail_scale, float base_override, out vec3 radiance, out float opacity) {
 	float mass = max(mass_in, 1e-9);
 	float radius = max(radius_in, 1e-9);
@@ -599,13 +689,40 @@ void disk_shade_with_base(DiskProfile disk, float mass_in, float spin, float inn
 	float envelope = disk_smooth_unit((radius - inner) / (0.8 * softness * mass)) * disk_smooth_unit((outer - radius) / (1.5 * softness * mass));
 
 	float rotation = disk.rotation_speed_scale * time;
-	float om_loc;
-	float om_pat;
+	float omega_r;
+	float omega_ref;
+	float omega_in_raw;
 	float unused_dil;
-	disk_orbital_frame(mass, spin, radius, om_loc, unused_dil);
-	disk_orbital_frame(mass, spin, sqrt(inner * outer), om_pat, unused_dil);
-	float shear_phase = disk_reduce_angle(azimuth - om_loc * rotation);
-	float pattern_phase = disk_reduce_angle(azimuth - om_pat * rotation);
+	disk_orbital_frame(mass, spin, radius, omega_r, unused_dil);
+	disk_orbital_frame(mass, spin, sqrt(inner * outer), omega_ref, unused_dil);
+	disk_orbital_frame(mass, spin, inner, omega_in_raw, unused_dil);
+	float omega_in = max(abs(omega_in_raw), 1e-12);
+
+	float unused_pattern_cycle;
+	float pattern_cycles = disk_reduce_product_cycles(omega_ref / TWO_PI_F, rotation, unused_pattern_cycle);
+	float pattern_phase = disk_reduce_angle(azimuth - pattern_cycles * TWO_PI_F);
+
+	float shear_period = PI_F / omega_in;
+	float shear_omega = omega_r - omega_ref;
+	float cycle0;
+	float phase0 = disk_reduce_product_cycles(1.0 / shear_period, rotation, cycle0);
+	float phase1 = phase0 + 0.5;
+	float cycle1 = cycle0;
+	if (phase1 >= 1.0) {
+		phase1 -= 1.0;
+		cycle1 += 1.0;
+		if (cycle1 >= 256.0) {
+			cycle1 -= 256.0;
+		}
+	}
+
+	const float golden_angle = 2.39996322972865332;
+	float theta0 = disk_reduce_angle(pattern_phase - shear_omega * (phase0 - 0.5) * shear_period + cycle0 * golden_angle);
+	float theta1 = disk_reduce_angle(pattern_phase - shear_omega * (phase1 - 0.5) * shear_period + cycle1 * golden_angle);
+
+	float w0 = 0.5 - 0.5 * cos(TWO_PI_F * phase0);
+	float w1 = 1.0 - w0;
+	float blend_norm = 1.0 / max(sqrt(w0 * w0 + w1 * w1), 1e-5);
 
 	float log_ratio = log(max(radius / inner, 1.0));
 	float log_span = max(log(max(outer / inner, 1.0001)), 1e-4);
@@ -618,16 +735,29 @@ void disk_shade_with_base(DiskProfile disk, float mass_in, float spin, float inn
 	float arms = floor(disk.spiral_arm_count + 0.5);
 	float spiral = (arms > 0.5) ? max(1.0 + disk.spiral_amplitude * cos(arms * (pattern_phase - disk.spiral_pitch * log_ratio)), 0.0) : 1.0;
 
-	float shear_cos = cos(shear_phase);
-	float shear_sin = sin(shear_phase);
+	float shear_cos0 = cos(theta0);
+	float shear_sin0 = sin(theta0);
+	float shear_cos1 = cos(theta1);
+	float shear_sin1 = sin(theta1);
 	int octaves = clamp(int(disk.turbulence_octaves + 0.5), 1, 6);
 	uint seed = uint(max(disk.noise_seed, 0.0));
 	float detail = clamp(detail_scale, 0.0, 1.0);
 
-	float turbulence_noise = disk_fractal_noise(vec3(log_ratio * disk.turbulence_scale * disk.radial_stretch, shear_cos * disk.turbulence_scale, shear_sin * disk.turbulence_scale), octaves, seed);
-	float turbulence = exp(1.5 * disk.turbulence_amplitude * detail * turbulence_noise);
-	float grain_noise = disk_value_noise(vec3(log_ratio * disk.grain_scale * disk.radial_stretch, shear_cos * disk.grain_scale, shear_sin * disk.grain_scale), seed + 104729u);
-	float grain = max(1.0 + disk.grain_amplitude * detail * grain_noise, 0.0);
+	float turbulence = 1.0;
+	if (disk.turbulence_amplitude * detail > 1e-6) {
+		float turb0 = (w0 > 1e-5) ? disk_fractal_noise(vec3(log_ratio * disk.turbulence_scale * disk.radial_stretch, shear_cos0 * disk.turbulence_scale, shear_sin0 * disk.turbulence_scale), octaves, seed) : 0.0;
+		float turb1 = (w1 > 1e-5) ? disk_fractal_noise(vec3(log_ratio * disk.turbulence_scale * disk.radial_stretch, shear_cos1 * disk.turbulence_scale, shear_sin1 * disk.turbulence_scale), octaves, seed) : 0.0;
+		float turbulence_noise = (w0 * turb0 + w1 * turb1) * blend_norm;
+		turbulence = exp(1.5 * disk.turbulence_amplitude * detail * turbulence_noise);
+	}
+
+	float grain = 1.0;
+	if (disk.grain_amplitude * detail > 1e-6) {
+		float grain0 = (w0 > 1e-5) ? disk_value_noise(vec3(log_ratio * disk.grain_scale * disk.radial_stretch, shear_cos0 * disk.grain_scale, shear_sin0 * disk.grain_scale), seed + 104729u) : 0.0;
+		float grain1 = (w1 > 1e-5) ? disk_value_noise(vec3(log_ratio * disk.grain_scale * disk.radial_stretch, shear_cos1 * disk.grain_scale, shear_sin1 * disk.grain_scale), seed + 104729u) : 0.0;
+		float grain_noise = (w0 * grain0 + w1 * grain1) * blend_norm;
+		grain = max(1.0 + disk.grain_amplitude * detail * grain_noise, 0.0);
+	}
 
 	float flux_modulation = clamp(ring * spiral * turbulence * grain, 0.0, 8.0);
 	float temperature_span = max(disk.peak_temperature_k - disk.floor_temperature_k, 0.0);
@@ -890,7 +1020,9 @@ bool jet_integrate_segment(vec3 from_pos, vec3 to_pos, out vec3 radiance, out fl
 	vec3 photon = -delta / segment_length;
 	float nu_obs = pc.jet.observing_frequency_hz;
 	float p = pc.jet.power_law_index;
-	float normalization = exp(-pc.jet.log_reference_intensity) * pc.jet.brightness;
+		float log_step_meters = log(max(step_meters, 1e-30));
+	float log_non_thermal = log(max(pc.jet.non_thermal_fraction, 1e-30));
+	float log_abs_scale = log(max(pc.jet.absorption_scale, 1e-30));
 	vec3 tint = vec3(pc.jet.tint_r, pc.jet.tint_g, pc.jet.tint_b);
 	uint display = uint(pc.jet.display_mode + 0.5);
 	bool any_emission = false;
@@ -948,22 +1080,32 @@ bool jet_integrate_segment(vec3 from_pos, vec3 to_pos, out vec3 radiance, out fl
 		if (field_mag <= 1e-12) continue;
 		float cos_pitch = clamp(dot(photon_co, field_co) / (max(length(photon_co), 1e-12) * field_mag), -1.0, 1.0);
 		float field_tesla = field_mag * pc.jet.horizon_field_tesla;
-		float sigma = max(pc.jet.magnetization * pow(r / pc.jet.horizon_radius, pc.jet.magnetization_index), 1e-6);
-		float edens = pc.jet.electron_density_constant * field_tesla * field_tesla / sigma;
+		float log_sigma = max(log(max(pc.jet.magnetization, 1e-30)) + pc.jet.magnetization_index * log(max(r / pc.jet.horizon_radius, 1e-30)), log(1e-6));
+		float log_field_total = log(max(field_tesla, 1e-30));
+		float log_edens = log(max(pc.jet.electron_density_constant, 1e-30)) + 2.0 * log_field_total - log_sigma;
 		float nu_emit = nu_obs / doppler;
 		float sin_pitch = max(sqrt(max(1.0 - cos_pitch * cos_pitch, 0.0)), 1e-4);
-		float nt_dens = max(edens * weight * pc.jet.non_thermal_fraction, 1e-30);
+		float log_weight = log(max(weight, 1e-30));
 		float log_f = log(max(field_tesla * sin_pitch, 1e-30));
 		float log_nu = log(nu_emit);
-		float log_d = log(nt_dens);
-		float emissivity = exp(pc.jet.log_emissivity_constant + log_d + 0.5 * (p + 1.0) * log_f - 0.5 * (p - 1.0) * log_nu) * doppler * doppler;
-		float absorptivity = exp(pc.jet.log_absorptivity_constant + log_d + 0.5 * (p + 4.0) * log_f - 0.5 * (p + 4.0) * log_nu) * pc.jet.absorption_scale / doppler;
-		float tau = absorptivity * step_meters;
+		float log_doppler = log(doppler);
+		float log_d = log_edens + log_weight + log_non_thermal;
+		float log_tau = pc.jet.log_absorptivity_constant + log_d + 0.5 * (p + 4.0) * log_f - 0.5 * (p + 4.0) * log_nu + log_abs_scale - log_doppler + log_step_meters;
+		float tau = (pc.jet.absorption_scale > 0.0) ? exp(clamp(log_tau, -85.0, 85.0)) : 0.0;
 		float step_tr = exp(-min(tau, 85.0));
-		float eff_path = (tau < 1e-4) ? step_meters * (1.0 - 0.5 * tau) : (1.0 - step_tr) / max(absorptivity, 1e-30);
-		float step_int = emissivity * eff_path * normalization;
-		float fd = pc.jet.faraday_constant * pc.jet.faraday_scale * edens * weight * field_tesla * abs(cos_pitch) / (nu_emit * nu_emit) / doppler * step_meters;
-		float depol = (fd > 1e-4) ? abs(sin(fd) / fd) : 1.0;
+		float eff_scale = (tau < 1e-4) ? (1.0 - 0.5 * tau) : ((1.0 - step_tr) / tau);
+		float log_int = pc.jet.log_emissivity_constant - pc.jet.log_reference_intensity + log_d + 0.5 * (p + 1.0) * log_f - 0.5 * (p - 1.0) * log_nu + 2.0 * log_doppler + log_step_meters;
+		float step_int = exp(clamp(log_int, -85.0, 85.0)) * eff_scale * pc.jet.brightness;
+		float depol = 1.0;
+		if (pc.jet.faraday_constant > 0.0 && pc.jet.faraday_scale > 0.0 && abs(cos_pitch) > 1e-30) {
+			float log_fd = log(pc.jet.faraday_constant) + log(pc.jet.faraday_scale) + log_edens + log_weight + log_field_total + log(abs(cos_pitch)) - 2.0 * log_nu - log_doppler + log_step_meters;
+			if (log_fd > 18.0) {
+				depol = 0.0;
+			} else if (log_fd > -10.0) {
+				float fd = exp(log_fd);
+				depol = (fd > 1e-4) ? abs(sin(fd) / fd) : 1.0;
+			}
+		}
 		float pf = clamp(pc.jet.polarization_fraction * depol * pc.jet.polarization_coherence, 0.0, 1.0);
 		vec3 col = (display == 1u) ? (tint * step_int * pf) : ((display == 2u) ? vec3(clamp(2.0 * pf, 0.0, 1.0), clamp(1.0 - abs(2.0 * pf - 1.0), 0.0, 1.0), clamp(1.0 - 2.0 * pf, 0.0, 1.0)) * step_int : (tint * step_int));
 		radiance += transmittance * col;

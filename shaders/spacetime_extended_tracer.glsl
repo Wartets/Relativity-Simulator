@@ -245,11 +245,38 @@ void trace_extended_metric(rvec3 ray_dir, out rvec3 accum_out, out uint status_o
 				vec3 body_color;
 				uint body_status;
 				real_t body_dist;
-				if (intersect_bodies(prev_cart, segment / segment_length, segment_length, body_color, body_status, body_dist)) {
+				vec4 seg_limb;
+				rvec3 seg_dir = segment / segment_length;
+				rvec3 bent_dir = seg_dir;
+				bool seg_hit = intersect_bodies_ext(prev_cart, seg_dir, segment_length, body_color, body_status, body_dist, seg_limb, bent_dir);
+				if (seg_limb.a < 0.9999) {
+					accum += throughput * rvec3(seg_limb.rgb);
+					throughput *= real_t(seg_limb.a);
+				}
+				if (seg_hit) {
 					accum += throughput * rvec3(body_color);
 					status |= 16u;
 					throughput = 0.0;
 					break;
+				}
+				if (dot(bent_dir - seg_dir, bent_dir - seg_dir) > real_t(R_DIR_BENT_EPS)) {
+					if (kind == 8u) {
+						real_t r_ar = sqrt(x.y * x.y + b0 * b0);
+						rvec2 sc_t = R_SINCOS(x.z);
+						rvec2 sc_p = R_SINCOS(x.w);
+						rvec3 er_w = rvec3(sc_t.x * sc_p.y, sc_t.x * sc_p.x, sc_t.y);
+						rvec3 eth_w = rvec3(sc_t.y * sc_p.y, sc_t.y * sc_p.x, -sc_t.x);
+						rvec3 eph_w = rvec3(-sc_p.x, sc_p.y, 0.0);
+						real_t dr_d = (x.y / r_ar) * u.y;
+						rvec3 v_w = dr_d * er_w + (r_ar * u.z) * eth_w + (r_ar * sc_t.x * u.w) * eph_w;
+						rvec3 v_new = rotate_between_unit_dirs(v_w, seg_dir, bent_dir);
+						real_t safe_sin = (abs(sc_t.x) > 1.0e-9) ? sc_t.x : ((sc_t.x >= 0.0) ? real_t(1.0e-9) : real_t(-1.0e-9));
+						u.y = dot(v_new, er_w) * (r_ar / max(x.y, real_t(1.0e-9)));
+						u.z = dot(v_new, eth_w) / r_ar;
+						u.w = dot(v_new, eph_w) / (r_ar * safe_sin);
+					} else {
+						u.yzw = rotate_between_unit_dirs(u.yzw, seg_dir, bent_dir);
+					}
 				}
 			}
 		}
@@ -259,17 +286,35 @@ void trace_extended_metric(rvec3 ray_dir, out rvec3 accum_out, out uint status_o
 
 	if (exited) {
 		rvec3 sky_dir = (kind == 8u) ? spherical_to_cartesian(1.0, x.z, x.w) : (u.yzw / max(length(u.yzw), 1.0e-12));
-		vec3 sky = compute_sky_radiance(sky_dir);
-		if (kind == 8u && x.y < 0.0) {
-			sky = sky.bgr;
+		bool exit_body_hit = false;
+		if (bodies_traced && (kind != 8u || x.y > 0.0)) {
+			vec3 exit_color;
+			uint exit_status;
+			real_t exit_dist;
+			vec4 exit_limb;
+			exit_body_hit = intersect_bodies_ext(prev_cart, sky_dir, 1.0e30, exit_color, exit_status, exit_dist, exit_limb, sky_dir);
+			if (exit_limb.a < 0.9999) {
+				accum += throughput * rvec3(exit_limb.rgb);
+				throughput *= real_t(exit_limb.a);
+			}
+			if (exit_body_hit) {
+				accum += throughput * rvec3(exit_color);
+				status |= 16u;
+			}
 		}
-		if (kind == 7u) {
-			float a = float(x.x);
-			sky *= vec3(a * a, a * a * a, a * a * a * a);
-			redshift = x.x;
+		if (!exit_body_hit) {
+			vec3 sky = compute_sky_radiance(sky_dir);
+			if (kind == 8u && x.y < 0.0) {
+				sky = sky.bgr;
+			}
+			if (kind == 7u) {
+				float a = float(x.x);
+				sky *= vec3(a * a, a * a * a, a * a * a * a);
+				redshift = x.x;
+			}
+			accum += throughput * rvec3(sky);
+			status |= 2u;
 		}
-		accum += throughput * rvec3(sky);
-		status |= 2u;
 	}
 
 	accum_out = accum;
@@ -503,9 +548,31 @@ void trace_extended_metric_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint stat
 			ds_vec3 seg = dsv3_sub(cart, prev_cart);
 			float seg_len = dsv3_len(seg).x;
 			if (seg_len > 1e-12) {
-				vec3 bc; uint bs; float bd;
-				if (intersect_bodies(prev_cart, dsv3_scale(seg, ds_from_f(1.0 / seg_len)), seg_len, bc, bs, bd)) {
-					accum += throughput * bc; status |= 16u; throughput = 0.0; break;
+				vec3 bc; uint bs; float bd; vec4 seg_limb;
+				ds_vec3 seg_dir = dsv3_scale(seg, ds_div(DS_ONE, dsv3_len(seg)));
+				ds_vec3 bent_dir = seg_dir;
+				bool seg_hit = intersect_bodies_ext(prev_cart, seg_dir, seg_len, bc, bs, bd, seg_limb, bent_dir);
+				if (seg_limb.a < 0.9999) { accum += throughput * seg_limb.rgb; throughput *= seg_limb.a; }
+				if (seg_hit) { accum += throughput * bc; status |= 16u; throughput = 0.0; break; }
+				if (dsv3_len2(dsv3_sub(bent_dir, seg_dir)).x > float(R_DIR_BENT_EPS)) {
+					if (kind == 8u) {
+						vec2 r_ar = ds_sqrt(ds_add(ds_mul(x.y, x.y), ds_mul(b0, b0)));
+						vec2 st_w, ct_w, sp_w, cp_w;
+						ds_sincos(x.z, st_w, ct_w);
+						ds_sincos(x.w, sp_w, cp_w);
+						ds_vec3 er_w = dsv3(ds_mul(st_w, cp_w), ds_mul(st_w, sp_w), ct_w);
+						ds_vec3 eth_w = dsv3(ds_mul(ct_w, cp_w), ds_mul(ct_w, sp_w), ds_neg(st_w));
+						ds_vec3 eph_w = dsv3(ds_neg(sp_w), cp_w, DS_ZERO);
+						ds_vec3 vw = dsv3_add(dsv3_scale(er_w, ds_mul(ds_div(x.y, r_ar), u.y)), dsv3_add(dsv3_scale(eth_w, ds_mul(r_ar, u.z)), dsv3_scale(eph_w, ds_mul(ds_mul(r_ar, st_w), u.w))));
+						ds_vec3 vn = rotate_between_unit_dirs_ds(vw, seg_dir, bent_dir);
+						vec2 safe_st = (abs(st_w.x) > 1e-9) ? st_w : vec2(st_w.x >= 0.0 ? 1e-9 : -1e-9, 0.0);
+						u.y = ds_mul(dsv3_dot(vn, er_w), ds_div(r_ar, ds_max(x.y, vec2(1e-9, 0.0))));
+						u.z = ds_div(dsv3_dot(vn, eth_w), r_ar);
+						u.w = ds_div(dsv3_dot(vn, eph_w), ds_mul(r_ar, safe_st));
+					} else {
+						ds_vec3 un = rotate_between_unit_dirs_ds(dsv3(u.y, u.z, u.w), seg_dir, bent_dir);
+						u = dsv4(u.x, un.x, un.y, un.z);
+					}
 				}
 			}
 		}
@@ -515,15 +582,24 @@ void trace_extended_metric_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint stat
 
 	if (exited) {
 		ds_vec3 sky_dir = (kind == 8u) ? spherical_to_cartesian_ds(DS_ONE, x.z, x.w) : dsv3_norm(dsv3(u.y, u.z, u.w));
-		vec3 sky = compute_sky_radiance(sky_dir);
-		if (kind == 8u && x.y.x < 0.0) sky = sky.bgr;
-		if (kind == 7u) {
-			float a = x.x.x;
-			sky *= vec3(a * a, a * a * a, a * a * a * a);
-			redshift = a;
+		bool exit_hit = false;
+		if (bodies_traced && (kind != 8u || x.y.x > 0.0)) {
+			vec3 ec; uint es; float ed; vec4 exit_limb;
+			exit_hit = intersect_bodies_ext(prev_cart, sky_dir, 1.0e30, ec, es, ed, exit_limb, sky_dir);
+			if (exit_limb.a < 0.9999) { accum += throughput * exit_limb.rgb; throughput *= exit_limb.a; }
+			if (exit_hit) { accum += throughput * ec; status |= 16u; }
 		}
-		accum += throughput * sky;
-		status |= 2u;
+		if (!exit_hit) {
+			vec3 sky = compute_sky_radiance(sky_dir);
+			if (kind == 8u && x.y.x < 0.0) sky = sky.bgr;
+			if (kind == 7u) {
+				float a = x.x.x;
+				sky *= vec3(a * a, a * a * a, a * a * a * a);
+				redshift = a;
+			}
+			accum += throughput * sky;
+			status |= 2u;
+		}
 	}
 	accum_out = accum; status_out = status; iters_out = iters; redshift_out = redshift;
 }

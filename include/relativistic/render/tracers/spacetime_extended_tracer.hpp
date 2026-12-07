@@ -262,14 +262,55 @@ public:
 
 			const bool cart_valid = (kind != 8U) || (x[1] > 0.0);
 			if (bodies_traced && prev_valid && cart_valid) {
-				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(prev_cart, cart, bodies, params, {});
-				if (segment_hit.hit) {
-					accum[0] += throughput * static_cast<double>(segment_hit.color.r);
-					accum[1] += throughput * static_cast<double>(segment_hit.color.g);
-					accum[2] += throughput * static_cast<double>(segment_hit.color.b);
-					status |= PixelFlags::BODY_SURFACE_HIT;
-					throughput = 0.0;
-					break;
+				const double seg_dx = cart[0] - prev_cart[0];
+				const double seg_dy = cart[1] - prev_cart[1];
+				const double seg_dz = cart[2] - prev_cart[2];
+				const double seg_len = std::sqrt(seg_dx * seg_dx + seg_dy * seg_dy + seg_dz * seg_dz);
+				if (seg_len > 1.0e-12) {
+					const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
+					const auto segment_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, seg_dir, bodies, params, {}, seg_len + 1e-6);
+					if (segment_hit.atmosphere_limb[3] < 0.9999f) {
+						accum[0] += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
+						accum[1] += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
+						accum[2] += throughput * static_cast<double>(segment_hit.atmosphere_limb[2]);
+						throughput *= static_cast<double>(segment_hit.atmosphere_limb[3]);
+					}
+					if (segment_hit.hit) {
+						accum[0] += throughput * static_cast<double>(segment_hit.color.r);
+						accum[1] += throughput * static_cast<double>(segment_hit.color.g);
+						accum[2] += throughput * static_cast<double>(segment_hit.color.b);
+						status |= PixelFlags::BODY_SURFACE_HIT;
+						throughput = 0.0;
+						break;
+					}
+					if (segment_hit.dir_refracted) {
+						if (kind == 8U) {
+							const double r_ar = std::sqrt(x[1] * x[1] + b0 * b0);
+							const double sw = std::sin(x[2]);
+							const double cw = std::cos(x[2]);
+							const double spw = std::sin(x[3]);
+							const double cpw = std::cos(x[3]);
+							const std::array<double, 3> erw{sw * cpw, sw * spw, cw};
+							const std::array<double, 3> ethw{cw * cpw, cw * spw, -sw};
+							const std::array<double, 3> ephw{-spw, cpw, 0.0};
+							const double dr_d = (x[1] / r_ar) * u[1];
+							const std::array<double, 3> vw{
+								dr_d * erw[0] + (r_ar * u[2]) * ethw[0] + (r_ar * sw * u[3]) * ephw[0],
+								dr_d * erw[1] + (r_ar * u[2]) * ethw[1] + (r_ar * sw * u[3]) * ephw[1],
+								dr_d * erw[2] + (r_ar * u[2]) * ethw[2] + (r_ar * sw * u[3]) * ephw[2]
+							};
+							const auto vn = RaytraceCommon::rotate_between_unit_dirs(vw, seg_dir, segment_hit.refracted_dir);
+							const double safe_sw = (std::abs(sw) > 1.0e-9) ? sw : ((sw >= 0.0) ? 1.0e-9 : -1.0e-9);
+							u[1] = dot3(vn, erw) * (r_ar / std::max(x[1], 1.0e-9));
+							u[2] = dot3(vn, ethw) / r_ar;
+							u[3] = dot3(vn, ephw) / (r_ar * safe_sw);
+						} else {
+							const auto un = RaytraceCommon::rotate_between_unit_dirs({u[1], u[2], u[3]}, seg_dir, segment_hit.refracted_dir);
+							u[1] = un[0];
+							u[2] = un[1];
+							u[3] = un[2];
+						}
+					}
 				}
 			}
 			prev_cart = cart;
@@ -284,19 +325,41 @@ public:
 				const double length = std::max(std::sqrt(u[1] * u[1] + u[2] * u[2] + u[3] * u[3]), 1.0e-12);
 				sky_dir = {u[1] / length, u[2] / length, u[3] / length};
 			}
-			auto sky = RaytraceCommon::compute_sky_radiance(sky_dir[0], sky_dir[1], sky_dir[2], params);
-			if (kind == 8U && x[1] < 0.0) {
-				sky = {sky[2], sky[1], sky[0]};
+			bool exit_body_hit = false;
+			if (bodies_traced && (kind != 8U || x[1] > 0.0)) {
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, sky_dir, bodies, params, {});
+				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
+					accum[0] += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
+					accum[1] += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
+					accum[2] += throughput * static_cast<double>(exit_hit.atmosphere_limb[2]);
+					throughput *= static_cast<double>(exit_hit.atmosphere_limb[3]);
+				}
+				if (exit_hit.dir_refracted) {
+					sky_dir = exit_hit.refracted_dir;
+				}
+				if (exit_hit.hit) {
+					accum[0] += throughput * static_cast<double>(exit_hit.color.r);
+					accum[1] += throughput * static_cast<double>(exit_hit.color.g);
+					accum[2] += throughput * static_cast<double>(exit_hit.color.b);
+					status |= PixelFlags::BODY_SURFACE_HIT;
+					exit_body_hit = true;
+				}
 			}
-			if (kind == 7U) {
-				const float a = static_cast<float>(x[0]);
-				sky = {sky[0] * a * a, sky[1] * a * a * a, sky[2] * a * a * a * a};
-				redshift = x[0];
+			if (!exit_body_hit) {
+				auto sky = RaytraceCommon::compute_sky_radiance(sky_dir[0], sky_dir[1], sky_dir[2], params);
+				if (kind == 8U && x[1] < 0.0) {
+					sky = {sky[2], sky[1], sky[0]};
+				}
+				if (kind == 7U) {
+					const float a = static_cast<float>(x[0]);
+					sky = {sky[0] * a * a, sky[1] * a * a * a, sky[2] * a * a * a * a};
+					redshift = x[0];
+				}
+				accum[0] += throughput * static_cast<double>(sky[0]);
+				accum[1] += throughput * static_cast<double>(sky[1]);
+				accum[2] += throughput * static_cast<double>(sky[2]);
+				status |= PixelFlags::CELESTIAL_HIT;
 			}
-			accum[0] += throughput * static_cast<double>(sky[0]);
-			accum[1] += throughput * static_cast<double>(sky[1]);
-			accum[2] += throughput * static_cast<double>(sky[2]);
-			status |= PixelFlags::CELESTIAL_HIT;
 		}
 
 		const auto mapped = ColorTonemapping::apply_tonemapping({accum[0], accum[1], accum[2]}, params.tonemapping_mode, params.camera_exposure);
@@ -565,6 +628,12 @@ public:
 
 			if (bodies_traced) {
 				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(prev_cart, cart, bodies, params, std::span<const uint32_t>{});
+				if (segment_hit.atmosphere_limb[3] < 0.9999f) {
+					accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
+					accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
+					accum_b += throughput * static_cast<double>(segment_hit.atmosphere_limb[2]);
+					throughput *= static_cast<double>(segment_hit.atmosphere_limb[3]);
+				}
 				if (segment_hit.hit) {
 					accum_r += throughput * static_cast<double>(segment_hit.color.r);
 					accum_g += throughput * static_cast<double>(segment_hit.color.g);
@@ -572,6 +641,21 @@ public:
 					status |= PixelFlags::BODY_SURFACE_HIT;
 					throughput = 0.0;
 					break;
+				}
+				if (segment_hit.dir_refracted) {
+					Core::FourVector<double> bend_u, bend_e;
+					make_frame(g_after, bend_u, bend_e);
+					const double omega_b = g_dot(g_after, k, bend_u);
+					const double plane_r = dot3(segment_hit.refracted_dir, radial_hat);
+					const double plane_t = dot3(segment_hit.refracted_dir, tangent_hat);
+					const double plane_n = std::hypot(plane_r, plane_t);
+					if (plane_n > 1e-12) {
+						const double new_r = omega_b * plane_r / plane_n;
+						const double new_t = omega_b * plane_t / plane_n;
+						k(0) = -omega_b * bend_u(0) + new_r * bend_e(0);
+						k(1) = new_r * bend_e(1);
+						k(3) = new_t / areal_after;
+					}
 				}
 			}
 
@@ -610,16 +694,38 @@ public:
 			const double norm = std::max(std::hypot(radial_part, tangent_part), 1e-12);
 			Vec3 radial_hat{}, tangent_hat{};
 			plane_dirs(x(3), radial_hat, tangent_hat);
-			const Vec3 sky_direction{
+			Vec3 sky_direction{
 				(radial_part * radial_hat[0] + tangent_part * tangent_hat[0]) / norm,
 				(radial_part * radial_hat[1] + tangent_part * tangent_hat[1]) / norm,
 				(radial_part * radial_hat[2] + tangent_part * tangent_hat[2]) / norm
 			};
-			const auto sky_rgb = RaytraceCommon::compute_sky_radiance(sky_direction[0], sky_direction[1], sky_direction[2], params);
-			accum_r += throughput * static_cast<double>(sky_rgb[0]);
-			accum_g += throughput * static_cast<double>(sky_rgb[1]);
-			accum_b += throughput * static_cast<double>(sky_rgb[2]);
-			status |= PixelFlags::CELESTIAL_HIT;
+			bool exit_body_hit = false;
+			if (bodies_traced) {
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, sky_direction, bodies, params, {});
+				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
+					accum_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
+					accum_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
+					accum_b += throughput * static_cast<double>(exit_hit.atmosphere_limb[2]);
+					throughput *= static_cast<double>(exit_hit.atmosphere_limb[3]);
+				}
+				if (exit_hit.dir_refracted) {
+					sky_direction = exit_hit.refracted_dir;
+				}
+				if (exit_hit.hit) {
+					accum_r += throughput * static_cast<double>(exit_hit.color.r);
+					accum_g += throughput * static_cast<double>(exit_hit.color.g);
+					accum_b += throughput * static_cast<double>(exit_hit.color.b);
+					status |= PixelFlags::BODY_SURFACE_HIT;
+					exit_body_hit = true;
+				}
+			}
+			if (!exit_body_hit) {
+				const auto sky_rgb = RaytraceCommon::compute_sky_radiance(sky_direction[0], sky_direction[1], sky_direction[2], params);
+				accum_r += throughput * static_cast<double>(sky_rgb[0]);
+				accum_g += throughput * static_cast<double>(sky_rgb[1]);
+				accum_b += throughput * static_cast<double>(sky_rgb[2]);
+				status |= PixelFlags::CELESTIAL_HIT;
+			}
 			if constexpr (requires { metric.profile(); }) {
 				redshift_rec = 1.0 / std::max(omega, 1e-6);
 			}

@@ -604,6 +604,35 @@ struct RaytraceCommon {
 		return {vx, vy, vz};
 	}
 
+	[[nodiscard]] static std::array<double, 3> rotate_between_unit_dirs(
+		const std::array<double, 3>& v,
+		const std::array<double, 3>& from_dir,
+		const std::array<double, 3>& to_dir
+	) noexcept {
+		const double ax = from_dir[1] * to_dir[2] - from_dir[2] * to_dir[1];
+		const double ay = from_dir[2] * to_dir[0] - from_dir[0] * to_dir[2];
+		const double az = from_dir[0] * to_dir[1] - from_dir[1] * to_dir[0];
+		const double s2 = ax * ax + ay * ay + az * az;
+		if (s2 <= 1.0e-18) {
+			return v;
+		}
+		const double s = std::sqrt(s2);
+		const double inv_s = 1.0 / s;
+		const double ux = ax * inv_s;
+		const double uy = ay * inv_s;
+		const double uz = az * inv_s;
+		const double c = std::clamp(from_dir[0] * to_dir[0] + from_dir[1] * to_dir[1] + from_dir[2] * to_dir[2], -1.0, 1.0);
+		const double uv = ux * v[0] + uy * v[1] + uz * v[2];
+		const double cx = uy * v[2] - uz * v[1];
+		const double cy = uz * v[0] - ux * v[2];
+		const double cz = ux * v[1] - uy * v[0];
+		return {
+			v[0] * c + cx * s + ux * (uv * (1.0 - c)),
+			v[1] * c + cy * s + uy * (uv * (1.0 - c)),
+			v[2] * c + cz * s + uz * (uv * (1.0 - c))
+		};
+	}
+
 	static void cartesian_velocity_to_spherical_state(
 		double r, double theta, double phi,
 		const std::array<double, 3>& v,

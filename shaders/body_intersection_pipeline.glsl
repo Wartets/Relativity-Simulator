@@ -911,6 +911,16 @@ bool intersect_bodies(rvec3 ray_pos, rvec3 ray_dir, real_t max_dist, out vec3 ou
 	return intersect_bodies_ext(ray_pos, ray_dir, max_dist, out_color, out_status, out_hit_dist, unused_limb, unused_dir);
 }
 
+rvec3 rotate_between_unit_dirs(rvec3 v, rvec3 from_dir, rvec3 to_dir) {
+	rvec3 axis = cross(from_dir, to_dir);
+	real_t s2 = dot(axis, axis);
+	if (s2 <= real_t(R_DIR_BENT_EPS)) return v;
+	real_t c = clamp(dot(from_dir, to_dir), real_t(-1.0), real_t(1.0));
+	real_t s = sqrt(s2);
+	rvec3 u = axis / s;
+	return v * c + cross(u, v) * s + u * (dot(u, v) * (1.0 - c));
+}
+
 #else
 
 ds_vec3 body_center_ds(uint bi) {
@@ -1628,6 +1638,17 @@ bool intersect_bodies(vec3 ray_pos, vec3 ray_dir, float max_dist, out vec3 out_c
 	vec4 unused_limb;
 	vec3 unused_dir = ray_dir;
 	return intersect_bodies_ext(ray_pos, ray_dir, max_dist, out_color, out_status, out_hit_dist, unused_limb, unused_dir);
+}
+
+ds_vec3 rotate_between_unit_dirs_ds(ds_vec3 v, ds_vec3 from_dir, ds_vec3 to_dir) {
+	ds_vec3 axis = dsv3_cross(from_dir, to_dir);
+	vec2 s2 = dsv3_len2(axis);
+	if (s2.x <= float(R_DIR_BENT_EPS)) return v;
+	vec2 c = ds_clamp(dsv3_dot(from_dir, to_dir), vec2(-1.0, 0.0), DS_ONE);
+	vec2 s = ds_sqrt(s2);
+	ds_vec3 u = dsv3_scale(axis, ds_div(DS_ONE, s));
+	vec2 uv = dsv3_dot(u, v);
+	return dsv3_add(dsv3_add(dsv3_scale(v, c), dsv3_scale(dsv3_cross(u, v), s)), dsv3_scale(u, ds_mul(uv, ds_sub(DS_ONE, c))));
 }
 
 #endif

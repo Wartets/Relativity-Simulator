@@ -4,35 +4,62 @@ void evaluate_null_cone_quantum_potentials(
 	real_t r, real_t mass, real_t gamma_0, real_t alpha_loop, real_t chi_anom, real_t l_planck,
 	out real_t A, out real_t B, out real_t dA_dr, out real_t dB_dr, out real_t r0
 ) {
-	real_t r_safe = max(r, 1.0e-12);
-	real_t lp = max(l_planck, 1.0e-8);
-	real_t lp2 = lp * lp;
-	r0 = sqrt(max(2.0 * gamma_0, 1.0e-6)) * lp;
-	real_t r0_3 = r0 * r0 * r0;
-	real_t r0_5 = r0_3 * (r0 * r0);
+	real_t r_safe = max(r, real_t(1.0e-12));
+	real_t lp = max(l_planck, real_t(1.0e-8));
+	r0 = sqrt(max(2.0 * gamma_0, real_t(1.0e-6))) * lp;
+	real_t ratio_lp = r_safe / lp;
+	real_t term_log = (ratio_lp > real_t(1.0e15)) ? (2.0 * R_LOG(ratio_lp)) : R_LOG(1.0 + ratio_lp * ratio_lp);
+	real_t deriv_log = (ratio_lp > real_t(1.0e15)) ? real_t(2.0) : (2.0 * ratio_lp * ratio_lp / (1.0 + ratio_lp * ratio_lp));
+	real_t k_log = 212.0 / (45.0 * R_PI);
 
-	real_t r2 = r_safe * r_safe;
-	real_t r3 = r2 * r_safe;
-	real_t r4 = r2 * r2;
-	real_t r5 = r4 * r_safe;
+	real_t f0;
+	real_t df0_dr;
+	real_t psi_A;
+	real_t psi_B;
+	real_t dpsi_A_dr;
+	real_t dpsi_B_dr;
 
-	real_t denom0 = r3 + r0_3;
-	real_t f0 = 1.0 - (2.0 * mass * r2) / denom0;
-	real_t df0_dr = -(2.0 * mass * r_safe * (2.0 * r0_3 - r3)) / (denom0 * denom0);
+	if (r0 <= r_safe) {
+		real_t inv_r = 1.0 / r_safe;
+		real_t q = r0 * inv_r;
+		real_t q2 = q * q;
+		real_t q3 = q2 * q;
+		real_t q5 = q3 * q2;
+		real_t d0 = 1.0 + q3;
+		real_t d5 = 1.0 + q5;
+		real_t m_r = mass * inv_r;
+		real_t lp_r = lp * inv_r;
+		real_t lp_r2 = lp_r * lp_r;
+		real_t scale = lp_r2 / d5;
+		real_t dscale = scale * inv_r;
 
-	real_t denom5 = r5 + r0_5;
-	real_t term_log = R_LOG(1.0 + r2 / lp2);
+		f0 = 1.0 - (2.0 * m_r) / d0;
+		df0_dr = -(2.0 * m_r * inv_r) * (2.0 * q3 - 1.0) / (d0 * d0);
+		psi_A = (-alpha_loop + k_log * m_r * term_log) * scale;
+		psi_B = psi_A + chi_anom * m_r * scale;
+		dpsi_A_dr = (-alpha_loop * ((3.0 * q5 - 2.0) / d5) + k_log * m_r * (((2.0 * q5 - 3.0) / d5) * term_log + deriv_log)) * dscale;
+		dpsi_B_dr = dpsi_A_dr + chi_anom * m_r * ((2.0 * q5 - 3.0) / d5) * dscale;
+	} else {
+		real_t inv_r0 = 1.0 / r0;
+		real_t iq = r_safe * inv_r0;
+		real_t iq2 = iq * iq;
+		real_t iq3 = iq2 * iq;
+		real_t iq5 = iq3 * iq2;
+		real_t d0 = iq3 + 1.0;
+		real_t d5 = iq5 + 1.0;
+		real_t m_r0 = mass * inv_r0;
+		real_t lp_r0 = lp * inv_r0;
+		real_t lp_r0_2 = lp_r0 * lp_r0;
+		real_t scale = lp_r0_2 / d5;
+		real_t dscale = scale * inv_r0;
 
-	real_t c_loop = alpha_loop * lp2;
-	real_t c_log = (212.0 / (45.0 * R_PI)) * mass * lp2;
-	real_t c_anom = chi_anom * mass * lp2;
-
-	real_t psi_A = -c_loop * (r3 / denom5) + c_log * (r2 * term_log / denom5);
-	real_t psi_B = psi_A + c_anom * (r2 / denom5);
-
-	real_t dpsi_A_dr = -c_loop * (r2 * (3.0 * r0_5 - 2.0 * r5) / (denom5 * denom5))
-		+ c_log * (r_safe / denom5) * (((2.0 * r0_5 - 3.0 * r5) / denom5) * term_log + (2.0 * r2 / (lp2 + r2)));
-	real_t dpsi_B_dr = dpsi_A_dr + c_anom * (r_safe * (2.0 * r0_5 - 3.0 * r5) / (denom5 * denom5));
+		f0 = 1.0 - (2.0 * m_r0 * iq2) / d0;
+		df0_dr = -(2.0 * m_r0 * inv_r0 * iq) * (2.0 - iq3) / (d0 * d0);
+		psi_A = (-alpha_loop * iq3 + k_log * m_r0 * iq2 * term_log) * scale;
+		psi_B = psi_A + chi_anom * m_r0 * iq2 * scale;
+		dpsi_A_dr = (-alpha_loop * iq2 * ((3.0 - 2.0 * iq5) / d5) + k_log * m_r0 * iq * (((2.0 - 3.0 * iq5) / d5) * term_log + deriv_log)) * dscale;
+		dpsi_B_dr = dpsi_A_dr + chi_anom * m_r0 * iq * ((2.0 - 3.0 * iq5) / d5) * dscale;
+	}
 
 	A = f0 * (1.0 + psi_A);
 	B = f0 * (1.0 + psi_B);
@@ -41,13 +68,12 @@ void evaluate_null_cone_quantum_potentials(
 }
 
 real_t quantum_black_hole_outer_horizon(real_t mass, real_t gamma_0, real_t l_planck) {
-	real_t r0 = sqrt(max(2.0 * gamma_0, 1.0e-6)) * max(l_planck, 1.0e-8);
-	real_t r0_3 = r0 * r0 * r0;
-	real_t rs = 2.0 * max(mass, 1.0e-9);
-	real_t rs_3 = rs * rs * rs;
-	real_t discr = r0_3 * (4.0 * rs_3 - 27.0 * r0_3);
-	if (discr <= 0.0) return 0.0;
-	real_t arg = clamp(1.0 - (27.0 * r0_3) / (2.0 * rs_3), real_t(-1.0), real_t(1.0));
+	real_t r0 = sqrt(max(2.0 * gamma_0, real_t(1.0e-6))) * max(l_planck, real_t(1.0e-8));
+	real_t rs = 2.0 * max(mass, real_t(1.0e-9));
+	real_t q = r0 / rs;
+	real_t q3 = q * q * q;
+	if (27.0 * q3 >= 4.0) return 0.0;
+	real_t arg = clamp(1.0 - 13.5 * q3, real_t(-1.0), real_t(1.0));
 	real_t phi = R_ACOS(arg);
 	return (rs / 3.0) * (1.0 + 2.0 * R_COS(phi / 3.0));
 }
@@ -123,6 +149,11 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
 		iters = step + 1u;
 
+		if (isnan(r) || isinf(r) || isnan(p_r) || isinf(p_r) || isnan(psi) || isinf(psi)) {
+			status |= 1u;
+			throughput = 0.0;
+			break;
+		}
 		if (has_horizon && r <= rh * 1.0001) {
 			status |= 1u;
 			throughput = 0.0;
@@ -193,7 +224,7 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 		psi += sixth * (k1_psi + 2.0 * k2_psi + 2.0 * k3_psi + k4_psi);
 		p_r += sixth * (k1_p + 2.0 * k2_p + 2.0 * k3_p + k4_p);
 
-		if (isnan(r) || isinf(r) || isnan(p_r) || isinf(p_r)) {
+		if (isnan(r) || isinf(r) || isnan(p_r) || isinf(p_r) || isnan(psi) || isinf(psi)) {
 			status |= 1u;
 			throughput = 0.0;
 			break;
@@ -225,11 +256,35 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 				vec3 body_col;
 				uint body_stat;
 				real_t body_dist;
-				if (intersect_bodies(from_cart, seg_vec / seg_len, seg_len, body_col, body_stat, body_dist)) {
+				vec4 seg_limb;
+				rvec3 seg_dir = seg_vec / seg_len;
+				rvec3 bent_dir = seg_dir;
+				bool seg_hit = intersect_bodies_ext(from_cart, seg_dir, seg_len, body_col, body_stat, body_dist, seg_limb, bent_dir);
+				if (seg_limb.a < 0.9999) {
+					accum += throughput * rvec3(seg_limb.rgb);
+					throughput *= real_t(seg_limb.a);
+				}
+				if (seg_hit) {
 					accum += throughput * rvec3(body_col);
 					status |= 16u;
 					throughput = 0.0;
 					break;
+				}
+				if (dot(bent_dir - seg_dir, bent_dir - seg_dir) > real_t(R_DIR_BENT_EPS)) {
+					real_t A_b, B_b, dA_b, dB_b;
+					evaluate_null_cone_quantum_potentials(r, mass, gamma_0, alpha_loop, chi_anom, l_planck, A_b, B_b, dA_b, dB_b, r0);
+					rvec3 radial_hat = sc_curr.y * er + sc_curr.x * e_tangent;
+					rvec3 tangent_hat = -sc_curr.x * er + sc_curr.y * e_tangent;
+					real_t v_r_b = B_b * p_r;
+					real_t v_t_b = L_orbit / max(r, real_t(1.0e-9));
+					real_t spd_b = sqrt(v_r_b * v_r_b + v_t_b * v_t_b);
+					real_t dot_r = dot(bent_dir, radial_hat);
+					real_t dot_t = dot(bent_dir, tangent_hat);
+					real_t proj_n = sqrt(dot_r * dot_r + dot_t * dot_t);
+					if (spd_b > 1.0e-12 && proj_n > 1.0e-12) {
+						p_r = -(dot_r / proj_n) * spd_b / max(B_b, real_t(1.0e-12));
+						L_orbit = -(dot_t / proj_n) * spd_b * r;
+					}
 				}
 			}
 		}
@@ -292,11 +347,16 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 			vec3 body_col;
 			uint body_stat;
 			real_t body_dist;
+			vec4 exit_limb;
 			rvec3 exit_origin = r * (cos_psi * er + sin_psi * e_tangent);
-			if (intersect_bodies(exit_origin, norm_exit, 1.0e30, body_col, body_stat, body_dist)) {
+			exit_body_hit = intersect_bodies_ext(exit_origin, norm_exit, 1.0e30, body_col, body_stat, body_dist, exit_limb, norm_exit);
+			if (exit_limb.a < 0.9999) {
+				accum += throughput * rvec3(exit_limb.rgb);
+				throughput *= real_t(exit_limb.a);
+			}
+			if (exit_body_hit) {
 				accum += throughput * rvec3(body_col);
 				status |= 16u;
-				exit_body_hit = true;
 			}
 		}
 		if (!exit_body_hit) {
@@ -320,26 +380,43 @@ void evaluate_null_cone_quantum_potentials_ds(
 ) {
 	vec2 r_safe = ds_max(r, vec2(1e-12, 0.0));
 	vec2 lp = ds_max(l_planck, vec2(1e-8, 0.0));
-	vec2 lp2 = ds_mul(lp, lp);
 	r0 = ds_mul(ds_sqrt(ds_max(ds_mul(DS_TWO, gamma_0), vec2(1e-6, 0.0))), lp);
-	vec2 r0_3 = ds_mul(r0, ds_mul(r0, r0)), r0_5 = ds_mul(r0_3, ds_mul(r0, r0));
-	vec2 r2 = ds_mul(r_safe, r_safe), r3 = ds_mul(r2, r_safe), r5 = ds_mul(r2, r3);
-	vec2 denom0 = ds_add(r3, r0_3), two_m = ds_mul(DS_TWO, mass);
-	vec2 f0 = ds_sub(DS_ONE, ds_div(ds_mul(two_m, r2), denom0));
-	vec2 df0_dr = ds_neg(ds_div(ds_mul(ds_mul(two_m, r_safe), ds_sub(ds_mul(DS_TWO, r0_3), r3)), ds_mul(denom0, denom0)));
+	vec2 ratio_lp = ds_div(r_safe, lp);
+	vec2 ratio_lp2 = ds_mul(ratio_lp, ratio_lp);
+	vec2 term_log = (ratio_lp.x > 1.0e15) ? ds_mul(DS_TWO, ds_log(ratio_lp)) : ds_log(ds_add(DS_ONE, ratio_lp2));
+	vec2 deriv_log = (ratio_lp.x > 1.0e15) ? DS_TWO : ds_div(ds_mul(DS_TWO, ratio_lp2), ds_add(DS_ONE, ratio_lp2));
+	vec2 k_log = ds_div(vec2(212.0, 0.0), ds_mul(vec2(45.0, 0.0), DS_PI));
 
-	vec2 denom5 = ds_add(r5, r0_5), denom5_2 = ds_mul(denom5, denom5);
-	vec2 term_log = ds_log(ds_add(DS_ONE, ds_div(r2, lp2)));
-	vec2 c_loop = ds_mul(alpha_loop, lp2);
-	vec2 c_log = ds_mul(ds_div(vec2(212.0, 0.0), ds_mul(vec2(45.0, 0.0), DS_PI)), ds_mul(mass, lp2));
-	vec2 c_anom = ds_mul(chi_anom, ds_mul(mass, lp2));
-
-	vec2 psi_A = ds_add(ds_neg(ds_mul(c_loop, ds_div(r3, denom5))), ds_mul(c_log, ds_div(ds_mul(r2, term_log), denom5)));
-	vec2 psi_B = ds_add(psi_A, ds_mul(c_anom, ds_div(r2, denom5)));
-	vec2 t_a1 = ds_mul(c_loop, ds_div(ds_mul(r2, ds_sub(ds_mul(vec2(3.0, 0.0), r0_5), ds_mul(DS_TWO, r5))), denom5_2));
-	vec2 t_a2 = ds_mul(c_log, ds_mul(ds_div(r_safe, denom5), ds_add(ds_mul(ds_div(ds_sub(ds_mul(DS_TWO, r0_5), ds_mul(vec2(3.0, 0.0), r5)), denom5), term_log), ds_div(ds_mul(DS_TWO, r2), ds_add(lp2, r2)))));
-	vec2 dpsi_A = ds_sub(t_a2, t_a1);
-	vec2 dpsi_B = ds_add(dpsi_A, ds_mul(c_anom, ds_div(ds_mul(r_safe, ds_sub(ds_mul(DS_TWO, r0_5), ds_mul(vec2(3.0, 0.0), r5))), denom5_2)));
+	vec2 f0, df0_dr, psi_A, psi_B, dpsi_A, dpsi_B;
+	if (ds_le(r0, r_safe)) {
+		vec2 inv_r = ds_div(DS_ONE, r_safe);
+		vec2 q = ds_mul(r0, inv_r), q2 = ds_mul(q, q), q3 = ds_mul(q2, q), q5 = ds_mul(q3, q2);
+		vec2 d0 = ds_add(DS_ONE, q3), d5 = ds_add(DS_ONE, q5);
+		vec2 m_r = ds_mul(mass, inv_r), lp_r = ds_mul(lp, inv_r), lp_r2 = ds_mul(lp_r, lp_r);
+		vec2 scale = ds_div(lp_r2, d5), dscale = ds_mul(scale, inv_r);
+		f0 = ds_sub(DS_ONE, ds_div(ds_mul(DS_TWO, m_r), d0));
+		df0_dr = ds_neg(ds_div(ds_mul(ds_mul(DS_TWO, ds_mul(m_r, inv_r)), ds_sub(ds_mul(DS_TWO, q3), DS_ONE)), ds_mul(d0, d0)));
+		psi_A = ds_mul(ds_add(ds_neg(alpha_loop), ds_mul(ds_mul(k_log, m_r), term_log)), scale);
+		psi_B = ds_add(psi_A, ds_mul(ds_mul(chi_anom, m_r), scale));
+		vec2 t1 = ds_mul(alpha_loop, ds_div(ds_sub(ds_mul(vec2(3.0, 0.0), q5), DS_TWO), d5));
+		vec2 t2 = ds_mul(ds_mul(k_log, m_r), ds_add(ds_mul(ds_div(ds_sub(ds_mul(DS_TWO, q5), vec2(3.0, 0.0)), d5), term_log), deriv_log));
+		dpsi_A = ds_mul(ds_sub(t2, t1), dscale);
+		dpsi_B = ds_add(dpsi_A, ds_mul(ds_mul(chi_anom, m_r), ds_mul(ds_div(ds_sub(ds_mul(DS_TWO, q5), vec2(3.0, 0.0)), d5), dscale)));
+	} else {
+		vec2 inv_r0 = ds_div(DS_ONE, r0);
+		vec2 iq = ds_mul(r_safe, inv_r0), iq2 = ds_mul(iq, iq), iq3 = ds_mul(iq2, iq), iq5 = ds_mul(iq3, iq2);
+		vec2 d0 = ds_add(iq3, DS_ONE), d5 = ds_add(iq5, DS_ONE);
+		vec2 m_r0 = ds_mul(mass, inv_r0), lp_r0 = ds_mul(lp, inv_r0), lp_r0_2 = ds_mul(lp_r0, lp_r0);
+		vec2 scale = ds_div(lp_r0_2, d5), dscale = ds_mul(scale, inv_r0);
+		f0 = ds_sub(DS_ONE, ds_div(ds_mul(DS_TWO, ds_mul(m_r0, iq2)), d0));
+		df0_dr = ds_neg(ds_div(ds_mul(ds_mul(DS_TWO, ds_mul(m_r0, ds_mul(inv_r0, iq))), ds_sub(DS_TWO, iq3)), ds_mul(d0, d0)));
+		psi_A = ds_mul(ds_add(ds_neg(ds_mul(alpha_loop, iq3)), ds_mul(ds_mul(k_log, ds_mul(m_r0, iq2)), term_log)), scale);
+		psi_B = ds_add(psi_A, ds_mul(ds_mul(chi_anom, ds_mul(m_r0, iq2)), scale));
+		vec2 t1 = ds_mul(ds_mul(alpha_loop, iq2), ds_div(ds_sub(vec2(3.0, 0.0), ds_mul(DS_TWO, iq5)), d5));
+		vec2 t2 = ds_mul(ds_mul(k_log, ds_mul(m_r0, iq)), ds_add(ds_mul(ds_div(ds_sub(DS_TWO, ds_mul(vec2(3.0, 0.0), iq5)), d5), term_log), deriv_log));
+		dpsi_A = ds_mul(ds_sub(t2, t1), dscale);
+		dpsi_B = ds_add(dpsi_A, ds_mul(ds_mul(chi_anom, ds_mul(m_r0, iq)), ds_mul(ds_div(ds_sub(DS_TWO, ds_mul(vec2(3.0, 0.0), iq5)), d5), dscale)));
+	}
 
 	vec2 op_A = ds_add(DS_ONE, psi_A), op_B = ds_add(DS_ONE, psi_B);
 	A = ds_mul(f0, op_A); B = ds_mul(f0, op_B);
@@ -350,12 +427,11 @@ void evaluate_null_cone_quantum_potentials_ds(
 vec2 quantum_black_hole_outer_horizon_ds(vec2 mass, vec2 gamma_0, vec2 l_planck) {
 	vec2 lp = ds_max(l_planck, vec2(1e-8, 0.0));
 	vec2 r0 = ds_mul(ds_sqrt(ds_max(ds_mul(DS_TWO, gamma_0), vec2(1e-6, 0.0))), lp);
-	vec2 r0_3 = ds_mul(r0, ds_mul(r0, r0));
 	vec2 rs = ds_mul(DS_TWO, ds_max(mass, vec2(1e-9, 0.0)));
-	vec2 rs_3 = ds_mul(rs, ds_mul(rs, rs));
-	vec2 discr = ds_mul(r0_3, ds_sub(ds_mul(vec2(4.0, 0.0), rs_3), ds_mul(vec2(27.0, 0.0), r0_3)));
-	if (discr.x <= 0.0) return DS_ZERO;
-	vec2 arg = ds_clamp(ds_sub(DS_ONE, ds_div(ds_mul(vec2(27.0, 0.0), r0_3), ds_mul(DS_TWO, rs_3))), vec2(-1.0, 0.0), DS_ONE);
+	vec2 q = ds_div(r0, rs);
+	vec2 q3 = ds_mul(q, ds_mul(q, q));
+	if (27.0 * q3.x >= 4.0) return DS_ZERO;
+	vec2 arg = ds_clamp(ds_sub(DS_ONE, ds_mul(vec2(13.5, 0.0), q3)), vec2(-1.0, 0.0), DS_ONE);
 	vec2 phi = ds_acos(arg);
 	return ds_mul(ds_div(rs, vec2(3.0, 0.0)), ds_add(DS_ONE, ds_mul(DS_TWO, ds_cos(ds_div(phi, vec2(3.0, 0.0))))));
 }
@@ -412,6 +488,7 @@ void trace_null_cone_quantum_black_hole_ds(ds_vec3 ray_dir, out vec3 accum_out, 
 
 	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
 		iters = step + 1u;
+		if (ds_isnan(r) || ds_isinf(r) || ds_isnan(p_r) || ds_isinf(p_r) || ds_isnan(psi) || ds_isinf(psi)) { status |= 1u; throughput = 0.0; break; }
 		if (has_horizon && r.x <= rh.x * 1.0001) { status |= 1u; throughput = 0.0; break; }
 		if (!has_horizon && r.x <= r0.x * 0.1) { status |= 1u; throughput = 0.0; break; }
 		if (r.x >= escape_r) { status |= 2u; break; }
@@ -456,7 +533,7 @@ void trace_null_cone_quantum_black_hole_ds(ds_vec3 ray_dir, out vec3 accum_out, 
 		psi = ds_add(psi, ds_mul(sixth, ds_add(ds_add(k1psi, k4psi), ds_mul(DS_TWO, ds_add(k2psi, k3psi)))));
 		p_r = ds_add(p_r, ds_mul(sixth, ds_add(ds_add(k1p, k4p), ds_mul(DS_TWO, ds_add(k2p, k3p)))));
 
-		if (ds_isnan(r) || ds_isinf(r) || ds_isnan(p_r) || ds_isinf(p_r)) { status |= 1u; throughput = 0.0; break; }
+		if (ds_isnan(r) || ds_isinf(r) || ds_isnan(p_r) || ds_isinf(p_r) || ds_isnan(psi) || ds_isinf(psi)) { status |= 1u; throughput = 0.0; break; }
 		if (r.x < 0.0) { r = ds_neg(r); p_r = ds_neg(p_r); psi = ds_add(psi, DS_PI); }
 
 		vec2 sp0, cp0, sp1, cp1;
@@ -476,9 +553,25 @@ void trace_null_cone_quantum_black_hole_ds(ds_vec3 ray_dir, out vec3 accum_out, 
 			ds_vec3 seg = dsv3_sub(to_c, from_c);
 			float slen = dsv3_len(seg).x;
 			if (slen > 1e-12) {
-				vec3 bc; uint bs; float bd;
-				if (intersect_bodies(from_c, dsv3_scale(seg, ds_from_f(1.0 / slen)), slen, bc, bs, bd)) {
-					accum += throughput * bc; status |= 16u; throughput = 0.0; break;
+				vec3 bc; uint bs; float bd; vec4 seg_limb;
+				ds_vec3 seg_dir = dsv3_scale(seg, ds_div(DS_ONE, dsv3_len(seg)));
+				ds_vec3 bent_dir = seg_dir;
+				bool seg_hit = intersect_bodies_ext(from_c, seg_dir, slen, bc, bs, bd, seg_limb, bent_dir);
+				if (seg_limb.a < 0.9999) { accum += throughput * seg_limb.rgb; throughput *= seg_limb.a; }
+				if (seg_hit) { accum += throughput * bc; status |= 16u; throughput = 0.0; break; }
+				if (dsv3_len2(dsv3_sub(bent_dir, seg_dir)).x > float(R_DIR_BENT_EPS)) {
+					vec2 Ab, Bb, dAb, dBb;
+					evaluate_null_cone_quantum_potentials_ds(r, mass, gamma_0, alpha_loop, chi_anom, l_planck, Ab, Bb, dAb, dBb, r0);
+					ds_vec3 rh_b = dsv3_add(dsv3_scale(er, cp1), dsv3_scale(e_tangent, sp1));
+					ds_vec3 th_b = dsv3_add(dsv3_scale(er, ds_neg(sp1)), dsv3_scale(e_tangent, cp1));
+					vec2 vr_b = ds_mul(Bb, p_r), vt_b = ds_div(L_orbit, ds_max(r, vec2(1e-9, 0.0)));
+					vec2 spd_b = ds_sqrt(ds_add(ds_mul(vr_b, vr_b), ds_mul(vt_b, vt_b)));
+					vec2 dr_b = dsv3_dot(bent_dir, rh_b), dt_b = dsv3_dot(bent_dir, th_b);
+					vec2 pn_b = ds_sqrt(ds_add(ds_mul(dr_b, dr_b), ds_mul(dt_b, dt_b)));
+					if (spd_b.x > 1e-12 && pn_b.x > 1e-12) {
+						p_r = ds_div(ds_mul(ds_neg(ds_div(dr_b, pn_b)), spd_b), ds_max(Bb, vec2(1e-12, 0.0)));
+						L_orbit = ds_mul(ds_mul(ds_neg(ds_div(dt_b, pn_b)), spd_b), r);
+					}
 				}
 			}
 		}
@@ -518,8 +611,10 @@ void trace_null_cone_quantum_black_hole_ds(ds_vec3 ray_dir, out vec3 accum_out, 
 		ds_vec3 norm_exit = dsv3_norm(dsv3_neg(dsv3_add(dsv3_scale(rh, vr), dsv3_scale(th, vt))));
 		bool exit_hit = false;
 		if (bodies_traced) {
-			vec3 bc; uint bs; float bd;
-			if (intersect_bodies(dsv3_scale(rh, r), norm_exit, 1e30, bc, bs, bd)) { accum += throughput * bc; status |= 16u; exit_hit = true; }
+			vec3 bc; uint bs; float bd; vec4 exit_limb;
+			exit_hit = intersect_bodies_ext(dsv3_scale(rh, r), norm_exit, 1e30, bc, bs, bd, exit_limb, norm_exit);
+			if (exit_limb.a < 0.9999) { accum += throughput * exit_limb.rgb; throughput *= exit_limb.a; }
+			if (exit_hit) { accum += throughput * bc; status |= 16u; }
 		}
 		if (!exit_hit) { accum += throughput * compute_sky_radiance(norm_exit); status |= 2u; }
 	}

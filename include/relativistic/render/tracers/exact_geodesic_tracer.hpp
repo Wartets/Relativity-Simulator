@@ -118,6 +118,12 @@ public:
 					if (RaytraceCommon::attempt_analytic_space_skip(x(1), x(2), x(3), u(1), u(2), u(3), effective_skip_r, escape_radius, m)) {
 						if (!bodies.empty()) {
 							const auto skip_hit = BodyRaytracer::evaluate_3d_body_segment(skip_origin, RaytraceCommon::spherical_to_cartesian(x(1), x(2), x(3)), bodies, params, body_candidates);
+							if (skip_hit.atmosphere_limb[3] < 0.9999f) {
+								accum_r += throughput * static_cast<double>(skip_hit.atmosphere_limb[0]);
+								accum_g += throughput * static_cast<double>(skip_hit.atmosphere_limb[1]);
+								accum_b += throughput * static_cast<double>(skip_hit.atmosphere_limb[2]);
+								throughput *= static_cast<double>(skip_hit.atmosphere_limb[3]);
+							}
 							if (skip_hit.hit) {
 								accum_r += throughput * static_cast<double>(skip_hit.color.r);
 								accum_g += throughput * static_cast<double>(skip_hit.color.g);
@@ -230,6 +236,26 @@ public:
 						status |= PixelFlags::BODY_SURFACE_HIT;
 						throughput = 0.0;
 						break;
+					}
+					if (seg_hit.dir_refracted) {
+						const auto g_bend = metric.metric_tensor(x);
+						const double local_r = std::sqrt(std::max(g_bend(1, 1), 0.0)) * u(1);
+						const double local_th = std::sqrt(std::max(g_bend(2, 2), 0.0)) * u(2);
+						const double local_ph = std::sqrt(std::max(g_bend(3, 3), 0.0)) * u(3);
+						const double local_speed = std::sqrt(local_r * local_r + local_th * local_th + local_ph * local_ph);
+						if (local_speed > 1e-12) {
+							const double sin_tb = std::sin(x(2));
+							const double cos_tb = std::cos(x(2));
+							const double sin_pb = std::sin(x(3));
+							const double cos_pb = std::cos(x(3));
+							const auto& rd = seg_hit.refracted_dir;
+							const double nr_new = -(rd[0] * sin_tb * cos_pb + rd[1] * sin_tb * sin_pb + rd[2] * cos_tb) * local_speed;
+							const double nth_new = -(rd[0] * cos_tb * cos_pb + rd[1] * cos_tb * sin_pb - rd[2] * sin_tb) * local_speed;
+							const double nph_new = -(-rd[0] * sin_pb + rd[1] * cos_pb) * local_speed;
+							u(1) = nr_new / std::sqrt(std::max(g_bend(1, 1), 1e-12));
+							u(2) = nth_new / std::sqrt(std::max(g_bend(2, 2), 1e-12));
+							u(3) = nph_new / std::sqrt(std::max(g_bend(3, 3), 1e-12));
+						}
 					}
 				}
 			}
@@ -406,24 +432,32 @@ public:
 			point = Core::boyer_lindquist_from_kerr_schild(state.position, a_spin, previous.phi);
 
 			if (!bodies.empty()) {
-				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(
-					RaytraceCommon::spherical_to_cartesian(previous.r, previous.theta, previous.phi),
-					RaytraceCommon::spherical_to_cartesian(point.r, point.theta, point.phi),
-					bodies, params, body_candidates
-				);
-				if (segment_hit.atmosphere_limb[3] < 0.9999f) {
-					accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
-					accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
-					accum_b += throughput * static_cast<double>(segment_hit.atmosphere_limb[2]);
-					throughput *= static_cast<double>(segment_hit.atmosphere_limb[3]);
-				}
-				if (segment_hit.hit) {
-					accum_r += throughput * static_cast<double>(segment_hit.color.r);
-					accum_g += throughput * static_cast<double>(segment_hit.color.g);
-					accum_b += throughput * static_cast<double>(segment_hit.color.b);
-					status |= PixelFlags::BODY_SURFACE_HIT;
-					throughput = 0.0;
-					break;
+				const auto seg_from = RaytraceCommon::spherical_to_cartesian(previous.r, previous.theta, previous.phi);
+				const auto seg_to = RaytraceCommon::spherical_to_cartesian(point.r, point.theta, point.phi);
+				const double seg_dx = seg_to[0] - seg_from[0];
+				const double seg_dy = seg_to[1] - seg_from[1];
+				const double seg_dz = seg_to[2] - seg_from[2];
+				const double seg_len = std::sqrt(seg_dx * seg_dx + seg_dy * seg_dy + seg_dz * seg_dz);
+				if (seg_len > 1e-12) {
+					const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
+					const auto segment_hit = BodyRaytracer::evaluate_3d_bodies(seg_from, seg_dir, bodies, params, body_candidates, seg_len + 1e-6);
+					if (segment_hit.atmosphere_limb[3] < 0.9999f) {
+						accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
+						accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
+						accum_b += throughput * static_cast<double>(segment_hit.atmosphere_limb[2]);
+						throughput *= static_cast<double>(segment_hit.atmosphere_limb[3]);
+					}
+					if (segment_hit.hit) {
+						accum_r += throughput * static_cast<double>(segment_hit.color.r);
+						accum_g += throughput * static_cast<double>(segment_hit.color.g);
+						accum_b += throughput * static_cast<double>(segment_hit.color.b);
+						status |= PixelFlags::BODY_SURFACE_HIT;
+						throughput = 0.0;
+						break;
+					}
+					if (segment_hit.dir_refracted) {
+						state.momentum = RaytraceCommon::rotate_between_unit_dirs(state.momentum, seg_dir, segment_hit.refracted_dir);
+					}
 				}
 			}
 
@@ -677,6 +711,29 @@ public:
 					status |= PixelFlags::BODY_SURFACE_HIT;
 					throughput = 0.0;
 					break;
+				}
+				if (segment_hit.dir_refracted) {
+					const auto g_bend = metric.metric_tensor(Core::FourVector<double>(0.0, state.r, half_pi, 0.0));
+					const double v_r = std::sqrt(std::max(g_bend(1, 1), 0.0)) * state.ur;
+					const double v_t = std::sqrt(std::max(g_bend(3, 3), 0.0)) * state.upsi;
+					const double spd = std::hypot(v_r, v_t);
+					if (spd > 1e-12) {
+						const double cos_psi = std::cos(state.psi);
+						const double sin_psi = std::sin(state.psi);
+						std::array<double, 3> radial_hat{}, tangent_hat{};
+						for (size_t i = 0; i < 3; ++i) {
+							radial_hat[i] = cos_psi * e_r[i] + sin_psi * e_t[i];
+							tangent_hat[i] = -sin_psi * e_r[i] + cos_psi * e_t[i];
+						}
+						const auto& rd = segment_hit.refracted_dir;
+						const double dot_r = rd[0] * radial_hat[0] + rd[1] * radial_hat[1] + rd[2] * radial_hat[2];
+						const double dot_t = rd[0] * tangent_hat[0] + rd[1] * tangent_hat[1] + rd[2] * tangent_hat[2];
+						const double proj_norm = std::hypot(dot_r, dot_t);
+						if (proj_norm > 1e-12) {
+							state.ur = (-dot_r / proj_norm) * spd / std::sqrt(std::max(g_bend(1, 1), 1e-12));
+							state.upsi = (-dot_t / proj_norm) * spd / std::sqrt(std::max(g_bend(3, 3), 1e-12));
+						}
+					}
 				}
 			}
 

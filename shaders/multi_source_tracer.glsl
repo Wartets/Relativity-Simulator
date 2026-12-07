@@ -108,8 +108,8 @@ bool attempt_analytic_space_skip(inout real_t ray_r, inout real_t ray_th, inout 
 	real_t dir_norm_for_impact = sqrt(dir_norm_sq);
 	real_t impact_parameter_relative = (dir_norm_for_impact > 1e-30) ? (cross_norm / dir_norm_for_impact) : 0.0;
 	if (impact_parameter_relative > mass * 0.05 && mass > 0.0) {
-		real_t impact_parameter = impact_parameter_relative;
-		real_t deflection = min(4.0 * mass / max(impact_parameter, mass * 1e-6), 0.6);
+		real_t impact_parameter = max(impact_parameter_relative, mass * 1e-6);
+		real_t deflection = min((4.0 * mass / impact_parameter) * (1.0 + real_t(15.0 * 3.14159265358979323846 / 16.0) * (mass / impact_parameter)), real_t(0.6));
 		real_t nx = cross_x / cross_norm;
 		real_t ny = cross_y / cross_norm;
 		real_t nz = cross_z / cross_norm;
@@ -227,18 +227,25 @@ void kerr_newman_zamo_frame(
 	real_t cos_t = sc.y;
 	real_t sin2_t = sin_t * sin_t;
 	real_t cos2_t = cos_t * cos_t;
-	real_t a2 = a * a;
-	real_t r2 = r * r;
-	real_t rho2 = r2 + a2 * cos2_t;
-	real_t delta = kerr_newman_delta(r, mass, a, rq2);
-	real_t two_mr_minus_q2 = 2.0 * mass * r - rq2;
-	real_t sigma = (r2 + a2) * (r2 + a2) - a2 * delta * sin2_t;
+	real_t safe_r = max(r, real_t(1e-12));
+	real_t inv_r = 1.0 / safe_r;
+	real_t inv_r2 = inv_r * inv_r;
+	real_t r2 = safe_r * safe_r;
+	real_t au = a * inv_r;
+	real_t au2 = au * au;
+	real_t rho2_r2 = max(1.0 + au2 * cos2_t, real_t(1e-12));
+	real_t delta = kerr_newman_delta(safe_r, mass, a, rq2);
+	real_t delta_r2 = delta * inv_r2;
+	real_t safe_delta_r2 = (abs(delta_r2) > real_t(1e-30)) ? delta_r2 : ((delta_r2 >= 0.0) ? real_t(1e-30) : real_t(-1e-30));
+	real_t two_mr_minus_q2_r2 = 2.0 * mass * inv_r - rq2 * inv_r2;
+	real_t r2pa2_r2 = 1.0 + au2;
+	real_t sigma_r4 = r2pa2_r2 * r2pa2_r2 - au2 * delta_r2 * sin2_t;
 
-	g00 = -(1.0 - two_mr_minus_q2 / rho2);
-	g03 = -(two_mr_minus_q2 * a * sin2_t) / rho2;
-	g11 = rho2 / delta;
-	g22 = rho2;
-	g33 = (sigma * sin2_t) / rho2;
+	g00 = -(1.0 - two_mr_minus_q2_r2 / rho2_r2);
+	g03 = -(two_mr_minus_q2_r2 * a * sin2_t) / rho2_r2;
+	g11 = rho2_r2 / safe_delta_r2;
+	g22 = r2 * rho2_r2;
+	g33 = (sigma_r4 * r2 * sin2_t) / rho2_r2;
 
 	real_t omega = -g03 / max(g33, 1e-30);
 	real_t lapse_sq = -(g00 + omega * g03);
@@ -256,44 +263,51 @@ rvec4 kerr_newman_geodesic_derivative(rvec4 u, real_t r, real_t theta, real_t ma
 	real_t cos_t = sc.y;
 	real_t sin2_t = sin_t * sin_t;
 	real_t cos2_t = cos_t * cos_t;
+	real_t safe_r = max(r, real_t(1e-12));
+	real_t inv_r = 1.0 / safe_r;
+	real_t inv_r2 = inv_r * inv_r;
+	real_t r2 = safe_r * safe_r;
 	real_t a2 = a * a;
-	real_t r2 = r * r;
-	real_t rho2 = r2 + a2 * cos2_t;
-	real_t inv_rho2 = 1.0 / rho2;
-	real_t inv_rho4 = inv_rho2 * inv_rho2;
-	real_t delta = kerr_newman_delta(r, mass, a, rq2);
-	real_t inv_delta = 1.0 / delta;
-	real_t inv_delta2 = inv_delta * inv_delta;
-	real_t inv_rho2_delta = inv_rho2 * inv_delta;
-	real_t two_mr_minus_q2 = 2.0 * mass * r - rq2;
+	real_t au = a * inv_r;
+	real_t au2 = au * au;
+	real_t mu = mass * inv_r;
+	real_t rho2_r2 = max(1.0 + au2 * cos2_t, real_t(1e-12));
+	real_t inv_rho2_r2 = 1.0 / rho2_r2;
+	real_t inv_rho4_r4 = inv_rho2_r2 * inv_rho2_r2;
+	real_t delta = kerr_newman_delta(safe_r, mass, a, rq2);
+	real_t delta_r2 = delta * inv_r2;
+	real_t safe_delta_r2 = (abs(delta_r2) > real_t(1e-30)) ? delta_r2 : ((delta_r2 >= 0.0) ? real_t(1e-30) : real_t(-1e-30));
+	real_t inv_delta_r2 = 1.0 / safe_delta_r2;
+	real_t inv_rho2_delta_r4 = inv_rho2_r2 * inv_delta_r2;
+	real_t two_mr_minus_q2_r2 = 2.0 * mu - rq2 * inv_r2;
+	real_t r2pa2_r2 = 1.0 + au2;
 
-	real_t d1_ratio = (2.0 * mass * rho2 - two_mr_minus_q2 * 2.0 * r) * inv_rho4;
+	real_t d1_ratio = (2.0 * mu * rho2_r2 - 2.0 * two_mr_minus_q2_r2) * inv_r * inv_rho4_r4;
 	real_t d1_g00 = d1_ratio;
 	real_t d1_g03 = -a * sin2_t * d1_ratio;
-	real_t d1_delta = 2.0 * (r - mass);
-	real_t d1_g11 = (2.0 * r * delta - rho2 * d1_delta) * inv_delta2;
-	real_t d1_g22 = 2.0 * r;
-	real_t sigma = (r2 + a2) * (r2 + a2) - a2 * delta * sin2_t;
-	real_t d1_sigma = 4.0 * r * (r2 + a2) - a2 * d1_delta * sin2_t;
-	real_t d1_g33 = sin2_t * (d1_sigma * rho2 - sigma * 2.0 * r) * inv_rho4;
+	real_t d1_delta_r = 2.0 * (1.0 - mu);
+	real_t d1_g11 = (2.0 * delta_r2 - rho2_r2 * d1_delta_r) * inv_r * (inv_delta_r2 * inv_delta_r2);
+	real_t d1_g22 = 2.0 * safe_r;
+	real_t sigma_r4 = r2pa2_r2 * r2pa2_r2 - au2 * delta_r2 * sin2_t;
+	real_t d1_sigma_r3 = 4.0 * r2pa2_r2 - au2 * d1_delta_r * sin2_t;
+	real_t d1_g33 = safe_r * sin2_t * (d1_sigma_r3 * rho2_r2 - 2.0 * sigma_r4) * inv_rho4_r4;
 
 	real_t sin_cos = sin_t * cos_t;
-	real_t d2_rho2 = -2.0 * a2 * sin_cos;
-	real_t d2_ratio = -two_mr_minus_q2 * d2_rho2 * inv_rho4;
-	real_t d2_g00 = d2_ratio;
-	real_t d2_g03 = -a * (2.0 * sin_cos * two_mr_minus_q2 * rho2 - two_mr_minus_q2 * sin2_t * d2_rho2) * inv_rho4;
-	real_t d2_g11 = d2_rho2 * inv_delta;
-	real_t d2_g22 = d2_rho2;
-	real_t d2_sigma = -2.0 * a2 * delta * sin_cos;
-	real_t d2_term = 2.0 * sin_cos * sigma * rho2 + sin2_t * d2_sigma * rho2 - sigma * sin2_t * d2_rho2;
-	real_t d2_g33 = d2_term * inv_rho4;
+	real_t d2_rho2_r2 = -2.0 * au2 * sin_cos;
+	real_t d2_g00 = -two_mr_minus_q2_r2 * d2_rho2_r2 * inv_rho4_r4;
+	real_t d2_g03 = -a * two_mr_minus_q2_r2 * (2.0 * sin_cos * rho2_r2 - sin2_t * d2_rho2_r2) * inv_rho4_r4;
+	real_t d2_g11 = d2_rho2_r2 * inv_delta_r2;
+	real_t d2_g22 = -2.0 * a2 * sin_cos;
+	real_t d2_sigma_r4 = -2.0 * au2 * delta_r2 * sin_cos;
+	real_t d2_term_r6 = 2.0 * sin_cos * sigma_r4 * rho2_r2 + sin2_t * d2_sigma_r4 * rho2_r2 - sigma_r4 * sin2_t * d2_rho2_r2;
+	real_t d2_g33 = r2 * d2_term_r6 * inv_rho4_r4;
 
-	real_t inv_g00 = -sigma * inv_rho2_delta;
-	real_t inv_g03 = -(two_mr_minus_q2 * a) * inv_rho2_delta;
-	real_t inv_g11 = delta * inv_rho2;
-	real_t inv_g22 = inv_rho2;
+	real_t inv_g00 = -sigma_r4 * inv_rho2_delta_r4;
+	real_t inv_g03 = -(two_mr_minus_q2_r2 * a * inv_r2) * inv_rho2_delta_r4;
+	real_t inv_g11 = delta_r2 * inv_rho2_r2;
+	real_t inv_g22 = inv_r2 * inv_rho2_r2;
 	real_t safe_sin2_t = max(sin2_t, 1e-12);
-	real_t inv_g33 = (delta - a2 * sin2_t) * (inv_rho2_delta / safe_sin2_t);
+	real_t inv_g33 = (delta_r2 - au2 * sin2_t) * inv_r2 * (inv_rho2_delta_r4 / safe_sin2_t);
 
 	real_t p0 = u.x, p1 = u.y, p2 = u.z, p3 = u.w;
 
@@ -449,12 +463,18 @@ void ks_field(rvec3 x, real_t mass, real_t a, out real_t r, out real_t h, out rv
 	real_t a2 = a * a;
 	real_t z2 = x.z * x.z;
 	real_t diff = dot(x, x) - a2;
-	real_t r2 = max(0.5 * (diff + sqrt(diff * diff + 4.0 * a2 * z2)), 1e-24);
+	real_t disc = sqrt(diff * diff + 4.0 * a2 * z2);
+	real_t r2_raw = (diff >= 0.0) ? (0.5 * (diff + disc)) : (2.0 * a2 * z2 / max(disc - diff, real_t(1e-30)));
+	real_t r2 = max(r2_raw, real_t(1e-12));
 	r = sqrt(r2);
-	real_t den = r2 * r2 + a2 * z2;
-	real_t rpa = r2 + a2;
-	h = mass * r2 * r / den;
-	k = rvec3((r * x.x + a * x.y) / rpa, (r * x.y - a * x.x) / rpa, x.z / r);
+	real_t u = 1.0 / r;
+	real_t u2 = u * u;
+	real_t azu = a * x.z * u2;
+	real_t den_r4 = 1.0 + azu * azu;
+	real_t au = a * u;
+	real_t rpa_r2 = 1.0 + au * au;
+	h = (mass * u) / den_r4;
+	k = rvec3((x.x * u + au * (x.y * u)) / rpa_r2, (x.y * u - au * (x.x * u)) / rpa_r2, x.z * u);
 }
 
 void ks_source_terms(rvec3 x, rvec3 p, real_t mass, real_t a, out rvec3 dx, out rvec3 dp) {
@@ -462,36 +482,38 @@ void ks_source_terms(rvec3 x, rvec3 p, real_t mass, real_t a, out rvec3 dx, out 
 	real_t h;
 	rvec3 k;
 	ks_field(x, mass, a, r, h, k);
-	real_t a2 = a * a;
-	real_t z2 = x.z * x.z;
-	real_t r2 = r * r;
-	real_t r3 = r2 * r;
-	real_t r4 = r2 * r2;
-	real_t den = r4 + a2 * z2;
-	real_t den2 = den * den;
-	real_t rpa = r2 + a2;
-	real_t inv_rpa2 = 1.0 / (rpa * rpa);
+	real_t u = 1.0 / r;
+	real_t u2 = u * u;
+	real_t xu = x.x * u;
+	real_t yu = x.y * u;
+	real_t zu = x.z * u;
+	real_t au = a * u;
+	real_t azu = a * x.z * u2;
+	real_t den_r4 = 1.0 + azu * azu;
+	real_t inv_den_r4 = 1.0 / den_r4;
+	real_t rpa_r2 = 1.0 + au * au;
+	real_t inv_rpa2_r4 = 1.0 / (rpa_r2 * rpa_r2);
 	real_t s = dot(k, p) + 1.0;
 
 	dx = -2.0 * h * s * k;
 
-	rvec3 dr = rvec3(r3 * x.x / den, r3 * x.y / den, r * rpa * x.z / den);
-	real_t bracket = 3.0 * a2 * z2 - r4;
-	rvec3 dh = mass * dr * r2 * bracket / den2;
-	dh.z -= 2.0 * mass * a2 * r3 * x.z / den2;
+	rvec3 dr = rvec3(xu * inv_den_r4, yu * inv_den_r4, rpa_r2 * zu * inv_den_r4);
+	real_t bracket_r4 = 3.0 * azu * azu - 1.0;
+	rvec3 dh = (mass * dr * inv_den_r4) * (u2 * bracket_r4 * inv_den_r4);
+	dh.z -= (2.0 * mass * au * au * zu * inv_den_r4) * (u2 * inv_den_r4);
 
-	real_t nx = r * x.x + a * x.y;
-	real_t ny = r * x.y - a * x.x;
+	real_t nx_r2 = xu + au * yu;
+	real_t ny_r2 = yu - au * xu;
 	rvec3 dk_dot_p;
-	dk_dot_p.x = (((dr.x * x.x + r) * rpa - nx * 2.0 * r * dr.x) * inv_rpa2) * p.x
-		+ (((dr.x * x.y - a) * rpa - ny * 2.0 * r * dr.x) * inv_rpa2) * p.y
-		+ (-x.z * dr.x / r2) * p.z;
-	dk_dot_p.y = (((dr.y * x.x + a) * rpa - nx * 2.0 * r * dr.y) * inv_rpa2) * p.x
-		+ (((dr.y * x.y + r) * rpa - ny * 2.0 * r * dr.y) * inv_rpa2) * p.y
-		+ (-x.z * dr.y / r2) * p.z;
-	dk_dot_p.z = (((dr.z * x.x) * rpa - nx * 2.0 * r * dr.z) * inv_rpa2) * p.x
-		+ (((dr.z * x.y) * rpa - ny * 2.0 * r * dr.z) * inv_rpa2) * p.y
-		+ ((r - x.z * dr.z) / r2) * p.z;
+	dk_dot_p.x = (((dr.x * xu + 1.0) * rpa_r2 - 2.0 * nx_r2 * dr.x) * u * inv_rpa2_r4) * p.x
+		+ (((dr.x * yu - au) * rpa_r2 - 2.0 * ny_r2 * dr.x) * u * inv_rpa2_r4) * p.y
+		+ (-zu * u * dr.x) * p.z;
+	dk_dot_p.y = (((dr.y * xu + au) * rpa_r2 - 2.0 * nx_r2 * dr.y) * u * inv_rpa2_r4) * p.x
+		+ (((dr.y * yu + 1.0) * rpa_r2 - 2.0 * ny_r2 * dr.y) * u * inv_rpa2_r4) * p.y
+		+ (-zu * u * dr.y) * p.z;
+	dk_dot_p.z = (((dr.z * xu) * rpa_r2 - 2.0 * nx_r2 * dr.z) * u * inv_rpa2_r4) * p.x
+		+ (((dr.z * yu) * rpa_r2 - 2.0 * ny_r2 * dr.z) * u * inv_rpa2_r4) * p.y
+		+ ((1.0 - zu * dr.z) * u) * p.z;
 
 	dp = dh * s * s + 2.0 * h * s * dk_dot_p;
 }
@@ -713,8 +735,11 @@ bool ms_inside_horizon(rvec3 x) {
 		rvec3 l = ms_to_local(i, x - ms_position_mass[i].xyz);
 		real_t a = ms_axis_spin[i].w;
 		real_t a2 = a * a;
+		real_t z2 = l.z * l.z;
 		real_t diff = dot(l, l) - a2;
-		real_t r2 = max(0.5 * (diff + sqrt(diff * diff + 4.0 * a2 * l.z * l.z)), 1e-24);
+		real_t disc = sqrt(diff * diff + 4.0 * a2 * z2);
+		real_t r2_raw = (diff >= 0.0) ? (0.5 * (diff + disc)) : (2.0 * a2 * z2 / max(disc - diff, real_t(1e-30)));
+		real_t r2 = max(r2_raw, real_t(1e-24));
 		real_t r = sqrt(r2);
 		real_t rh = ms_frame_x_horizon[i].w;
 		if (r <= rh * 1.0001 || (r2 - 2.0 * ms_position_mass[i].w * r + a2) <= 0.0) return true;
@@ -856,8 +881,11 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 			rvec3 l = ms_to_local(i, x - pm_i.xyz);
 			real_t a = ms_axis_spin[i].w;
 			real_t a2 = a * a;
+			real_t z2 = l.z * l.z;
 			real_t diff = dot(l, l) - a2;
-			real_t r2 = max(0.5 * (diff + sqrt(diff * diff + 4.0 * a2 * l.z * l.z)), 1e-24);
+			real_t disc = sqrt(diff * diff + 4.0 * a2 * z2);
+			real_t r2_raw = (diff >= 0.0) ? (0.5 * (diff + disc)) : (2.0 * a2 * z2 / max(disc - diff, real_t(1e-30)));
+			real_t r2 = max(r2_raw, real_t(1e-24));
 			real_t r = sqrt(r2);
 			real_t r_dist = max(r - rh_i, 0.005 * pm_i.w);
 			scale = min(scale, sqrt(r * r_dist));
@@ -916,8 +944,17 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 		if (bodies_traced) {
 			uint body_status;
 			real_t body_distance;
-			if (intersect_bodies(x_prev, segment / segment_length, segment_length, body_color, body_status, body_distance)) {
+			vec4 segment_limb;
+			rvec3 seg_dir = segment / segment_length;
+			rvec3 bent_dir = seg_dir;
+			if (intersect_bodies_ext(x_prev, seg_dir, segment_length, body_color, body_status, body_distance, segment_limb, bent_dir)) {
 				body_t = body_distance / segment_length;
+			} else if (dot(bent_dir - seg_dir, bent_dir - seg_dir) > real_t(R_DIR_BENT_EPS)) {
+				p = rotate_between_unit_dirs(p, seg_dir, bent_dir);
+			}
+			if (segment_limb.a < 0.9999) {
+				accum += throughput * rvec3(segment_limb.rgb);
+				throughput *= real_t(segment_limb.a);
 			}
 		}
 
@@ -1003,8 +1040,11 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 			rvec3 l = ms_to_local(i, x - ms_position_mass[i].xyz);
 			real_t a = ms_axis_spin[i].w;
 			real_t a2 = a * a;
+			real_t z2 = l.z * l.z;
 			real_t diff = dot(l, l) - a2;
-			real_t r = sqrt(max(0.5 * (diff + sqrt(diff * diff + 4.0 * a2 * l.z * l.z)), 1e-24));
+			real_t disc = sqrt(diff * diff + 4.0 * a2 * z2);
+			real_t r2_raw = (diff >= 0.0) ? (0.5 * (diff + disc)) : (2.0 * a2 * z2 / max(disc - diff, real_t(1e-30)));
+			real_t r = sqrt(max(r2_raw, real_t(1e-24)));
 			if (r < 6.0 * ms_position_mass[i].w) {
 				throughput = 0.0;
 			}
@@ -1021,7 +1061,12 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 			vec3 exit_color;
 			uint exit_status;
 			real_t exit_distance;
-			exit_body_hit = intersect_bodies(x, dir_out, 1e30, exit_color, exit_status, exit_distance);
+			vec4 exit_limb;
+			exit_body_hit = intersect_bodies_ext(x, dir_out, 1e30, exit_color, exit_status, exit_distance, exit_limb, dir_out);
+			if (exit_limb.a < 0.9999) {
+				accum += throughput * rvec3(exit_limb.rgb);
+				throughput *= real_t(exit_limb.a);
+			}
 			if (exit_body_hit) {
 				accum += throughput * rvec3(exit_color);
 				status |= 16u;
@@ -1073,7 +1118,9 @@ bool attempt_analytic_space_skip_ds(
 	vec2 impact_rel = (dir_norm.x > 1e-30) ? ds_div(cross_norm, dir_norm) : DS_ZERO;
 	if (impact_rel.x > mass.x * 0.05 && mass.x > 0.0) {
 		vec2 impact_p = ds_max(impact_rel, ds_mul(mass, vec2(1e-6, 0.0)));
-		vec2 defl = ds_min(ds_div(ds_mul(vec2(4.0, 0.0), mass), impact_p), vec2(0.6, 0.0));
+		vec2 ratio_mb = ds_div(mass, impact_p);
+		vec2 pn2_factor = ds_add(DS_ONE, ds_mul(vec2(2.945243112740431, 0.0), ratio_mb));
+		vec2 defl = ds_min(ds_mul(ds_mul(vec2(4.0, 0.0), ratio_mb), pn2_factor), vec2(0.6, 0.0));
 		vec2 nx = ds_div(cross_x, cross_norm), ny = ds_div(cross_y, cross_norm), nz = ds_div(cross_z, cross_norm);
 		vec2 wx = ds_sub(ds_mul(ny, dz), ds_mul(nz, dy));
 		vec2 wy = ds_sub(ds_mul(nz, dx), ds_mul(nx, dz));
@@ -1243,19 +1290,25 @@ void kerr_newman_zamo_frame_ds(
 	ds_sincos(theta, sin_t, cos_t);
 	vec2 sin2_t = ds_mul(sin_t, sin_t);
 	vec2 cos2_t = ds_mul(cos_t, cos_t);
-	vec2 a2 = ds_mul(a, a);
-	vec2 r2 = ds_mul(r, r);
-	vec2 rho2 = ds_add(r2, ds_mul(a2, cos2_t));
-	vec2 delta = kerr_newman_delta_ds(r, mass, a, rq2);
-	vec2 two_mr_minus_q2 = ds_sub(ds_mul(DS_TWO, ds_mul(mass, r)), rq2);
-	vec2 r2pa2 = ds_add(r2, a2);
-	vec2 sigma = ds_sub(ds_mul(r2pa2, r2pa2), ds_mul(ds_mul(a2, delta), sin2_t));
+	vec2 safe_r = ds_max(r, vec2(1e-12, 0.0));
+	vec2 inv_r = ds_div(DS_ONE, safe_r);
+	vec2 inv_r2 = ds_mul(inv_r, inv_r);
+	vec2 r2 = ds_mul(safe_r, safe_r);
+	vec2 au = ds_mul(a, inv_r);
+	vec2 au2 = ds_mul(au, au);
+	vec2 rho2_r2 = ds_max(ds_add(DS_ONE, ds_mul(au2, cos2_t)), vec2(1e-12, 0.0));
+	vec2 delta = kerr_newman_delta_ds(safe_r, mass, a, rq2);
+	vec2 delta_r2 = ds_mul(delta, inv_r2);
+	vec2 safe_delta_r2 = (abs(delta_r2.x) > 1e-30) ? delta_r2 : vec2(delta_r2.x >= 0.0 ? 1e-30 : -1e-30, 0.0);
+	vec2 two_mr_minus_q2_r2 = ds_sub(ds_mul(DS_TWO, ds_mul(mass, inv_r)), ds_mul(rq2, inv_r2));
+	vec2 r2pa2_r2 = ds_add(DS_ONE, au2);
+	vec2 sigma_r4 = ds_sub(ds_mul(r2pa2_r2, r2pa2_r2), ds_mul(ds_mul(au2, delta_r2), sin2_t));
 
-	g00 = ds_neg(ds_sub(DS_ONE, ds_div(two_mr_minus_q2, rho2)));
-	g03 = ds_neg(ds_div(ds_mul(ds_mul(two_mr_minus_q2, a), sin2_t), rho2));
-	g11 = ds_div(rho2, delta);
-	g22 = rho2;
-	g33 = ds_div(ds_mul(sigma, sin2_t), rho2);
+	g00 = ds_neg(ds_sub(DS_ONE, ds_div(two_mr_minus_q2_r2, rho2_r2)));
+	g03 = ds_neg(ds_div(ds_mul(ds_mul(two_mr_minus_q2_r2, a), sin2_t), rho2_r2));
+	g11 = ds_div(rho2_r2, safe_delta_r2);
+	g22 = ds_mul(r2, rho2_r2);
+	g33 = ds_div(ds_mul(ds_mul(sigma_r4, r2), sin2_t), rho2_r2);
 
 	vec2 omega = ds_neg(ds_div(g03, ds_max(g33, vec2(1e-30, 0.0))));
 	vec2 lapse_sq = ds_neg(ds_add(g00, ds_mul(omega, g03)));
@@ -1273,45 +1326,51 @@ ds_vec4 kerr_newman_geodesic_derivative_ds(ds_vec4 u, vec2 r, vec2 theta, vec2 m
 	ds_sincos(theta, sin_t, cos_t);
 	vec2 sin2_t = ds_mul(sin_t, sin_t);
 	vec2 cos2_t = ds_mul(cos_t, cos_t);
+	vec2 safe_r = ds_max(r, vec2(1e-12, 0.0));
+	vec2 inv_r = ds_div(DS_ONE, safe_r);
+	vec2 inv_r2 = ds_mul(inv_r, inv_r);
+	vec2 r2 = ds_mul(safe_r, safe_r);
 	vec2 a2 = ds_mul(a, a);
-	vec2 r2 = ds_mul(r, r);
-	vec2 rho2 = ds_add(r2, ds_mul(a2, cos2_t));
-	vec2 inv_rho2 = ds_div(DS_ONE, rho2);
-	vec2 inv_rho4 = ds_mul(inv_rho2, inv_rho2);
-	vec2 delta = kerr_newman_delta_ds(r, mass, a, rq2);
-	vec2 inv_delta = ds_div(DS_ONE, delta);
-	vec2 inv_delta2 = ds_mul(inv_delta, inv_delta);
-	vec2 inv_rho2_delta = ds_mul(inv_rho2, inv_delta);
-	vec2 two_mr_minus_q2 = ds_sub(ds_mul(DS_TWO, ds_mul(mass, r)), rq2);
-	vec2 r2pa2 = ds_add(r2, a2);
+	vec2 au = ds_mul(a, inv_r);
+	vec2 au2 = ds_mul(au, au);
+	vec2 mu = ds_mul(mass, inv_r);
+	vec2 rho2_r2 = ds_max(ds_add(DS_ONE, ds_mul(au2, cos2_t)), vec2(1e-12, 0.0));
+	vec2 inv_rho2_r2 = ds_div(DS_ONE, rho2_r2);
+	vec2 inv_rho4_r4 = ds_mul(inv_rho2_r2, inv_rho2_r2);
+	vec2 delta = kerr_newman_delta_ds(safe_r, mass, a, rq2);
+	vec2 delta_r2 = ds_mul(delta, inv_r2);
+	vec2 safe_delta_r2 = (abs(delta_r2.x) > 1e-30) ? delta_r2 : vec2(delta_r2.x >= 0.0 ? 1e-30 : -1e-30, 0.0);
+	vec2 inv_delta_r2 = ds_div(DS_ONE, safe_delta_r2);
+	vec2 inv_rho2_delta_r4 = ds_mul(inv_rho2_r2, inv_delta_r2);
+	vec2 two_mr_minus_q2_r2 = ds_sub(ds_mul(DS_TWO, mu), ds_mul(rq2, inv_r2));
+	vec2 r2pa2_r2 = ds_add(DS_ONE, au2);
 
-	vec2 d1_ratio = ds_mul(ds_sub(ds_mul(ds_mul(DS_TWO, mass), rho2), ds_mul(two_mr_minus_q2, ds_mul(DS_TWO, r))), inv_rho4);
+	vec2 d1_ratio = ds_mul(ds_mul(ds_sub(ds_mul(ds_mul(DS_TWO, mu), rho2_r2), ds_mul(DS_TWO, two_mr_minus_q2_r2)), inv_r), inv_rho4_r4);
 	vec2 d1_g00 = d1_ratio;
 	vec2 d1_g03 = ds_neg(ds_mul(ds_mul(a, sin2_t), d1_ratio));
-	vec2 d1_delta = ds_mul(DS_TWO, ds_sub(r, mass));
-	vec2 d1_g11 = ds_mul(ds_sub(ds_mul(ds_mul(DS_TWO, r), delta), ds_mul(rho2, d1_delta)), inv_delta2);
-	vec2 d1_g22 = ds_mul(DS_TWO, r);
-	vec2 sigma = ds_sub(ds_mul(r2pa2, r2pa2), ds_mul(ds_mul(a2, delta), sin2_t));
-	vec2 d1_sigma = ds_sub(ds_mul(ds_mul(vec2(4.0, 0.0), r), r2pa2), ds_mul(ds_mul(a2, d1_delta), sin2_t));
-	vec2 d1_g33 = ds_mul(sin2_t, ds_mul(ds_sub(ds_mul(d1_sigma, rho2), ds_mul(sigma, ds_mul(DS_TWO, r))), inv_rho4));
+	vec2 d1_delta_r = ds_mul(DS_TWO, ds_sub(DS_ONE, mu));
+	vec2 d1_g11 = ds_mul(ds_mul(ds_sub(ds_mul(DS_TWO, delta_r2), ds_mul(rho2_r2, d1_delta_r)), inv_r), ds_mul(inv_delta_r2, inv_delta_r2));
+	vec2 d1_g22 = ds_mul(DS_TWO, safe_r);
+	vec2 sigma_r4 = ds_sub(ds_mul(r2pa2_r2, r2pa2_r2), ds_mul(ds_mul(au2, delta_r2), sin2_t));
+	vec2 d1_sigma_r3 = ds_sub(ds_mul(vec2(4.0, 0.0), r2pa2_r2), ds_mul(ds_mul(au2, d1_delta_r), sin2_t));
+	vec2 d1_g33 = ds_mul(ds_mul(safe_r, sin2_t), ds_mul(ds_sub(ds_mul(d1_sigma_r3, rho2_r2), ds_mul(DS_TWO, sigma_r4)), inv_rho4_r4));
 
 	vec2 sin_cos = ds_mul(sin_t, cos_t);
-	vec2 d2_rho2 = ds_mul(ds_mul(vec2(-2.0, 0.0), a2), sin_cos);
-	vec2 d2_ratio = ds_mul(ds_neg(ds_mul(two_mr_minus_q2, d2_rho2)), inv_rho4);
-	vec2 d2_g00 = d2_ratio;
-	vec2 d2_g03 = ds_neg(ds_mul(a, ds_mul(ds_sub(ds_mul(ds_mul(DS_TWO, sin_cos), ds_mul(two_mr_minus_q2, rho2)), ds_mul(ds_mul(two_mr_minus_q2, sin2_t), d2_rho2)), inv_rho4)));
-	vec2 d2_g11 = ds_mul(d2_rho2, inv_delta);
-	vec2 d2_g22 = d2_rho2;
-	vec2 d2_sigma = ds_mul(ds_mul(vec2(-2.0, 0.0), a2), ds_mul(delta, sin_cos));
-	vec2 d2_term = ds_sub(ds_add(ds_mul(ds_mul(DS_TWO, sin_cos), ds_mul(sigma, rho2)), ds_mul(sin2_t, ds_mul(d2_sigma, rho2))), ds_mul(ds_mul(sigma, sin2_t), d2_rho2));
-	vec2 d2_g33 = ds_mul(d2_term, inv_rho4);
+	vec2 d2_rho2_r2 = ds_mul(ds_mul(vec2(-2.0, 0.0), au2), sin_cos);
+	vec2 d2_g00 = ds_mul(ds_neg(ds_mul(two_mr_minus_q2_r2, d2_rho2_r2)), inv_rho4_r4);
+	vec2 d2_g03 = ds_neg(ds_mul(ds_mul(a, two_mr_minus_q2_r2), ds_mul(ds_sub(ds_mul(ds_mul(DS_TWO, sin_cos), rho2_r2), ds_mul(sin2_t, d2_rho2_r2)), inv_rho4_r4)));
+	vec2 d2_g11 = ds_mul(d2_rho2_r2, inv_delta_r2);
+	vec2 d2_g22 = ds_mul(ds_mul(vec2(-2.0, 0.0), a2), sin_cos);
+	vec2 d2_sigma_r4 = ds_mul(ds_mul(vec2(-2.0, 0.0), au2), ds_mul(delta_r2, sin_cos));
+	vec2 d2_term_r6 = ds_sub(ds_add(ds_mul(ds_mul(DS_TWO, sin_cos), ds_mul(sigma_r4, rho2_r2)), ds_mul(sin2_t, ds_mul(d2_sigma_r4, rho2_r2))), ds_mul(ds_mul(sigma_r4, sin2_t), d2_rho2_r2));
+	vec2 d2_g33 = ds_mul(r2, ds_mul(d2_term_r6, inv_rho4_r4));
 
-	vec2 inv_g00 = ds_neg(ds_mul(sigma, inv_rho2_delta));
-	vec2 inv_g03 = ds_neg(ds_mul(ds_mul(two_mr_minus_q2, a), inv_rho2_delta));
-	vec2 inv_g11 = ds_mul(delta, inv_rho2);
-	vec2 inv_g22 = inv_rho2;
+	vec2 inv_g00 = ds_neg(ds_mul(sigma_r4, inv_rho2_delta_r4));
+	vec2 inv_g03 = ds_neg(ds_mul(ds_mul(two_mr_minus_q2_r2, ds_mul(a, inv_r2)), inv_rho2_delta_r4));
+	vec2 inv_g11 = ds_mul(delta_r2, inv_rho2_r2);
+	vec2 inv_g22 = ds_mul(inv_r2, inv_rho2_r2);
 	vec2 safe_sin2_t = ds_max(sin2_t, vec2(1e-12, 0.0));
-	vec2 inv_g33 = ds_mul(ds_sub(delta, ds_mul(a2, sin2_t)), ds_div(inv_rho2_delta, safe_sin2_t));
+	vec2 inv_g33 = ds_mul(ds_mul(ds_sub(delta_r2, ds_mul(au2, sin2_t)), inv_r2), ds_div(inv_rho2_delta_r4, safe_sin2_t));
 
 	vec2 p0 = u.x;
 	vec2 p1 = u.y;
@@ -1367,44 +1426,59 @@ void ks_field_ds(ds_vec3 x, vec2 mass, vec2 a, out vec2 r, out vec2 h, out ds_ve
 	vec2 a2 = ds_mul(a, a);
 	vec2 z2 = ds_mul(x.z, x.z);
 	vec2 diff = ds_sub(dsv3_len2(x), a2);
-	vec2 r2 = ds_max(ds_mul(DS_HALF, ds_add(diff, ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, z2)))))), vec2(1e-24, 0.0));
+	vec2 disc = ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, z2))));
+	vec2 r2_raw = (diff.x >= 0.0)
+		? ds_mul(DS_HALF, ds_add(diff, disc))
+		: ds_div(ds_mul(DS_TWO, ds_mul(a2, z2)), ds_max(ds_sub(disc, diff), vec2(1e-30, 0.0)));
+	vec2 r2 = ds_max(r2_raw, vec2(1e-12, 0.0));
 	r = ds_sqrt(r2);
-	vec2 den = ds_add(ds_mul(r2, r2), ds_mul(a2, z2));
-	vec2 rpa = ds_add(r2, a2);
-	h = ds_div(ds_mul(mass, ds_mul(r2, r)), den);
-	k = dsv3(ds_div(ds_add(ds_mul(r, x.x), ds_mul(a, x.y)), rpa), ds_div(ds_sub(ds_mul(r, x.y), ds_mul(a, x.x)), rpa), ds_div(x.z, r));
+	vec2 u = ds_div(DS_ONE, r);
+	vec2 u2 = ds_mul(u, u);
+	vec2 azu = ds_mul(ds_mul(a, x.z), u2);
+	vec2 den_r4 = ds_add(DS_ONE, ds_mul(azu, azu));
+	vec2 au = ds_mul(a, u);
+	vec2 rpa_r2 = ds_add(DS_ONE, ds_mul(au, au));
+	h = ds_div(ds_mul(mass, u), den_r4);
+	vec2 xu = ds_mul(x.x, u);
+	vec2 yu = ds_mul(x.y, u);
+	k = dsv3(ds_div(ds_add(xu, ds_mul(au, yu)), rpa_r2), ds_div(ds_sub(yu, ds_mul(au, xu)), rpa_r2), ds_mul(x.z, u));
 }
 
 void ks_source_terms_ds(ds_vec3 x, ds_vec3 p, vec2 mass, vec2 a, out ds_vec3 dx, out ds_vec3 dp) {
 	vec2 r, h;
 	ds_vec3 k;
 	ks_field_ds(x, mass, a, r, h, k);
-	vec2 a2 = ds_mul(a, a), z2 = ds_mul(x.z, x.z), r2 = ds_mul(r, r), r3 = ds_mul(r2, r), r4 = ds_mul(r2, r2);
-	vec2 den = ds_add(r4, ds_mul(a2, z2)), den2 = ds_mul(den, den), rpa = ds_add(r2, a2);
-	vec2 inv_rpa2 = ds_div(DS_ONE, ds_mul(rpa, rpa));
+	vec2 u = ds_div(DS_ONE, r);
+	vec2 u2 = ds_mul(u, u);
+	vec2 xu = ds_mul(x.x, u), yu = ds_mul(x.y, u), zu = ds_mul(x.z, u), au = ds_mul(a, u);
+	vec2 azu = ds_mul(ds_mul(a, x.z), u2);
+	vec2 den_r4 = ds_add(DS_ONE, ds_mul(azu, azu));
+	vec2 inv_den_r4 = ds_div(DS_ONE, den_r4);
+	vec2 rpa_r2 = ds_add(DS_ONE, ds_mul(au, au));
+	vec2 inv_rpa2_r4 = ds_div(DS_ONE, ds_mul(rpa_r2, rpa_r2));
 	vec2 s = ds_add(dsv3_dot(k, p), DS_ONE);
 	dx = dsv3_scale(k, ds_mul(vec2(-2.0, 0.0), ds_mul(h, s)));
 
-	ds_vec3 dr = dsv3(ds_div(ds_mul(r3, x.x), den), ds_div(ds_mul(r3, x.y), den), ds_div(ds_mul(ds_mul(r, rpa), x.z), den));
-	vec2 bracket = ds_sub(ds_mul(vec2(3.0, 0.0), ds_mul(a2, z2)), r4);
-	ds_vec3 dh = dsv3_scale(dr, ds_div(ds_mul(mass, ds_mul(r2, bracket)), den2));
-	dh.z = ds_sub(dh.z, ds_div(ds_mul(ds_mul(DS_TWO, mass), ds_mul(ds_mul(a2, r3), x.z)), den2));
+	ds_vec3 dr = dsv3(ds_mul(xu, inv_den_r4), ds_mul(yu, inv_den_r4), ds_mul(ds_mul(rpa_r2, zu), inv_den_r4));
+	vec2 bracket_r4 = ds_sub(ds_mul(vec2(3.0, 0.0), ds_mul(azu, azu)), DS_ONE);
+	ds_vec3 dh = dsv3_scale(dr, ds_mul(ds_mul(mass, inv_den_r4), ds_mul(u2, ds_mul(bracket_r4, inv_den_r4))));
+	dh.z = ds_sub(dh.z, ds_mul(ds_mul(ds_mul(DS_TWO, mass), ds_mul(ds_mul(au, au), ds_mul(zu, inv_den_r4))), ds_mul(u2, inv_den_r4)));
 
-	vec2 nx = ds_add(ds_mul(r, x.x), ds_mul(a, x.y));
-	vec2 ny = ds_sub(ds_mul(r, x.y), ds_mul(a, x.x));
-	vec2 two_r = ds_mul(DS_TWO, r);
+	vec2 nx_r2 = ds_add(xu, ds_mul(au, yu));
+	vec2 ny_r2 = ds_sub(yu, ds_mul(au, xu));
+	vec2 u_inv_rpa2 = ds_mul(u, inv_rpa2_r4);
 	vec2 dk0 = ds_add(ds_add(
-		ds_mul(ds_mul(ds_sub(ds_mul(ds_add(ds_mul(dr.x, x.x), r), rpa), ds_mul(nx, ds_mul(two_r, dr.x))), inv_rpa2), p.x),
-		ds_mul(ds_mul(ds_sub(ds_mul(ds_sub(ds_mul(dr.x, x.y), a), rpa), ds_mul(ny, ds_mul(two_r, dr.x))), inv_rpa2), p.y)),
-		ds_mul(ds_div(ds_neg(ds_mul(x.z, dr.x)), r2), p.z));
+		ds_mul(ds_mul(ds_sub(ds_mul(ds_add(ds_mul(dr.x, xu), DS_ONE), rpa_r2), ds_mul(DS_TWO, ds_mul(nx_r2, dr.x))), u_inv_rpa2), p.x),
+		ds_mul(ds_mul(ds_sub(ds_mul(ds_sub(ds_mul(dr.x, yu), au), rpa_r2), ds_mul(DS_TWO, ds_mul(ny_r2, dr.x))), u_inv_rpa2), p.y)),
+		ds_mul(ds_neg(ds_mul(ds_mul(zu, u), dr.x)), p.z));
 	vec2 dk1 = ds_add(ds_add(
-		ds_mul(ds_mul(ds_sub(ds_mul(ds_add(ds_mul(dr.y, x.x), a), rpa), ds_mul(nx, ds_mul(two_r, dr.y))), inv_rpa2), p.x),
-		ds_mul(ds_mul(ds_sub(ds_mul(ds_add(ds_mul(dr.y, x.y), r), rpa), ds_mul(ny, ds_mul(two_r, dr.y))), inv_rpa2), p.y)),
-		ds_mul(ds_div(ds_neg(ds_mul(x.z, dr.y)), r2), p.z));
+		ds_mul(ds_mul(ds_sub(ds_mul(ds_add(ds_mul(dr.y, xu), au), rpa_r2), ds_mul(DS_TWO, ds_mul(nx_r2, dr.y))), u_inv_rpa2), p.x),
+		ds_mul(ds_mul(ds_sub(ds_mul(ds_add(ds_mul(dr.y, yu), DS_ONE), rpa_r2), ds_mul(DS_TWO, ds_mul(ny_r2, dr.y))), u_inv_rpa2), p.y)),
+		ds_mul(ds_neg(ds_mul(ds_mul(zu, u), dr.y)), p.z));
 	vec2 dk2 = ds_add(ds_add(
-		ds_mul(ds_mul(ds_sub(ds_mul(ds_mul(dr.z, x.x), rpa), ds_mul(nx, ds_mul(two_r, dr.z))), inv_rpa2), p.x),
-		ds_mul(ds_mul(ds_sub(ds_mul(ds_mul(dr.z, x.y), rpa), ds_mul(ny, ds_mul(two_r, dr.z))), inv_rpa2), p.y)),
-		ds_mul(ds_div(ds_sub(r, ds_mul(x.z, dr.z)), r2), p.z));
+		ds_mul(ds_mul(ds_sub(ds_mul(ds_mul(dr.z, xu), rpa_r2), ds_mul(DS_TWO, ds_mul(nx_r2, dr.z))), u_inv_rpa2), p.x),
+		ds_mul(ds_mul(ds_sub(ds_mul(ds_mul(dr.z, yu), rpa_r2), ds_mul(DS_TWO, ds_mul(ny_r2, dr.z))), u_inv_rpa2), p.y)),
+		ds_mul(ds_mul(ds_sub(DS_ONE, ds_mul(zu, dr.z)), u), p.z));
 	dp = dsv3_add(dsv3_scale(dh, ds_mul(s, s)), dsv3_scale(dsv3(dk0, dk1, dk2), ds_mul(DS_TWO, ds_mul(h, s))));
 }
 
@@ -1678,9 +1752,11 @@ bool ms_inside_horizon_ds(ds_vec3 x) {
 	for (uint i = 0u; i < ms_source_count; ++i) {
 		ds_vec4 pm = ms_position_mass[i];
 		ds_vec3 l = ms_to_local(i, dsv3_sub(x, dsv3(pm.x, pm.y, pm.z)));
-		vec2 a = ms_axis_spin[i].w, a2 = ds_mul(a, a);
+		vec2 a = ms_axis_spin[i].w, a2 = ds_mul(a, a), z2 = ds_mul(l.z, l.z);
 		vec2 diff = ds_sub(dsv3_len2(l), a2);
-		vec2 r2 = ds_max(ds_mul(DS_HALF, ds_add(diff, ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, ds_mul(l.z, l.z))))))), vec2(1e-24, 0.0));
+		vec2 disc = ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, z2))));
+		vec2 r2_raw = (diff.x >= 0.0) ? ds_mul(DS_HALF, ds_add(diff, disc)) : ds_div(ds_mul(DS_TWO, ds_mul(a2, z2)), ds_max(ds_sub(disc, diff), vec2(1e-30, 0.0)));
+		vec2 r2 = ds_max(r2_raw, vec2(1e-24, 0.0));
 		vec2 r = ds_sqrt(r2), rh = ms_frame_x_horizon[i].w;
 		if (r.x <= rh.x * 1.0001 || (ds_add(ds_sub(r2, ds_mul(DS_TWO, ds_mul(pm.w, r))), a2)).x <= 0.0) return true;
 	}
@@ -1777,9 +1853,12 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 			vec2 rh_i = ms_frame_x_horizon[i].w;
 			vec2 a = ms_axis_spin[i].w;
 			vec2 a2 = ds_mul(a, a);
-			ds_vec3 l = ms_to_local(i, dsv3_sub(x, dsv3(pm_i.x, pm_i.y, pm_i.z)));
+						ds_vec3 l = ms_to_local(i, dsv3_sub(x, dsv3(pm_i.x, pm_i.y, pm_i.z)));
+			vec2 z2 = ds_mul(l.z, l.z);
 			vec2 diff = ds_sub(dsv3_len2(l), a2);
-			vec2 r2 = ds_max(ds_mul(DS_HALF, ds_add(diff, ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, ds_mul(l.z, l.z))))))), vec2(1.0e-24, 0.0));
+			vec2 disc = ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, z2))));
+			vec2 r2_raw = (diff.x >= 0.0) ? ds_mul(DS_HALF, ds_add(diff, disc)) : ds_div(ds_mul(DS_TWO, ds_mul(a2, z2)), ds_max(ds_sub(disc, diff), vec2(1.0e-30, 0.0)));
+			vec2 r2 = ds_max(r2_raw, vec2(1.0e-24, 0.0));
 			vec2 r = ds_sqrt(r2);
 			vec2 r_dist = ds_max(ds_sub(r, rh_i), ds_mul(vec2(0.005, 0.0), pm_i.w));
 			scale_ds = ds_min(scale_ds, ds_min(ds_sqrt(ds_mul(r, r_dist)), ds_max(ds_mul(vec2(0.35, 0.0), r_dist), min_st_ds)));
@@ -1814,8 +1893,18 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 		}
 		vec2 body_t = vec2(2.0, 0.0); vec3 body_col = vec3(0.0);
 		if (bodies_traced) {
-			uint bs; float bd;
-			if (intersect_bodies(x_prev, dsv3_scale(seg, ds_from_f(1.0 / seg_len)), seg_len, body_col, bs, bd)) body_t = ds_div(ds_from_f(bd), dsv3_len(seg));
+			uint bs; float bd; vec4 seg_limb;
+			ds_vec3 seg_dir = dsv3_scale(seg, ds_div(DS_ONE, dsv3_len(seg)));
+			ds_vec3 bent_dir = seg_dir;
+			if (intersect_bodies_ext(x_prev, seg_dir, seg_len, body_col, bs, bd, seg_limb, bent_dir)) {
+				body_t = ds_div(ds_from_f(bd), dsv3_len(seg));
+			} else if (dsv3_len2(dsv3_sub(bent_dir, seg_dir)).x > float(R_DIR_BENT_EPS)) {
+				p = rotate_between_unit_dirs_ds(p, seg_dir, bent_dir);
+			}
+			if (seg_limb.a < 0.9999) {
+				accum += throughput * seg_limb.rgb;
+				throughput *= seg_limb.a;
+			}
 		}
 		vec2 limit_t = ds_min(absorb_t, body_t);
 		vec2 clip_t = ds_min(limit_t, DS_ONE);
@@ -1859,8 +1948,10 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 		for (uint i = 0u; i < ms_source_count; ++i) {
 			ds_vec4 pm = ms_position_mass[i];
 			vec3 l = dsv3_to_vec3(ms_to_local(i, dsv3_sub(x, dsv3(pm.x, pm.y, pm.z))));
-			float a = ms_axis_spin[i].w.x, a2 = a * a, diff = dot(l, l) - a2;
-			if (sqrt(max(0.5 * (diff + sqrt(diff * diff + 4.0 * a2 * l.z * l.z)), 1e-24)) < 6.0 * pm.w.x) throughput = 0.0;
+			float a = ms_axis_spin[i].w.x, a2 = a * a, z2 = l.z * l.z, diff = dot(l, l) - a2;
+			float disc = sqrt(diff * diff + 4.0 * a2 * z2);
+			float r2_raw = (diff >= 0.0) ? (0.5 * (diff + disc)) : (2.0 * a2 * z2 / max(disc - diff, 1e-30));
+			if (sqrt(max(r2_raw, 1e-24)) < 6.0 * pm.w.x) throughput = 0.0;
 		}
 	}
 	if (escaped || throughput > 0.01) {
@@ -1869,8 +1960,10 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 		ds_vec3 dir_out = dsv3_norm(dsv3_neg(flow));
 		bool exit_hit = false;
 		if (bodies_traced) {
-			vec3 ec; uint es; float ed;
-			if (intersect_bodies(x, dir_out, 1e30, ec, es, ed)) { accum += throughput * ec; status |= 16u; exit_hit = true; }
+			vec3 ec; uint es; float ed; vec4 exit_limb;
+			exit_hit = intersect_bodies_ext(x, dir_out, 1e30, ec, es, ed, exit_limb, dir_out);
+			if (exit_limb.a < 0.9999) { accum += throughput * exit_limb.rgb; throughput *= exit_limb.a; }
+			if (exit_hit) { accum += throughput * ec; status |= 16u; }
 		}
 		if (!exit_hit) { accum += throughput * compute_sky_radiance(dir_out); status |= 2u; }
 	}

@@ -578,7 +578,8 @@ public:
 			double body_t = 2.0;
 			std::array<float, 3> body_color = {0.0f, 0.0f, 0.0f};
 			if (bodies_traced) {
-				const auto seg_hit = BodyRaytracer::evaluate_3d_body_segment(x_prev, x, bodies, params, body_candidates);
+				const std::array<double, 3> seg_dir{segment[0] / segment_length, segment[1] / segment_length, segment[2] / segment_length};
+				const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(x_prev, seg_dir, bodies, params, body_candidates, segment_length + 1e-6);
 				if (seg_hit.atmosphere_limb[3] < 0.9999f) {
 					accum[0] += throughput * static_cast<double>(seg_hit.atmosphere_limb[0]);
 					accum[1] += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
@@ -588,6 +589,8 @@ public:
 				if (seg_hit.hit) {
 					body_t = seg_hit.t_hit / segment_length;
 					body_color = {seg_hit.color.r, seg_hit.color.g, seg_hit.color.b};
+				} else if (seg_hit.dir_refracted) {
+					p = RaytraceCommon::rotate_between_unit_dirs(p, seg_dir, seg_hit.refracted_dir);
 				}
 			}
 

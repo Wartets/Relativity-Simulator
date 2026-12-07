@@ -5,9 +5,16 @@ void teves_scalar_profile(real_t r, out real_t phi, out real_t dphi) {
 	real_t critical_acceleration = max(PC_REAL(teves_critical_acceleration), 1.0e-12);
 	real_t transition_radius = sqrt(mass / critical_acceleration);
 	real_t amplitude = 0.5 * sqrt(mass * critical_acceleration);
-	real_t x = max(r, 1.0e-9) / transition_radius;
-	real_t root = sqrt(1.0 + 4.0 * x * x);
-	real_t bracket = -4.0 * x / (root + 1.0) + 2.0 * R_LOG(2.0 * x + root);
+	real_t x = max(r, real_t(1.0e-9)) / transition_radius;
+	real_t root = (x > real_t(1.0)) ? (2.0 * x * sqrt(1.0 + real_t(0.25) / (x * x))) : sqrt(1.0 + 4.0 * x * x);
+	real_t x2 = x * x;
+	real_t bracket;
+	if (x < real_t(0.05)) {
+		bracket = 2.0 * x * (1.0 - x2 * (real_t(1.0 / 3.0) - x2 * (real_t(0.4) - x2 * real_t(5.0 / 7.0))));
+	} else {
+		real_t root_minus_1 = (x <= real_t(1.0)) ? ((4.0 * x2) / (root + 1.0)) : (root - 1.0);
+		bracket = -4.0 * x / (root + 1.0) + 2.0 * R_LOG(1.0 + 2.0 * x + root_minus_1);
+	}
 	phi = amplitude * bracket;
 	dphi = amplitude * 4.0 / ((root + 1.0) * transition_radius);
 }
@@ -58,9 +65,20 @@ void teves_scalar_profile_ds(vec2 r, out vec2 phi, out vec2 dphi) {
 	vec2 tr = ds_sqrt(ds_div(mass, crit_a));
 	vec2 amp = ds_mul(DS_HALF, ds_sqrt(ds_mul(mass, crit_a)));
 	vec2 x = ds_div(ds_max(r, vec2(1e-9, 0.0)), tr);
-	vec2 root = ds_sqrt(ds_add(DS_ONE, ds_mul(vec2(4.0, 0.0), ds_mul(x, x))));
+	vec2 x2 = ds_mul(x, x);
+	vec2 root = (x.x > 1.0)
+		? ds_mul(ds_mul(DS_TWO, x), ds_sqrt(ds_add(DS_ONE, ds_div(vec2(0.25, 0.0), x2))))
+		: ds_sqrt(ds_add(DS_ONE, ds_mul(vec2(4.0, 0.0), x2)));
 	vec2 rp1 = ds_add(root, DS_ONE);
-	vec2 bracket = ds_add(ds_div(ds_mul(vec2(-4.0, 0.0), x), rp1), ds_mul(DS_TWO, ds_log(ds_add(ds_mul(DS_TWO, x), root))));
+	vec2 bracket;
+	if (x.x < 0.05) {
+		vec2 poly = ds_sub(vec2(0.4, 0.0), ds_mul(x2, ds_div(vec2(5.0, 0.0), vec2(7.0, 0.0))));
+		poly = ds_sub(ds_div(DS_ONE, vec2(3.0, 0.0)), ds_mul(x2, poly));
+		bracket = ds_mul(ds_mul(DS_TWO, x), ds_sub(DS_ONE, ds_mul(x2, poly)));
+	} else {
+		vec2 root_m1 = (x.x <= 1.0) ? ds_div(ds_mul(vec2(4.0, 0.0), x2), rp1) : ds_sub(root, DS_ONE);
+		bracket = ds_add(ds_div(ds_mul(vec2(-4.0, 0.0), x), rp1), ds_mul(DS_TWO, ds_log(ds_add(DS_ONE, ds_add(ds_mul(DS_TWO, x), root_m1)))));
+	}
 	phi = ds_mul(amp, bracket);
 	dphi = ds_div(ds_mul(amp, vec2(4.0, 0.0)), ds_mul(rp1, tr));
 }

@@ -11,8 +11,10 @@
 #include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/ui/viewport/viewport_display_editor.hpp"
 #include <algorithm>
-#include <functional>
 #include <array>
+#include <cmath>
+#include <cstdio>
+#include <functional>
 
 namespace Relativistic::UI {
 
@@ -28,6 +30,7 @@ private:
 	int ray_steps_{2048};
 	bool ray_steps_log_mode_{false};
 	int precision_mode_{0};
+	bool cpu_fallback_during_compile_{true};
 	bool enable_dynamic_resolution_{false};
 	float target_framerate_{60.0f};
 	uint64_t last_synced_version_{0};
@@ -52,6 +55,7 @@ public:
 
 	void attach_render_pipeline(Render::GeodesicComputePipeline& pipeline) noexcept {
 		render_pipeline_ = &pipeline;
+		render_pipeline_->set_cpu_fallback_during_compile(cpu_fallback_during_compile_);
 	}
 
 	void attach_performance_analysis_window(bool& open_state_ref) noexcept {
@@ -68,6 +72,10 @@ public:
 		res_scale_ = static_cast<float>(p.resolution_scale);
 		ray_steps_ = static_cast<int>(p.max_ray_steps);
 		precision_mode_ = std::clamp(static_cast<int>(orchestrator_.get_custom_param("precision_mode", 0.0) + 0.5), 0, 2);
+		cpu_fallback_during_compile_ = orchestrator_.get_custom_param("cpu_fallback_during_gpu_compile", 1.0) > 0.5;
+		if (render_pipeline_ != nullptr) {
+			render_pipeline_->set_cpu_fallback_during_compile(cpu_fallback_during_compile_);
+		}
 		motion_quality_mode_ = static_cast<int>(p.motion_quality_mode);
 		motion_quality_scale_ = static_cast<float>(p.motion_quality_scale);
 		step_controller_mode_ = static_cast<int>(p.step_controller_mode);
@@ -123,6 +131,9 @@ public:
 			if (ImGui::Combo("Preset Profile", &preset_idx_, presets, visible_preset_count)) {
 				if (preset_idx_ < 6 || (preset_idx_ == 7 && has_tuned_preset)) {
 					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_performance_preset(static_cast<uint32_t>(preset_idx_))));
+					if (preset_idx_ < 6 && render_pipeline_ != nullptr) {
+						render_pipeline_->set_precision_mode(Render::PrecisionMode::NativeFloat64);
+					}
 					sync_from_orchestrator();
 				}
 			}
@@ -150,19 +161,99 @@ public:
 				"IEEE 754 Float32 (Fast Single Precision)"
 			};
 
-			if (ImGui::Combo("Arithmetic Precision", &precision_mode_, precisions, IM_ARRAYSIZE(precisions))) {
-				preset_idx_ = 6;
-				precision_mode_ = std::clamp(precision_mode_, 0, 2);
-				orchestrator_.set_physical_param(Orchestrator::ParameterType::Custom, static_cast<double>(precision_mode_), "precision_mode");
-				if (render_pipeline_ != nullptr) {
-					const auto mode = (precision_mode_ == 1)
-						? Render::PrecisionMode::DoubleSingleEmulation
-						: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
-					render_pipeline_->set_precision_mode(mode);
+			const bool gpu_active_for_fp64 = (render_pipeline_ != nullptr)
+				&& render_pipeline_->context().has_compute_device()
+				&& orchestrator_.parameters().use_gpu_compute
+				&& !render_pipeline_->was_startup_gpu_skipped();
+			const bool fp64_supported = !gpu_active_for_fp64 || render_pipeline_->context().supports_fp64();
+
+			if (!fp64_supported && precision_mode_ == 0) {
+				precision_mode_ = 1;
+				auto precision_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, 1.0);
+				std::copy_n("precision_mode", sizeof("precision_mode"), precision_cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(precision_cmd));
+				render_pipeline_->set_precision_mode(Render::PrecisionMode::DoubleSingleEmulation);
+			}
+
+			if (ImGui::BeginCombo("Arithmetic Precision", precisions[std::clamp(precision_mode_, 0, 2)])) {
+				for (int i = 0; i < IM_ARRAYSIZE(precisions); ++i) {
+					const bool item_disabled = (i == 0 && !fp64_supported);
+					if (item_disabled) {
+						ImGui::BeginDisabled(true);
+					}
+					const bool is_selected = (precision_mode_ == i);
+					if (ImGui::Selectable(precisions[i], is_selected) && !item_disabled) {
+						preset_idx_ = 6;
+						precision_mode_ = i;
+						auto precision_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(precision_mode_));
+						std::copy_n("precision_mode", sizeof("precision_mode"), precision_cmd.custom_param_name);
+						static_cast<void>(orchestrator_.enqueue_command(precision_cmd));
+						if (render_pipeline_ != nullptr) {
+							const auto mode = (precision_mode_ == 1)
+								? Render::PrecisionMode::DoubleSingleEmulation
+								: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
+							render_pipeline_->set_precision_mode(mode);
+						}
+					}
+					if (is_selected && !item_disabled) {
+						ImGui::SetItemDefaultFocus();
+					}
+					if (item_disabled) {
+						ImGui::EndDisabled();
+					}
 				}
-				orchestrator_.notify_state_changed();
+				ImGui::EndCombo();
 			}
 			render_setting_tooltip("Select native 64-bit IEEE 754 floating point arithmetic, compensated double-single emulation, or fast 32-bit single-precision arithmetic across both the Vulkan compute shaders and the CPU renderer.");
+			if (render_pipeline_ != nullptr && render_pipeline_->context().has_compute_device() && orchestrator_.parameters().use_gpu_compute && !render_pipeline_->was_startup_gpu_skipped()) {
+				const auto active_mode = (precision_mode_ == 1)
+					? Render::PrecisionMode::DoubleSingleEmulation
+					: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
+				if (render_pipeline_->is_compiling_precision(active_mode)) {
+					const auto comp_status = render_pipeline_->precision_compilation_status(active_mode);
+					const auto format_compile_duration = [](double seconds, char* buf, size_t buf_size) {
+						if (seconds >= 60.0) {
+							const int mins = static_cast<int>(seconds / 60.0);
+							const double rem = seconds - 60.0 * static_cast<double>(mins);
+							std::snprintf(buf, buf_size, "%d m %04.1f s", mins, rem);
+						} else {
+							std::snprintf(buf, buf_size, "%.1f s", seconds);
+						}
+					};
+					char elapsed_buf[32];
+					char cpu_buf[32];
+					format_compile_duration(comp_status.elapsed_seconds, elapsed_buf, sizeof(elapsed_buf));
+					format_compile_duration(comp_status.cpu_seconds, cpu_buf, sizeof(cpu_buf));
+					const char* stage_str = comp_status.stage.empty() ? "Compiling GPU compute shader" : comp_status.stage.c_str();
+					const char* mode_note = cpu_fallback_during_compile_ ? "CPU fallback active" : "rendering paused";
+					if (comp_status.indeterminate) {
+						ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %s · CPU %s", stage_str, mode_note, elapsed_buf, cpu_buf);
+						const float pulse = static_cast<float>(std::fmod(ImGui::GetTime() * 0.75, 2.0));
+						const float pos = (pulse <= 1.0f) ? pulse : (2.0f - pulse);
+						const float avail_w = ImGui::GetContentRegionAvail().x;
+						const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
+						const float bar_h = 4.0f;
+						ImDrawList* draw_list = ImGui::GetWindowDrawList();
+						draw_list->AddRectFilled(bar_pos, ImVec2(bar_pos.x + avail_w, bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_FrameBg), 2.0f);
+						const float seg_w = std::max(avail_w * 0.25f, 16.0f);
+						const float seg_x = bar_pos.x + pos * std::max(avail_w - seg_w, 0.0f);
+						draw_list->AddRectFilled(ImVec2(seg_x, bar_pos.y), ImVec2(std::min(bar_pos.x + avail_w, seg_x + seg_w), bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_PlotHistogram), 2.0f);
+						ImGui::Dummy(ImVec2(avail_w, bar_h));
+					} else {
+						ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %.0f%% · %s · CPU %s", stage_str, mode_note, static_cast<double>(comp_status.progress * 100.0f), elapsed_buf, cpu_buf);
+						ImGui::ProgressBar(comp_status.progress, ImVec2(-1.0f, 4.0f), "");
+					}
+				} else if (render_pipeline_->is_precision_failed(active_mode)) {
+					ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "GPU compute shader unavailable for selected precision; using CPU fallback.");
+				}
+				if (ImGui::Checkbox("Fallback to CPU Rendering During Shader Compilation", &cpu_fallback_during_compile_)) {
+					auto fallback_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, cpu_fallback_during_compile_ ? 1.0 : 0.0);
+					std::copy_n("cpu_fallback_during_gpu_compile", sizeof("cpu_fallback_during_gpu_compile"), fallback_cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(fallback_cmd));
+					render_pipeline_->set_cpu_fallback_during_compile(cpu_fallback_during_compile_);
+				}
+				render_setting_tooltip("When enabled, the CPU software renderer renders frames while a GPU shader is compiling. Disable to pause rendering (black viewport) during shader compilation and avoid CPU load.");
+			}
 
 			render_pixel_filter_editor(orchestrator_);
 
@@ -285,13 +376,22 @@ public:
 			ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "GPU Compute Offload (Vulkan)");
 
 			const bool gpu_platform_supported = (render_pipeline_ != nullptr) && render_pipeline_->context().has_compute_device();
-			bool use_gpu = orchestrator_.parameters().use_gpu_compute;
+			if (render_pipeline_ != nullptr && render_pipeline_->was_startup_gpu_skipped() && orchestrator_.parameters().use_gpu_compute) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::UseGpuCompute, 0.0)));
+			}
+			bool use_gpu = orchestrator_.parameters().use_gpu_compute && !(render_pipeline_ != nullptr && render_pipeline_->was_startup_gpu_skipped());
 
 			if (!gpu_platform_supported) {
 				ImGui::BeginDisabled(true);
 			}
 			if (ImGui::Checkbox("Enable Native GPU Ray Tracing (Vulkan Compute Dispatch)", &use_gpu)) {
+				if (use_gpu && render_pipeline_ != nullptr) {
+					render_pipeline_->clear_startup_gpu_skip();
+				}
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::UseGpuCompute, use_gpu ? 1.0 : 0.0)));
+				if (render_pipeline_ != nullptr) {
+					render_pipeline_->set_gpu_compute_enabled(use_gpu);
+				}
 			}
 			if (!gpu_platform_supported) {
 				ImGui::EndDisabled();
@@ -309,8 +409,14 @@ public:
 				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "No Vulkan compute-capable device with double-precision shader and scalar block layout support was detected on this system.");
 			} else if (render_pipeline_ != nullptr) {
 				const bool gpu_ready = render_pipeline_->gpu_compute_available();
+				const auto last_tel = render_pipeline_->telemetry();
+				const char* route_text = last_tel.paused_for_gpu_compile
+					? "Paused (Compiling GPU Shader)"
+					: (last_tel.used_cluster_path
+						? "Distributed Cluster"
+						: (last_tel.used_gpu_path ? "GPU Vulkan Compute" : "CPU SIMD / Scalar"));
 				ImGui::TextColored(gpu_ready ? ImVec4(0.3f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "Compute Device Status: %s", gpu_ready ? "Ready" : "Unavailable");
-				ImGui::TextColored(ImVec4(0.8f, 0.85f, 0.9f, 0.9f), "Active Render Path (Last Frame): %s", render_pipeline_->telemetry().used_gpu_path ? "GPU Vulkan Compute" : "CPU SIMD / Scalar");
+				ImGui::TextColored(ImVec4(0.8f, 0.85f, 0.9f, 0.9f), "Active Render Path (Last Frame): %s", route_text);
 			}
 
 			if (render_pipeline_ != nullptr) {

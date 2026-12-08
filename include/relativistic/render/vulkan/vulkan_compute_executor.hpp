@@ -23,6 +23,8 @@
 #include <span>
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <mutex>
 
 namespace Relativistic::Render {
 
@@ -104,6 +106,7 @@ private:
 	bool hard_device_lost_{false};
 	bool timed_out_{false};
 	uint32_t slow_band_warnings_{0};
+	std::recursive_mutex* queue_mutex_{nullptr};
 
 	[[nodiscard]] std::optional<uint32_t> find_memory_type(uint32_t type_filter, VkMemoryPropertyFlags properties) const noexcept {
 		for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; ++i) {
@@ -343,6 +346,10 @@ private:
 	}
 
 	[[nodiscard]] bool submit_texture_upload(VkBuffer source, VkImage destination, std::span<const VkBufferImageCopy> regions, uint32_t mip_levels) noexcept {
+		std::unique_lock<std::recursive_mutex> queue_lock;
+		if (queue_mutex_ != nullptr) {
+			queue_lock = std::unique_lock<std::recursive_mutex>(*queue_mutex_);
+		}
 		if (vkResetCommandBuffer(command_buffer_, 0) != VK_SUCCESS) {
 			return false;
 		}
@@ -750,6 +757,8 @@ public:
 		std::string_view file_name{"geodesic_tracer_fp64.comp.spv"};
 		std::span<const uint32_t> embedded{};
 		bool tile_dispatch{false};
+		bool report_startup_progress{true};
+		std::function<void(const VulkanPipelineCache::CompileProgress&)> progress_callback{};
 	};
 
 	VulkanComputeExecutor() = default;
@@ -765,7 +774,7 @@ public:
 		return initialize(context, ShaderSource{});
 	}
 
-	[[nodiscard]] bool initialize(VulkanContext& context, const ShaderSource& source) {
+	[[nodiscard]] bool initialize(VulkanContext& context, const ShaderSource& source, std::recursive_mutex* queue_mutex = nullptr) {
 		if (!context.has_compute_device()) {
 			return false;
 		}
@@ -774,7 +783,9 @@ public:
 		physical_device_ = context.physical_device();
 		compute_queue_ = context.compute_queue();
 		command_pool_ = context.command_pool();
+		queue_mutex_ = queue_mutex;
 		vkGetPhysicalDeviceMemoryProperties(physical_device_, &memory_properties_);
+		const bool report_progress = source.report_startup_progress;
 
 		std::string selected_shader_name(source.file_name);
 		std::optional<std::vector<uint32_t>> embedded_bytecode;
@@ -838,7 +849,13 @@ public:
 		if (!context.supports_fp64() && selected_shader_name.find("fp64") != std::string::npos) {
 			return false;
 		}
-		Startup::note("Locating the compute shader bytecode (" + selected_shader_name + ")...");
+		if (report_progress && Startup::skip_gpu_requested()) {
+			return false;
+		}
+		if (report_progress) {
+			Startup::begin_subtask("shader.spirv", "SPIR-V modules & descriptor layouts", "Locating " + selected_shader_name, 3);
+			Startup::note("Locating the compute shader bytecode (" + selected_shader_name + ")...");
+		}
 		const auto spirv_path = VulkanPipelineCache::find_named_spirv_path(selected_shader_name);
 		std::optional<std::vector<uint32_t>> bytecode;
 		if (spirv_path.has_value()) {
@@ -848,19 +865,31 @@ public:
 			bytecode = embedded_bytecode;
 		}
 		if (!bytecode.has_value()) {
+			if (report_progress) {
+				Startup::fail_subtask("shader.spirv", "SPIR-V bytecode not found");
+			}
 			return false;
 		}
 
-		Startup::note("Validating and loading the SPIR-V module (" + std::to_string(bytecode->size() * sizeof(uint32_t) / 1024U) + " KiB)...");
+		if (report_progress) {
+			Startup::update_subtask("shader.spirv", 0.33f, "Creating VkShaderModule (" + std::to_string(bytecode->size() * sizeof(uint32_t) / 1024U) + " KiB)", 1, 3);
+			Startup::note("Validating and loading the SPIR-V module (" + std::to_string(bytecode->size() * sizeof(uint32_t) / 1024U) + " KiB)...");
+		}
 		VkShaderModuleCreateInfo shader_info{};
 		shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
 		shader_info.codeSize = bytecode->size() * sizeof(uint32_t);
 		shader_info.pCode = bytecode->data();
 		if (vkCreateShaderModule(device_, &shader_info, nullptr, &shader_module_) != VK_SUCCESS) {
+			if (report_progress) {
+				Startup::fail_subtask("shader.spirv", "Failed to create VkShaderModule");
+			}
 			return false;
 		}
 
-		Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
+		if (report_progress) {
+			Startup::update_subtask("shader.spirv", 0.66f, "Creating descriptor set layout", 2, 3);
+			Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
+		}
 		std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
 		bindings[0].binding = 0;
 		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -901,14 +930,22 @@ public:
 			return false;
 		}
 
-		Startup::note("Creating the pipeline layout...");
+		if (report_progress) {
+			Startup::note("Creating the pipeline layout...");
+		}
 		VkPipelineLayoutCreateInfo pipeline_layout_info{};
 		pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 		pipeline_layout_info.setLayoutCount = 1;
 		pipeline_layout_info.pSetLayouts = &descriptor_set_layout_;
 
 		if (vkCreatePipelineLayout(device_, &pipeline_layout_info, nullptr, &pipeline_layout_) != VK_SUCCESS) {
+			if (report_progress) {
+				Startup::fail_subtask("shader.spirv", "Failed to create pipeline layout");
+			}
 			return false;
+		}
+		if (report_progress) {
+			Startup::complete_subtask("shader.spirv", "SPIR-V module and descriptor layout ready");
 		}
 
 		VkPipelineShaderStageCreateInfo stage_info{};
@@ -917,20 +954,43 @@ public:
 		stage_info.module = shader_module_;
 		stage_info.pName = "main";
 
-		pipeline_cache_.create(device_, physical_device_, selected_shader_name);
+		pipeline_cache_.set_shader_metadata(selected_shader_name, bytecode->size() * sizeof(uint32_t));
+		pipeline_cache_.create(device_, physical_device_, selected_shader_name, report_progress);
 
-		Startup::note("Describing the compute stage (entry point main, workgroup 16x16)...");
+		if (report_progress) {
+			Startup::begin_subtask("shader.pipeline", "Vulkan compute pipeline compiler", "Preparing compute pipeline", 4);
+			Startup::note("Describing the compute stage (entry point main, workgroup 16x16)...");
+		}
 		VkComputePipelineCreateInfo pipeline_info{};
 		pipeline_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
 		pipeline_info.stage = stage_info;
 		pipeline_info.layout = pipeline_layout_;
 
-		if (pipeline_cache_.build_compute_pipeline(device_, pipeline_info, compute_pipeline_) != VK_SUCCESS) {
+		if (pipeline_cache_.build_compute_pipeline(device_, pipeline_info, compute_pipeline_, report_progress, source.progress_callback) != VK_SUCCESS) {
+			if (auto abandoned = pipeline_cache_.take_abandoned_task()) {
+				std::lock_guard<std::mutex> task_lock(abandoned->mutex);
+				if (!abandoned->finished) {
+					abandoned->shader_module = shader_module_;
+					abandoned->pipeline_layout = pipeline_layout_;
+					abandoned->pipeline_cache = pipeline_cache_.release_handle();
+					shader_module_ = VK_NULL_HANDLE;
+					pipeline_layout_ = VK_NULL_HANDLE;
+				}
+			}
 			return false;
 		}
-		pipeline_cache_.store(device_, selected_shader_name);
+		if (report_progress) {
+			Startup::complete_subtask("shader.pipeline", "Compute pipeline compiled");
+			Startup::begin_subtask("shader.cache", "Driver PSO cache & specialization", "Saving pipeline cache to disk", 1);
+		}
+		pipeline_cache_.store(device_, selected_shader_name, report_progress);
+		if (report_progress) {
+			Startup::complete_subtask("shader.cache", "Pipeline cache synchronized");
+		}
 
-		Startup::note("Creating the descriptor pool (1 uniform buffer, 3 storage buffers, 2 sampler bindings)...");
+		if (report_progress) {
+			Startup::note("Creating the descriptor pool (1 uniform buffer, 3 storage buffers, 2 sampler bindings)...");
+		}
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
 		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
 		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
@@ -946,7 +1006,9 @@ public:
 			return false;
 		}
 
-		Startup::note("Allocating the descriptor set...");
+		if (report_progress) {
+			Startup::note("Allocating the descriptor set...");
+		}
 		VkDescriptorSetAllocateInfo set_alloc_info{};
 		set_alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 		set_alloc_info.descriptorPool = descriptor_pool_;
@@ -957,7 +1019,9 @@ public:
 			return false;
 		}
 
-		Startup::note("Allocating the camera uniform buffer (" + std::to_string(sizeof(GpuCameraPushConstants) / 1024U) + " KiB, host visible)...");
+		if (report_progress) {
+			Startup::note("Allocating the camera uniform buffer (" + std::to_string(sizeof(GpuCameraPushConstants) / 1024U) + " KiB, host visible)...");
+		}
 		if (!create_buffer(
 			sizeof(GpuCameraPushConstants),
 			VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -987,7 +1051,9 @@ public:
 
 		vkUpdateDescriptorSets(device_, 1, &uniform_write, 0, nullptr);
 
-		Startup::note("Creating the persistent work queue counter...");
+		if (report_progress) {
+			Startup::note("Creating the persistent work queue counter...");
+		}
 		if (!create_buffer(
 			sizeof(uint32_t),
 			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -1017,25 +1083,37 @@ public:
 
 		vkUpdateDescriptorSets(device_, 1, &persistent_counter_write, 0, nullptr);
 
-		Startup::note("Allocating output and staging buffers...");
+		if (report_progress) {
+			Startup::note("Allocating output and staging buffers...");
+		}
 		if (!ensure_output_capacity(64 * 64)) {
 			return false;
 		}
 
-		Startup::note("Allocating the celestial body storage buffer...");
+		if (report_progress) {
+			Startup::note("Allocating the celestial body storage buffer...");
+		}
 		if (!ensure_body_capacity(1)) {
 			return false;
 		}
 
-		Startup::note("Recording command buffer and synchronization objects...");
+		if (report_progress) {
+			Startup::note("Recording command buffer and synchronization objects...");
+		}
 		VkCommandBufferAllocateInfo cmd_alloc_info{};
 		cmd_alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
 		cmd_alloc_info.commandPool = command_pool_;
 		cmd_alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 		cmd_alloc_info.commandBufferCount = 1;
 
-		if (vkAllocateCommandBuffers(device_, &cmd_alloc_info, &command_buffer_) != VK_SUCCESS) {
-			return false;
+		{
+			std::unique_lock<std::recursive_mutex> pool_lock;
+			if (queue_mutex_ != nullptr) {
+				pool_lock = std::unique_lock<std::recursive_mutex>(*queue_mutex_);
+			}
+			if (vkAllocateCommandBuffers(device_, &cmd_alloc_info, &command_buffer_) != VK_SUCCESS) {
+				return false;
+			}
 		}
 
 		VkFenceCreateInfo fence_info{};
@@ -1044,7 +1122,9 @@ public:
 			return false;
 		}
 
-		Startup::note("Creating samplers and the placeholder sky panorama...");
+		if (report_progress) {
+			Startup::note("Creating samplers and the placeholder sky panorama...");
+		}
 		VkSamplerCreateInfo panorama_sampler_info{};
 		panorama_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
 		panorama_sampler_info.magFilter = VK_FILTER_LINEAR;
@@ -1061,7 +1141,9 @@ public:
 			(void)ensure_panorama_placeholder();
 		}
 
-		Startup::note("Uploading the Earth texture placeholders to the GPU...");
+		if (report_progress) {
+			Startup::note("Uploading the Earth texture placeholders to the GPU...");
+		}
 		VkSamplerCreateInfo earth_sampler_info{};
 		earth_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
 		earth_sampler_info.magFilter = VK_FILTER_LINEAR;
@@ -1094,6 +1176,10 @@ public:
 
 	[[nodiscard]] bool is_ready() const noexcept {
 		return ready_ && !device_lost_;
+	}
+
+	[[nodiscard]] bool is_hard_device_lost() const noexcept {
+		return hard_device_lost_;
 	}
 
 	[[nodiscard]] bool await_earth_textures(const EarthTextureRequirements& requirements, std::chrono::milliseconds timeout) {
@@ -1445,7 +1531,7 @@ private:
 
 		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, fence_);
 		if (submit_result != VK_SUCCESS) {
-			Core::log_error("GPU compute queue submission failed; falling back to the CPU renderer for subsequent frames.");
+			Core::log_error("GPU compute queue submission failed (VkResult " + std::to_string(static_cast<int>(submit_result)) + "); falling back to the CPU renderer for this precision mode.");
 			hard_device_lost_ = (submit_result == VK_ERROR_DEVICE_LOST);
 			device_lost_ = true;
 			ready_ = false;

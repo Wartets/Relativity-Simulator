@@ -154,6 +154,10 @@ void trace_extended_metric(rvec3 ray_dir, out rvec3 accum_out, out uint status_o
 	real_t warp_radius = max(PC_REAL(warp_bubble_radius), 1.0e-3);
 	real_t warp_sigma = max(PC_REAL(warp_wall_sharpness), 1.0e-3);
 	real_t far_scale = PC_REAL(far_field_step_scale);
+	real_t step_factor = PC_REAL(step_size_factor);
+	real_t min_step = PC_REAL(min_step_size);
+	real_t max_step = PC_REAL(max_step_size);
+	real_t pole_scale = PC_REAL(pole_guard_precision_scale);
 	rvec3 prev_cart = ext_cartesian(kind, x, b0);
 	bool prev_valid = (kind != 8u) || (x.y > 0.0);
 
@@ -184,19 +188,19 @@ void trace_extended_metric(rvec3 ray_dir, out rvec3 accum_out, out uint status_o
 		if (kind == 8u) {
 			real_t r_areal = sqrt(x.y * x.y + b0 * b0);
 			rvec2 sc = R_SINCOS(x.z);
-			real_t pole_guard = clamp(abs(sc.x) * 12.0 * PC_REAL(pole_guard_precision_scale), 0.02, 1.0);
+			real_t pole_guard = clamp(abs(sc.x) * 12.0 * pole_scale, 0.02, 1.0);
 			real_t far_factor = 1.0 + (far_scale - 1.0) * clamp((r_areal - 20.0 * b0) / max(80.0 * b0, 1.0e-9), 0.0, 1.0);
-			dt_mag = clamp(PC_REAL(step_size_factor) * sqrt(r_areal * b0) * far_factor, PC_REAL(min_step_size), PC_REAL(max_step_size) * far_scale) * pole_guard;
+			dt_mag = clamp(step_factor * sqrt(r_areal * b0) * far_factor, min_step, max_step * far_scale) * pole_guard;
 		} else if (kind == 9u) {
 			real_t wall_scale = abs(radius_xyz - warp_radius) + 1.0 / warp_sigma;
 			real_t far_factor = 1.0 + (far_scale - 1.0) * clamp((radius_xyz - 3.0 * warp_radius) / max(10.0 * warp_radius, 1.0e-9), 0.0, 1.0);
-			dt_mag = clamp(PC_REAL(step_size_factor) * wall_scale * far_factor, PC_REAL(min_step_size), PC_REAL(max_step_size) * far_scale);
+			dt_mag = clamp(step_factor * wall_scale * far_factor, min_step, max_step * far_scale);
 		} else {
 			real_t h = flrw_hubble(x.x);
 			real_t speed = max(length(u.yzw), 1.0e-9);
-			real_t spatial_step = PC_REAL(step_size_factor) * 30.0 / speed;
+			real_t spatial_step = step_factor * 30.0 / speed;
 			real_t time_step = 0.03 / max(h * abs(u.x), 1.0e-12);
-			dt_mag = clamp(min(spatial_step, time_step), 1.0e-9, PC_REAL(max_step_size) * far_scale);
+			dt_mag = clamp(min(spatial_step, time_step), 1.0e-9, max_step * far_scale);
 		}
 		if (dark_matter_active) {
 			dt_mag = min(dt_mag, dark_matter_step_limit(prev_cart) / max(length(u.yzw), 1.0));

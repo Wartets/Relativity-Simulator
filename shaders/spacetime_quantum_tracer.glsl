@@ -136,6 +136,12 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 	real_t disk_outer = max(real_t(pc.primary_disk.outer_radius_mass_units) * mass, disk_inner * 1.05);
 	bool has_disk = (pc.primary_disk.enabled > 0.5);
 
+	real_t escape_r = PC_REAL(escape_radius);
+	real_t step_factor = PC_REAL(step_size_factor);
+	real_t min_step = PC_REAL(min_step_size);
+	real_t max_step = PC_REAL(max_step_size);
+	real_t far_scale = PC_REAL(far_field_step_scale);
+	real_t time_val = PC_REAL(time);
 	rvec3 accum = rvec3(0.0);
 	real_t throughput = 1.0;
 	uint status = 0u;
@@ -164,15 +170,15 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 			throughput = 0.0;
 			break;
 		}
-		if (r >= PC_REAL(escape_radius)) {
+		if (r >= escape_r) {
 			status |= 2u;
 			break;
 		}
 
 		real_t r_horizon_ref = has_horizon ? rh : r0;
 		real_t r_scale = max(r - r_horizon_ref, 0.02 * mass);
-		real_t far_factor = 1.0 + (PC_REAL(far_field_step_scale) - 1.0) * clamp((r - 20.0 * r_horizon_ref) / max(80.0 * r_horizon_ref, 1.0e-9), 0.0, 1.0);
-		real_t dt_mag = clamp(PC_REAL(step_size_factor) * sqrt(r * r_scale) * far_factor, PC_REAL(min_step_size), PC_REAL(max_step_size) * far_factor);
+		real_t far_factor = 1.0 + (far_scale - 1.0) * clamp((r - 20.0 * r_horizon_ref) / max(80.0 * r_horizon_ref, 1.0e-9), 0.0, 1.0);
+		real_t dt_mag = clamp(step_factor * sqrt(r * r_scale) * far_factor, min_step, max_step * far_factor);
 		real_t dt = -dt_mag;
 
 		real_t prev_r = r;
@@ -306,7 +312,7 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 				real_t detail = clamp((2.0 * (has_horizon ? rh : r0) / view_distance) / max(angular_pixel_size * 24.0, 1.0e-9), 0.0, 1.0);
 				vec3 disk_col;
 				real_t disk_op;
-				disk_shade_with_base(pc.primary_disk, mass, 0.0, disk_inner, disk_outer, r_cross, azimuth, g_doppler, PC_REAL(time), detail, nt_base, disk_col, disk_op);
+				disk_shade_with_base(pc.primary_disk, mass, 0.0, disk_inner, disk_outer, r_cross, azimuth, g_doppler, time_val, detail, nt_base, disk_col, disk_op);
 				accum += throughput * rvec3(disk_col);
 				throughput *= (1.0 - disk_op);
 			}

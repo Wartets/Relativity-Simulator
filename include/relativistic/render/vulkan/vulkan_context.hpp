@@ -5,6 +5,7 @@
 #include <cstdio>
 #include "relativistic/startup/startup_progress.hpp"
 #include "relativistic/render/vulkan/vulkan_device_report.hpp"
+#include "relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
 #include <vulkan/vulkan.h>
 #include <cstdint>
 #include <cstddef>
@@ -419,6 +420,7 @@ private:
 
 	void shutdown_vulkan_handles() noexcept {
 		if (device_ != VK_NULL_HANDLE) {
+			VulkanPipelineCache::wait_for_abandoned_tasks(device_);
 			vkDeviceWaitIdle(device_);
 		}
 		if (command_pool_ != VK_NULL_HANDLE) {

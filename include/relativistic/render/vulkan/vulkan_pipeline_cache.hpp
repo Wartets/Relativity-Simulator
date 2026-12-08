@@ -10,12 +10,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
-#include <future>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -27,12 +31,15 @@
 #endif
 #include <windows.h>
 #elif defined(__APPLE__)
+#include <mach/mach.h>
 #include <mach-o/dyld.h>
 #elif defined(__FreeBSD__)
 #include <sys/types.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 #elif defined(__linux__) || defined(__unix__)
+#include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -43,10 +50,103 @@ private:
 	static constexpr const char* kCacheDirectory = "cache/shaders";
 	static constexpr std::streamsize kMaxCacheBytes = 256LL * 1024LL * 1024LL;
 
+	struct CompileTask {
+		std::mutex mutex{};
+		std::condition_variable cv{};
+		bool finished{false};
+		bool abandoned{false};
+		VkResult result{VK_ERROR_INITIALIZATION_FAILED};
+		VkPipeline pipeline{VK_NULL_HANDLE};
+		VkDevice device{VK_NULL_HANDLE};
+		VkShaderModule shader_module{VK_NULL_HANDLE};
+		VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
+		VkPipelineCache pipeline_cache{VK_NULL_HANDLE};
+#if defined(_WIN32)
+		HANDLE thread_handle{nullptr};
+#elif defined(__APPLE__)
+		mach_port_t mach_thread{MACH_PORT_NULL};
+#elif defined(__linux__)
+		pthread_t pthread_id{};
+		bool has_pthread{false};
+#endif
+	};
+
+	struct TimingRecord {
+		double cold_seconds{0.0};
+		double warm_seconds{0.0};
+	};
+
+	static std::mutex& abandoned_tasks_mutex() noexcept {
+		static std::mutex m;
+		return m;
+	}
+
+	static std::vector<std::shared_ptr<CompileTask>>& abandoned_tasks() noexcept {
+		static std::vector<std::shared_ptr<CompileTask>> tasks;
+		return tasks;
+	}
+
 	VkPipelineCache cache_{VK_NULL_HANDLE};
 	size_t loaded_bytes_{0};
+	std::string active_shader_name_{};
+	size_t active_spirv_bytes_{0};
+	std::shared_ptr<CompileTask> abandoned_task_{};
+
+	[[nodiscard]] static double query_compile_cpu_seconds(CompileTask& task) noexcept {
+#if defined(_WIN32)
+		if (task.thread_handle == nullptr) {
+			return 0.0;
+		}
+		FILETIME creation{};
+		FILETIME exit_ft{};
+		FILETIME kernel{};
+		FILETIME user{};
+		if (GetThreadTimes(task.thread_handle, &creation, &exit_ft, &kernel, &user) == FALSE) {
+			return 0.0;
+		}
+		const uint64_t k_ticks = (static_cast<uint64_t>(kernel.dwHighDateTime) << 32U) | static_cast<uint64_t>(kernel.dwLowDateTime);
+		const uint64_t u_ticks = (static_cast<uint64_t>(user.dwHighDateTime) << 32U) | static_cast<uint64_t>(user.dwLowDateTime);
+		return static_cast<double>(k_ticks + u_ticks) * 1.0e-7;
+#elif defined(__APPLE__)
+		if (task.mach_thread == MACH_PORT_NULL) {
+			return 0.0;
+		}
+		thread_basic_info_data_t info{};
+		mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+		if (thread_info(task.mach_thread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) != KERN_SUCCESS) {
+			return 0.0;
+		}
+		const double user_s = static_cast<double>(info.user_time.seconds) + static_cast<double>(info.user_time.microseconds) * 1.0e-6;
+		const double sys_s = static_cast<double>(info.system_time.seconds) + static_cast<double>(info.system_time.microseconds) * 1.0e-6;
+		return user_s + sys_s;
+#elif defined(__linux__)
+		if (!task.has_pthread) {
+			return 0.0;
+		}
+		clockid_t clock_id{};
+		if (pthread_getcpuclockid(task.pthread_id, &clock_id) != 0) {
+			return 0.0;
+		}
+		struct timespec ts{};
+		if (clock_gettime(clock_id, &ts) != 0) {
+			return 0.0;
+		}
+		return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1.0e-9;
+#else
+		static_cast<void>(task);
+		return 0.0;
+#endif
+	}
 
 public:
+	struct CompileProgress {
+		float fraction{0.0f};
+		double elapsed_seconds{0.0};
+		double cpu_seconds{0.0};
+		bool indeterminate{false};
+		std::string_view stage{};
+	};
+
 	VulkanPipelineCache() = default;
 
 	[[nodiscard]] VkPipelineCache handle() const noexcept {
@@ -55,6 +155,59 @@ public:
 
 	[[nodiscard]] size_t loaded_bytes() const noexcept {
 		return loaded_bytes_;
+	}
+
+	void set_shader_metadata(std::string_view shader_name, size_t spirv_bytes) {
+		active_shader_name_.assign(shader_name);
+		active_spirv_bytes_ = spirv_bytes;
+	}
+
+	[[nodiscard]] std::shared_ptr<CompileTask> take_abandoned_task() noexcept {
+		return std::move(abandoned_task_);
+	}
+
+	[[nodiscard]] VkPipelineCache release_handle() noexcept {
+		const VkPipelineCache h = cache_;
+		cache_ = VK_NULL_HANDLE;
+		loaded_bytes_ = 0;
+		return h;
+	}
+
+	static void register_abandoned_task(const std::shared_ptr<CompileTask>& task) noexcept {
+		if (!task) {
+			return;
+		}
+		try {
+			std::lock_guard<std::mutex> lock(abandoned_tasks_mutex());
+			auto& list = abandoned_tasks();
+			std::erase_if(list, [](const std::shared_ptr<CompileTask>& item) {
+				std::lock_guard<std::mutex> task_lock(item->mutex);
+				return item->finished;
+			});
+			list.push_back(task);
+		} catch (...) {
+		}
+	}
+
+	static void wait_for_abandoned_tasks(VkDevice device) noexcept {
+		std::vector<std::shared_ptr<CompileTask>> pending;
+		try {
+			std::lock_guard<std::mutex> lock(abandoned_tasks_mutex());
+			auto& list = abandoned_tasks();
+			for (auto it = list.begin(); it != list.end();) {
+				if ((*it)->device == device) {
+					pending.push_back(*it);
+					it = list.erase(it);
+				} else {
+					++it;
+				}
+			}
+		} catch (...) {
+		}
+		for (const auto& task : pending) {
+			std::unique_lock<std::mutex> task_lock(task->mutex);
+			task->cv.wait(task_lock, [&]() { return task->finished; });
+		}
 	}
 
 	[[nodiscard]] static std::optional<std::filesystem::path> executable_directory() noexcept {
@@ -217,6 +370,41 @@ public:
 		return resolve_cache_directory() / (std::string(shader_name) + ".cache");
 	}
 
+	[[nodiscard]] static std::filesystem::path timing_file_path(std::string_view shader_name) {
+		return resolve_cache_directory() / (std::string(shader_name) + ".timing");
+	}
+
+	[[nodiscard]] static TimingRecord read_timing_file(std::string_view shader_name) noexcept {
+		TimingRecord rec{};
+		if (shader_name.empty()) {
+			return rec;
+		}
+		try {
+			std::ifstream in(timing_file_path(shader_name));
+			if (in.is_open()) {
+				in >> rec.cold_seconds >> rec.warm_seconds;
+			}
+		} catch (...) {
+		}
+		return rec;
+	}
+
+	static void write_timing_file(std::string_view shader_name, const TimingRecord& rec) noexcept {
+		if (shader_name.empty()) {
+			return;
+		}
+		try {
+			const std::filesystem::path path = timing_file_path(shader_name);
+			std::error_code ec;
+			std::filesystem::create_directories(path.parent_path(), ec);
+			std::ofstream out(path, std::ios::trunc);
+			if (out.is_open()) {
+				out << rec.cold_seconds << ' ' << rec.warm_seconds << '\n';
+			}
+		} catch (...) {
+		}
+	}
+
 	[[nodiscard]] static std::vector<uint8_t> read_cache_file(const std::filesystem::path& path) {
 		std::error_code ec;
 		std::filesystem::path resolved_path = path;
@@ -273,16 +461,20 @@ public:
 			&& std::memcmp(blob.data() + 4U * sizeof(uint32_t), properties.pipelineCacheUUID, VK_UUID_SIZE) == 0;
 	}
 
-	void create(VkDevice device, VkPhysicalDevice physical_device, std::string_view shader_name) {
+	void create(VkDevice device, VkPhysicalDevice physical_device, std::string_view shader_name, bool report_progress = true) {
 		loaded_bytes_ = 0;
 		std::vector<uint8_t> blob = read_cache_file(cache_file_path(shader_name));
-		if (blob.empty()) {
-			Startup::note("No pipeline cache found on disk, the first compilation will take longer...");
-		} else if (!matches_device(physical_device, blob)) {
-			Startup::note("Stored pipeline cache belongs to another device or driver, discarding it...");
+		if (report_progress) {
+			if (blob.empty()) {
+				Startup::note("No pipeline cache found on disk, the first compilation will take longer...");
+			} else if (!matches_device(physical_device, blob)) {
+				Startup::note("Stored pipeline cache belongs to another device or driver, discarding it...");
+				blob.clear();
+			} else {
+				Startup::note("Pipeline cache read from disk (" + std::to_string(blob.size() / 1024U) + " KiB), validating it against the device...");
+			}
+		} else if (!blob.empty() && !matches_device(physical_device, blob)) {
 			blob.clear();
-		} else {
-			Startup::note("Pipeline cache read from disk (" + std::to_string(blob.size() / 1024U) + " KiB), validating it against the device...");
 		}
 
 		VkPipelineCacheCreateInfo cache_info{};
@@ -298,15 +490,19 @@ public:
 			cache_info.initialDataSize = 0;
 			cache_info.pInitialData = nullptr;
 			if (vkCreatePipelineCache(device, &cache_info, nullptr, &cache_) == VK_SUCCESS) {
-				Startup::note("The driver rejected the stored pipeline cache, starting with an empty one...");
+				if (report_progress) {
+					Startup::note("The driver rejected the stored pipeline cache, starting with an empty one...");
+				}
 				return;
 			}
 			cache_ = VK_NULL_HANDLE;
 		}
-		Startup::note("Pipeline cache unavailable, compiling without caching...");
+		if (report_progress) {
+			Startup::note("Pipeline cache unavailable, compiling without caching...");
+		}
 	}
 
-	void store(VkDevice device, std::string_view shader_name) noexcept {
+	void store(VkDevice device, std::string_view shader_name, bool report_progress = true) noexcept {
 		if (cache_ == VK_NULL_HANDLE) {
 			return;
 		}
@@ -316,7 +512,9 @@ public:
 				return;
 			}
 			if (size == loaded_bytes_) {
-				Startup::note("Pipeline cache is already up to date on disk...");
+				if (report_progress) {
+					Startup::note("Pipeline cache is already up to date on disk...");
+				}
 				return;
 			}
 			std::vector<uint8_t> data(size);
@@ -325,7 +523,9 @@ public:
 				return;
 			}
 			data.resize(size);
-			Startup::note("Saving the pipeline cache (" + std::to_string(size / 1024U) + " KiB) for faster future launches...");
+			if (report_progress) {
+				Startup::note("Saving the pipeline cache (" + std::to_string(size / 1024U) + " KiB) for faster future launches...");
+			}
 			const std::filesystem::path path = cache_file_path(shader_name);
 			std::error_code ec;
 			std::filesystem::create_directories(path.parent_path(), ec);
@@ -353,48 +553,182 @@ public:
 		}
 	}
 
-	[[nodiscard]] VkResult build_compute_pipeline(VkDevice device, const VkComputePipelineCreateInfo& pipeline_info, VkPipeline& out_pipeline) {
+	[[nodiscard]] VkResult build_compute_pipeline(
+		VkDevice device,
+		const VkComputePipelineCreateInfo& pipeline_info,
+		VkPipeline& out_pipeline,
+		bool report_progress = true,
+		const std::function<void(const CompileProgress&)>& progress_callback = {}
+	) {
+		if (report_progress && Startup::skip_gpu_requested()) {
+			return VK_ERROR_INITIALIZATION_FAILED;
+		}
 		const bool warm = loaded_bytes_ > 0U;
-		Startup::note(warm
-			? "Submitting the compute pipeline to the driver (warm pipeline cache)..."
-			: "Submitting the compute pipeline to the driver (cold start, the shader is compiled from scratch)...");
+		TimingRecord timing = read_timing_file(active_shader_name_);
+		const double recorded_seconds = warm ? timing.warm_seconds : timing.cold_seconds;
+		const bool has_recorded_timing = warm ? (recorded_seconds > 0.01) : (recorded_seconds > 0.1);
+
+		if (report_progress) {
+			Startup::note(warm
+				? "Submitting compute pipeline to driver (warm pipeline cache)..."
+				: "Compiling compute pipeline from SPIR-V...");
+		}
+
 		const auto started = std::chrono::steady_clock::now();
 		const VkPipelineCache cache_handle = cache_;
-		VkPipeline created{VK_NULL_HANDLE};
-		std::future<VkResult> job = std::async(std::launch::async, [device, cache_handle, &pipeline_info, &created]() {
-			return vkCreateComputePipelines(device, cache_handle, 1, &pipeline_info, nullptr, &created);
-		});
-		Startup::set_compilation_state(true, 0.02f, warm ? "Validating warm pipeline cache..." : "Parsing SPIR-V bytecode & module...", 0.0);
-		while (job.wait_for(std::chrono::milliseconds(80)) != std::future_status::ready) {
-			const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-			float comp_fraction = 1.0f - std::exp(-static_cast<float>(elapsed) / (warm ? 1.5f : 12.0f));
-			comp_fraction = std::clamp(comp_fraction, 0.02f, 0.98f);
-			const char* stage_desc = "Analyzing control flow & inlining...";
-			if (comp_fraction >= 0.88f) {
-				stage_desc = "Finalizing machine code & linking pipeline...";
-			} else if (comp_fraction >= 0.70f) {
-				stage_desc = "Generating target GPU machine code...";
-			} else if (comp_fraction >= 0.50f) {
-				stage_desc = "Register allocation & vectorization...";
-			} else if (comp_fraction >= 0.30f) {
-				stage_desc = "Loop unrolling & SSA optimizations...";
-			} else if (comp_fraction >= 0.15f) {
-				stage_desc = "Control flow analysis & AST construction...";
+		const VkComputePipelineCreateInfo info_copy = pipeline_info;
+		auto task = std::make_shared<CompileTask>();
+		task->device = device;
+		abandoned_task_.reset();
+
+		std::thread([task, device, cache_handle, info_copy]() {
+			{
+				std::lock_guard<std::mutex> lock(task->mutex);
+#if defined(_WIN32)
+				DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &task->thread_handle, THREAD_QUERY_LIMITED_INFORMATION, FALSE, 0);
+#elif defined(__APPLE__)
+				task->mach_thread = mach_thread_self();
+#elif defined(__linux__)
+				task->pthread_id = pthread_self();
+				task->has_pthread = true;
+#endif
 			}
-			Startup::set_compilation_state(true, comp_fraction, stage_desc, elapsed);
+			VkPipeline created{VK_NULL_HANDLE};
+			const VkResult res = vkCreateComputePipelines(device, cache_handle, 1, &info_copy, nullptr, &created);
+			std::lock_guard<std::mutex> lock(task->mutex);
+#if defined(_WIN32)
+			if (task->thread_handle != nullptr) {
+				CloseHandle(task->thread_handle);
+				task->thread_handle = nullptr;
+			}
+#elif defined(__APPLE__)
+			if (task->mach_thread != MACH_PORT_NULL) {
+				mach_port_deallocate(mach_task_self(), task->mach_thread);
+				task->mach_thread = MACH_PORT_NULL;
+			}
+#elif defined(__linux__)
+			task->has_pthread = false;
+#endif
+			task->result = res;
+			task->pipeline = created;
+			if (task->abandoned) {
+				if (res == VK_SUCCESS && created != VK_NULL_HANDLE) {
+					vkDestroyPipeline(device, created, nullptr);
+					task->pipeline = VK_NULL_HANDLE;
+				}
+				if (task->pipeline_layout != VK_NULL_HANDLE) {
+					vkDestroyPipelineLayout(device, task->pipeline_layout, nullptr);
+					task->pipeline_layout = VK_NULL_HANDLE;
+				}
+				if (task->shader_module != VK_NULL_HANDLE) {
+					vkDestroyShaderModule(device, task->shader_module, nullptr);
+					task->shader_module = VK_NULL_HANDLE;
+				}
+				if (task->pipeline_cache != VK_NULL_HANDLE) {
+					vkDestroyPipelineCache(device, task->pipeline_cache, nullptr);
+					task->pipeline_cache = VK_NULL_HANDLE;
+				}
+			}
+			task->finished = true;
+			task->cv.notify_all();
+		}).detach();
+
+		const char* initial_stage = warm ? "Validating warm pipeline cache" : "Compiling SPIR-V compute shader";
+		if (report_progress) {
+			Startup::set_compilation_state(true, 0.0f, initial_stage, 0.0, !has_recorded_timing, 0.0);
 		}
-		const VkResult result = job.get();
+		if (progress_callback) {
+			progress_callback(CompileProgress{0.0f, 0.0, 0.0, !has_recorded_timing, initial_stage});
+		}
+
+		double last_cpu_seconds = 0.0;
+		for (;;) {
+			double cpu_seconds = last_cpu_seconds;
+			{
+				std::unique_lock<std::mutex> lock(task->mutex);
+				if (task->cv.wait_for(lock, std::chrono::milliseconds(80), [&]() { return task->finished; })) {
+					break;
+				}
+				cpu_seconds = std::max(last_cpu_seconds, query_compile_cpu_seconds(*task));
+			}
+			const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+			if (report_progress && Startup::skip_gpu_requested()) {
+				std::lock_guard<std::mutex> lock(task->mutex);
+				if (!task->finished) {
+					task->abandoned = true;
+					abandoned_task_ = task;
+					register_abandoned_task(task);
+					Startup::set_compilation_state(false, 0.0f, "GPU shader compilation skipped", elapsed, false, cpu_seconds);
+					return VK_ERROR_INITIALIZATION_FAILED;
+				}
+				break;
+			}
+
+			const bool cpu_active = (cpu_seconds - last_cpu_seconds) > 0.002;
+			last_cpu_seconds = cpu_seconds;
+
+			const bool within_recorded = has_recorded_timing && (elapsed <= recorded_seconds);
+			const bool indeterminate = !within_recorded;
+			const float comp_fraction = within_recorded
+				? std::clamp(static_cast<float>(elapsed / recorded_seconds), 0.01f, 0.98f)
+				: 0.0f;
+
+			char stage_buf[160];
+			if (warm) {
+				std::snprintf(stage_buf, sizeof(stage_buf), "%s (warm cache)", within_recorded ? "Loading cached GPU pipeline" : "Validating cached GPU pipeline");
+			} else if (!has_recorded_timing) {
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling SPIR-V to GPU ISA (%s)", cpu_active ? "active CPU work" : "driver compiling");
+			} else if (within_recorded) {
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling SPIR-V to GPU ISA (%s)", cpu_active ? "active CPU work" : "driver compiling");
+			} else {
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling SPIR-V to GPU ISA (exceeding prior %.0fs)", recorded_seconds);
+			}
+
+			char detail_buf[224];
+			if (cpu_seconds > 0.05) {
+				if (cpu_seconds >= 60.0) {
+					const int cpu_min = static_cast<int>(cpu_seconds / 60.0);
+					const double cpu_rem = cpu_seconds - 60.0 * static_cast<double>(cpu_min);
+					std::snprintf(detail_buf, sizeof(detail_buf), "%s · CPU %d m %04.1f s", stage_buf, cpu_min, cpu_rem);
+				} else {
+					std::snprintf(detail_buf, sizeof(detail_buf), "%s · CPU %.1f s", stage_buf, cpu_seconds);
+				}
+			} else {
+				std::snprintf(detail_buf, sizeof(detail_buf), "%s", stage_buf);
+			}
+
+			if (report_progress) {
+				Startup::set_compilation_state(true, comp_fraction, detail_buf, elapsed, indeterminate, cpu_seconds);
+			}
+			if (progress_callback) {
+				progress_callback(CompileProgress{comp_fraction, elapsed, cpu_seconds, indeterminate, stage_buf});
+			}
+		}
+
 		const double total_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-		if (result == VK_SUCCESS) {
-			out_pipeline = created;
-			const double total_ms = total_elapsed * 1000.0;
-			char text[128];
-			std::snprintf(text, sizeof(text), "Compute pipeline ready in %.0f ms (%s)...", total_ms, warm ? "pipeline cache hit" : "compiled from scratch");
-			Startup::note(text);
-			Startup::set_compilation_state(true, 1.0f, "Pipeline compilation complete", total_elapsed);
+		if (task->result == VK_SUCCESS) {
+			out_pipeline = task->pipeline;
+			if (warm) {
+				timing.warm_seconds = total_elapsed;
+			} else {
+				timing.cold_seconds = total_elapsed;
+			}
+			write_timing_file(active_shader_name_, timing);
+			if (report_progress) {
+				const double total_ms = total_elapsed * 1000.0;
+				char text[128];
+				std::snprintf(text, sizeof(text), "Compute pipeline ready in %.0f ms (%s)...", total_ms, warm ? "pipeline cache hit" : "compiled from scratch");
+				Startup::note(text);
+				Startup::set_compilation_state(true, 1.0f, "Pipeline compilation complete", total_elapsed, false, last_cpu_seconds);
+			}
+			if (progress_callback) {
+				progress_callback(CompileProgress{1.0f, total_elapsed, last_cpu_seconds, false, "Pipeline compilation complete"});
+			}
 		}
-		Startup::set_compilation_state(false, 1.0f, "", total_elapsed);
-		return result;
+		if (report_progress) {
+			Startup::set_compilation_state(false, 1.0f, "", total_elapsed, false, last_cpu_seconds);
+		}
+		return task->result;
 	}
 
 	void destroy(VkDevice device) noexcept {

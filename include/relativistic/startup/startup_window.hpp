@@ -74,7 +74,8 @@ private:
 		Close = 2,
 		Repository = 3,
 		Documentation = 4,
-		License = 5
+		License = 5,
+		SkipGpu = 6
 	};
 
 	struct Surface {
@@ -131,6 +132,7 @@ private:
 		uint32_t current_step{0};
 		uint32_t total_steps{0};
 		SubtaskStatus status{SubtaskStatus::Active};
+		bool indeterminate{false};
 	};
 
 	static constexpr int kLogicalWidth = 620;
@@ -188,6 +190,7 @@ private:
 
 	RECT footer_line_rect_{};
 	RECT developer_rect_{};
+	RECT skip_gpu_rect_{};
 	RECT license_rect_{};
 	RECT docs_rect_{};
 	RECT repository_rect_{};
@@ -207,6 +210,8 @@ private:
 	bool tracking_mouse_{false};
 	bool ease_timer_active_{false};
 	bool cancelling_{false};
+	bool show_skip_gpu_{false};
+	bool skip_gpu_requested_{false};
 	StartupPhase phase_{StartupPhase::Running};
 	float displayed_fraction_{0.0f};
 	float target_fraction_{0.0f};
@@ -554,7 +559,10 @@ private:
 		repository_rect_ = rect_from(client_width_ - pad_x - button_width, footer_y, button_width, button_height);
 		docs_rect_ = rect_from(repository_rect_.left - button_gap - button_width, footer_y, button_width, button_height);
 		license_rect_ = rect_from(docs_rect_.left - button_gap - button_width, footer_y, button_width, button_height);
-		developer_rect_ = rect_from(pad_x, footer_y, license_rect_.left - pad_x - metric_gap, button_height);
+		const int skip_width = px(82);
+		skip_gpu_rect_ = rect_from(license_rect_.left - button_gap - skip_width, footer_y, skip_width, button_height);
+		const int dev_right = show_skip_gpu_ ? skip_gpu_rect_.left : license_rect_.left;
+		developer_rect_ = rect_from(pad_x, footer_y, dev_right - pad_x - metric_gap, button_height);
 
 		client_height_ = footer_y + button_height + px(14);
 	}
@@ -765,6 +773,8 @@ private:
 			std::wstring metric_text;
 			if (task.status == SubtaskStatus::Failed) {
 				metric_text = L"Failed";
+			} else if (task.indeterminate && task.status == SubtaskStatus::Active) {
+				metric_text = L"Compiling...";
 			} else if (task.total_steps > 0) {
 				metric_text = std::to_wstring(task.current_step) + L"/" + std::to_wstring(task.total_steps) + L" \u00B7 " + std::to_wstring(task_percent) + L"%";
 			} else {
@@ -777,13 +787,26 @@ private:
 			draw_text(device, task.detail, sub_detail_font, detail_color, row.detail, left_line);
 
 			fill_solid(device, row.bar, StartupPalette::kPanelInset);
-			const float sub_fraction = std::clamp(task.displayed_fraction, 0.0f, 1.0f);
 			const int total_width = row.bar.right - row.bar.left;
-			const int filled = static_cast<int>(static_cast<float>(total_width) * sub_fraction + 0.5f);
-			if (filled > 0) {
+			if (task.indeterminate && task.status == SubtaskStatus::Active && total_width > 0) {
+				const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_time_).count();
+				const float cycle = std::fmod(static_cast<float>(elapsed_ms) * 0.00075f, 2.0f);
+				const float pos = (cycle <= 1.0f) ? cycle : (2.0f - cycle);
+				const int seg_w = std::max(total_width / 4, 8);
+				const int max_offset = std::max(total_width - seg_w, 0);
+				const int seg_x = row.bar.left + static_cast<int>(pos * static_cast<float>(max_offset) + 0.5f);
 				RECT fill = row.bar;
-				fill.right = fill.left + filled;
+				fill.left = static_cast<LONG>(seg_x);
+				fill.right = std::min<LONG>(row.bar.right, static_cast<LONG>(seg_x + seg_w));
 				fill_solid(device, fill, fill_color);
+			} else {
+				const float sub_fraction = std::clamp(task.displayed_fraction, 0.0f, 1.0f);
+				const int filled = static_cast<int>(static_cast<float>(total_width) * sub_fraction + 0.5f);
+				if (filled > 0) {
+					RECT fill = row.bar;
+					fill.right = fill.left + filled;
+					fill_solid(device, fill, fill_color);
+				}
 			}
 		}
 	}
@@ -801,6 +824,9 @@ private:
 	}
 
 	void draw_footer_actions(HDC device) const noexcept {
+		if (show_skip_gpu_) {
+			draw_action_button(device, Control::SkipGpu, skip_gpu_rect_, skip_gpu_requested_ ? L"Skipping..." : L"Skip GPU");
+		}
 		draw_action_button(device, Control::License, license_rect_, L"License");
 		draw_action_button(device, Control::Documentation, docs_rect_, L"Docs");
 		draw_action_button(device, Control::Repository, repository_rect_, L"GitHub");
@@ -830,6 +856,9 @@ private:
 		}
 		if (PtInRect(&close_rect_, point) != FALSE) {
 			return Control::Close;
+		}
+		if (show_skip_gpu_ && !skip_gpu_requested_ && PtInRect(&skip_gpu_rect_, point) != FALSE) {
+			return Control::SkipGpu;
 		}
 		if (PtInRect(&repository_rect_, point) != FALSE) {
 			return Control::Repository;
@@ -865,6 +894,16 @@ private:
 		}
 	}
 
+	void request_skip_gpu() noexcept {
+		if (progress_ == nullptr || skip_gpu_requested_ || cancelling_) {
+			return;
+		}
+		try {
+			progress_->request_skip_gpu();
+		} catch (...) {
+		}
+	}
+
 	void activate(HWND hwnd, Control control) noexcept {
 		switch (control) {
 			case Control::Minimize:
@@ -872,6 +911,9 @@ private:
 				break;
 			case Control::Close:
 				request_cancel();
+				break;
+			case Control::SkipGpu:
+				request_skip_gpu();
 				break;
 			case Control::Repository:
 				ShellExecuteW(hwnd, L"open", widen_utf8(ApplicationInfo::kRepositoryUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -910,9 +952,18 @@ private:
 				freeze_clock(hwnd);
 			}
 			cancelling_ = snapshot.cancel_requested;
+			skip_gpu_requested_ = snapshot.skip_gpu_requested;
+			const bool next_show_skip = snapshot.compiling_shaders && !cancelling_ && phase_ == StartupPhase::Running;
+			if (next_show_skip != show_skip_gpu_) {
+				show_skip_gpu_ = next_show_skip;
+				rebuild_layout();
+				release_surfaces();
+			}
 			stage_text_ = widen_utf8(snapshot.stage);
 			if (cancelling_) {
 				detail_text_ = L"Cancelling startup, finishing current operation";
+			} else if (skip_gpu_requested_ && snapshot.compiling_shaders) {
+				detail_text_ = L"Skipping GPU shader compilation, switching to CPU renderer";
 			} else if (phase_ == StartupPhase::Failed) {
 				detail_text_ = widen_utf8(snapshot.error);
 			} else {
@@ -960,6 +1011,7 @@ private:
 					item.current_step = src.current_step;
 					item.total_steps = src.total_steps;
 					item.status = src.status;
+					item.indeterminate = src.indeterminate;
 					for (const auto& prev : subtasks_) {
 						if (prev.id == item.id) {
 							item.displayed_fraction = prev.displayed_fraction;
@@ -983,7 +1035,7 @@ private:
 		bool needs_ease = std::abs(target_fraction_ - displayed_fraction_) > 0.0005f;
 		if (!needs_ease) {
 			for (const auto& task : subtasks_) {
-				if (std::abs(task.target_fraction - task.displayed_fraction) > 0.0005f) {
+				if ((task.indeterminate && task.status == SubtaskStatus::Active) || std::abs(task.target_fraction - task.displayed_fraction) > 0.0005f) {
 					needs_ease = true;
 					break;
 				}
@@ -1006,6 +1058,9 @@ private:
 		}
 
 		for (auto& task : subtasks_) {
+			if (task.indeterminate && task.status == SubtaskStatus::Active) {
+				still_moving = true;
+			}
 			const float sub_delta = task.target_fraction - task.displayed_fraction;
 			if (std::abs(sub_delta) < 0.0008f) {
 				task.displayed_fraction = task.target_fraction;

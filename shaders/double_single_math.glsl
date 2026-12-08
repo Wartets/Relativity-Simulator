@@ -48,7 +48,7 @@ vec2 ds_from_u64(uvec2 v) {
 	}
 	float lo_mag = ldexp(float(mant_lo), exp_val - 52);
 	float lo_signed = (sign_bit != 0u) ? -lo_mag : lo_mag;
-	return ds_two_sum(hi_trunc, lo_signed);
+	return ds_quick_two_sum(hi_trunc, lo_signed);
 }
 
 float ds_to_f(vec2 a) {

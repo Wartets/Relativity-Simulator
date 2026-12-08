@@ -364,6 +364,12 @@ void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint stat
 	bool dark_active = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
 	bool need_cart = bodies_traced || has_disk || dark_active;
 
+	real_t escape_r = PC_REAL(escape_radius);
+	real_t step_factor = PC_REAL(step_size_factor);
+	real_t min_step = PC_REAL(min_step_size);
+	real_t max_step = PC_REAL(max_step_size);
+	real_t far_scale = PC_REAL(far_field_step_scale);
+	real_t time_val = PC_REAL(time);
 	rvec3 accum = rvec3(0.0);
 	real_t throughput = 1.0;
 	uint status = 0u;
@@ -386,7 +392,7 @@ void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint stat
 			throughput = 0.0;
 			break;
 		}
-		if (current.s >= PC_REAL(escape_radius)) {
+		if (current.s >= escape_r) {
 			exited = true;
 			break;
 		}
@@ -394,12 +400,12 @@ void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint stat
 		real_t dt_mag;
 		if (horizon > 0.0) {
 			real_t r_scale = max(r - horizon, 0.02 * mass);
-			real_t far_factor = 1.0 + (PC_REAL(far_field_step_scale) - 1.0) * clamp((r - 20.0 * horizon) / max(80.0 * horizon, 1.0e-9), 0.0, 1.0);
-			dt_mag = clamp(PC_REAL(step_size_factor) * sqrt(r * r_scale) * far_factor, PC_REAL(min_step_size), PC_REAL(max_step_size) * PC_REAL(far_field_step_scale));
+			real_t far_factor = 1.0 + (far_scale - 1.0) * clamp((r - 20.0 * horizon) / max(80.0 * horizon, 1.0e-9), 0.0, 1.0);
+			dt_mag = clamp(step_factor * sqrt(r * r_scale) * far_factor, min_step, max_step * far_scale);
 		} else {
 			real_t hubble = abs(current.ds_t) / max(current.s, 1.0e-9);
 			real_t scale = min(current.s, 0.1 / max(hubble, 1.0e-6));
-			dt_mag = clamp(PC_REAL(step_size_factor) * scale, PC_REAL(min_step_size), PC_REAL(max_step_size) * PC_REAL(far_field_step_scale));
+			dt_mag = clamp(step_factor * scale, min_step, max_step * far_scale);
 		}
 		if (dark_active) {
 			dt_mag = min(dt_mag, dark_matter_step_limit(prev_cart));
@@ -512,7 +518,7 @@ void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint stat
 						real_t nt_base = (pc.hydro_disk.model == 1u) ? nt_base_temperature(r_cross, mass, 0.0) : -1.0;
 						vec3 shaded_rgb;
 						real_t shaded_opacity;
-						disk_shade_with_base(pc.primary_disk, mass, 0.0, disk_inner, disk_outer, r_cross, azimuth, g_doppler, PC_REAL(time), 1.0, nt_base, shaded_rgb, shaded_opacity);
+						disk_shade_with_base(pc.primary_disk, mass, 0.0, disk_inner, disk_outer, r_cross, azimuth, g_doppler, time_val, 1.0, nt_base, shaded_rgb, shaded_opacity);
 						status |= 4u;
 						redshift_rec = g_doppler;
 						accum += throughput * rvec3(shaded_rgb);

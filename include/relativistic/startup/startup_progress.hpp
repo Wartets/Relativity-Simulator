@@ -57,6 +57,7 @@ struct StartupSubtask {
 	uint32_t current_step{0};
 	uint32_t total_steps{0};
 	SubtaskStatus status{SubtaskStatus::Active};
+	bool indeterminate{false};
 };
 
 struct StartupSnapshot {
@@ -66,10 +67,13 @@ struct StartupSnapshot {
 	std::string error{};
 	StartupPhase phase{StartupPhase::Running};
 	bool cancel_requested{false};
+	bool skip_gpu_requested{false};
 	bool compiling_shaders{false};
+	bool compilation_indeterminate{false};
 	float compilation_fraction{0.0f};
 	std::string compilation_stage{};
 	double compilation_elapsed{0.0};
+	double compilation_cpu_seconds{0.0};
 	std::vector<StartupSubtask> subtasks{};
 };
 
@@ -92,10 +96,13 @@ private:
 	float creep_limit_{0.0f};
 	StartupPhase phase_{StartupPhase::Running};
 	std::atomic<bool> cancel_requested_{false};
+	std::atomic<bool> skip_gpu_requested_{false};
 	bool compiling_shaders_{false};
+	bool compilation_indeterminate_{false};
 	float compilation_fraction_{0.0f};
 	std::string compilation_stage_{};
 	double compilation_elapsed_{0.0};
+	double compilation_cpu_seconds_{0.0};
 	std::vector<StartupSubtask> subtasks_{};
 
 	[[nodiscard]] StartupSubtask& ensure_subtask(std::string_view id, std::string_view title) {
@@ -247,10 +254,12 @@ public:
 			stage_.assign("Ready");
 			detail_.assign("All initialization tasks verified");
 			compiling_shaders_ = false;
+			compilation_indeterminate_ = false;
 			compilation_fraction_ = 1.0f;
 			for (auto& task : subtasks_) {
 				if (task.status == SubtaskStatus::Active) {
 					task.status = SubtaskStatus::Completed;
+					task.indeterminate = false;
 					task.fraction = 1.0f;
 					if (task.total_steps > 0) {
 						task.current_step = task.total_steps;
@@ -265,6 +274,7 @@ public:
 			phase_ = StartupPhase::Failed;
 			error_.assign(message);
 			compiling_shaders_ = false;
+			compilation_indeterminate_ = false;
 			bool any_failed = false;
 			for (const auto& task : subtasks_) {
 				if (task.status == SubtaskStatus::Failed) {
@@ -292,74 +302,56 @@ public:
 		return cancel_requested_.load(std::memory_order_acquire);
 	}
 
+	void request_skip_gpu() {
+		skip_gpu_requested_.store(true, std::memory_order_release);
+		update([]() {});
+	}
+
+	[[nodiscard]] bool skip_gpu_requested() const noexcept {
+		return skip_gpu_requested_.load(std::memory_order_acquire);
+	}
+
 	void throw_if_cancelled() const {
 		if (cancel_requested()) {
 			throw StartupCancelled{};
 		}
 	}
 
-	void set_compilation_state(bool active, float fraction, std::string_view stage_text, double elapsed = 0.0) {
+	void set_compilation_state(bool active, float fraction, std::string_view stage_text, double elapsed = 0.0, bool indeterminate = false, double cpu_seconds = 0.0) {
 		update([&]() {
 			compiling_shaders_ = active;
+			compilation_indeterminate_ = active && indeterminate;
 			compilation_fraction_ = std::clamp(fraction, 0.0f, 1.0f);
 			compilation_stage_.assign(stage_text);
 			compilation_elapsed_ = elapsed;
+			compilation_cpu_seconds_ = cpu_seconds;
 			const bool external_subtasks = has_external_shader_subtasks();
 			if (active) {
-				fraction_ = std::max(fraction_, StartupStage::RenderBackend.at(0.20f + 0.75f * compilation_fraction_));
+				const float stage_progress = indeterminate ? 0.25f : (0.25f + 0.65f * compilation_fraction_);
+				fraction_ = std::max(fraction_, StartupStage::RenderBackend.at(stage_progress));
 				stage_.assign("Starting render backend");
-				if (compilation_fraction_ < 0.15f) {
-					detail_.assign("Inspecting embedded SPIR-V compute kernels and Float64 device support");
-				} else if (compilation_fraction_ < 0.35f) {
-					detail_.assign("Creating Vulkan shader modules and descriptor set layouts");
-				} else if (compilation_fraction_ < 0.65f) {
-					detail_.assign("Lowering SPIR-V kernels to GPU ISA and building compute pipelines");
-				} else if (compilation_fraction_ < 0.88f) {
-					detail_.assign("Specializing 16x16 workgroups, register layout, and push constants");
+				if (!stage_text.empty()) {
+					detail_.assign(stage_text);
 				} else {
-					detail_.assign("Finalizing compute pipeline objects and synchronizing driver PSO cache");
+					detail_.assign("Building Vulkan compute pipeline");
 				}
 
 				if (!external_subtasks) {
-					StartupSubtask& spirv_task = ensure_subtask("shader.spirv", "SPIR-V modules & descriptor layouts");
-					spirv_task.total_steps = 3;
-					if (compilation_fraction_ < 0.25f) {
-						const float spirv_frac = std::clamp(compilation_fraction_ / 0.25f, 0.0f, 1.0f);
-						spirv_task.status = SubtaskStatus::Active;
-						spirv_task.fraction = spirv_frac;
-						spirv_task.current_step = std::min<uint32_t>(3U, 1U + static_cast<uint32_t>(spirv_frac * 2.9f));
-						spirv_task.detail.assign("Auditing Shader, Float64, and ScalarBlockLayout capabilities");
-					} else {
-						spirv_task.status = SubtaskStatus::Completed;
-						spirv_task.fraction = 1.0f;
-						spirv_task.current_step = 3;
-						spirv_task.detail.assign("Compute shader modules and descriptor bindings verified");
-					}
-
 					StartupSubtask& pipeline_task = ensure_subtask("shader.pipeline", "Vulkan compute pipeline compiler");
 					pipeline_task.status = SubtaskStatus::Active;
-					pipeline_task.fraction = compilation_fraction_;
-					pipeline_task.total_steps = 5;
-					pipeline_task.current_step = std::min<uint32_t>(5U, 1U + static_cast<uint32_t>(compilation_fraction_ * 4.99f));
+					pipeline_task.indeterminate = indeterminate;
+					pipeline_task.fraction = indeterminate ? 0.0f : compilation_fraction_;
+					if (indeterminate) {
+						pipeline_task.total_steps = 0;
+						pipeline_task.current_step = 0;
+					} else {
+						pipeline_task.total_steps = 4;
+						pipeline_task.current_step = std::min<uint32_t>(4U, 1U + static_cast<uint32_t>(compilation_fraction_ * 3.99f));
+					}
 					if (!stage_text.empty()) {
 						pipeline_task.detail.assign(stage_text);
 					} else {
-						pipeline_task.detail.assign("Compiling geodesic_tracer, cluster_tile_tracer, and nbody_accel pipelines");
-					}
-
-					StartupSubtask& cache_task = ensure_subtask("shader.cache", "Driver PSO cache & specialization");
-					cache_task.total_steps = 3;
-					if (compilation_fraction_ < 0.25f) {
-						cache_task.status = SubtaskStatus::Active;
-						cache_task.fraction = 0.0f;
-						cache_task.current_step = 0;
-						cache_task.detail.assign("Waiting for SPIR-V lowering and 16x16 workgroup folding");
-					} else {
-						const float cache_frac = std::clamp((compilation_fraction_ - 0.25f) / 0.75f, 0.0f, 1.0f);
-						cache_task.status = SubtaskStatus::Active;
-						cache_task.fraction = cache_frac;
-						cache_task.current_step = std::min<uint32_t>(3U, 1U + static_cast<uint32_t>(cache_frac * 2.9f));
-						cache_task.detail.assign((cache_frac < 0.6f) ? "Querying VkPipelineCache for matching compute PSO signatures" : "Serializing compiled GPU ISA entries to persistent pipeline cache");
+						pipeline_task.detail.assign("Compiling compute shader pipeline");
 					}
 				}
 			} else {
@@ -367,23 +359,14 @@ public:
 					if (task.status != SubtaskStatus::Active) {
 						continue;
 					}
-					if (task.id == "shader.spirv") {
+					if (task.id == "shader.pipeline" || task.id == "shader.compilation") {
 						task.status = SubtaskStatus::Completed;
-						task.fraction = 1.0f;
-						task.current_step = task.total_steps;
-						task.detail.assign("Compute shader modules and descriptor bindings verified");
-					} else if (task.id == "shader.pipeline" || task.id == "shader.compilation") {
-						task.status = SubtaskStatus::Completed;
+						task.indeterminate = false;
 						task.fraction = 1.0f;
 						if (task.total_steps > 0) {
 							task.current_step = task.total_steps;
 						}
-						task.detail.assign(!stage_text.empty() ? stage_text : std::string_view("All compute pipelines compiled and ready"));
-					} else if (task.id == "shader.cache") {
-						task.status = SubtaskStatus::Completed;
-						task.fraction = 1.0f;
-						task.current_step = task.total_steps;
-						task.detail.assign("Driver pipeline cache synchronized");
+						task.detail.assign(!stage_text.empty() ? stage_text : std::string_view("Compute pipeline ready"));
 					}
 				}
 			}
@@ -400,12 +383,15 @@ public:
 			result.error = error_;
 			result.phase = phase_;
 			result.compiling_shaders = compiling_shaders_;
+			result.compilation_indeterminate = compilation_indeterminate_;
 			result.compilation_fraction = compilation_fraction_;
 			result.compilation_stage = compilation_stage_;
 			result.compilation_elapsed = compilation_elapsed_;
+			result.compilation_cpu_seconds = compilation_cpu_seconds_;
 			result.subtasks = subtasks_;
 		}
 		result.cancel_requested = cancel_requested();
+		result.skip_gpu_requested = skip_gpu_requested();
 		return result;
 	}
 };
@@ -438,13 +424,13 @@ inline void note(std::string_view detail) noexcept {
 	}
 }
 
-inline void set_compilation_state(bool active, float fraction, std::string_view stage_text, double elapsed = 0.0) noexcept {
+inline void set_compilation_state(bool active, float fraction, std::string_view stage_text, double elapsed = 0.0, bool indeterminate = false, double cpu_seconds = 0.0) noexcept {
 	StartupProgress* progress = active_progress();
 	if (progress == nullptr) {
 		return;
 	}
 	try {
-		progress->set_compilation_state(active, fraction, stage_text, elapsed);
+		progress->set_compilation_state(active, fraction, stage_text, elapsed, indeterminate, cpu_seconds);
 	} catch (...) {
 	}
 }
@@ -491,6 +477,25 @@ inline void fail_subtask(std::string_view id, std::string_view detail = {}) noex
 		progress->fail_subtask(id, detail);
 	} catch (...) {
 	}
+}
+
+inline void request_skip_gpu() noexcept {
+	StartupProgress* progress = active_progress();
+	if (progress == nullptr) {
+		return;
+	}
+	try {
+		progress->request_skip_gpu();
+	} catch (...) {
+	}
+}
+
+[[nodiscard]] inline bool skip_gpu_requested() noexcept {
+	const StartupProgress* progress = active_progress();
+	if (progress == nullptr) {
+		return false;
+	}
+	return progress->skip_gpu_requested();
 }
 
 }

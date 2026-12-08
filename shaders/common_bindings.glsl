@@ -626,6 +626,7 @@ layout(scalar, binding = 0) uniform CameraParams {
 
 	uint earth_day_width;
 	uint earth_night_width;
+	uint body_texture_widths[14];
 
 	uint light_source_mode;
 	uint light_attenuation_mode;
@@ -1272,6 +1273,7 @@ layout(scalar, binding = 0) uniform CameraParams {
 
 	uint earth_day_width;
 	uint earth_night_width;
+	uint body_texture_widths[14];
 
 	uint light_source_mode;
 	uint light_attenuation_mode;

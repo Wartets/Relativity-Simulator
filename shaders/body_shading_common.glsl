@@ -74,7 +74,8 @@ vec3 shade_photographic_surface(uint bi, float phi, float cos_t, float sun, floa
 	}
 
 	uint sampler_idx = min(catalog_id, 13u);
-	float lod = clamp(log2(max(2048.0 / safe_footprint, 1.0)) + grazing_lod, 0.0, 16.0);
+	float tex_width = float(max(pc.body_texture_widths[sampler_idx], 1u));
+	float lod = clamp(log2(max(tex_width / safe_footprint, 1.0)) + grazing_lod, 0.0, 16.0);
 	vec3 sampled = textureLod(celestial_samplers[sampler_idx], uv, lod).rgb;
 	if (catalog_id == 1u) emissive = sampled * 1.5;
 	return sampled;

@@ -1359,6 +1359,9 @@ private:
 		const size_t night_index = Optics::kBodyTextureIdCount;
 		actual_params.earth_day_width = earth_slots_[0].resident ? earth_slots_[0].width : 0U;
 		actual_params.earth_night_width = earth_slots_[night_index].resident ? earth_slots_[night_index].width : 0U;
+		for (size_t i = 0; i < Optics::kBodyTextureIdCount; ++i) {
+			actual_params.body_texture_widths[i] = earth_slots_[i].resident ? earth_slots_[i].width : 0U;
+		}
 		if (!is_ready() || uniform_mapped_ == nullptr || staging_mapped_ == nullptr) {
 			return false;
 		}

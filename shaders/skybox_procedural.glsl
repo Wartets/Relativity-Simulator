@@ -29,6 +29,85 @@ float sample_distribution_gpu(uint dist_type, float min_val, float max_val, floa
 	return min_val + u * (max_val - min_val);
 }
 
+float sky_hash_noise_3d(ivec3 p) {
+	int n = p.x + p.y * 57 + p.z * 113;
+	n = (n << 13) ^ n;
+	int m = (n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff;
+	return 1.0 - float(m) * (1.0 / 1073741824.0);
+}
+
+uvec2 sky_u64_mul(uvec2 a, uvec2 b) {
+	uint hi;
+	uint lo;
+	umulExtended(a.x, b.x, hi, lo);
+	hi += a.x * b.y + a.y * b.x;
+	return uvec2(lo, hi);
+}
+
+uvec2 sky_u64_add(uvec2 a, uint b) {
+	uint carry;
+	uint lo = uaddCarry(a.x, b, carry);
+	return uvec2(lo, a.y + carry);
+}
+
+uvec2 sky_u64_shr(uvec2 a, uint shift) {
+	return uvec2((a.x >> shift) | (a.y << (32u - shift)), a.y >> shift);
+}
+
+uvec2 sky_hash_coords(uint r, uint s, uvec2 seed) {
+	uvec2 term_r = sky_u64_mul(uvec2(r, 0u), uvec2(0x7f4a7c15u, 0x9e3779b9u));
+	uvec2 term_s = sky_u64_mul(uvec2(s, 0u), uvec2(0x1ce4e5b9u, 0xbf58476du));
+	uvec2 h = seed ^ term_r ^ term_s;
+	h ^= sky_u64_shr(h, 30u);
+	h = sky_u64_mul(h, uvec2(0x1ce4e5b9u, 0xbf58476du));
+	h ^= sky_u64_shr(h, 27u);
+	h = sky_u64_mul(h, uvec2(0x133111ebu, 0x94d049bbu));
+	h ^= sky_u64_shr(h, 31u);
+	return h;
+}
+
+float sky_hash_to_unit(uvec2 h) {
+	uint hi21 = h.y & 0x001FFFFFu;
+	return (float(hi21) * 4294967296.0 + float(h.x)) * (1.0 / 9007199254740992.0);
+}
+
+uint sky_sector_count_for_ring(uint ring, uint total_rings) {
+	float z_c = -1.0 + (2.0 * float(ring) + 1.0) / float(total_rings);
+	float sin_t = sqrt(max(1.0 - z_c * z_c, 1.0e-6));
+	return uint(max(1.0, round(float(total_rings) * PI_F * 0.5 * sin_t)));
+}
+
+float sample_distribution_u64(uint dist_type, float min_val, float max_val, float shape_param, uvec2 hash_val) {
+	float u = sky_hash_to_unit(hash_val);
+	if (min_val >= max_val) return min_val;
+	if (dist_type == 1u) {
+		float alpha = max(shape_param, 0.05);
+		if (abs(alpha - 1.0) < 1e-4) return min_val * pow(max_val / min_val, u);
+		float oma = 1.0 - alpha;
+		float term = (1.0 - u) * pow(min_val, oma) + u * pow(max_val, oma);
+		return clamp(pow(max(term, 1e-15), 1.0 / oma), min_val, max_val);
+	}
+	if (dist_type == 2u) {
+		float lambda = max(shape_param, 0.1);
+		float norm = 1.0 - exp(-lambda * (max_val - min_val));
+		return min_val - log(max(1.0 - u * norm, 1e-12)) / lambda;
+	}
+	if (dist_type == 3u) {
+		float u2 = max(sky_hash_to_unit(hash_val ^ uvec2(0x133111ebu, 0x94d049bbu)), 1e-12);
+		float z = sqrt(-2.0 * log(max(u, 1e-12))) * cos(2.0 * PI_F * u2);
+		float log_min = log(max(min_val, 1e-8));
+		float log_max = log(max(max_val, 1e-7));
+		float mid = 0.5 * (log_min + log_max);
+		float spread = clamp(shape_param * 0.35, 0.05, 2.5) * (log_max - log_min);
+		return clamp(exp(mid + spread * z), min_val, max_val);
+	}
+	if (dist_type == 4u) {
+		if (u < 0.85) return min_val + (u / 0.85) * (0.12 * (max_val - min_val));
+		return min_val + 0.60 * (max_val - min_val) + ((u - 0.85) / 0.15) * 0.40 * (max_val - min_val);
+	}
+	return min_val + u * (max_val - min_val);
+}
+
 float bessel_j1_gpu(float x) {
 	float ax = abs(x);
 	if (ax < 3.75) {
@@ -139,6 +218,18 @@ vec3 sample_procedural_stars_gpu(vec3 dir, float fov_rad) {
 					float arm_val = sin(2.0 * phi_plane - 4.5 * log(max(abs(h_plane) + 0.2, 0.05)));
 					float p_arm = clamp(exp(-abs(h_plane) * 3.0) * (0.15 + 0.85 * (arm_val * 0.5 + 0.5)), 0.02, 1.0);
 					if (hash_to_float(cell_hash + 109u) > p_arm) continue;
+				} else if (pc.sky.star_placement_model == 5u) {
+					float ast_noise = sky_hash_noise_3d(ivec3(star_dir * 5.0));
+					if (hash_to_float(cell_hash + 111u) > (abs(ast_noise) * 0.9 + 0.1)) continue;
+				}
+
+				if (pc.sky.dynamic_motion != 0u) {
+					float drift_rate = SKY_F(pc.sky.motion_speed) * 0.012;
+					float phase = hash_to_float(cell_hash + 47u) * TWO_PI_F;
+					float d_angle = sin(SKY_F(pc.sky.time_seconds) * 0.18 + phase) * drift_rate;
+					float cy = cos(d_angle);
+					float sy = sin(d_angle);
+					star_dir = vec3(star_dir.x * cy - star_dir.y * sy, star_dir.x * sy + star_dir.y * cy, star_dir.z);
 				}
 
 				float mu = dot(dir, star_dir);
@@ -194,122 +285,133 @@ vec3 sample_procedural_stars_gpu(vec3 dir, float fov_rad) {
 vec3 sample_deep_field_galaxies_gpu(vec3 dir) {
 	float gal_density = SKY_F(pc.sky.galaxy_density);
 	if (pc.sky.galaxies_enabled == 0u || gal_density <= 0.0) return vec3(0.0);
-	float grid_res = clamp(6.0 * sqrt(gal_density), 3.0, 24.0);
-	vec3 p = dir * grid_res;
-	ivec3 c = ivec3(floor(p));
-	uint base_seed = pc.sky.seed ^ 0x6a09e667u;
-	float presence_thresh = clamp(1.0 - gal_density * 0.20, 0.02, 0.99);
+	uint total_rings = uint(clamp(round(14.0 * sqrt(gal_density)), 4.0, 36.0));
+	float z_clamped = clamp(dir.z, -1.0, 1.0);
+	uint ring_center = clamp(uint((z_clamped + 1.0) * 0.5 * float(total_rings)), 0u, total_rings - 1u);
+	float phi_dir = atan(dir.y, dir.x);
+	if (phi_dir < 0.0) phi_dir += TWO_PI_F;
+	uvec2 base_seed = uvec2(pc.sky.seed ^ 0xf3bcc908u, 0x6a09e667u);
+	float presence_thresh = clamp(1.0 - gal_density * 0.25, 0.02, 0.99);
 
 	vec3 accum = vec3(0.0);
-	for (int dz = -1; dz <= 1; ++dz) {
-		for (int dy = -1; dy <= 1; ++dy) {
-			for (int dx = -1; dx <= 1; ++dx) {
-				ivec3 cell = c + ivec3(dx, dy, dz);
-				uint cell_hash = uint(cell.x * 73856093 ^ cell.y * 19349663 ^ cell.z * 83492791) ^ base_seed;
-				if (hash_to_float(cell_hash) > presence_thresh) continue;
+	for (int dr = -1; dr <= 1; ++dr) {
+		int r_cand = int(ring_center) + dr;
+		if (r_cand < 0 || r_cand >= int(total_rings)) continue;
+		uint r_idx = uint(r_cand);
+		uint s_count = sky_sector_count_for_ring(r_idx, total_rings);
+		uint s_center = clamp(uint(phi_dir / TWO_PI_F * float(s_count)), 0u, s_count - 1u);
 
-				vec3 offset = vec3(hash_to_float(cell_hash + 11u), hash_to_float(cell_hash + 23u), hash_to_float(cell_hash + 37u));
-				vec3 gal_dir = normalize(vec3(cell) + offset);
-				float mu = dot(dir, gal_dir);
-				if (mu <= 0.998) continue;
-				float sep_sq = 2.0 * max(0.0, 1.0 - mu);
+		for (int ds = -1; ds <= 1; ++ds) {
+			uint s_idx = uint(int(s_center) + int(s_count) + ds) % s_count;
+			uvec2 cell_hash = sky_hash_coords(r_idx, s_idx, base_seed);
+			if (sky_hash_to_unit(cell_hash) > presence_thresh) continue;
 
-				float size_rad = sample_distribution_gpu(pc.sky.galaxy_size_distribution, SKY_F(pc.sky.galaxy_size_min), SKY_F(pc.sky.galaxy_size_max), SKY_F(pc.sky.galaxy_size_param), cell_hash + 13u) * SKY_F(pc.sky.galaxy_size_scale);
-				float size_sq = size_rad * size_rad;
-				if (sep_sq > 9.0 * size_sq) continue;
+			float z_c = -1.0 + (2.0 * float(r_idx) + 1.0) / float(total_rings);
+			float phi_c = TWO_PI_F * (float(s_idx) + 0.5) / float(s_count);
+			float z_gal = clamp(z_c + (sky_hash_to_unit(sky_u64_add(cell_hash, 3u)) - 0.5) * (1.6 / float(total_rings)), -1.0, 1.0);
+			float phi_gal = phi_c + (sky_hash_to_unit(sky_u64_add(cell_hash, 7u)) - 0.5) * (1.6 * TWO_PI_F / float(s_count));
+			float r_xy = sqrt(max(1.0 - z_gal * z_gal, 0.0));
+			vec3 gal_dir = vec3(r_xy * cos(phi_gal), r_xy * sin(phi_gal), z_gal);
 
-				vec3 t1 = (abs(gal_dir.z) < 0.9) ? normalize(vec3(-gal_dir.y, gal_dir.x, 0.0)) : normalize(vec3(0.0, -gal_dir.z, gal_dir.y));
-				vec3 t2 = cross(gal_dir, t1);
-				float pos_angle = hash_to_float(cell_hash + 17u) * TWO_PI_F;
-				vec3 u1 = t1 * cos(pos_angle) + t2 * sin(pos_angle);
-				vec3 u2 = -t1 * sin(pos_angle) + t2 * cos(pos_angle);
+			float mu = dot(dir, gal_dir);
+			if (mu <= 0.9985) continue;
+			float sep_sq = 2.0 * max(0.0, 1.0 - mu);
 
-				float inc_raw = hash_to_float(cell_hash + 23u);
-				float cos_inc = clamp(1.0 - inc_raw * SKY_F(pc.sky.galaxy_inclination_variance), 0.12, 1.0);
-				float sin_inc = sqrt(max(1.0 - cos_inc * cos_inc, 0.0));
+			float size_rad = sample_distribution_u64(pc.sky.galaxy_size_distribution, SKY_F(pc.sky.galaxy_size_min), SKY_F(pc.sky.galaxy_size_max), SKY_F(pc.sky.galaxy_size_param), sky_u64_add(cell_hash, 13u)) * SKY_F(pc.sky.galaxy_size_scale);
+			float size_sq = size_rad * size_rad;
+			if (sep_sq > 9.0 * size_sq) continue;
 
-				vec3 delta = dir - gal_dir;
-				float x_obs = dot(delta, u1) / max(size_rad, 1e-6);
-				float y_obs = dot(delta, u2) / max(size_rad, 1e-6);
-				float x_disk = x_obs;
-				float y_disk = y_obs / cos_inc;
-				float r_disk = sqrt(x_disk * x_disk + y_disk * y_disk);
-				float phi_disk = atan(y_disk, x_disk);
+			vec3 t1 = (abs(gal_dir.z) < 0.9) ? normalize(vec3(-gal_dir.y, gal_dir.x, 0.0)) : normalize(vec3(0.0, -gal_dir.z, gal_dir.y));
+			vec3 t2 = cross(gal_dir, t1);
+			float pos_angle = sky_hash_to_unit(sky_u64_add(cell_hash, 17u)) * TWO_PI_F;
+			vec3 u1 = t1 * cos(pos_angle) + t2 * sin(pos_angle);
+			vec3 u2 = -t1 * sin(pos_angle) + t2 * cos(pos_angle);
 
-				uint morph = pc.sky.galaxy_morphology_model;
-				if (morph == 0u) {
-					float w1 = max(SKY_F(pc.sky.galaxy_weight_grand_design), 0.0);
-					float w2 = max(SKY_F(pc.sky.galaxy_weight_flocculent), 0.0);
-					float w3 = max(SKY_F(pc.sky.galaxy_weight_barred), 0.0);
-					float w4 = max(SKY_F(pc.sky.galaxy_weight_elliptical), 0.0);
-					float w5 = max(SKY_F(pc.sky.galaxy_weight_lenticular), 0.0);
-					float w6 = max(SKY_F(pc.sky.galaxy_weight_ring), 0.0);
-					float sum = w1 + w2 + w3 + w4 + w5 + w6;
-					if (sum <= 1e-6) sum = 1.0;
-					float pick = hash_to_float(cell_hash + 999u) * sum;
-					if (pick < w1) morph = 1u;
-					else if (pick < w1 + w2) morph = 2u;
-					else if (pick < w1 + w2 + w3) morph = 3u;
-					else if (pick < w1 + w2 + w3 + w4) morph = 4u;
-					else if (pick < w1 + w2 + w3 + w4 + w5) morph = 5u;
-					else morph = 6u;
-				}
+			float inc_raw = sky_hash_to_unit(sky_u64_add(cell_hash, 23u));
+			float cos_inc = clamp(1.0 - inc_raw * SKY_F(pc.sky.galaxy_inclination_variance), 0.12, 1.0);
+			float sin_inc = sqrt(max(1.0 - cos_inc * cos_inc, 0.0));
 
-				float core = 0.0;
-				float disk = 0.0;
-				vec3 tint_core = vec3(1.25, 1.05, 0.70);
-				vec3 tint_disk = vec3(0.65, 0.85, 1.35);
-				float pitch = SKY_F(pc.sky.galaxy_pitch_angle);
-				float dust_op = SKY_F(pc.sky.galaxy_dust_lane_opacity);
+			vec3 delta = dir - gal_dir;
+			float x_obs = dot(delta, u1) / max(size_rad, 1e-6);
+			float y_obs = dot(delta, u2) / max(size_rad, 1e-6);
+			float x_disk = x_obs;
+			float y_disk = y_obs / cos_inc;
+			float r_disk = sqrt(x_disk * x_disk + y_disk * y_disk);
+			float phi_disk = atan(y_disk, x_disk);
 
-				if (morph == 4u) {
-					float si = SKY_F(pc.sky.galaxy_bulge_sersic_index);
-					float sersic_b = 2.0 * si - 0.333333;
-					core = exp(-clamp(sersic_b * pow(r_disk, 1.0 / si), 0.0, 30.0));
-					tint_core = vec3(1.35, 1.00, 0.65);
-				} else if (morph == 5u) {
-					core = exp(-r_disk * 3.5);
-					disk = exp(-r_disk * 1.8);
-					float ring_dist = abs(r_disk - 0.65);
-					disk *= (1.0 - (1.0 - exp(-ring_dist * ring_dist / 0.008)) * dust_op);
-					tint_core = vec3(1.20, 1.05, 0.80);
-					tint_disk = vec3(0.95, 0.95, 0.90);
-				} else if (morph == 3u) {
-					core = exp(-r_disk * r_disk * 6.0);
-					float bar_len = 0.55 * clamp(SKY_F(pc.sky.galaxy_bar_strength), 0.1, 2.0);
-					float bar_profile = exp(-(x_disk * x_disk) / (2.0 * bar_len * bar_len) - (y_disk * y_disk) / (2.0 * 0.15 * 0.15));
-					float arms = 0.5 + 0.5 * cos(2.0 * (phi_disk - r_disk * 3.5 * pitch));
-					disk = bar_profile * 0.7 + exp(-r_disk * 2.2) * arms * 0.5;
-				} else if (morph == 2u) {
-					core = exp(-r_disk * 4.0);
-					float clump_n = surface_fbm(vec3(x_disk * 6.0, y_disk * 6.0, float(cell_hash & 0xFFu)), 3u, 0.6);
-					float floc_arms = 0.5 + 0.5 * cos(6.0 * phi_disk - r_disk * 7.0 * pitch + clump_n * 2.5);
-					disk = exp(-r_disk * 2.5) * floc_arms * (1.0 + SKY_F(pc.sky.galaxy_clumpiness) * clump_n);
-				} else if (morph == 6u) {
-					core = exp(-r_disk * r_disk * 8.0) * 1.2;
-					float ring_diff = abs(r_disk - 0.70);
-					disk = exp(-(ring_diff * ring_diff) / (2.0 * 0.12 * 0.12)) * 1.4;
-					tint_disk = vec3(0.45, 0.80, 1.65);
-				} else {
-					core = exp(-r_disk * r_disk * 4.0);
-					float arms = 0.5 + 0.5 * cos(SKY_F(pc.sky.galaxy_spiral_arms) * phi_disk - r_disk * 4.8 * pitch);
-					disk = exp(-r_disk * 2.2) * arms;
-				}
-
-				if (morph != 4u && dust_op > 0.0) {
-					float near_side = y_obs * sin_inc;
-					if (near_side > 0.0) {
-						float dust_lane = exp(-abs(near_side - 0.18) * 9.0) * dust_op;
-						core *= (1.0 - dust_lane * 0.85);
-						disk *= (1.0 - dust_lane * 0.65);
-					}
-				}
-
-				float c_ratio = clamp(SKY_F(pc.sky.galaxy_core_ratio), 0.0, 1.0);
-				float final_int = (core * c_ratio + disk * (1.0 - c_ratio)) * SKY_F(pc.sky.galaxy_brightness) * 1.6;
-				float tint_mod = 0.8 + 0.4 * hash_to_float(cell_hash + 29u);
-				accum += final_int * (c_ratio * tint_core + (1.0 - c_ratio) * tint_disk) * vec3(tint_mod, 1.0, 2.0 - tint_mod);
+			uint morph = pc.sky.galaxy_morphology_model;
+			if (morph == 0u) {
+				float w1 = max(SKY_F(pc.sky.galaxy_weight_grand_design), 0.0);
+				float w2 = max(SKY_F(pc.sky.galaxy_weight_flocculent), 0.0);
+				float w3 = max(SKY_F(pc.sky.galaxy_weight_barred), 0.0);
+				float w4 = max(SKY_F(pc.sky.galaxy_weight_elliptical), 0.0);
+				float w5 = max(SKY_F(pc.sky.galaxy_weight_lenticular), 0.0);
+				float w6 = max(SKY_F(pc.sky.galaxy_weight_ring), 0.0);
+				float sum = w1 + w2 + w3 + w4 + w5 + w6;
+				if (sum <= 1e-6) sum = 1.0;
+				float pick = sky_hash_to_unit(sky_u64_add(cell_hash, 999u)) * sum;
+				if (pick < w1) morph = 1u;
+				else if (pick < w1 + w2) morph = 2u;
+				else if (pick < w1 + w2 + w3) morph = 3u;
+				else if (pick < w1 + w2 + w3 + w4) morph = 4u;
+				else if (pick < w1 + w2 + w3 + w4 + w5) morph = 5u;
+				else morph = 6u;
 			}
+
+			float core = 0.0;
+			float disk = 0.0;
+			vec3 tint_core = vec3(1.25, 1.05, 0.70);
+			vec3 tint_disk = vec3(0.65, 0.85, 1.35);
+			float pitch = SKY_F(pc.sky.galaxy_pitch_angle);
+			float dust_op = SKY_F(pc.sky.galaxy_dust_lane_opacity);
+
+			if (morph == 4u) {
+				float si = SKY_F(pc.sky.galaxy_bulge_sersic_index);
+				float sersic_b = 2.0 * si - 0.333333;
+				core = exp(-clamp(sersic_b * pow(r_disk, 1.0 / si), 0.0, 30.0));
+				tint_core = vec3(1.35, 1.00, 0.65);
+			} else if (morph == 5u) {
+				core = exp(-r_disk * 3.5);
+				disk = exp(-r_disk * 1.8);
+				float ring_dist = abs(r_disk - 0.65);
+				disk *= (1.0 - (1.0 - exp(-ring_dist * ring_dist / 0.008)) * dust_op);
+				tint_core = vec3(1.20, 1.05, 0.80);
+				tint_disk = vec3(0.95, 0.95, 0.90);
+			} else if (morph == 3u) {
+				core = exp(-r_disk * r_disk * 6.0);
+				float bar_len = 0.55 * clamp(SKY_F(pc.sky.galaxy_bar_strength), 0.1, 2.0);
+				float bar_profile = exp(-(x_disk * x_disk) / (2.0 * bar_len * bar_len) - (y_disk * y_disk) / (2.0 * 0.15 * 0.15));
+				float arms = 0.5 + 0.5 * cos(2.0 * (phi_disk - r_disk * 3.5 * pitch));
+				disk = bar_profile * 0.7 + exp(-r_disk * 2.2) * arms * 0.5;
+			} else if (morph == 2u) {
+				core = exp(-r_disk * 4.0);
+				float clump_n = surface_fbm(vec3(x_disk * 6.0, y_disk * 6.0, float(cell_hash.x & 0xFFu)), 3u, 0.6);
+				float floc_arms = 0.5 + 0.5 * cos(6.0 * phi_disk - r_disk * 7.0 * pitch + clump_n * 2.5);
+				disk = exp(-r_disk * 2.5) * floc_arms * (1.0 + SKY_F(pc.sky.galaxy_clumpiness) * clump_n);
+			} else if (morph == 6u) {
+				core = exp(-r_disk * r_disk * 8.0) * 1.2;
+				float ring_diff = abs(r_disk - 0.70);
+				disk = exp(-(ring_diff * ring_diff) / (2.0 * 0.12 * 0.12)) * 1.4;
+				tint_disk = vec3(0.45, 0.80, 1.65);
+			} else {
+				core = exp(-r_disk * r_disk * 4.0);
+				float arms = 0.5 + 0.5 * cos(SKY_F(pc.sky.galaxy_spiral_arms) * phi_disk - r_disk * 4.8 * pitch);
+				disk = exp(-r_disk * 2.2) * arms;
+			}
+
+			if (morph != 4u && dust_op > 0.0) {
+				float near_side = y_obs * sin_inc;
+				if (near_side > 0.0) {
+					float dust_lane = exp(-abs(near_side - 0.18) * 9.0) * dust_op;
+					core *= (1.0 - dust_lane * 0.85);
+					disk *= (1.0 - dust_lane * 0.65);
+				}
+			}
+
+			float c_ratio = clamp(SKY_F(pc.sky.galaxy_core_ratio), 0.0, 1.0);
+			float final_int = (core * c_ratio + disk * (1.0 - c_ratio)) * SKY_F(pc.sky.galaxy_brightness) * 1.6;
+			float tint_mod = 0.8 + 0.4 * sky_hash_to_unit(sky_u64_add(cell_hash, 29u));
+			accum += final_int * (c_ratio * tint_core + (1.0 - c_ratio) * tint_disk) * vec3(tint_mod, 1.0, 2.0 - tint_mod);
 		}
 	}
 	return accum;
@@ -337,11 +439,14 @@ vec3 sample_star_clusters_gpu(vec3 dir, float fov_rad) {
 	if (pc.sky.clusters_enabled == 0u || cl_dens <= 0.0) return vec3(0.0);
 	float eff_qual = max(SKY_F(pc.sky.quality_factor) * SKY_F(pc.sky.cluster_quality_factor), 0.05);
 	float base_density = max(cl_dens, 0.01);
-	float grid_res = clamp(6.0 * sqrt(base_density), 3.0, 24.0);
-	vec3 p = dir * grid_res;
-	ivec3 c = ivec3(floor(p));
-	uint base_seed = pc.sky.seed ^ 0xbb67ae85u;
-	float presence_thresh = clamp(1.0 - base_density * 0.15, 0.01, 0.99);
+	uint total_rings = uint(clamp(round(10.0 * sqrt(base_density)), 3.0, 36.0));
+	float z_clamped = clamp(dir.z, -1.0, 1.0);
+	uint ring_center = clamp(uint((z_clamped + 1.0) * 0.5 * float(total_rings)), 0u, total_rings - 1u);
+	float phi_dir = atan(dir.y, dir.x);
+	if (phi_dir < 0.0) phi_dir += TWO_PI_F;
+	uvec2 base_seed = uvec2(pc.sky.seed ^ 0x84caa73bu, 0xbb67ae85u);
+	uvec2 member_seed = uvec2(pc.sky.seed ^ 0xfe94f82bu, 0x3c6ef372u);
+	float presence_thresh = clamp(1.0 - base_density * 0.16, 0.01, 0.99);
 
 	vec3 plane_norm = vec3(pc.sky.nebula_plane_normal[0], pc.sky.nebula_plane_normal[1], pc.sky.nebula_plane_normal[2]);
 	float pn_len = length(plane_norm);
@@ -355,67 +460,82 @@ vec3 sample_star_clusters_gpu(vec3 dir, float fov_rad) {
 	vec3 core_tint = vec3(pc.sky.cluster_core_tint[0], pc.sky.cluster_core_tint[1], pc.sky.cluster_core_tint[2]);
 	vec3 accum = vec3(0.0);
 
-	for (int dz = -1; dz <= 1; ++dz) {
-		for (int dy = -1; dy <= 1; ++dy) {
-			for (int dx = -1; dx <= 1; ++dx) {
-				ivec3 cell = c + ivec3(dx, dy, dz);
-				uint cell_hash = uint(cell.x * 73856093 ^ cell.y * 19349663 ^ cell.z * 83492791) ^ base_seed;
-				if (hash_to_float(cell_hash) > presence_thresh) continue;
-				vec3 offset = vec3(hash_to_float(cell_hash + 5u), hash_to_float(cell_hash + 9u), hash_to_float(cell_hash + 13u));
-				vec3 cl_center = normalize(vec3(cell) + offset);
+	for (int dr = -1; dr <= 1; ++dr) {
+		int r_cand = int(ring_center) + dr;
+		if (r_cand < 0 || r_cand >= int(total_rings)) continue;
+		uint r_idx = uint(r_cand);
+		uint s_count = sky_sector_count_for_ring(r_idx, total_rings);
+		uint s_center = clamp(uint(phi_dir / TWO_PI_F * float(s_count)), 0u, s_count - 1u);
 
-				if (pc.sky.cluster_placement_model == 0u) {
-					float hr = SKY_F(pc.sky.cluster_halo_radius);
-					float prob_gc = 1.0 / (1.0 + (1.0 - dot(cl_center, asym_dir)) / max(hr * hr, 0.04));
-					if (hash_to_float(cell_hash + 99u) > prob_gc) continue;
-				} else if (pc.sky.cluster_placement_model == 1u) {
-					float h_cl = dot(cl_center, plane_norm);
-					float sh_cl = SKY_F(pc.sky.cluster_plane_scale_height);
-					if (hash_to_float(cell_hash + 99u) > exp(-(h_cl * h_cl) / max(sh_cl * sh_cl, 0.005))) continue;
-				}
+		for (int ds = -1; ds <= 1; ++ds) {
+			uint s_idx = uint(int(s_center) + int(s_count) + ds) % s_count;
+			uvec2 cell_hash = sky_hash_coords(r_idx, s_idx, base_seed);
+			if (sky_hash_to_unit(cell_hash) > presence_thresh) continue;
 
-				float mu = dot(dir, cl_center);
-				if (mu <= 0.998) continue;
-				float sep_sq = 2.0 * max(0.0, 1.0 - mu);
-				float cl_rad = sample_distribution_gpu(pc.sky.cluster_size_distribution, SKY_F(pc.sky.cluster_size_min), SKY_F(pc.sky.cluster_size_max), 1.5, cell_hash + 17u) * SKY_F(pc.sky.cluster_size_scale);
-				float rad_sq = cl_rad * cl_rad;
-				if (sep_sq > 9.0 * rad_sq) continue;
+			float z_c = -1.0 + (2.0 * float(r_idx) + 1.0) / float(total_rings);
+			float phi_c = TWO_PI_F * (float(s_idx) + 0.5) / float(s_count);
+			float z_cl = clamp(z_c + (sky_hash_to_unit(sky_u64_add(cell_hash, 5u)) - 0.5) * (1.6 / float(total_rings)), -1.0, 1.0);
+			float phi_cl = phi_c + (sky_hash_to_unit(sky_u64_add(cell_hash, 9u)) - 0.5) * (1.6 * TWO_PI_F / float(s_count));
+			float r_xy = sqrt(max(1.0 - z_cl * z_cl, 0.0));
+			vec3 cl_center = vec3(r_xy * cos(phi_cl), r_xy * sin(phi_cl), z_cl);
 
-				float halo_int = SKY_F(pc.sky.cluster_halo_intensity);
-				float spread_f = max(SKY_F(pc.sky.cluster_spread_factor), 0.1);
-				if (halo_int > 0.0) {
-					float plummer = 1.0 / pow(1.0 + sep_sq / max(rad_sq * 0.40 * spread_f, 1e-7), SKY_F(pc.sky.cluster_concentration));
-					accum += core_tint * (plummer * SKY_F(pc.sky.cluster_brightness) * clamp(halo_int, 0.0, 2.0) * 0.75);
-				}
+			if (pc.sky.cluster_placement_model == 0u) {
+				float hr = SKY_F(pc.sky.cluster_halo_radius);
+				float prob_gc = 1.0 / (1.0 + (1.0 - dot(cl_center, asym_dir)) / max(hr * hr, 0.04));
+				if (sky_hash_to_unit(sky_u64_add(cell_hash, 99u)) > prob_gc) continue;
+			} else if (pc.sky.cluster_placement_model == 1u) {
+				float h_cl = dot(cl_center, plane_norm);
+				float sh_cl = SKY_F(pc.sky.cluster_plane_scale_height);
+				if (sky_hash_to_unit(sky_u64_add(cell_hash, 99u)) > exp(-(h_cl * h_cl) / max(sh_cl * sh_cl, 0.005))) continue;
+			}
 
-				if (pc.sky.cluster_stars_enabled != 0u && pc.sky.cluster_member_count > 0u) {
-					vec3 u1 = (abs(cl_center.z) < 0.9) ? normalize(vec3(-cl_center.y, cl_center.x, 0.0)) : normalize(vec3(0.0, -cl_center.z, cl_center.y));
-					vec3 u2 = cross(cl_center, u1);
-					uint members = clamp(uint(float(pc.sky.cluster_member_count) * eff_qual), 4u, 96u);
-					float r_core = cl_rad * 0.50 * spread_f;
-					uint prof_model = (pc.sky.cluster_inherit_star_profile != 0u) ? pc.sky.star_profile_model : pc.sky.cluster_star_profile_model;
+			float mu = dot(dir, cl_center);
+			if (mu <= 0.9985) continue;
+			float sep_sq = 2.0 * max(0.0, 1.0 - mu);
+			float cl_rad = sample_distribution_u64(pc.sky.cluster_size_distribution, SKY_F(pc.sky.cluster_size_min), SKY_F(pc.sky.cluster_size_max), 1.5, sky_u64_add(cell_hash, 17u)) * SKY_F(pc.sky.cluster_size_scale);
+			float rad_sq = cl_rad * cl_rad;
+			if (sep_sq > 9.0 * rad_sq) continue;
 
-					for (uint mi = 0u; mi < members; ++mi) {
-						uint m_hash = cell_hash ^ (mi * 0x3c6ef372u);
-						float u_rad = clamp(hash_to_float(m_hash), 0.001, 0.96);
-						float r_m = r_core * sqrt(pow(u_rad, 0.666667) / max(1.0 - pow(u_rad, 0.666667), 1e-4));
-						float phi_m = TWO_PI_F * hash_to_float(m_hash + 13u);
-						float dx_m = r_m * cos(phi_m);
-						float dy_m = r_m * sin(phi_m);
-						vec3 m_dir = normalize(cl_center + u1 * dx_m + u2 * dy_m);
-						float mu_m = dot(dir, m_dir);
-						if (mu_m <= 0.9994) continue;
-						float theta_sq_m = 2.0 * max(0.0, 1.0 - mu_m);
-						float m_rad = max(SKY_F(pc.sky.cluster_member_size), 1e-6);
-						float eff_sigma_m = sqrt(m_rad * m_rad + pixel_footprint * pixel_footprint * 0.25);
-						float eff_sigma_sq_m = eff_sigma_m * eff_sigma_m;
-						if (theta_sq_m > 16.0 * eff_sigma_sq_m) continue;
-						float psf_m = evaluate_star_psf_gpu(theta_sq_m, eff_sigma_m, eff_sigma_sq_m, pixel_footprint, dx_m, dy_m, prof_model);
-						float m_lum = (0.5 + 1.5 * hash_to_float(m_hash + 29u)) * SKY_F(pc.sky.cluster_member_brightness);
-						float temp_m = clamp(hash_to_float(m_hash + 43u) + SKY_F(pc.sky.star_temperature_bias) * 0.4, 0.0, 1.0);
-						vec3 tint_m = mix(vec3(1.0), (temp_m < 0.5 ? vec3(1.4, 0.8, 0.5) : vec3(0.7, 0.9, 1.4)), SKY_F(pc.sky.star_color_variation));
-						accum += core_tint * (m_lum * psf_m) * tint_m;
-					}
+			float halo_int = SKY_F(pc.sky.cluster_halo_intensity);
+			float spread_f = max(SKY_F(pc.sky.cluster_spread_factor), 0.1);
+			if (halo_int > 0.0) {
+				float plummer = 1.0 / pow(1.0 + sep_sq / max(rad_sq * 0.40 * spread_f, 1e-7), SKY_F(pc.sky.cluster_concentration));
+				accum += core_tint * (plummer * SKY_F(pc.sky.cluster_brightness) * clamp(halo_int, 0.0, 2.0) * 0.75);
+			}
+
+			if (pc.sky.cluster_stars_enabled != 0u && pc.sky.cluster_member_count > 0u) {
+				vec3 u1 = (abs(cl_center.z) < 0.9) ? normalize(vec3(-cl_center.y, cl_center.x, 0.0)) : normalize(vec3(0.0, -cl_center.z, cl_center.y));
+				vec3 u2 = cross(cl_center, u1);
+				uint members = clamp(uint(float(pc.sky.cluster_member_count) * eff_qual), 4u, 256u);
+				float r_core = cl_rad * 0.50 * spread_f;
+				uint prof_model = (pc.sky.cluster_inherit_star_profile != 0u) ? pc.sky.star_profile_model : pc.sky.cluster_star_profile_model;
+
+				for (uint mi = 0u; mi < members; ++mi) {
+					uvec2 m_hash = sky_hash_coords(r_idx * 1000u + s_idx, mi, member_seed);
+					float u_rad = clamp(sky_hash_to_unit(m_hash), 0.001, 0.96);
+					float r_m = r_core * sqrt(pow(u_rad, 0.666667) / max(1.0 - pow(u_rad, 0.666667), 1e-4));
+					float phi_m = TWO_PI_F * sky_hash_to_unit(sky_u64_add(m_hash, 13u));
+					float dx_m = r_m * cos(phi_m);
+					float dy_m = r_m * sin(phi_m);
+					vec3 m_dir = normalize(cl_center + u1 * dx_m + u2 * dy_m);
+					float mu_m = dot(dir, m_dir);
+					if (mu_m <= 0.9994) continue;
+					float theta_sq_m = 2.0 * max(0.0, 1.0 - mu_m);
+					float m_rad = max(SKY_F(pc.sky.cluster_member_size), 1e-6);
+					float eff_sigma_m = sqrt(m_rad * m_rad + pixel_footprint * pixel_footprint * 0.25);
+					float eff_sigma_sq_m = eff_sigma_m * eff_sigma_m;
+					if (theta_sq_m > 16.0 * eff_sigma_sq_m) continue;
+					float psf_m = evaluate_star_psf_gpu(theta_sq_m, eff_sigma_m, eff_sigma_sq_m, pixel_footprint, dx_m, dy_m, prof_model);
+					float m_lum = (0.5 + 1.5 * sky_hash_to_unit(sky_u64_add(m_hash, 29u))) * SKY_F(pc.sky.cluster_member_brightness);
+					float temp_m = clamp(sky_hash_to_unit(sky_u64_add(m_hash, 43u)) + SKY_F(pc.sky.star_temperature_bias) * 0.4, 0.0, 1.0);
+					vec3 tint_m = vec3(1.0);
+					if (temp_m < 0.20) tint_m = vec3(1.55, 0.65, 0.35);
+					else if (temp_m < 0.45) tint_m = vec3(1.35, 1.05, 0.70);
+					else if (temp_m < 0.70) tint_m = vec3(1.05, 1.05, 1.05);
+					else if (temp_m < 0.88) tint_m = vec3(0.80, 0.95, 1.35);
+					else tint_m = vec3(0.65, 0.80, 1.60);
+					tint_m = mix(vec3(1.0), tint_m, SKY_F(pc.sky.star_color_variation));
+					accum += core_tint * (m_lum * psf_m) * tint_m;
 				}
 			}
 		}

@@ -1071,6 +1071,7 @@ struct alignas(16) GpuCameraPushConstants {
 
 	uint32_t earth_day_width{0};
 	uint32_t earth_night_width{0};
+	std::array<uint32_t, Optics::kBodyTextureIdCount> body_texture_widths{};
 
 	uint32_t light_source_mode{0};
 	uint32_t light_attenuation_mode{0};

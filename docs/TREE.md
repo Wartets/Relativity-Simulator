@@ -329,6 +329,7 @@ Relativity-Simulator/
 │   │   │   ├── novikov_thorne_disk.md
 │   │   │   ├── observer_tetrad.md
 │   │   │   ├── pcg64.md
+│   │   │   ├── pipeline_parity.md
 │   │   │   ├── pn_conservative.md
 │   │   │   ├── pn_radiation_reaction.md
 │   │   │   ├── pn_spin_precession.md
@@ -841,7 +842,6 @@ Relativity-Simulator/
 │   ├── body_intersection_pipeline.glsl
 │   ├── body_shading_common.glsl
 │   ├── camera_projection.glsl
-│   ├── cluster_tile_tracer_fp64.comp
 │   ├── color_spectral.glsl
 │   ├── common_bindings.glsl
 │   ├── dark_matter_lensing.glsl
@@ -849,6 +849,7 @@ Relativity-Simulator/
 │   ├── geodesic_tracer_ds.comp
 │   ├── geodesic_tracer_fp32.comp
 │   ├── geodesic_tracer_fp64.comp
+│   ├── geodesic_tracer_main.glsl
 │   ├── monte_carlo_shadow.comp
 │   ├── multi_source_tracer.glsl
 │   ├── nbody_accel_fp64.comp
@@ -941,6 +942,7 @@ Relativity-Simulator/
 │   ├── test_novikov_thorne_disk.cpp
 │   ├── test_observer_tetrad.cpp
 │   ├── test_pcg64.cpp
+│   ├── test_pipeline_parity.cpp
 │   ├── test_pn_conservative.cpp
 │   ├── test_pn_radiation_reaction.cpp
 │   ├── test_pn_spin_precession.cpp

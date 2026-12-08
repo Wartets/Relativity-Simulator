@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.2.013
+	VERSION 0.5.2.014
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -717,6 +717,10 @@ add_test(NAME test_observer_tetrad COMMAND test_observer_tetrad)
 add_executable(test_vulkan_compute_pipeline tests/test_vulkan_compute_pipeline.cpp)
 target_link_libraries(test_vulkan_compute_pipeline PRIVATE relativistic_core)
 add_test(NAME test_vulkan_compute_pipeline COMMAND test_vulkan_compute_pipeline)
+
+add_executable(test_pipeline_parity tests/test_pipeline_parity.cpp)
+target_link_libraries(test_pipeline_parity PRIVATE relativistic_core)
+add_test(NAME test_pipeline_parity COMMAND test_pipeline_parity)
 
 add_executable(test_schwarzschild_shadow_render tests/test_schwarzschild_shadow_render.cpp)
 target_link_libraries(test_schwarzschild_shadow_render PRIVATE relativistic_core)

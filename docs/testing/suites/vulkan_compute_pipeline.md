@@ -18,6 +18,8 @@ A headless 64 by 64 frame, Schwarzschild M = 1, observer at r = 15, 60 degree fi
 | Frame dispatch | Coverage | 4096 pixels processed |
 | Frame dispatch | Classification | Some horizon pixels and some celestial pixels |
 | Agreement with the software path | Status flags | Above 98 percent of pixels classified identically |
+| Multi-precision and tile dispatch parity | Finiteness & flags | GPU FP64, DS, and FP32 produce finite outputs and match FP64 status flags above 95 percent |
+| Multi-precision and tile dispatch parity | Tile parity | GPU tile dispatch succeeds and matches full-screen dispatch above 99 percent |
 | Double-single trajectory | Radius and azimuth | Relative radius error below 1e-8 and azimuth error below 1e-8 rad |
 
 ## Justification

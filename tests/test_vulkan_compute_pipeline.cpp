@@ -82,6 +82,62 @@ int main() {
 	suite.measure("status_match_ratio", ratio, "fraction");
 	suite.check(ratio > 0.98, "more than 98 percent of the pixel classifications agree between the two paths");
 
+	const std::vector<GpuPixelOutput> fp64_ref(framebuffer.begin(), framebuffer.end());
+
+	suite.section("Multi-precision and tile dispatch parity");
+	const std::array<PrecisionMode, 3> gpu_modes{
+		PrecisionMode::NativeFloat64,
+		PrecisionMode::DoubleSingleEmulation,
+		PrecisionMode::NativeFloat32
+	};
+	for (const PrecisionMode mode : gpu_modes) {
+		pipeline.set_gpu_compute_enabled(true);
+		pipeline.set_precision_mode(mode);
+		GpuCameraPushConstants mode_constants = constants;
+		mode_constants.precision_mode = static_cast<uint32_t>(mode);
+		pipeline.dispatch(mode_constants);
+		const auto mode_fb = pipeline.framebuffer();
+		bool all_finite = true;
+		size_t mode_match = 0;
+		for (size_t i = 0; i < mode_fb.size(); ++i) {
+			const auto& px = mode_fb[i];
+			if (!std::isfinite(px.r) || !std::isfinite(px.g) || !std::isfinite(px.b) || !std::isfinite(px.a)
+				|| !std::isfinite(px.redshift) || !std::isfinite(px.affine_parameter)) {
+				all_finite = false;
+			}
+			if (px.status_flags == fp64_ref[i].status_flags) {
+				++mode_match;
+			}
+		}
+		suite.check(all_finite, "GPU precision mode produces finite outputs", "mode=" + std::to_string(static_cast<uint32_t>(mode)));
+		const double mode_ratio = static_cast<double>(mode_match) / static_cast<double>(fp64_ref.size());
+		suite.check(mode_ratio > 0.95, "GPU precision mode status flags match FP64 reference above 95 percent", "mode=" + std::to_string(static_cast<uint32_t>(mode)));
+
+		std::vector<GpuPixelOutput> tiled_full(64 * 64);
+		bool tiles_ok = true;
+		for (uint32_t ty = 0; ty < 64; ty += 32) {
+			for (uint32_t tx = 0; tx < 64; tx += 32) {
+				std::vector<GpuPixelOutput> tile_buf(32 * 32);
+				SoftwareComputeEngine::TileRegion region{tx, ty, 32, 32};
+				if (!pipeline.render_tile(mode_constants, region, {}, tile_buf)) {
+					tiles_ok = false;
+				}
+				for (uint32_t row = 0; row < 32; ++row) {
+					std::copy_n(tile_buf.data() + static_cast<size_t>(row) * 32, 32, tiled_full.data() + static_cast<size_t>(ty + row) * 64 + tx);
+				}
+			}
+		}
+		suite.check(tiles_ok, "GPU tile dispatch succeeds for all tiles", "mode=" + std::to_string(static_cast<uint32_t>(mode)));
+		size_t tile_match = 0;
+		for (size_t i = 0; i < tiled_full.size(); ++i) {
+			if (tiled_full[i].status_flags == mode_fb[i].status_flags) {
+				++tile_match;
+			}
+		}
+		const double tile_ratio = static_cast<double>(tile_match) / static_cast<double>(mode_fb.size());
+		suite.check(tile_ratio > 0.99, "GPU tile dispatch matches full-screen dispatch above 99 percent", "mode=" + std::to_string(static_cast<uint32_t>(mode)));
+	}
+
 	suite.section("Double-single trajectory");
 	FourVector<double> ray_x(0.0, 15.0, std::numbers::pi_v<double> / 2.0, 0.0);
 	FourVector<double> ray_u = tetrad.construct_light_ray(1.0, 0.0, 0.4);

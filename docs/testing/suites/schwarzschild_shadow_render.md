@@ -16,6 +16,8 @@ M = 1, observer at r = 50 M on the equator with a stationary tetrad, field of vi
 | --- | --- | --- |
 | Shadow edge | Edge | A celestial pixel exists right of the centre |
 | Shadow edge | Angular radius | Relative error below 5 percent against `asin(3 sqrt(3) M sqrt(1 - 2M/r) / r)` |
+| Cross-pipeline shadow parity | Completeness & finiteness | All 5 alternate paths (GPU DS, GPU FP32, CPU FP64, CPU DS, CPU FP32) produce complete finite frames |
+| Cross-pipeline shadow parity | Angular radius & flags | Each path matches analytic radius within 5 percent and GPU FP64 status flags above 95 percent |
 
 ## Justification
 

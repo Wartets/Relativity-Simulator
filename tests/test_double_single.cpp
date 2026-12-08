@@ -29,13 +29,25 @@ int main() {
 
 	suite.section("Functions");
 	suite.check_relative(static_cast<double>(ds_sqrt(DoubleSingle(kC))), std::sqrt(kC), kTolerance, "square root matches native double precision");
+	suite.check_relative(static_cast<double>(ds_cbrt(DoubleSingle(kC))), std::cbrt(kC), kTolerance, "cube root matches native double precision");
 	suite.check_relative(static_cast<double>(ds_sin(a)), std::sin(kA), kTolerance, "sine matches native double precision");
 	suite.check_relative(static_cast<double>(ds_cos(a)), std::cos(kA), kTolerance, "cosine matches native double precision");
+	suite.check_relative(static_cast<double>(ds_tan(a)), std::tan(kA), kTolerance, "tangent matches native double precision");
+	suite.check_relative(static_cast<double>(ds_exp(a)), std::exp(kA), kTolerance, "exponential matches native double precision");
+	suite.check_relative(static_cast<double>(ds_log(DoubleSingle(kC))), std::log(kC), kTolerance, "natural logarithm matches native double precision");
+	suite.check_relative(static_cast<double>(ds_pow(a, DoubleSingle(2.5))), std::pow(kA, 2.5), kTolerance, "power matches native double precision");
+	suite.check_relative(static_cast<double>(ds_tanh(a)), std::tanh(kA), kTolerance, "hyperbolic tangent matches native double precision");
+	suite.check_relative(static_cast<double>(ds_atan2(a, b)), std::atan2(kA, kB), kTolerance, "two-argument arctangent matches native double precision");
+	suite.check_relative(static_cast<double>(ds_acos(DoubleSingle(0.35))), std::acos(0.35), kTolerance, "arccosine matches native double precision");
+	suite.check_relative(static_cast<double>(ds_asin(DoubleSingle(0.35))), std::asin(0.35), kTolerance, "arcsine matches native double precision");
 
-	suite.section("Ordering");
+	suite.section("Ordering and utilities");
 	suite.check(a < b && b > a && a <= a && a >= a && a != b && a == a, "comparison operators order values consistently");
 	suite.check(static_cast<double>(ds_abs(-a)) == static_cast<double>(a), "the absolute value removes the sign");
 	suite.check(ds_max(a, b) == b && ds_min(a, b) == a, "minimum and maximum select the expected operands");
+	suite.check(static_cast<double>(ds_clamp(DoubleSingle(15.0), a, b)) == static_cast<double>(b), "clamp bounds values to the interval");
+	suite.check(static_cast<double>(ds_floor(DoubleSingle(-2.3))) == -3.0, "floor rounds negative values toward negative infinity");
+	suite.check(ds_isfinite(a) && ds_isfinite(-b), "finite values pass the finiteness predicate");
 
 	return suite.finish();
 }

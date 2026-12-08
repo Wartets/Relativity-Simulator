@@ -12,8 +12,8 @@ Verifies the two-float extended precision type of [ARCHITECTURE.md](../../ARCHIT
 | --- | --- | --- |
 | Conversion | Round trip of two doubles | Absolute error below 1e-13 |
 | Arithmetic | Addition, subtraction, multiplication, division | Relative error below 1e-13 against native double |
-| Functions | Square root of 137.036, sine and cosine of 1.2346 | Relative error below 1e-13 |
-| Ordering | Comparison operators, absolute value, minimum and maximum | Consistent ordering |
+| Functions | Square root, cube root, sine, cosine, tangent, exponential, logarithm, power, hyperbolic tangent, atan2, acos, asin | Relative error below 1e-13 |
+| Ordering and utilities | Comparison operators, absolute value, minimum, maximum, clamp, floor, finiteness | Exact ordering and IEEE-consistent predicates |
 
 ## Justification
 
@@ -22,3 +22,7 @@ The tolerance of 1e-13 reflects the roughly 48 mantissa bits of the representati
 ## Acceptance
 
 All checks pass.
+
+## Recorded results
+
+See [../results/double_single.md](../results/double_single.md).

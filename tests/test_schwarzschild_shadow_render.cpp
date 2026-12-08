@@ -2,11 +2,13 @@
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/observer/observer_tetrad.hpp"
 #include "relativistic/metrics/schwarzschild.hpp"
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <string>
+#include <vector>
 
 using Relativistic::Testing::TestSuite;
 
@@ -84,5 +86,61 @@ int main() {
 	suite.measure("measured_angular_radius", measured_angle, "rad");
 	suite.measure("analytic_angular_radius", critical_angle, "rad");
 	suite.check_relative(measured_angle, critical_angle, 0.05, "the rendered shadow radius matches the analytic critical angle within 5 percent");
+
+	const std::vector<GpuPixelOutput> reference_frame(framebuffer.begin(), framebuffer.end());
+
+	suite.section("Cross-pipeline shadow parity");
+	struct PathSpec {
+		const char* name;
+		PrecisionMode precision;
+		bool use_gpu;
+	};
+	const std::array<PathSpec, 5> paths{{
+		{"GPU DoubleSingle", PrecisionMode::DoubleSingleEmulation, true},
+		{"GPU FP32", PrecisionMode::NativeFloat32, true},
+		{"CPU FP64", PrecisionMode::NativeFloat64, false},
+		{"CPU DoubleSingle", PrecisionMode::DoubleSingleEmulation, false},
+		{"CPU FP32", PrecisionMode::NativeFloat32, false}
+	}};
+
+	for (const auto& path : paths) {
+		pipeline.set_gpu_compute_enabled(path.use_gpu);
+		pipeline.set_precision_mode(path.precision);
+		GpuCameraPushConstants path_constants = constants;
+		path_constants.precision_mode = static_cast<uint32_t>(path.precision);
+		pipeline.dispatch(path_constants);
+		const auto path_fb = pipeline.framebuffer();
+		suite.check(path_fb.size() == reference_frame.size(), std::string(path.name) + " produces a complete frame");
+
+		bool all_finite = true;
+		size_t matching_flags = 0;
+		size_t path_boundary = 0;
+		for (size_t i = 0; i < path_fb.size(); ++i) {
+			const auto& px = path_fb[i];
+			if (!std::isfinite(px.r) || !std::isfinite(px.g) || !std::isfinite(px.b) || !std::isfinite(px.a)
+				|| !std::isfinite(px.redshift) || !std::isfinite(px.affine_parameter)) {
+				all_finite = false;
+			}
+			if (px.status_flags == reference_frame[i].status_flags) {
+				++matching_flags;
+			}
+		}
+		for (size_t x = width / 2; x < width; ++x) {
+			if (path_fb[center_row * width + x].status_flags == PixelFlags::CELESTIAL_HIT) {
+				path_boundary = x;
+				break;
+			}
+		}
+		suite.check(all_finite, std::string(path.name) + " produces finite pixel outputs");
+		suite.check(path_boundary > width / 2, std::string(path.name) + " detects a celestial shadow edge");
+		if (path_boundary > width / 2) {
+			const double path_u = ((static_cast<double>(path_boundary) + 0.5) / static_cast<double>(width) * 2.0 - 1.0);
+			const double path_angle = std::atan(path_u * std::tan(fov_rad * 0.5));
+			suite.check_relative(path_angle, critical_angle, 0.05, std::string(path.name) + " shadow radius matches analytic angle within 5 percent");
+		}
+		const double flag_ratio = static_cast<double>(matching_flags) / static_cast<double>(reference_frame.size());
+		suite.check(flag_ratio > 0.95, std::string(path.name) + " status flags match GPU FP64 reference above 95 percent");
+	}
+
 	return suite.finish();
 }

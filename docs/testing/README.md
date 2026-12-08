@@ -100,6 +100,7 @@ Commit refreshed results together with the change that motivated the run.
 | `test_novikov_thorne_disk` | Novikov-Thorne disk | Hydrodynamics and radiation | [suites/novikov_thorne_disk.md](suites/novikov_thorne_disk.md) |
 | `test_observer_tetrad` | Observer tetrad | Rendering and optics | [suites/observer_tetrad.md](suites/observer_tetrad.md) |
 | `test_pcg64` | PCG64 generator | Core infrastructure | [suites/pcg64.md](suites/pcg64.md) |
+| `test_pipeline_parity` | Pipeline parity | Rendering and optics | [suites/pipeline_parity.md](suites/pipeline_parity.md) |
 | `test_pn_conservative` | Post-Newtonian conservation | Post-Newtonian dynamics | [suites/pn_conservative.md](suites/pn_conservative.md) |
 | `test_pn_radiation_reaction` | Post-Newtonian radiation reaction | Post-Newtonian dynamics | [suites/pn_radiation_reaction.md](suites/pn_radiation_reaction.md) |
 | `test_pn_spin_precession` | Post-Newtonian spin precession | Post-Newtonian dynamics | [suites/pn_spin_precession.md](suites/pn_spin_precession.md) |

@@ -274,7 +274,7 @@ vec3 sample_procedural_stars_gpu(vec3 dir, float fov_rad) {
 				else if (temp_norm < 0.70) tint = vec3(1.05, 1.05, 1.05);
 				else if (temp_norm < 0.88) tint = vec3(0.80, 0.95, 1.35);
 				else tint = vec3(0.65, 0.80, 1.60);
-				tint = mix(vec3(1.0), tint, SKY_F(pc.sky.star_color_variation));
+				tint = max(mix(vec3(1.0), tint, clamp(SKY_F(pc.sky.star_color_variation), 0.0, 3.0)), vec3(0.0));
 				accum += tint * total_flux;
 			}
 		}

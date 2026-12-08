@@ -346,6 +346,22 @@ public:
 						continue;
 					}
 
+					if (is_flat && !dark_matter_present && subsidiary_sources.empty()) {
+						const auto sky_rgb = RaytraceCommon::compute_sky_radiance(ray_dir_x, ray_dir_y, ray_dir_z, params);
+						const auto mapped_srgb = ColorTonemapping::apply_tonemapping({sky_rgb[0], sky_rgb[1], sky_rgb[2]}, params.tonemapping_mode, params.camera_exposure);
+						output_framebuffer[pixel_idx] = GpuPixelOutput{
+							.r = mapped_srgb[0],
+							.g = mapped_srgb[1],
+							.b = mapped_srgb[2],
+							.a = 1.0f,
+							.redshift = 1.0f,
+							.affine_parameter = 0.05f,
+							.status_flags = PixelFlags::CELESTIAL_HIT,
+							.iterations_used = 1
+						};
+						continue;
+					}
+
 					const double factor_obs = std::max(1.0 - rs / r_obs, 1e-6);
 					const double sqrt_factor_obs = std::sqrt(factor_obs);
 
@@ -423,7 +439,7 @@ public:
 
 						const double r_scale = std::max(ray_r - rh, 0.02 * m);
 						const double smooth_dt = params.step_size_factor * std::sqrt(ray_r * r_scale);
-						const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((ray_r - 20.0 * rh) / (80.0 * rh), 0.0, 1.0);
+						const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((ray_r - 20.0 * rh) / std::max(80.0 * rh, 1e-9), 0.0, 1.0);
 						double subsidiary_horizon_guard = 1.0;
 						if (!subsidiary_sources.empty()) {
 							const auto ray_cartesian_pos = RaytraceCommon::spherical_to_cartesian(ray_r, ray_theta, ray_phi);
@@ -713,6 +729,46 @@ public:
 					Core::GeodesicBundle4d bundle;
 					const size_t lanes = std::min(size_t{4}, x_end - x);
 
+					if (is_flat) {
+						for (size_t l = 0; l < lanes; ++l) {
+							const size_t cur_x = x + l;
+							const double u_base = (static_cast<double>(cur_x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
+							const double u_norm = is_allsky
+								? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+								: (u_base * aspect);
+
+							const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
+								proj_mode, u_norm, v_norm, fov_rad
+							), params.observer_boost);
+
+							const double ray_dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
+							const double ray_dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
+							const double ray_dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z;
+
+							const auto sky_rgb = RaytraceCommon::compute_sky_radiance(ray_dir_x, ray_dir_y, ray_dir_z, params);
+							const auto mapped_srgb = ColorTonemapping::apply_tonemapping(
+								{static_cast<double>(sky_rgb[0]), static_cast<double>(sky_rgb[1]), static_cast<double>(sky_rgb[2])},
+								params.tonemapping_mode,
+								params.camera_exposure
+							);
+
+							const size_t out_idx = (y - rows.first) * width + cur_x;
+							if (out_idx < output_framebuffer.size()) {
+								output_framebuffer[out_idx] = GpuPixelOutput{
+									.r = mapped_srgb[0],
+									.g = mapped_srgb[1],
+									.b = mapped_srgb[2],
+									.a = 1.0f,
+									.redshift = 1.0f,
+									.affine_parameter = 0.05f,
+									.status_flags = PixelFlags::CELESTIAL_HIT,
+									.iterations_used = 1
+								};
+							}
+						}
+						continue;
+					}
+
 					std::array<double, 4> accum_r{0.0, 0.0, 0.0, 0.0};
 					std::array<double, 4> accum_g{0.0, 0.0, 0.0, 0.0};
 					std::array<double, 4> accum_b{0.0, 0.0, 0.0, 0.0};
@@ -805,7 +861,7 @@ public:
 							if (bundle.active_mask[l]) {
 								const double r_scale = std::max(bundle.x1[l] - rh, 0.02 * m);
 								const double smooth_dt = params.step_size_factor * std::sqrt(bundle.x1[l] * r_scale);
-								const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((bundle.x1[l] - 20.0 * rh) / (80.0 * rh), 0.0, 1.0);
+								const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((bundle.x1[l] - 20.0 * rh) / std::max(80.0 * rh, 1e-9), 0.0, 1.0);
 								bundle.step_size[l] = -std::clamp(smooth_dt * far_field_factor, params.min_step_size, params.max_step_size * params.far_field_step_scale);
 							} else {
 								bundle.step_size[l] = -0.01;
@@ -1511,7 +1567,6 @@ public:
 		const float sqrt_factor_obs = std::sqrt(factor_obs);
 
 		const auto proj_mode = static_cast<Observer::ProjectionMode>(params.projection_mode);
-		const float fov_rad = static_cast<float>(params.field_of_view_rad);
 
 		auto render_simd_rect = [&](size_t x_start, size_t x_end, size_t y_start, size_t y_end) noexcept {
 			for (size_t y = y_start; y < y_end; ++y) {
@@ -1545,9 +1600,14 @@ public:
 								? ((preserve_allsky && aspect < 2.0f) ? (u_base * aspect * 0.5f) : u_base)
 								: (u_base * aspect);
 
-							const auto n_local = Observer::CameraProjector<float>::compute_ray_direction(
-								proj_mode, u_norm, v_norm, fov_rad
-							);
+							const auto n_local_d = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
+								proj_mode, static_cast<double>(u_norm), static_cast<double>(v_norm), params.field_of_view_rad
+							), params.observer_boost);
+							const std::array<float, 3> n_local{
+								static_cast<float>(n_local_d[0]),
+								static_cast<float>(n_local_d[1]),
+								static_cast<float>(n_local_d[2])
+							};
 
 							const float ray_dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
 							const float ray_dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;

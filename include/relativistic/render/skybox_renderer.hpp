@@ -52,6 +52,61 @@ public:
 		}
 	};
 
+	[[nodiscard]] static constexpr uint32_t hash_u32(uint32_t x) noexcept {
+		x ^= x >> 16;
+		x *= 0x7feb352dU;
+		x ^= x >> 15;
+		x *= 0x846ca68bU;
+		x ^= x >> 16;
+		return x;
+	}
+
+	[[nodiscard]] static constexpr float hash_to_float(uint32_t x) noexcept {
+		return static_cast<float>(hash_u32(x) & 0x00FFFFFFU) * (1.0f / 16777216.0f);
+	}
+
+	[[nodiscard]] static double sample_distribution_u32(uint32_t dist_type, double min_val, double max_val, double shape_param, uint32_t hash_val) noexcept {
+		const float u = hash_to_float(hash_val);
+		const float fmin = static_cast<float>(min_val);
+		const float fmax = static_cast<float>(max_val);
+		const float fshape = static_cast<float>(shape_param);
+		if (fmin >= fmax) return static_cast<double>(fmin);
+		switch (dist_type) {
+			case 1: {
+				const float alpha = std::max(fshape, 0.05f);
+				if (std::abs(alpha - 1.0f) < 1.0e-4f) {
+					return static_cast<double>(fmin * std::pow(fmax / fmin, u));
+				}
+				const float oma = 1.0f - alpha;
+				const float term = (1.0f - u) * std::pow(fmin, oma) + u * std::pow(fmax, oma);
+				return static_cast<double>(std::clamp(std::pow(std::max(term, 1.0e-15f), 1.0f / oma), fmin, fmax));
+			}
+			case 2: {
+				const float lambda = std::max(fshape, 0.1f);
+				const float norm = 1.0f - std::exp(-lambda * (fmax - fmin));
+				return static_cast<double>(fmin - std::log(std::max(1.0f - u * norm, 1.0e-12f)) / lambda);
+			}
+			case 3: {
+				const float u2 = std::max(hash_to_float(hash_val ^ 0x94d049bbU), 1.0e-12f);
+				const float z = std::sqrt(-2.0f * std::log(std::max(u, 1.0e-12f))) * std::cos(2.0f * std::numbers::pi_v<float> * u2);
+				const float log_min = std::log(std::max(fmin, 1.0e-8f));
+				const float log_max = std::log(std::max(fmax, 1.0e-7f));
+				const float mid = 0.5f * (log_min + log_max);
+				const float spread = std::clamp(fshape * 0.35f, 0.05f, 2.5f) * (log_max - log_min);
+				return static_cast<double>(std::clamp(std::exp(mid + spread * z), fmin, fmax));
+			}
+			case 4: {
+				if (u < 0.85f) {
+					return static_cast<double>(fmin + (u / 0.85f) * (0.12f * (fmax - fmin)));
+				}
+				return static_cast<double>(fmin + 0.60f * (fmax - fmin) + ((u - 0.85f) / 0.15f) * 0.40f * (fmax - fmin));
+			}
+			case 0:
+			default:
+				return static_cast<double>(fmin + u * (fmax - fmin));
+		}
+	}
+
 	[[nodiscard]] static double sample_distribution(uint32_t dist_type, double min_val, double max_val, double shape_param, uint64_t hash_val) noexcept {
 		const double u = SphericalPartition::hash_to_unit(hash_val);
 		if (min_val >= max_val) return min_val;
@@ -63,18 +118,18 @@ public:
 				}
 				const double one_minus_a = 1.0 - alpha;
 				const double term = (1.0 - u) * std::pow(min_val, one_minus_a) + u * std::pow(max_val, one_minus_a);
-				return std::clamp(std::pow(std::max(term, 1.0e-30), 1.0 / one_minus_a), min_val, max_val);
+				return std::clamp(std::pow(std::max(term, 1.0e-15), 1.0 / one_minus_a), min_val, max_val);
 			}
 			case 2: {
 				const double lambda = std::max(shape_param, 0.1);
 				const double norm = 1.0 - std::exp(-lambda * (max_val - min_val));
-				return min_val - std::log(std::max(1.0 - u * norm, 1.0e-15)) / lambda;
+				return min_val - std::log(std::max(1.0 - u * norm, 1.0e-12)) / lambda;
 			}
 			case 3: {
-				const double u2 = std::max(SphericalPartition::hash_to_unit(hash_val ^ 0x94d049bb133111ebULL), 1.0e-15);
-				const double z = std::sqrt(-2.0 * std::log(std::max(u, 1.0e-15))) * std::cos(2.0 * std::numbers::pi_v<double> * u2);
-				const double log_min = std::log(std::max(min_val, 1.0e-12));
-				const double log_max = std::log(std::max(max_val, 1.0e-11));
+				const double u2 = std::max(SphericalPartition::hash_to_unit(hash_val ^ 0x94d049bb133111ebULL), 1.0e-12);
+				const double z = std::sqrt(-2.0 * std::log(std::max(u, 1.0e-12))) * std::cos(2.0 * std::numbers::pi_v<double> * u2);
+				const double log_min = std::log(std::max(min_val, 1.0e-8));
+				const double log_max = std::log(std::max(max_val, 1.0e-7));
 				const double mid = 0.5 * (log_min + log_max);
 				const double spread = std::clamp(shape_param * 0.35, 0.05, 2.5) * (log_max - log_min);
 				return std::clamp(std::exp(mid + spread * z), min_val, max_val);
@@ -82,7 +137,7 @@ public:
 			case 4: {
 				if (u < 0.85) {
 					const double u_sub = u / 0.85;
-					return min_val + u_sub * (min_val + 0.12 * (max_val - min_val) - min_val);
+					return min_val + u_sub * (0.12 * (max_val - min_val));
 				} else {
 					const double u_sub = (u - 0.85) / 0.15;
 					const double split_val = min_val + 0.60 * (max_val - min_val);
@@ -96,10 +151,16 @@ public:
 	}
 
 private:
+	[[nodiscard]] static float sky_hash_noise_3d(int32_t x, int32_t y, int32_t z) noexcept {
+		const uint32_t n0 = static_cast<uint32_t>(x) + static_cast<uint32_t>(y) * 57U + static_cast<uint32_t>(z) * 113U;
+		const uint32_t n = (n0 << 13U) ^ n0;
+		const uint32_t m = (n * (n * n * 15731U + 789221U) + 1376312589U) & 0x7fffffffU;
+		return 1.0f - static_cast<float>(m) * (1.0f / 1073741824.0f);
+	}
+
 	[[nodiscard]] static float hash_noise_3d(int32_t x, int32_t y, int32_t z) noexcept {
-		int32_t n = x + y * 57 + z * 113;
-		n = (n << 13) ^ n;
-		return (1.0f - static_cast<float>((n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff) * (1.0f / 1073741824.0f));
+		const uint32_t h = static_cast<uint32_t>(x) * 374761393U + static_cast<uint32_t>(y) * 668265263U + static_cast<uint32_t>(z) * 2147483647U;
+		return hash_to_float(h) * 2.0f - 1.0f;
 	}
 
 	[[nodiscard]] static float noise3d(float x, float y, float z) noexcept {
@@ -111,9 +172,9 @@ private:
 		const float fy = y - static_cast<float>(yi);
 		const float fz = z - static_cast<float>(zi);
 
-		const float u = fx * fx * fx * (fx * (fx * 6.0f - 15.0f) + 10.0f);
-		const float v = fy * fy * fy * (fy * (fy * 6.0f - 15.0f) + 10.0f);
-		const float w = fz * fz * fz * (fz * (fz * 6.0f - 15.0f) + 10.0f);
+		const float u = fx * fx * (3.0f - 2.0f * fx);
+		const float v = fy * fy * (3.0f - 2.0f * fy);
+		const float w = fz * fz * (3.0f - 2.0f * fz);
 
 		const float c000 = hash_noise_3d(xi, yi, zi);
 		const float c100 = hash_noise_3d(xi + 1, yi, zi);
@@ -144,24 +205,7 @@ private:
 			total += noise3d(x * frequency, y * frequency, z * frequency) * amplitude;
 			max_val += amplitude;
 			amplitude *= roughness;
-			frequency *= 2.02f;
-		}
-		return total / std::max(max_val, 1e-5f);
-	}
-
-	[[nodiscard]] static float ridged_fbm3d(float x, float y, float z, int octaves, float roughness) noexcept {
-		float total = 0.0f;
-		float amplitude = 1.0f;
-		float frequency = 1.0f;
-		float max_val = 0.0f;
-		for (int i = 0; i < octaves; ++i) {
-			float val = noise3d(x * frequency, y * frequency, z * frequency);
-			val = 1.0f - std::abs(val);
-			val *= val;
-			total += val * amplitude;
-			max_val += amplitude;
-			amplitude *= roughness;
-			frequency *= 2.05f;
+			frequency *= 2.0f;
 		}
 		return total / std::max(max_val, 1e-5f);
 	}
@@ -217,7 +261,7 @@ private:
 
 		const double spacing_rad = std::max(sky.grid_spacing_deg, 0.1) * kDegToRad;
 		const double pixel_footprint = std::max(fov_rad / 1080.0, 1.0e-7);
-		const double cos_dec = std::max(std::cos(dec), 1.0e-6);
+		const double cos_dec = std::max(std::cos(dec), 1.0e-4);
 
 		std::array<double, 3> accum_color{0.0, 0.0, 0.0};
 		double accum_alpha = 0.0;
@@ -240,9 +284,8 @@ private:
 				const int32_t py = (cell_dec % 2 + 2) % 2;
 				picked_index = (px + 2 * py) % num_cols;
 			} else if (sky.grid_cell_fill_mode == static_cast<uint32_t>(GridCellFillMode::RandomHashFill)) {
-				const uint64_t ch = SphericalPartition::hash_coords(static_cast<uint32_t>(cell_dec + 10000), static_cast<uint32_t>(cell_ra + 10000), static_cast<uint64_t>(sky.seed) ^ 0x5a17ULL);
-				const double hval = SphericalPartition::hash_to_unit(ch);
-				picked_index = static_cast<int32_t>(hval * static_cast<double>(num_cols)) % num_cols;
+				const uint32_t ch = ((static_cast<uint32_t>(cell_dec + 10000) * 73856093U) ^ (static_cast<uint32_t>(cell_ra + 10000) * 19349663U)) ^ (sky.seed ^ 0x5a17U);
+				picked_index = static_cast<int32_t>(hash_to_float(ch) * static_cast<float>(num_cols)) % num_cols;
 			}
 
 			const std::array<float, 3>& picked_cell_color = sky.grid_cell_colors[static_cast<size_t>(picked_index)];
@@ -389,18 +432,18 @@ private:
 				return std::pow(1.0 + theta_sq / scale, -beta);
 			}
 			case StarProfileModel::AiryDiffraction: {
-				const double v = std::numbers::pi_v<double> * theta / std::max(sigma, 1.0e-8);
+				const double v = std::numbers::pi_v<double> * theta / std::max(sigma * 0.5, 1.0e-7);
 				if (v < 1.0e-4) return 1.0;
 				const double j1 = bessel_j1_approx(v);
 				const double airy_core = (2.0 * j1 / v) * (2.0 * j1 / v);
-				const double ring_boost = std::max(sky.star_profile_param2, 0.1);
-				return std::min(airy_core * ring_boost, 2.0);
+				const double ring_boost = std::max(sky.star_profile_param2, 0.5);
+				return std::min(airy_core * ring_boost, 3.0);
 			}
 			case StarProfileModel::HardDisc: {
 				const double disc_radius = std::max(sigma, pixel_footprint_rad * 0.5);
-				const double softness = std::clamp(sky.star_profile_softness, 0.001, 1.0);
+				const double softness = std::clamp(sky.star_profile_softness, 0.005, 1.0);
 				const double edge_w = std::max(pixel_footprint_rad * 0.4, disc_radius * softness);
-				return 1.0 - std::clamp((theta - (disc_radius - edge_w)) / std::max(2.0 * edge_w, 1.0e-9), 0.0, 1.0);
+				return 1.0 - std::clamp((theta - (disc_radius - edge_w)) / std::max(2.0 * edge_w, 1.0e-7), 0.0, 1.0);
 			}
 			case StarProfileModel::DiffractionSpikes: {
 				const double core = std::exp(-theta_sq / (2.0 * eff_sigma_sq));
@@ -415,7 +458,7 @@ private:
 			}
 			case StarProfileModel::Gaussian:
 			default:
-				return std::exp(-theta_sq / (2.0 * eff_sigma_sq)) + 0.06 * std::exp(-theta / (4.0 * std::max(sigma, 1.0e-8)));
+				return std::exp(-theta_sq / (2.0 * eff_sigma_sq)) + 0.08 * std::exp(-theta / (3.5 * std::max(sigma, 1.0e-7)));
 		}
 	}
 
@@ -452,29 +495,26 @@ private:
 
 		constexpr double kPi = SphericalPartition::kPi;
 		constexpr double kTwoPi = SphericalPartition::kTwoPi;
-		const uint64_t base_seed = static_cast<uint64_t>(sky.seed);
+		const uint32_t base_seed = sky.seed;
 
-		const double eff_quality = std::max(sky.quality_factor * sky.star_quality_factor, 0.05);
-		const double density_eff = std::clamp(sky.star_density * eff_quality, 0.01, 100.0);
-		const double base_grid_res = std::clamp(14.0 * std::sqrt(density_eff), 6.0, 120.0);
-		const double pixel_footprint_rad = std::max(fov_rad / 1080.0, 1.0e-7);
+		const double base_density = std::clamp(sky.star_density, 0.01, 100.0);
+		const double base_grid_res = std::clamp(14.0 * std::sqrt(base_density), 6.0, 96.0);
+		const double pixel_footprint_rad = std::max(fov_rad / 1080.0, 1.0e-6);
 		const auto profile_model = static_cast<StarProfileModel>(sky.star_profile_model);
 
 		const auto& pn = sky.nebula_plane_normal;
 		const double pn_len = std::sqrt(pn[0] * pn[0] + pn[1] * pn[1] + pn[2] * pn[2]);
-		const std::array<double, 3> plane_norm = (pn_len > 1.0e-9)
+		const std::array<double, 3> plane_norm = (pn_len > 1.0e-6)
 			? std::array<double, 3>{pn[0] / pn_len, pn[1] / pn_len, pn[2] / pn_len}
-			: std::array<double, 3>{0.0, 0.4472135955, 0.894427191};
+			: std::array<double, 3>{0.0, 0.4472136, 0.8944272};
 
 		const double grid_res = base_grid_res;
-		const uint64_t population_seed = base_seed;
-
 		const std::array<double, 3> p{dir[0] * grid_res, dir[1] * grid_res, dir[2] * grid_res};
 		const int32_t cx = static_cast<int32_t>(std::floor(p[0]));
 		const int32_t cy = static_cast<int32_t>(std::floor(p[1]));
 		const int32_t cz = static_cast<int32_t>(std::floor(p[2]));
 
-		const double presence_threshold = std::clamp(1.0 - (sky.star_density * eff_quality) * 0.16, 0.01, 0.99);
+		const double presence_threshold = std::clamp(1.0 - base_density * 0.16, 0.01, 0.99);
 
 		for (int32_t dz = -1; dz <= 1; ++dz) {
 			for (int32_t dy = -1; dy <= 1; ++dy) {
@@ -482,65 +522,63 @@ private:
 					const int32_t ix = cx + dx;
 					const int32_t iy = cy + dy;
 					const int32_t iz = cz + dz;
-					const uint64_t cell_hash = SphericalPartition::hash_3d(ix, iy, iz, population_seed);
+					const uint32_t cell_hash = ((static_cast<uint32_t>(ix) * 73856093U) ^ (static_cast<uint32_t>(iy) * 19349663U) ^ (static_cast<uint32_t>(iz) * 83492791U)) ^ base_seed;
 
-					if (SphericalPartition::hash_to_unit(cell_hash) <= presence_threshold) continue;
+					if (static_cast<double>(hash_to_float(cell_hash)) <= presence_threshold) continue;
 
-						const double ox = static_cast<double>(ix) + SphericalPartition::hash_to_unit(cell_hash + 11ULL);
-						const double oy = static_cast<double>(iy) + SphericalPartition::hash_to_unit(cell_hash + 23ULL);
-						const double oz = static_cast<double>(iz) + SphericalPartition::hash_to_unit(cell_hash + 37ULL);
-						const double d_len = std::sqrt(ox * ox + oy * oy + oz * oz);
-						if (d_len <= 1.0e-9) continue;
-						std::array<double, 3> star_dir{ox / d_len, oy / d_len, oz / d_len};
+					const double ox = static_cast<double>(ix) + static_cast<double>(hash_to_float(cell_hash + 11U));
+					const double oy = static_cast<double>(iy) + static_cast<double>(hash_to_float(cell_hash + 23U));
+					const double oz = static_cast<double>(iz) + static_cast<double>(hash_to_float(cell_hash + 37U));
+					const double d_len = std::sqrt(ox * ox + oy * oy + oz * oz);
+					if (d_len <= 1.0e-9) continue;
+					std::array<double, 3> star_dir{ox / d_len, oy / d_len, oz / d_len};
 
-						if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::GalacticDisk)) {
-							const double h_plane = star_dir[0] * plane_norm[0] + star_dir[1] * plane_norm[1] + star_dir[2] * plane_norm[2];
-							const double p_disk = std::exp(-std::abs(h_plane) * std::clamp(sky.star_galactic_concentration, 0.2, 20.0));
-							if (SphericalPartition::hash_to_unit(cell_hash + 101ULL) > (p_disk * 0.95 + 0.05)) continue;
-						} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::FractalClustered)) {
-							const float cl_noise = fbm3d(static_cast<float>(star_dir[0] * 3.8), static_cast<float>(star_dir[1] * 3.8), static_cast<float>(star_dir[2] * 3.8), 3, 0.65f);
-							const double cl_p = std::pow(std::clamp((static_cast<double>(cl_noise) + 0.6) * 0.85, 0.0, 1.0), 3.0);
-							if (SphericalPartition::hash_to_unit(cell_hash + 102ULL) > cl_p) continue;
-						} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::DualPopulation)) {
-							const double h_plane = star_dir[0] * plane_norm[0] + star_dir[1] * plane_norm[1] + star_dir[2] * plane_norm[2];
-							const bool is_disk = SphericalPartition::hash_to_unit(cell_hash + 103ULL) > 0.30;
-							if (is_disk) {
-								const double p_disk = std::exp(-std::abs(h_plane) * std::clamp(sky.star_galactic_concentration, 0.5, 15.0));
-								if (SphericalPartition::hash_to_unit(cell_hash + 107ULL) > p_disk) continue;
-							}
-						} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::SpiralArmDensity)) {
-							const double h_plane = star_dir[0] * plane_norm[0] + star_dir[1] * plane_norm[1] + star_dir[2] * plane_norm[2];
-							const double phi_plane = std::atan2(star_dir[1], star_dir[0]);
-							const double arm_val = std::sin(2.0 * phi_plane - 4.5 * std::log(std::max(std::abs(h_plane) + 0.2, 0.05)));
-							const double p_arm = std::clamp(std::exp(-std::abs(h_plane) * 3.0) * (0.15 + 0.85 * (arm_val * 0.5 + 0.5)), 0.02, 1.0);
-							if (SphericalPartition::hash_to_unit(cell_hash + 109ULL) > p_arm) continue;
-						} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::ConstellationAssociations)) {
-							const float ast_noise = hash_noise_3d(static_cast<int32_t>(star_dir[0] * 5.0), static_cast<int32_t>(star_dir[1] * 5.0), static_cast<int32_t>(star_dir[2] * 5.0));
-							if (SphericalPartition::hash_to_unit(cell_hash + 111ULL) > (static_cast<double>(std::abs(ast_noise)) * 0.9 + 0.1)) continue;
+					if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::GalacticDisk)) {
+						const double h_plane = star_dir[0] * plane_norm[0] + star_dir[1] * plane_norm[1] + star_dir[2] * plane_norm[2];
+						const double p_disk = std::exp(-std::abs(h_plane) * sky.star_galactic_concentration);
+						if (static_cast<double>(hash_to_float(cell_hash + 101U)) > (p_disk * 0.95 + 0.05)) continue;
+					} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::FractalClustered)) {
+						const float cl_noise = fbm3d(static_cast<float>(star_dir[0] * 3.8), static_cast<float>(star_dir[1] * 3.8), static_cast<float>(star_dir[2] * 3.8), 3, 0.65f);
+						const double cl_p = std::pow(std::clamp((static_cast<double>(cl_noise) + 0.6) * 0.85, 0.0, 1.0), 3.0);
+						if (static_cast<double>(hash_to_float(cell_hash + 102U)) > cl_p) continue;
+					} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::DualPopulation)) {
+						const double h_plane = star_dir[0] * plane_norm[0] + star_dir[1] * plane_norm[1] + star_dir[2] * plane_norm[2];
+						const bool is_disk = hash_to_float(cell_hash + 103U) > 0.30f;
+						if (is_disk) {
+							const double p_disk = std::exp(-std::abs(h_plane) * sky.star_galactic_concentration);
+							if (static_cast<double>(hash_to_float(cell_hash + 107U)) > p_disk) continue;
 						}
+					} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::SpiralArmDensity)) {
+						const double h_plane = star_dir[0] * plane_norm[0] + star_dir[1] * plane_norm[1] + star_dir[2] * plane_norm[2];
+						const double phi_plane = std::atan2(star_dir[1], star_dir[0]);
+						const double arm_val = std::sin(2.0 * phi_plane - 4.5 * std::log(std::max(std::abs(h_plane) + 0.2, 0.05)));
+						const double p_arm = std::clamp(std::exp(-std::abs(h_plane) * 3.0) * (0.15 + 0.85 * (arm_val * 0.5 + 0.5)), 0.02, 1.0);
+						if (static_cast<double>(hash_to_float(cell_hash + 109U)) > p_arm) continue;
+					} else if (sky.star_placement_model == static_cast<uint32_t>(StarPlacementModel::ConstellationAssociations)) {
+						const float ast_noise = sky_hash_noise_3d(static_cast<int32_t>(star_dir[0] * 5.0), static_cast<int32_t>(star_dir[1] * 5.0), static_cast<int32_t>(star_dir[2] * 5.0));
+						if (static_cast<double>(hash_to_float(cell_hash + 111U)) > (static_cast<double>(std::abs(ast_noise)) * 0.9 + 0.1)) continue;
+					}
 
-						if (sky.dynamic_motion) {
-							const double drift_rate = sky.motion_speed * 0.012;
-							const double phase = SphericalPartition::hash_to_unit(cell_hash + 47ULL) * kTwoPi;
-							const double d_angle = std::sin(sky.time_seconds * 0.18 + phase) * drift_rate;
-							star_dir = rotate_vector(star_dir, d_angle * (180.0 / kPi), 0.0, 0.0);
-						}
+					if (sky.dynamic_motion) {
+						const double drift_rate = sky.motion_speed * 0.012;
+						const double phase = static_cast<double>(hash_to_float(cell_hash + 47U)) * kTwoPi;
+						const double d_angle = std::sin(sky.time_seconds * 0.18 + phase) * drift_rate;
+						star_dir = rotate_vector(star_dir, d_angle * (180.0 / kPi), 0.0, 0.0);
+					}
 
-						const double mu = dir[0] * star_dir[0] + dir[1] * star_dir[1] + dir[2] * star_dir[2];
-						if (mu <= 0.994) continue;
-						const double theta_sq = 2.0 * std::max(0.0, 1.0 - mu);
+					const double mu = dir[0] * star_dir[0] + dir[1] * star_dir[1] + dir[2] * star_dir[2];
+					if (mu <= 0.994) continue;
+					const double theta_sq = 2.0 * std::max(0.0, 1.0 - mu);
 
-						const double radius_rad = sample_distribution(sky.star_size_distribution, sky.star_size_min, sky.star_size_max, sky.star_size_param, cell_hash + 31ULL) * std::max(sky.star_size_scale, 0.05);
+					const double radius_rad = sample_distribution_u32(sky.star_size_distribution, sky.star_size_min, sky.star_size_max, sky.star_size_param, cell_hash + 31U) * sky.star_size_scale;
 
-					const double subpixel_scale = (profile_model == StarProfileModel::PinpointDirac) ? 0.04 : 0.35;
-					const double eff_sigma = std::sqrt(radius_rad * radius_rad * (profile_model == StarProfileModel::HardDisc ? 1.0 : 1.96) + pixel_footprint_rad * pixel_footprint_rad * subpixel_scale);
+					const double eff_sigma = std::sqrt(radius_rad * radius_rad * (profile_model == StarProfileModel::HardDisc ? 1.0 : 1.96) + pixel_footprint_rad * pixel_footprint_rad * 0.35);
 					const double eff_sigma_sq = eff_sigma * eff_sigma;
 
 					double max_support = eff_sigma * 6.0;
-					if (profile_model == StarProfileModel::DiffractionSpikes) max_support = std::max(max_support, eff_sigma * std::clamp(sky.star_spike_length, 1.0, 60.0));
-					else if (profile_model == StarProfileModel::CinematicBloom) max_support = std::max(max_support, eff_sigma * std::clamp(sky.star_bloom_radius, 1.0, 30.0));
+					if (profile_model == StarProfileModel::DiffractionSpikes) max_support = std::max(max_support, eff_sigma * sky.star_spike_length);
+					else if (profile_model == StarProfileModel::CinematicBloom) max_support = std::max(max_support, eff_sigma * sky.star_bloom_radius);
 					else if (profile_model == StarProfileModel::AiryDiffraction) max_support = std::max(max_support, eff_sigma * 12.0);
-					else if (profile_model == StarProfileModel::Lorentzian || profile_model == StarProfileModel::Moffat) max_support = std::max(max_support, eff_sigma * 10.0);
 
 					const double max_support_sq = max_support * max_support;
 					if (theta_sq > max_support_sq) continue;
@@ -548,10 +586,10 @@ private:
 					const double window_u = std::clamp(theta_sq / max_support_sq, 0.0, 1.0);
 					const double hermite_window = (1.0 - window_u) * (1.0 - window_u);
 
-					double lum = sample_distribution(sky.star_luminosity_distribution, 0.2, 25.0, sky.star_luminosity_param, cell_hash + 53ULL) * sky.star_brightness;
+					double lum = sample_distribution_u32(sky.star_luminosity_distribution, 0.2, 25.0, sky.star_luminosity_param, cell_hash + 53U) * sky.star_brightness;
 
 					if (sky.dynamic_motion && sky.star_scintillation > 0.0) {
-						const double tw_phase = SphericalPartition::hash_to_unit(cell_hash + 67ULL) * kTwoPi;
+						const double tw_phase = static_cast<double>(hash_to_float(cell_hash + 67U)) * kTwoPi;
 						lum *= (1.0 + sky.star_scintillation * std::sin(sky.time_seconds * 3.8 + tw_phase));
 					}
 
@@ -573,10 +611,10 @@ private:
 					const double loc_y = delta[0] * u2[0] + delta[1] * u2[1] + delta[2] * u2[2];
 
 					const double psf = evaluate_star_psf(theta_sq, eff_sigma, eff_sigma_sq, pixel_footprint_rad, sky, loc_x, loc_y, profile_model);
-					const double apparent_ratio = std::clamp((radius_rad * radius_rad) / eff_sigma_sq, 0.02, 4.0);
+					const double apparent_ratio = std::clamp((radius_rad * radius_rad) / std::max(eff_sigma_sq, 1.0e-10), 0.02, 4.0);
 					const double total_flux = lum * apparent_ratio * psf * hermite_window;
 
-					const double temp_norm = std::clamp(SphericalPartition::hash_to_unit(cell_hash + 79ULL) + sky.star_temperature_bias * 0.4, 0.0, 1.0);
+					const double temp_norm = std::clamp(static_cast<double>(hash_to_float(cell_hash + 79U)) + sky.star_temperature_bias * 0.4, 0.0, 1.0);
 					const auto tint = star_blackbody_tint(temp_norm, sky.star_color_variation);
 					accum[0] += total_flux * static_cast<double>(tint[0]);
 					accum[1] += total_flux * static_cast<double>(tint[1]);
@@ -665,11 +703,11 @@ private:
 
 			const double layer_weight = 1.0 / (1.0 + 0.45 * static_cast<double>(layer));
 			layer_emission_r += (static_cast<double>(e1 * sky.nebula_emission_color[0]) + static_cast<double>(e2 * sky.nebula_secondary_color[0] * 0.35f) + static_cast<double>(e3 * sky.nebula_tertiary_color[0])) * layer_weight;
-			layer_emission_g += (static_cast<double>(e1 * sky.nebula_emission_color[1] * 0.30f) + static_cast<double>(e2 * sky.nebula_secondary_color[1]) + static_cast<double>(e3 * sky.nebula_tertiary_color[1] * 0.75f)) * layer_weight;
-			layer_emission_b += (static_cast<double>(e1 * sky.nebula_emission_color[2] * 0.65f) + static_cast<double>(e2 * sky.nebula_secondary_color[2] * 0.95f) + static_cast<double>(e3 * sky.nebula_tertiary_color[2] * 0.20f)) * layer_weight;
+			layer_emission_g += (static_cast<double>(e1 * sky.nebula_emission_color[1]) + static_cast<double>(e2 * sky.nebula_secondary_color[1] * 0.35f) + static_cast<double>(e3 * sky.nebula_tertiary_color[1])) * layer_weight;
+			layer_emission_b += (static_cast<double>(e1 * sky.nebula_emission_color[2]) + static_cast<double>(e2 * sky.nebula_secondary_color[2] * 0.35f) + static_cast<double>(e3 * sky.nebula_tertiary_color[2])) * layer_weight;
 		}
 
-		const float n_dust = ridged_fbm3d(dx * freq * 2.6f + 71.3f, dy * freq * 2.6f - 39.4f, dz * freq * 2.6f + seed_f, octaves, 0.6f);
+		const float n_dust = fbm3d(dx * freq * 2.6f + 71.3f, dy * freq * 2.6f - 39.4f, dz * freq * 2.6f + seed_f, octaves, 0.6f);
 		const float tau = std::max(0.0f, n_dust - 0.26f) * static_cast<float>(sky.nebula_absorption_density * 2.6);
 		const double extinction = std::exp(-static_cast<double>(tau));
 
@@ -770,7 +808,7 @@ private:
 					const double w5 = std::max(sky.galaxy_weight_lenticular, 0.0);
 					const double w6 = std::max(sky.galaxy_weight_ring, 0.0);
 					double sum = w1 + w2 + w3 + w4 + w5 + w6;
-					if (sum <= 1.0e-9) sum = 1.0;
+					if (sum <= 1.0e-6) sum = 1.0;
 					const double pick = SphericalPartition::hash_to_unit(cell_hash + 999ULL) * sum;
 					if (pick < w1) morph = 1U;
 					else if (pick < w1 + w2) morph = 2U;
@@ -857,6 +895,7 @@ private:
 
 		constexpr double kTwoPi = SphericalPartition::kTwoPi;
 		const uint64_t base_seed = static_cast<uint64_t>(sky.seed) ^ 0xbb67ae8584caa73bULL;
+		const uint64_t member_seed = static_cast<uint64_t>(sky.seed) ^ 0x3c6ef372fe94f82bULL;
 
 		const double base_density = std::max(sky.cluster_density, 0.01);
 		const uint32_t total_rings = static_cast<uint32_t>(std::clamp(std::round(10.0 * std::sqrt(base_density)), 3.0, 36.0));
@@ -948,11 +987,12 @@ private:
 						cluster_center[0] * u1[1] - cluster_center[1] * u1[0]
 					};
 
-					const uint32_t members = std::clamp(static_cast<uint32_t>(static_cast<double>(sky.cluster_member_count) * sky.cluster_quality_factor), 4U, 256U);
+					const double eff_qual = std::max(sky.quality_factor * sky.cluster_quality_factor, 0.05);
+					const uint32_t members = std::clamp(static_cast<uint32_t>(static_cast<double>(sky.cluster_member_count) * eff_qual), 4U, 256U);
 					const double r_core = cluster_rad * 0.50 * std::max(sky.cluster_spread_factor, 0.1);
 
 					for (uint32_t m_idx = 0; m_idx < members; ++m_idx) {
-						const uint64_t m_hash = SphericalPartition::hash_coords(r_idx * 1000U + s_idx, m_idx, base_seed ^ 0x3c6ef372fe94f82bULL);
+						const uint64_t m_hash = SphericalPartition::hash_coords(r_idx * 1000U + s_idx, m_idx, member_seed);
 						const double u_rad = std::clamp(SphericalPartition::hash_to_unit(m_hash), 0.001, 0.96);
 						const double r_m = r_core * std::sqrt(std::pow(u_rad, 2.0 / 3.0) / std::max(1.0 - std::pow(u_rad, 2.0 / 3.0), 1.0e-4));
 						const double phi_m = kTwoPi * SphericalPartition::hash_to_unit(m_hash + 13ULL);
@@ -998,8 +1038,9 @@ private:
 	) noexcept {
 		if (!sky.dust_enabled || sky.dust_intensity <= 0.0) return;
 
+		const double eff_qual = std::max(sky.quality_factor * sky.dust_quality_factor, 0.05);
 		const float scale = static_cast<float>(std::clamp(sky.dust_scale, 0.2, 8.0));
-		const int octaves = static_cast<int>(std::clamp(sky.dust_fractal_octaves, 1U, 6U));
+		const int octaves = std::clamp(static_cast<int>(static_cast<double>(sky.dust_fractal_octaves) * eff_qual + 0.5), 1, 6);
 		const float seed_f = static_cast<float>(sky.seed % 4096U) * 0.77f;
 
 		const float dx = static_cast<float>(dir[0]);
@@ -1025,7 +1066,7 @@ private:
 	) noexcept {
 		if (!sky.quasar_enabled || sky.quasar_density <= 0.0) return;
 		constexpr double kTwoPi = SphericalPartition::kTwoPi;
-		const uint64_t seed_q = static_cast<uint64_t>(sky.seed) ^ 0x9b05688c2b3e6c1fULL;
+		const uint32_t seed_q = sky.seed ^ 0x9b05688cU;
 		const double grid_res = std::clamp(6.0 * std::sqrt(std::clamp(sky.quasar_density, 0.01, 10.0)), 4.0, 36.0);
 
 		const std::array<double, 3> p{dir[0] * grid_res, dir[1] * grid_res, dir[2] * grid_res};
@@ -1037,12 +1078,15 @@ private:
 		for (int32_t dz = -1; dz <= 1; ++dz) {
 			for (int32_t dy = -1; dy <= 1; ++dy) {
 				for (int32_t dx = -1; dx <= 1; ++dx) {
-					const uint64_t h = SphericalPartition::hash_3d(cx + dx, cy + dy, cz + dz, seed_q);
-					if (SphericalPartition::hash_to_unit(h) <= presence) continue;
+					const int32_t ix = cx + dx;
+					const int32_t iy = cy + dy;
+					const int32_t iz = cz + dz;
+					const uint32_t h = ((static_cast<uint32_t>(ix) * 73856093U) ^ (static_cast<uint32_t>(iy) * 19349663U) ^ (static_cast<uint32_t>(iz) * 83492791U)) ^ seed_q;
+					if (static_cast<double>(hash_to_float(h)) <= presence) continue;
 
-					const double ox = static_cast<double>(cx + dx) + SphericalPartition::hash_to_unit(h + 11ULL);
-					const double oy = static_cast<double>(cy + dy) + SphericalPartition::hash_to_unit(h + 23ULL);
-					const double oz = static_cast<double>(cz + dz) + SphericalPartition::hash_to_unit(h + 37ULL);
+					const double ox = static_cast<double>(ix) + static_cast<double>(hash_to_float(h + 11U));
+					const double oy = static_cast<double>(iy) + static_cast<double>(hash_to_float(h + 23U));
+					const double oz = static_cast<double>(iz) + static_cast<double>(hash_to_float(h + 37U));
 					const double d_len = std::sqrt(ox * ox + oy * oy + oz * oz);
 					if (d_len <= 1.0e-9) continue;
 					const std::array<double, 3> q_dir{ox / d_len, oy / d_len, oz / d_len};
@@ -1051,8 +1095,8 @@ private:
 					if (mu <= 0.985) continue;
 					const double sep_sq = 2.0 * std::max(0.0, 1.0 - mu);
 
-					const double j_theta = SphericalPartition::hash_to_unit(h + 41ULL) * std::numbers::pi_v<double>;
-					const double j_phi = SphericalPartition::hash_to_unit(h + 47ULL) * kTwoPi;
+					const double j_theta = static_cast<double>(hash_to_float(h + 41U)) * std::numbers::pi_v<double>;
+					const double j_phi = static_cast<double>(hash_to_float(h + 47U)) * kTwoPi;
 					const double st = std::sin(j_theta);
 					const std::array<double, 3> jet_axis{st * std::cos(j_phi), st * std::sin(j_phi), std::cos(j_theta)};
 
@@ -1093,7 +1137,7 @@ private:
 	) noexcept {
 		if (!sky.pulsar_enabled || sky.pulsar_brightness <= 0.0) return;
 		constexpr double kTwoPi = SphericalPartition::kTwoPi;
-		const uint64_t seed_p = static_cast<uint64_t>(sky.seed) ^ 0x4f1bbcdcu;
+		const uint32_t seed_p = sky.seed ^ 0x4f1bbcdU;
 		const double grid_res = std::clamp(6.0 * std::sqrt(std::clamp(sky.pulsar_density, 0.01, 10.0)), 4.0, 36.0);
 
 		const std::array<double, 3> p{dir[0] * grid_res, dir[1] * grid_res, dir[2] * grid_res};
@@ -1105,12 +1149,15 @@ private:
 		for (int32_t dz = -1; dz <= 1; ++dz) {
 			for (int32_t dy = -1; dy <= 1; ++dy) {
 				for (int32_t dx = -1; dx <= 1; ++dx) {
-					const uint64_t h = SphericalPartition::hash_3d(cx + dx, cy + dy, cz + dz, seed_p);
-					if (SphericalPartition::hash_to_unit(h) <= presence) continue;
+					const int32_t ix = cx + dx;
+					const int32_t iy = cy + dy;
+					const int32_t iz = cz + dz;
+					const uint32_t h = ((static_cast<uint32_t>(ix) * 73856093U) ^ (static_cast<uint32_t>(iy) * 19349663U) ^ (static_cast<uint32_t>(iz) * 83492791U)) ^ seed_p;
+					if (static_cast<double>(hash_to_float(h)) <= presence) continue;
 
-					const double ox = static_cast<double>(cx + dx) + SphericalPartition::hash_to_unit(h + 11ULL);
-					const double oy = static_cast<double>(cy + dy) + SphericalPartition::hash_to_unit(h + 23ULL);
-					const double oz = static_cast<double>(cz + dz) + SphericalPartition::hash_to_unit(h + 37ULL);
+					const double ox = static_cast<double>(ix) + static_cast<double>(hash_to_float(h + 11U));
+					const double oy = static_cast<double>(iy) + static_cast<double>(hash_to_float(h + 23U));
+					const double oz = static_cast<double>(iz) + static_cast<double>(hash_to_float(h + 37U));
 					const double d_len = std::sqrt(ox * ox + oy * oy + oz * oz);
 					if (d_len <= 1.0e-9) continue;
 					const std::array<double, 3> p_dir{ox / d_len, oy / d_len, oz / d_len};
@@ -1119,15 +1166,15 @@ private:
 					if (mu <= 0.996) continue;
 					const double sep_sq = 2.0 * std::max(0.0, 1.0 - mu);
 
-					const double spin_t = SphericalPartition::hash_to_unit(h + 49ULL) * std::numbers::pi_v<double>;
-					const double spin_p = SphericalPartition::hash_to_unit(h + 53ULL) * kTwoPi;
+					const double spin_t = static_cast<double>(hash_to_float(h + 49U)) * std::numbers::pi_v<double>;
+					const double spin_p = static_cast<double>(hash_to_float(h + 53U)) * kTwoPi;
 					const double s_st = std::sin(spin_t);
 					const std::array<double, 3> spin_axis{s_st * std::cos(spin_p), s_st * std::sin(spin_p), std::cos(spin_t)};
 
 					const double tilt_rad = sky.pulsar_magnetic_tilt_deg * (std::numbers::pi_v<double> / 180.0);
-					const double freq_jitter = std::exp((SphericalPartition::hash_to_unit(h + 83ULL) - 0.5) * sky.pulsar_frequency_spread * 2.0);
+					const double freq_jitter = std::exp((static_cast<double>(hash_to_float(h + 83U)) - 0.5) * sky.pulsar_frequency_spread * 2.0);
 					const double local_rate = sky.pulsar_pulse_rate * freq_jitter;
-					const double sweep_phase = std::fmod(sky.time_seconds * local_rate + SphericalPartition::hash_to_unit(h + 61ULL), 1.0) * kTwoPi;
+					const double sweep_phase = std::fmod(sky.time_seconds * local_rate + static_cast<double>(hash_to_float(h + 61U)), 1.0) * kTwoPi;
 
 					std::array<double, 3> u1{}, u2{};
 					if (std::abs(spin_axis[2]) < 0.9) {
@@ -1180,7 +1227,7 @@ private:
 		std::array<double, 3>& accum
 	) noexcept {
 		if (!sky.snr_enabled || sky.snr_brightness <= 0.0) return;
-		const uint64_t seed_s = static_cast<uint64_t>(sky.seed) ^ 0x7a31b9efu;
+		const uint32_t seed_s = sky.seed ^ 0x7a31b9efU;
 		const double grid_res = std::clamp(6.0 * std::sqrt(std::clamp(sky.snr_density, 0.01, 10.0)), 4.0, 36.0);
 
 		const std::array<double, 3> p{dir[0] * grid_res, dir[1] * grid_res, dir[2] * grid_res};
@@ -1192,12 +1239,15 @@ private:
 		for (int32_t dz = -1; dz <= 1; ++dz) {
 			for (int32_t dy = -1; dy <= 1; ++dy) {
 				for (int32_t dx = -1; dx <= 1; ++dx) {
-					const uint64_t h = SphericalPartition::hash_3d(cx + dx, cy + dy, cz + dz, seed_s);
-					if (SphericalPartition::hash_to_unit(h) <= presence) continue;
+					const int32_t ix = cx + dx;
+					const int32_t iy = cy + dy;
+					const int32_t iz = cz + dz;
+					const uint32_t h = ((static_cast<uint32_t>(ix) * 73856093U) ^ (static_cast<uint32_t>(iy) * 19349663U) ^ (static_cast<uint32_t>(iz) * 83492791U)) ^ seed_s;
+					if (static_cast<double>(hash_to_float(h)) <= presence) continue;
 
-					const double ox = static_cast<double>(cx + dx) + SphericalPartition::hash_to_unit(h + 11ULL);
-					const double oy = static_cast<double>(cy + dy) + SphericalPartition::hash_to_unit(h + 23ULL);
-					const double oz = static_cast<double>(cz + dz) + SphericalPartition::hash_to_unit(h + 37ULL);
+					const double ox = static_cast<double>(ix) + static_cast<double>(hash_to_float(h + 11U));
+					const double oy = static_cast<double>(iy) + static_cast<double>(hash_to_float(h + 23U));
+					const double oz = static_cast<double>(iz) + static_cast<double>(hash_to_float(h + 37U));
 					const double d_len = std::sqrt(ox * ox + oy * oy + oz * oz);
 					if (d_len <= 1.0e-9) continue;
 					const std::array<double, 3> snr_dir{ox / d_len, oy / d_len, oz / d_len};
@@ -1206,10 +1256,10 @@ private:
 					if (mu <= 0.992) continue;
 					const double sep_sq = 2.0 * std::max(0.0, 1.0 - mu);
 
-					const double morph_rnd = SphericalPartition::hash_to_unit(h + 67ULL);
-					const double elong_axis_x = SphericalPartition::hash_to_unit(h + 71ULL) - 0.5;
-					const double elong_axis_y = SphericalPartition::hash_to_unit(h + 73ULL) - 0.5;
-					const double elong_axis_z = SphericalPartition::hash_to_unit(h + 79ULL) - 0.5;
+					const double morph_rnd = static_cast<double>(hash_to_float(h + 67U));
+					const double elong_axis_x = static_cast<double>(hash_to_float(h + 71U)) - 0.5;
+					const double elong_axis_y = static_cast<double>(hash_to_float(h + 73U)) - 0.5;
+					const double elong_axis_z = static_cast<double>(hash_to_float(h + 79U)) - 0.5;
 					const double el_len = std::max(std::sqrt(elong_axis_x * elong_axis_x + elong_axis_y * elong_axis_y + elong_axis_z * elong_axis_z), 1.0e-6);
 					const double elong_proj = ((dir[0] - snr_dir[0]) * elong_axis_x + (dir[1] - snr_dir[1]) * elong_axis_y + (dir[2] - snr_dir[2]) * elong_axis_z) / el_len;
 					const double elong_scale = 1.0 + (morph_rnd - 0.5) * sky.snr_morphology_variety * 1.1;
@@ -1234,7 +1284,7 @@ private:
 					const double window = std::clamp(1.0 - sep_sq / (max_rad * max_rad), 0.0, 1.0);
 					const double hermite = window * window;
 
-					const double col_seed = SphericalPartition::hash_to_unit(h + 83ULL);
+					const double col_seed = static_cast<double>(hash_to_float(h + 83U));
 					std::array<double, 3> var_shell_tint{};
 					std::array<double, 3> var_int_tint{};
 					if (col_seed < 0.33) {
@@ -1361,10 +1411,18 @@ public:
 		const double intensity_scale = std::max(sky.master_intensity, 0.0);
 
 		if (panorama_source != 0U) {
+			const double len_sq = dir_x * dir_x + dir_y * dir_y + dir_z * dir_z;
+			const double inv_len = (len_sq >= 1.0e-18) ? (1.0 / std::sqrt(len_sq)) : 0.0;
+			const std::array<double, 3> unit_dir{dir_x * inv_len, dir_y * inv_len, dir_z * inv_len};
+			double rot_yaw = sky.orientation_yaw_deg;
+			if (sky.dynamic_rotation) {
+				rot_yaw = std::remainder(rot_yaw + sky.rotation_rate_deg_s * time_seconds, 360.0);
+			}
+			const std::array<double, 3> oriented_dir = rotate_vector(unit_dir, rot_yaw, sky.orientation_pitch_deg, sky.orientation_roll_deg);
 			const auto sampled = Optics::SkyPanoramaLoader::instance().sample_direction(
 				static_cast<Optics::SkyPanoramaId>(panorama_id),
 				static_cast<Optics::SkyPanoramaQuality>(panorama_quality),
-				dir_x, dir_y, dir_z, sky.orientation_yaw_deg * (std::numbers::pi_v<double> / 180.0)
+				oriented_dir[0], oriented_dir[1], oriented_dir[2], 0.0
 			);
 			if (sampled.has_value()) {
 				auto panorama_rgb = apply_hue_saturation(*sampled, sky.hue_shift_deg * (std::numbers::pi_v<double> / 180.0), sky.saturation);
@@ -1372,18 +1430,13 @@ public:
 				panorama_rgb[1] = static_cast<float>(std::max(0.0, (static_cast<double>(panorama_rgb[1]) + static_cast<double>(sky.background_color[1])) * intensity_scale));
 				panorama_rgb[2] = static_cast<float>(std::max(0.0, (static_cast<double>(panorama_rgb[2]) + static_cast<double>(sky.background_color[2])) * intensity_scale));
 
-				if (sky.grid_enabled) {
-					const double len_sq = dir_x * dir_x + dir_y * dir_y + dir_z * dir_z;
-					if (len_sq > 1.0e-18) {
-						const double inv_len = 1.0 / std::sqrt(len_sq);
-						const std::array<double, 3> unit_dir{dir_x * inv_len, dir_y * inv_len, dir_z * inv_len};
-						const std::array<double, 3> grid_oriented_dir = rotate_vector(unit_dir, sky.grid_orientation_yaw_deg, sky.grid_orientation_pitch_deg, sky.grid_orientation_roll_deg);
-						const auto grid_res = sample_celestial_grid(grid_oriented_dir, sky, fov_rad);
-						if (grid_res.alpha > 0.0) {
-							panorama_rgb[0] = static_cast<float>(static_cast<double>(panorama_rgb[0]) * (1.0 - grid_res.alpha) + grid_res.rgb[0] * grid_res.alpha);
-							panorama_rgb[1] = static_cast<float>(static_cast<double>(panorama_rgb[1]) * (1.0 - grid_res.alpha) + grid_res.rgb[1] * grid_res.alpha);
-							panorama_rgb[2] = static_cast<float>(static_cast<double>(panorama_rgb[2]) * (1.0 - grid_res.alpha) + grid_res.rgb[2] * grid_res.alpha);
-						}
+				if (sky.grid_enabled && len_sq > 1.0e-18) {
+					const std::array<double, 3> grid_oriented_dir = rotate_vector(unit_dir, sky.grid_orientation_yaw_deg, sky.grid_orientation_pitch_deg, sky.grid_orientation_roll_deg);
+					const auto grid_res = sample_celestial_grid(grid_oriented_dir, sky, fov_rad);
+					if (grid_res.alpha > 0.0) {
+						panorama_rgb[0] = static_cast<float>(static_cast<double>(panorama_rgb[0]) * (1.0 - grid_res.alpha) + grid_res.rgb[0] * grid_res.alpha);
+						panorama_rgb[1] = static_cast<float>(static_cast<double>(panorama_rgb[1]) * (1.0 - grid_res.alpha) + grid_res.rgb[1] * grid_res.alpha);
+						panorama_rgb[2] = static_cast<float>(static_cast<double>(panorama_rgb[2]) * (1.0 - grid_res.alpha) + grid_res.rgb[2] * grid_res.alpha);
 					}
 				}
 				return panorama_rgb;

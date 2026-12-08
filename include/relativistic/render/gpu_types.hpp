@@ -32,7 +32,8 @@ enum class MetricId : uint32_t {
 
 enum class PrecisionMode : uint32_t {
 	NativeFloat64 = 0,
-	DoubleSingleEmulation = 1
+	DoubleSingleEmulation = 1,
+	NativeFloat32 = 2
 };
 
 namespace SkyBackgroundLimits {

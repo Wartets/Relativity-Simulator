@@ -378,8 +378,10 @@ private:
 	std::unique_ptr<Core::ThreadPool, void(*)(Core::ThreadPool*)> thread_pool_{nullptr, [](Core::ThreadPool*) noexcept {}};
 	std::unique_ptr<VulkanComputeExecutor> gpu_executor_{};
 	std::unique_ptr<VulkanComputeExecutor> ds_gpu_executor_{};
+	std::unique_ptr<VulkanComputeExecutor> fp32_gpu_executor_{};
 	std::unique_ptr<VulkanComputeExecutor> tile_executor_{};
 	std::unique_ptr<VulkanComputeExecutor> ds_tile_executor_{};
+	std::unique_ptr<VulkanComputeExecutor> fp32_tile_executor_{};
 #if defined(RELATIVISTIC_DISTRIBUTED_COMPUTE) && RELATIVISTIC_DISTRIBUTED_COMPUTE
 	std::unique_ptr<Distributed::GpuNBodyExecutor> nbody_executor_{};
 #endif
@@ -436,9 +438,14 @@ private:
 		}
 	}
 
-	[[nodiscard]] bool is_double_single_active(const GpuCameraPushConstants& constants) const noexcept {
-		return (precision_mode_.load(std::memory_order_relaxed) == PrecisionMode::DoubleSingleEmulation)
-			|| (constants.precision_mode == static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation));
+	[[nodiscard]] PrecisionMode resolve_precision_mode(const GpuCameraPushConstants& constants) const noexcept {
+		if (constants.precision_mode == static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation)) {
+			return PrecisionMode::DoubleSingleEmulation;
+		}
+		if (constants.precision_mode == static_cast<uint32_t>(PrecisionMode::NativeFloat32)) {
+			return PrecisionMode::NativeFloat32;
+		}
+		return precision_mode_.load(std::memory_order_relaxed);
 	}
 
 	void dispatch_software(
@@ -449,10 +456,13 @@ private:
 		const std::atomic<bool>* cancel,
 		SoftwareComputeEngine::RenderStageStats* stats
 	) const {
-		if (!is_double_single_active(constants)) {
-			SoftwareComputeEngine::dispatch_fp64(constants, output, bodies, pool, cancel, stats);
-		} else {
+		const PrecisionMode mode = resolve_precision_mode(constants);
+		if (mode == PrecisionMode::DoubleSingleEmulation) {
 			SoftwareComputeEngine::dispatch_double_single(constants, output, bodies, pool, cancel, stats);
+		} else if (mode == PrecisionMode::NativeFloat32) {
+			SoftwareComputeEngine::dispatch_fp32(constants, output, bodies, pool, cancel, stats);
+		} else {
+			SoftwareComputeEngine::dispatch_fp64(constants, output, bodies, pool, cancel, stats);
 		}
 	}
 
@@ -482,6 +492,9 @@ private:
 				}
 				if (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready()) {
 					static_cast<void>(ds_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+				}
+				if (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) {
+					static_cast<void>(fp32_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
 				}
 			}
 		} catch (...) {
@@ -546,8 +559,34 @@ private:
 		}
 	}
 
+	void ensure_fp32_gpu_executor() noexcept {
+		if (fp32_gpu_executor_ != nullptr || !context_.has_compute_device()) {
+			return;
+		}
+		try {
+			auto candidate = std::make_unique<VulkanComputeExecutor>();
+			VulkanComputeExecutor::ShaderSource source{};
+			source.file_name = "geodesic_tracer_fp32.comp.spv";
+			source.embedded = embedded_geodesic_tracer_fp32();
+			source.tile_dispatch = false;
+			if (candidate->initialize(context_, source)) {
+				fp32_gpu_executor_ = std::move(candidate);
+			} else {
+				Core::log_warning("FP32 GPU compute pipeline could not be initialized; FP32 frames will use CPU rendering.");
+			}
+		} catch (const std::exception& ex) {
+			Core::log_error(std::string("FP32 GPU pipeline initialization failed: ") + ex.what());
+			fp32_gpu_executor_.reset();
+		} catch (...) {
+			fp32_gpu_executor_.reset();
+		}
+	}
+
 	[[nodiscard]] bool try_gpu_dispatch(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyData> bodies, const std::atomic<bool>* cancel = nullptr) noexcept {
-		const bool want_ds = is_double_single_active(params) || !context_.supports_fp64();
+		const PrecisionMode requested_mode = resolve_precision_mode(params);
+		const PrecisionMode effective_mode = (requested_mode == PrecisionMode::NativeFloat64 && !context_.supports_fp64())
+			? PrecisionMode::DoubleSingleEmulation
+			: requested_mode;
 		const bool multi_source_capable = context_.supports_fp64() || !embedded_geodesic_tracer_ds().empty() || !embedded_geodesic_tracer_fp32().empty();
 		if (has_unsupported_subsidiary_sources(params, bodies, multi_source_capable)) {
 			return false;
@@ -570,14 +609,22 @@ private:
 		}
 
 		VulkanComputeExecutor* active_executor = nullptr;
-		if (want_ds) {
+		PrecisionMode dispatched_mode = effective_mode;
+		if (effective_mode == PrecisionMode::NativeFloat32) {
+			ensure_fp32_gpu_executor();
+			if (fp32_gpu_executor_ == nullptr || !fp32_gpu_executor_->is_ready()) {
+				return false;
+			}
+			active_executor = fp32_gpu_executor_.get();
+		} else if (effective_mode == PrecisionMode::DoubleSingleEmulation) {
 			ensure_ds_gpu_executor();
 			if (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready()) {
 				active_executor = ds_gpu_executor_.get();
 			} else if (!context_.supports_fp64()) {
-				ensure_fp64_gpu_executor();
-				if (gpu_executor_ != nullptr && gpu_executor_->is_ready()) {
-					active_executor = gpu_executor_.get();
+				ensure_fp32_gpu_executor();
+				if (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) {
+					active_executor = fp32_gpu_executor_.get();
+					dispatched_mode = PrecisionMode::NativeFloat32;
 				} else {
 					return false;
 				}
@@ -593,9 +640,7 @@ private:
 		}
 
 		GpuCameraPushConstants gpu_params = params;
-		gpu_params.precision_mode = want_ds
-			? static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation)
-			: static_cast<uint32_t>(PrecisionMode::NativeFloat64);
+		gpu_params.precision_mode = static_cast<uint32_t>(dispatched_mode);
 		bool dispatched = false;
 		try {
 			std::vector<GpuBodyGpuLayout> gpu_bodies_layout;
@@ -640,7 +685,7 @@ private:
 				request_pending_.store(false, std::memory_order_relaxed);
 				is_rendering_.store(true, std::memory_order_relaxed);
 			}
-			current_precision = is_double_single_active(current_job) ? PrecisionMode::DoubleSingleEmulation : PrecisionMode::NativeFloat64;
+			current_precision = resolve_precision_mode(current_job);
 			current_job.precision_mode = static_cast<uint32_t>(current_precision);
 
 			const size_t req_pixels = static_cast<size_t>(current_job.screen_width) * static_cast<size_t>(current_job.screen_height);
@@ -688,11 +733,7 @@ private:
 					}
 
 					if (!rendered_on_gpu) {
-						if (current_precision == PrecisionMode::NativeFloat64) {
-							SoftwareComputeEngine::dispatch_fp64(current_job, back_buffer_, current_bodies, thread_pool_.get(), &cancel_render_, &stage_stats);
-						} else {
-							SoftwareComputeEngine::dispatch_double_single(current_job, back_buffer_, current_bodies, thread_pool_.get(), &cancel_render_, &stage_stats);
-						}
+						dispatch_software(current_job, back_buffer_, current_bodies, thread_pool_.get(), &cancel_render_, &stage_stats);
 					}
 				}
 			} catch (const std::exception& ex) {
@@ -718,7 +759,11 @@ private:
 			note_render_route(route_id);
 			const char* route_label = rendered_on_cluster_path
 				? "distributed cluster"
-				: (rendered_on_gpu ? "vulkan compute" : (current_precision == PrecisionMode::NativeFloat64 ? "cpu fp64" : "cpu double-single"));
+				: (rendered_on_gpu
+					? "vulkan compute"
+					: (current_precision == PrecisionMode::NativeFloat64
+						? "cpu fp64"
+						: (current_precision == PrecisionMode::NativeFloat32 ? "cpu fp32" : "cpu double-single")));
 			RenderDiagnostics::publish(current_job, current_bodies, route_label, DispatchState::Completed, duration_ms);
 			Core::Diagnostics::set_activity("render worker: finishing frame");
 
@@ -847,15 +892,22 @@ public:
 			static_cast<void>(context_.initialize(config_.headless, true));
 
 			if (context_.has_compute_device()) {
-				const bool start_with_ds = (config_.precision == PrecisionMode::DoubleSingleEmulation) || !context_.supports_fp64();
-				if (start_with_ds) {
+				if (config_.precision == PrecisionMode::NativeFloat32) {
+					Startup::note("Initializing the FP32 GPU compute executor...");
+					ensure_fp32_gpu_executor();
+					if (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) {
+						use_gpu_compute_.store(true, std::memory_order_relaxed);
+					} else {
+						Core::log_warning("Vulkan compute device detected but FP32 pipeline initialization failed; falling back to CPU rendering.");
+					}
+				} else if (config_.precision == PrecisionMode::DoubleSingleEmulation || !context_.supports_fp64()) {
 					Startup::note("Initializing the double-single GPU compute executor...");
 					ensure_ds_gpu_executor();
 					if (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready()) {
 						use_gpu_compute_.store(true, std::memory_order_relaxed);
 					} else if (!context_.supports_fp64()) {
-						ensure_fp64_gpu_executor();
-						if (gpu_executor_ != nullptr && gpu_executor_->is_ready()) {
+						ensure_fp32_gpu_executor();
+						if (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) {
 							use_gpu_compute_.store(true, std::memory_order_relaxed);
 						}
 					}
@@ -923,11 +975,34 @@ public:
 	}
 
 	private:
-	void ensure_tile_executor(bool want_ds = false) noexcept {
+	void ensure_tile_executor(PrecisionMode mode = PrecisionMode::NativeFloat64) noexcept {
 		if (!context_.has_compute_device() || !use_gpu_compute_.load(std::memory_order_relaxed)) {
 			return;
 		}
-		if (want_ds || !context_.supports_fp64()) {
+		if (mode == PrecisionMode::NativeFloat32) {
+			if (fp32_tile_executor_ != nullptr) {
+				return;
+			}
+			try {
+				auto candidate = std::make_unique<VulkanComputeExecutor>();
+				VulkanComputeExecutor::ShaderSource source{};
+				source.file_name = "cluster_tile_tracer_fp32.comp.spv";
+				source.embedded = embedded_cluster_tile_tracer_fp32();
+				source.tile_dispatch = true;
+				if (candidate->initialize(context_, source)) {
+					fp32_tile_executor_ = std::move(candidate);
+				} else {
+					Core::log_warning("The FP32 GPU tile pipeline could not be initialized; local cluster tiles will run on the CPU.");
+				}
+			} catch (const std::exception& ex) {
+				Core::log_error(std::string("FP32 GPU tile pipeline initialization failed: ") + ex.what());
+				fp32_tile_executor_.reset();
+			} catch (...) {
+				fp32_tile_executor_.reset();
+			}
+			return;
+		}
+		if (mode == PrecisionMode::DoubleSingleEmulation || !context_.supports_fp64()) {
 			if (ds_tile_executor_ == nullptr) {
 				try {
 					auto candidate = std::make_unique<VulkanComputeExecutor>();
@@ -942,9 +1017,13 @@ public:
 					ds_tile_executor_.reset();
 				}
 			}
-			if (want_ds || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready())) {
+			if (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready()) {
 				return;
 			}
+			if (!context_.supports_fp64()) {
+				ensure_tile_executor(PrecisionMode::NativeFloat32);
+			}
+			return;
 		}
 		if (tile_executor_ != nullptr) {
 			return;
@@ -952,8 +1031,8 @@ public:
 		try {
 			auto candidate = std::make_unique<VulkanComputeExecutor>();
 			VulkanComputeExecutor::ShaderSource source{};
-			source.file_name = context_.supports_fp64() ? "cluster_tile_tracer_fp64.comp.spv" : "cluster_tile_tracer_fp32.comp.spv";
-			source.embedded = context_.supports_fp64() ? embedded_cluster_tile_tracer_fp64() : embedded_cluster_tile_tracer_fp32();
+			source.file_name = "cluster_tile_tracer_fp64.comp.spv";
+			source.embedded = embedded_cluster_tile_tracer_fp64();
 			source.tile_dispatch = true;
 			if (candidate->initialize(context_, source)) {
 				tile_executor_ = std::move(candidate);
@@ -972,22 +1051,33 @@ public:
 		if (!use_gpu_compute_.load(std::memory_order_relaxed)) {
 			return nullptr;
 		}
-		const bool want_ds = (constants.precision_mode == static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation))
-			|| (precision_mode_.load(std::memory_order_relaxed) == PrecisionMode::DoubleSingleEmulation)
-			|| !context_.supports_fp64();
-		if (want_ds) {
+		const PrecisionMode requested = resolve_precision_mode(constants);
+		const PrecisionMode effective = (requested == PrecisionMode::NativeFloat64 && !context_.supports_fp64())
+			? PrecisionMode::DoubleSingleEmulation
+			: requested;
+		if (effective == PrecisionMode::NativeFloat32) {
+			if (fp32_tile_executor_ == nullptr) {
+				ensure_tile_executor(PrecisionMode::NativeFloat32);
+			}
+			return (fp32_tile_executor_ != nullptr && fp32_tile_executor_->is_ready()) ? fp32_tile_executor_.get() : nullptr;
+		}
+		if (effective == PrecisionMode::DoubleSingleEmulation) {
 			if (ds_tile_executor_ == nullptr) {
-				ensure_tile_executor(true);
+				ensure_tile_executor(PrecisionMode::DoubleSingleEmulation);
 			}
 			if (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready()) {
 				return ds_tile_executor_.get();
 			}
-			if (context_.supports_fp64()) {
-				return nullptr;
+			if (!context_.supports_fp64()) {
+				if (fp32_tile_executor_ == nullptr) {
+					ensure_tile_executor(PrecisionMode::NativeFloat32);
+				}
+				return (fp32_tile_executor_ != nullptr && fp32_tile_executor_->is_ready()) ? fp32_tile_executor_.get() : nullptr;
 			}
+			return nullptr;
 		}
 		if (tile_executor_ == nullptr) {
-			ensure_tile_executor(false);
+			ensure_tile_executor(PrecisionMode::NativeFloat64);
 		}
 		return (tile_executor_ != nullptr && tile_executor_->is_ready()) ? tile_executor_.get() : nullptr;
 	}
@@ -1058,9 +1148,14 @@ public:
 		std::vector<uint32_t> sorted(tiles.begin(), tiles.end());
 		std::sort(sorted.begin(), sorted.end());
 		std::vector<uint32_t> software;
-		const bool tile_multi_source_capable = context_.supports_fp64() || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready()) || (tile_executor_ != nullptr && tile_executor_->is_ready());
+		const bool tile_multi_source_capable = context_.supports_fp64()
+			|| (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready())
+			|| (fp32_tile_executor_ != nullptr && fp32_tile_executor_->is_ready())
+			|| (tile_executor_ != nullptr && tile_executor_->is_ready());
 		const bool gpu_ready = use_gpu_compute_.load(std::memory_order_relaxed)
-			&& ((tile_executor_ != nullptr && tile_executor_->is_ready()) || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready()))
+			&& ((tile_executor_ != nullptr && tile_executor_->is_ready())
+				|| (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready())
+				|| (fp32_tile_executor_ != nullptr && fp32_tile_executor_->is_ready()))
 			&& gpu_path_supported(constants, bodies.size())
 			&& !has_unsupported_subsidiary_sources(constants, bodies, tile_multi_source_capable);
 		if (!gpu_ready) {
@@ -1093,8 +1188,8 @@ public:
 public:
 	void bind_cluster(Distributed::ClusterOrchestrator& cluster) noexcept {
 #if defined(RELATIVISTIC_DISTRIBUTED_COMPUTE) && RELATIVISTIC_DISTRIBUTED_COMPUTE
-		const bool want_ds = (precision_mode_.load(std::memory_order_relaxed) == PrecisionMode::DoubleSingleEmulation) || !context_.supports_fp64();
-		ensure_tile_executor(want_ds);
+		const PrecisionMode active_mode = precision_mode_.load(std::memory_order_relaxed);
+		ensure_tile_executor((active_mode == PrecisionMode::NativeFloat64 && !context_.supports_fp64()) ? PrecisionMode::DoubleSingleEmulation : active_mode);
 		if (nbody_executor_ == nullptr && context_.has_compute_device()) {
 			auto nbody = std::make_unique<Distributed::GpuNBodyExecutor>();
 			if (nbody->initialize(context_)) {
@@ -1102,7 +1197,9 @@ public:
 			}
 		}
 		Distributed::LocalGpuInfo info{};
-		if ((tile_executor_ != nullptr && tile_executor_->is_ready()) || (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready())) {
+		if ((tile_executor_ != nullptr && tile_executor_->is_ready())
+			|| (ds_tile_executor_ != nullptr && ds_tile_executor_->is_ready())
+			|| (fp32_tile_executor_ != nullptr && fp32_tile_executor_->is_ready())) {
 			const VulkanDeviceInfo& device = context_.device_info();
 			info.has_vulkan_compute = true;
 			info.has_fp64_support = context_.supports_fp64();
@@ -1168,7 +1265,7 @@ public:
 		if (!is_metric_gpu_accelerable(params)) {
 			return false;
 		}
-		if (!supports_fp64 && params.precision_mode != static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation) && embedded_geodesic_tracer_ds().empty() && embedded_geodesic_tracer_fp32().empty() && params.metric_type >= 6U) {
+		if (!supports_fp64 && params.precision_mode == static_cast<uint32_t>(PrecisionMode::NativeFloat64) && embedded_geodesic_tracer_ds().empty() && embedded_geodesic_tracer_fp32().empty() && params.metric_type >= 6U) {
 			return false;
 		}
 		if (params.interlace_mode != 0U) {
@@ -1194,14 +1291,13 @@ public:
 		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
 		const std::span<const GpuBodyData> bodies(guarded_storage);
 		GpuCameraPushConstants effective_constants = camera_constants;
-		if (is_double_single_active(effective_constants)) {
-			effective_constants.precision_mode = static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation);
-		}
+		effective_constants.precision_mode = static_cast<uint32_t>(resolve_precision_mode(effective_constants));
 		if (use_gpu_compute_.load(std::memory_order_relaxed)) {
 			if (gpu_path_supported(effective_constants, bodies.size())) {
 				std::lock_guard<std::mutex> gpu_lock(gpu_mutex_);
 				VulkanComputeExecutor* executor = select_tile_executor(effective_constants);
-				const bool executor_supports_multi_source = context_.supports_fp64() || (executor != nullptr && executor == ds_tile_executor_.get());
+				const bool executor_supports_multi_source = context_.supports_fp64()
+					|| (executor != nullptr && (executor == ds_tile_executor_.get() || executor == fp32_tile_executor_.get() || executor == tile_executor_.get()));
 				if (executor != nullptr && executor->is_ready() && !has_unsupported_subsidiary_sources(effective_constants, bodies, executor_supports_multi_source)) {
 					GpuCameraPushConstants tile_params = effective_constants;
 					tile_params.interlace_mode = 0U;
@@ -1286,7 +1382,8 @@ public:
 
 	[[nodiscard]] bool gpu_compute_available() const noexcept {
 		return (gpu_executor_ != nullptr && gpu_executor_->is_ready())
-			|| (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready());
+			|| (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready())
+			|| (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready());
 	}
 
 	[[nodiscard]] bool render_capture(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies, std::vector<GpuPixelOutput>& output) {
@@ -1305,9 +1402,7 @@ public:
 		}
 
 		GpuCameraPushConstants effective_constants = camera_constants;
-		if (is_double_single_active(effective_constants)) {
-			effective_constants.precision_mode = static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation);
-		}
+		effective_constants.precision_mode = static_cast<uint32_t>(resolve_precision_mode(effective_constants));
 		try {
 			await_earth_textures(bodies);
 			if (cluster_extension_.is_cluster_active() && cluster_extension_.workers_active() > 0U) {
@@ -1356,9 +1451,7 @@ public:
 		}
 
 		GpuCameraPushConstants band_constants = camera_constants;
-		if (is_double_single_active(band_constants)) {
-			band_constants.precision_mode = static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation);
-		}
+		band_constants.precision_mode = static_cast<uint32_t>(resolve_precision_mode(band_constants));
 		band_constants.dispatch_row_offset = first_row;
 		band_constants.dispatch_row_count = rows;
 
@@ -1411,10 +1504,7 @@ public:
 			bool bodies_patched_on_top = false;
 			SoftwareComputeEngine::RenderStageStats headless_stage_stats{};
 			const bool gpu_background_eligible = use_gpu_compute_.load(std::memory_order_relaxed) && bodies.size() <= kMaxGpuBackgroundBodies;
-			const bool active_ds = is_double_single_active(actual_constants);
-			if (active_ds) {
-				actual_constants.precision_mode = static_cast<uint32_t>(PrecisionMode::DoubleSingleEmulation);
-			}
+			actual_constants.precision_mode = static_cast<uint32_t>(resolve_precision_mode(actual_constants));
 			try {
 				if (cluster_extension_.is_cluster_active() && cluster_extension_.workers_active() > 0U) {
 					rendered_on_cluster = cluster_extension_.dispatch_distributed(actual_constants, back_buffer_, bodies, nullptr);
@@ -1428,11 +1518,7 @@ public:
 					}
 
 					if (!rendered_on_gpu) {
-						if (!active_ds) {
-							SoftwareComputeEngine::dispatch_fp64(actual_constants, back_buffer_, bodies, thread_pool_.get(), nullptr, &headless_stage_stats);
-						} else {
-							SoftwareComputeEngine::dispatch_double_single(actual_constants, back_buffer_, bodies, thread_pool_.get(), nullptr, &headless_stage_stats);
-						}
+						dispatch_software(actual_constants, back_buffer_, bodies, thread_pool_.get(), nullptr, &headless_stage_stats);
 					}
 				}
 			} catch (const std::exception& ex) {

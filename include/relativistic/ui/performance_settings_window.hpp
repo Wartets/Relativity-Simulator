@@ -67,7 +67,7 @@ public:
 		preset_idx_ = static_cast<int>(p.performance_preset);
 		res_scale_ = static_cast<float>(p.resolution_scale);
 		ray_steps_ = static_cast<int>(p.max_ray_steps);
-		precision_mode_ = static_cast<int>(orchestrator_.get_custom_param("precision_mode", 0.0));
+		precision_mode_ = std::clamp(static_cast<int>(orchestrator_.get_custom_param("precision_mode", 0.0) + 0.5), 0, 2);
 		motion_quality_mode_ = static_cast<int>(p.motion_quality_mode);
 		motion_quality_scale_ = static_cast<float>(p.motion_quality_scale);
 		step_controller_mode_ = static_cast<int>(p.step_controller_mode);
@@ -146,18 +146,23 @@ public:
 
 			const char* precisions[] = {
 				"IEEE 754 Float64 (Hardware Native)",
-				"Double-Single Emulation (fp32/fp32 Pair)"
+				"Double-Single Emulation (fp32/fp32 Pair)",
+				"IEEE 754 Float32 (Fast Single Precision)"
 			};
 
 			if (ImGui::Combo("Arithmetic Precision", &precision_mode_, precisions, IM_ARRAYSIZE(precisions))) {
 				preset_idx_ = 6;
+				precision_mode_ = std::clamp(precision_mode_, 0, 2);
 				orchestrator_.set_physical_param(Orchestrator::ParameterType::Custom, static_cast<double>(precision_mode_), "precision_mode");
 				if (render_pipeline_ != nullptr) {
-					render_pipeline_->set_precision_mode(precision_mode_ == 1 ? Render::PrecisionMode::DoubleSingleEmulation : Render::PrecisionMode::NativeFloat64);
+					const auto mode = (precision_mode_ == 1)
+						? Render::PrecisionMode::DoubleSingleEmulation
+						: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
+					render_pipeline_->set_precision_mode(mode);
 				}
 				orchestrator_.notify_state_changed();
 			}
-			render_setting_tooltip("Select native 64-bit IEEE 754 floating point arithmetic or compensated double-single emulation (used on both the double-single Vulkan compute shader and the CPU double-single renderer).");
+			render_setting_tooltip("Select native 64-bit IEEE 754 floating point arithmetic, compensated double-single emulation, or fast 32-bit single-precision arithmetic across both the Vulkan compute shaders and the CPU renderer.");
 
 			render_pixel_filter_editor(orchestrator_);
 

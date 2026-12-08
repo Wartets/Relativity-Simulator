@@ -819,6 +819,21 @@ public:
 			if (!fp64_spv.empty()) {
 				embedded_bytecode = std::vector<uint32_t>(fp64_spv.begin(), fp64_spv.end());
 			}
+		} else if (selected_shader_name == "cluster_tile_tracer_fp32.comp.spv") {
+			const auto fp32_tile_spv = embedded_cluster_tile_tracer_fp32();
+			if (!fp32_tile_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(fp32_tile_spv.begin(), fp32_tile_spv.end());
+			}
+		} else if (selected_shader_name == "cluster_tile_tracer_ds.comp.spv") {
+			const auto ds_tile_spv = embedded_cluster_tile_tracer_ds();
+			if (!ds_tile_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(ds_tile_spv.begin(), ds_tile_spv.end());
+			}
+		} else if (selected_shader_name == "cluster_tile_tracer_fp64.comp.spv") {
+			const auto fp64_tile_spv = embedded_cluster_tile_tracer_fp64();
+			if (!fp64_tile_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(fp64_tile_spv.begin(), fp64_tile_spv.end());
+			}
 		}
 		if (!context.supports_fp64() && selected_shader_name.find("fp64") != std::string::npos) {
 			return false;

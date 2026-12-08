@@ -3155,7 +3155,7 @@ public:
 		PerformanceProfileSettings s{};
 		s.resolution_scale = params_.resolution_scale;
 		s.max_ray_steps = params_.max_ray_steps;
-		s.precision_mode = static_cast<uint32_t>(get_custom_param("precision_mode", 0.0) > 0.5 ? 1U : 0U);
+		s.precision_mode = static_cast<uint32_t>(std::clamp(static_cast<int>(get_custom_param("precision_mode", 0.0) + 0.5), 0, 2));
 		s.pixel_filter = params_.viewport_display.pixel_filter;
 		s.simd_pipeline = (params_.visual_overlays_flags & Render::RenderFlags::USE_SCALAR_PIPELINE) == 0U;
 		s.persistent_thread_pool = (params_.visual_overlays_flags & Render::RenderFlags::USE_PER_FRAME_THREADS) == 0U;
@@ -3196,7 +3196,7 @@ public:
 	void apply_performance_profile(const PerformanceProfileSettings& s) noexcept {
 		params_.resolution_scale = std::clamp(s.resolution_scale, 0.10, 2.00);
 		params_.max_ray_steps = std::clamp(s.max_ray_steps, 64U, 65536U);
-		set_physical_param(ParameterType::Custom, static_cast<double>(s.precision_mode > 0U ? 1.0 : 0.0), "precision_mode");
+		set_physical_param(ParameterType::Custom, static_cast<double>(std::min<uint32_t>(s.precision_mode, 2U)), "precision_mode");
 		params_.viewport_display.pixel_filter = s.pixel_filter;
 		params_.viewport_display.sanitize();
 		if (s.simd_pipeline) {
@@ -3673,9 +3673,19 @@ public:
 
 		push.screen_width = screen_width;
 		push.screen_height = screen_height;
-		push.precision_mode = (get_custom_param("precision_mode", 0.0) > 0.5)
-			? static_cast<uint32_t>(Relativistic::Render::PrecisionMode::DoubleSingleEmulation)
-			: static_cast<uint32_t>(Relativistic::Render::PrecisionMode::NativeFloat64);
+		const int raw_precision = std::clamp(static_cast<int>(get_custom_param("precision_mode", 0.0) + 0.5), 0, 2);
+		switch (raw_precision) {
+			case 1:
+				push.precision_mode = static_cast<uint32_t>(Relativistic::Render::PrecisionMode::DoubleSingleEmulation);
+				break;
+			case 2:
+				push.precision_mode = static_cast<uint32_t>(Relativistic::Render::PrecisionMode::NativeFloat32);
+				break;
+			case 0:
+			default:
+				push.precision_mode = static_cast<uint32_t>(Relativistic::Render::PrecisionMode::NativeFloat64);
+				break;
+		}
 
 		push.tonemapping_mode = params_.tonemapping_mode;
 
@@ -3731,9 +3741,15 @@ public:
 		params_.quantum_chi_anom = push.quantum_chi_anom;
 		params_.quantum_l_planck = push.quantum_l_planck;
 		params_.camera_exposure = push.camera_exposure;
+		double synced_precision = 0.0;
+		if (push.precision_mode == static_cast<uint32_t>(Relativistic::Render::PrecisionMode::DoubleSingleEmulation)) {
+			synced_precision = 1.0;
+		} else if (push.precision_mode == static_cast<uint32_t>(Relativistic::Render::PrecisionMode::NativeFloat32)) {
+			synced_precision = 2.0;
+		}
 		set_physical_param(
 			ParameterType::Custom,
-			(push.precision_mode == static_cast<uint32_t>(Relativistic::Render::PrecisionMode::DoubleSingleEmulation)) ? 1.0 : 0.0,
+			synced_precision,
 			"precision_mode"
 		);
 		params_.tonemapping_mode = push.tonemapping_mode;

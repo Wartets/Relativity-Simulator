@@ -1,5 +1,6 @@
 #pragma once
 
+#include "relativistic/core/schwarzschild_null_integrator.hpp"
 #include "relativistic/core/thread_pool.hpp"
 #include "relativistic/dark_matter/dark_matter_field.hpp"
 #include "relativistic/magnetosphere/blandford_znajek.hpp"
@@ -18,9 +19,31 @@
 #include <numbers>
 #include <span>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 namespace Relativistic::Render {
+
+[[nodiscard]] inline DoubleSingle tanh(const DoubleSingle& x) noexcept {
+	return ds_tanh(x);
+}
+
+[[nodiscard]] inline DoubleSingle hypot(const DoubleSingle& x, const DoubleSingle& y) noexcept {
+	return ds_sqrt(x * x + y * y);
+}
+
+[[nodiscard]] inline DoubleSingle tan(const DoubleSingle& x) noexcept {
+	DoubleSingle s, c;
+	ds_sincos(x, s, c);
+	const DoubleSingle eps(1e-30f);
+	const DoubleSingle safe_c = (ds_abs(c) > eps) ? c : ((c.hi >= 0.0f) ? eps : -eps);
+	return s / safe_c;
+}
+
+[[nodiscard]] inline DoubleSingle asin(const DoubleSingle& x) noexcept {
+	const DoubleSingle xc = ds_clamp(x, DoubleSingle(-1.0f), DoubleSingle(1.0f));
+	return ds_atan2(xc, ds_sqrt(ds_max(DoubleSingle(1.0f) - xc * xc, DoubleSingle(0.0f))));
+}
 
 struct RaytraceCommon {
 	struct RowWindow {
@@ -64,9 +87,12 @@ struct RaytraceCommon {
 		return r_isco_over_m * m;
 	}
 
-	[[nodiscard]] static std::array<double, 3> spherical_to_cartesian(double r, double theta, double phi) noexcept {
-		const double sin_t = std::sin(theta);
-		return {r * sin_t * std::cos(phi), r * sin_t * std::sin(phi), r * std::cos(theta)};
+	template <typename Scalar = double>
+	[[nodiscard]] static std::array<Scalar, 3> spherical_to_cartesian(const Scalar& r, const Scalar& theta, const Scalar& phi) noexcept {
+		using std::sin;
+		using std::cos;
+		const Scalar sin_t = sin(theta);
+		return {r * sin_t * cos(phi), r * sin_t * sin(phi), r * cos(theta)};
 	}
 
 	[[nodiscard]] static bool uses_novikov_thorne_disk(const GpuCameraPushConstants& params) noexcept {
@@ -357,6 +383,31 @@ struct RaytraceCommon {
 		return local_frame_to_travel_direction(theta, phi, pr / sqrt(f), r * ptheta, r * sin(theta) * pphi);
 	}
 
+	template <typename Scalar>
+	static void step_schwarzschild_null_rk4(
+		Scalar& ray_r,
+		Scalar& ray_theta,
+		Scalar& ray_phi,
+		Scalar& ray_pr,
+		Scalar& ray_ptheta,
+		Scalar& ray_pphi,
+		const Scalar& dt,
+		const Scalar& rs
+	) noexcept {
+		if constexpr (std::is_same_v<Scalar, DoubleSingle>) {
+			step_schwarzschild_null_rk4_ds(ray_r, ray_theta, ray_phi, ray_pr, ray_ptheta, ray_pphi, dt, rs);
+		} else {
+			Core::SphericalNullState<Scalar> photon_state{ray_r, ray_theta, ray_phi, ray_pr, ray_ptheta, ray_pphi};
+			Core::step_schwarzschild_null_rk4<Scalar>(photon_state, dt, rs);
+			ray_r = photon_state.r;
+			ray_theta = photon_state.theta;
+			ray_phi = photon_state.phi;
+			ray_pr = photon_state.dr;
+			ray_ptheta = photon_state.dtheta;
+			ray_pphi = photon_state.dphi;
+		}
+	}
+
 	static void step_schwarzschild_null_rk4_ds(
 		DoubleSingle& ray_r,
 		DoubleSingle& ray_theta,
@@ -591,79 +642,110 @@ struct RaytraceCommon {
 		return true;
 	}
 
-	[[nodiscard]] static std::array<double, 3> spherical_state_to_cartesian_velocity(
-		double r, double theta, double phi, double pr, double ptheta, double pphi
+	template <typename Scalar = double>
+	[[nodiscard]] static std::array<Scalar, 3> spherical_state_to_cartesian_velocity(
+		const Scalar& r, const Scalar& theta, const Scalar& phi,
+		const Scalar& pr, const Scalar& ptheta, const Scalar& pphi
 	) noexcept {
-		const double sin_t = std::sin(theta);
-		const double cos_t = std::cos(theta);
-		const double sin_p = std::sin(phi);
-		const double cos_p = std::cos(phi);
-		const double vx = pr * sin_t * cos_p + r * ptheta * cos_t * cos_p - r * sin_t * pphi * sin_p;
-		const double vy = pr * sin_t * sin_p + r * ptheta * cos_t * sin_p + r * sin_t * pphi * cos_p;
-		const double vz = pr * cos_t - r * ptheta * sin_t;
+		using std::sin;
+		using std::cos;
+		const Scalar sin_t = sin(theta);
+		const Scalar cos_t = cos(theta);
+		const Scalar sin_p = sin(phi);
+		const Scalar cos_p = cos(phi);
+		const Scalar vx = pr * sin_t * cos_p + r * ptheta * cos_t * cos_p - r * sin_t * pphi * sin_p;
+		const Scalar vy = pr * sin_t * sin_p + r * ptheta * cos_t * sin_p + r * sin_t * pphi * cos_p;
+		const Scalar vz = pr * cos_t - r * ptheta * sin_t;
 		return {vx, vy, vz};
 	}
 
-	[[nodiscard]] static std::array<double, 3> rotate_between_unit_dirs(
-		const std::array<double, 3>& v,
-		const std::array<double, 3>& from_dir,
-		const std::array<double, 3>& to_dir
+	template <typename VecScalar = double, typename DirScalar = double>
+	[[nodiscard]] static std::array<VecScalar, 3> rotate_between_unit_dirs(
+		const std::array<VecScalar, 3>& v,
+		const std::array<DirScalar, 3>& from_dir,
+		const std::array<DirScalar, 3>& to_dir
 	) noexcept {
-		const double ax = from_dir[1] * to_dir[2] - from_dir[2] * to_dir[1];
-		const double ay = from_dir[2] * to_dir[0] - from_dir[0] * to_dir[2];
-		const double az = from_dir[0] * to_dir[1] - from_dir[1] * to_dir[0];
-		const double s2 = ax * ax + ay * ay + az * az;
-		if (s2 <= 1.0e-18) {
+		using std::sqrt;
+		const VecScalar f0 = static_cast<VecScalar>(from_dir[0]);
+		const VecScalar f1 = static_cast<VecScalar>(from_dir[1]);
+		const VecScalar f2 = static_cast<VecScalar>(from_dir[2]);
+		const VecScalar t0 = static_cast<VecScalar>(to_dir[0]);
+		const VecScalar t1 = static_cast<VecScalar>(to_dir[1]);
+		const VecScalar t2 = static_cast<VecScalar>(to_dir[2]);
+		const VecScalar ax = f1 * t2 - f2 * t1;
+		const VecScalar ay = f2 * t0 - f0 * t2;
+		const VecScalar az = f0 * t1 - f1 * t0;
+		const VecScalar s2 = ax * ax + ay * ay + az * az;
+		if (s2 <= static_cast<VecScalar>(1.0e-18)) {
 			return v;
 		}
-		const double s = std::sqrt(s2);
-		const double inv_s = 1.0 / s;
-		const double ux = ax * inv_s;
-		const double uy = ay * inv_s;
-		const double uz = az * inv_s;
-		const double c = std::clamp(from_dir[0] * to_dir[0] + from_dir[1] * to_dir[1] + from_dir[2] * to_dir[2], -1.0, 1.0);
-		const double uv = ux * v[0] + uy * v[1] + uz * v[2];
-		const double cx = uy * v[2] - uz * v[1];
-		const double cy = uz * v[0] - ux * v[2];
-		const double cz = ux * v[1] - uy * v[0];
+		const VecScalar s = sqrt(s2);
+		const VecScalar inv_s = static_cast<VecScalar>(1.0) / s;
+		const VecScalar ux = ax * inv_s;
+		const VecScalar uy = ay * inv_s;
+		const VecScalar uz = az * inv_s;
+		const VecScalar one_s = static_cast<VecScalar>(1.0);
+		const VecScalar c = std::clamp(f0 * t0 + f1 * t1 + f2 * t2, static_cast<VecScalar>(-1.0), one_s);
+		const VecScalar uv = ux * v[0] + uy * v[1] + uz * v[2];
+		const VecScalar cx = uy * v[2] - uz * v[1];
+		const VecScalar cy = uz * v[0] - ux * v[2];
+		const VecScalar cz = ux * v[1] - uy * v[0];
 		return {
-			v[0] * c + cx * s + ux * (uv * (1.0 - c)),
-			v[1] * c + cy * s + uy * (uv * (1.0 - c)),
-			v[2] * c + cz * s + uz * (uv * (1.0 - c))
+			v[0] * c + cx * s + ux * (uv * (one_s - c)),
+			v[1] * c + cy * s + uy * (uv * (one_s - c)),
+			v[2] * c + cz * s + uz * (uv * (one_s - c))
 		};
 	}
 
+	template <typename Scalar = double>
 	static void cartesian_velocity_to_spherical_state(
-		double r, double theta, double phi,
-		const std::array<double, 3>& v,
-		double& pr, double& ptheta, double& pphi
+		const Scalar& r, const Scalar& theta, const Scalar& phi,
+		const std::array<Scalar, 3>& v,
+		Scalar& pr, Scalar& ptheta, Scalar& pphi
 	) noexcept {
-		const double sin_t = std::sin(theta);
-		const double cos_t = std::cos(theta);
-		const double sin_p = std::sin(phi);
-		const double cos_p = std::cos(phi);
-		const double safe_sin_t = (std::abs(sin_t) > 1e-9) ? sin_t : ((sin_t >= 0.0) ? 1e-9 : -1e-9);
+		using std::sin;
+		using std::cos;
+		using std::abs;
+		const Scalar sin_t = sin(theta);
+		const Scalar cos_t = cos(theta);
+		const Scalar sin_p = sin(phi);
+		const Scalar cos_p = cos(phi);
+		const Scalar eps_s = static_cast<Scalar>(1e-9);
+		const Scalar safe_sin_t = (abs(sin_t) > eps_s) ? sin_t : ((sin_t >= static_cast<Scalar>(0.0)) ? eps_s : -eps_s);
 		pr = v[0] * sin_t * cos_p + v[1] * sin_t * sin_p + v[2] * cos_t;
-		ptheta = (v[0] * cos_t * cos_p + v[1] * cos_t * sin_p - v[2] * sin_t) / std::max(r, 1e-9);
-		pphi = (-v[0] * sin_p + v[1] * cos_p) / std::max(r * safe_sin_t, 1e-9);
+		ptheta = (v[0] * cos_t * cos_p + v[1] * cos_t * sin_p - v[2] * sin_t) / std::max(r, eps_s);
+		pphi = (-v[0] * sin_p + v[1] * cos_p) / std::max(r * safe_sin_t, eps_s);
 	}
 
+	template <typename Scalar = double>
 	static void apply_dark_matter_spherical_kick(
 		const GpuCameraPushConstants& params,
 		const std::array<double, 3>& previous_position,
-		double ray_r, double ray_theta, double ray_phi,
-		double& ray_pr, double& ray_ptheta, double& ray_pphi,
-		double dt
+		const Scalar& ray_r, const Scalar& ray_theta, const Scalar& ray_phi,
+		Scalar& ray_pr, Scalar& ray_ptheta, Scalar& ray_pphi,
+		const Scalar& dt
 	) noexcept {
-		const auto current_position = spherical_to_cartesian(ray_r, ray_theta, ray_phi);
-		const auto velocity = spherical_state_to_cartesian_velocity(ray_r, ray_theta, ray_phi, ray_pr, ray_ptheta, ray_pphi);
+		const double r_d = static_cast<double>(ray_r);
+		const double th_d = static_cast<double>(ray_theta);
+		const double ph_d = static_cast<double>(ray_phi);
+		const auto current_position = spherical_to_cartesian(r_d, th_d, ph_d);
+		const auto velocity = spherical_state_to_cartesian_velocity(
+			r_d, th_d, ph_d,
+			static_cast<double>(ray_pr), static_cast<double>(ray_ptheta), static_cast<double>(ray_pphi)
+		);
 		const std::array<double, 3> middle{
 			0.5 * (previous_position[0] + current_position[0]),
 			0.5 * (previous_position[1] + current_position[1]),
 			0.5 * (previous_position[2] + current_position[2])
 		};
-		const auto kicked = DarkMatter::DarkMatterLensing::kick(params.dark_matter, middle, velocity, dt);
-		cartesian_velocity_to_spherical_state(ray_r, ray_theta, ray_phi, kicked, ray_pr, ray_ptheta, ray_pphi);
+		const auto kicked = DarkMatter::DarkMatterLensing::kick(params.dark_matter, middle, velocity, static_cast<double>(dt));
+		double new_pr = 0.0;
+		double new_ptheta = 0.0;
+		double new_pphi = 0.0;
+		cartesian_velocity_to_spherical_state(r_d, th_d, ph_d, kicked, new_pr, new_ptheta, new_pphi);
+		ray_pr = static_cast<Scalar>(new_pr);
+		ray_ptheta = static_cast<Scalar>(new_ptheta);
+		ray_pphi = static_cast<Scalar>(new_pphi);
 	}
 
 	static void accumulate_dark_matter_emission(

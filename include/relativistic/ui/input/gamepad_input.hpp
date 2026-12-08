@@ -2,13 +2,120 @@
 
 #include <GLFW/glfw3.h>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <algorithm>
 
 namespace Relativistic::UI {
+
+enum class GamepadButtonStyle : uint32_t {
+	Auto = 0,
+	Xbox = 1,
+	PlayStation = 2
+};
+
+enum class GamepadModel : uint32_t {
+	Unknown = 0,
+	Xbox = 1,
+	DualShock12 = 2,
+	DualShock3 = 3,
+	DualShock4 = 4,
+	DualSense = 5,
+	PlayStationGeneric = 6
+};
+
+[[nodiscard]] constexpr bool is_playstation_model(GamepadModel model) noexcept {
+	return model == GamepadModel::DualShock12
+		|| model == GamepadModel::DualShock3
+		|| model == GamepadModel::DualShock4
+		|| model == GamepadModel::DualSense
+		|| model == GamepadModel::PlayStationGeneric;
+}
+
+[[nodiscard]] constexpr const char* gamepad_model_name(GamepadModel model) noexcept {
+	switch (model) {
+		case GamepadModel::Xbox: return "Xbox / XInput Controller";
+		case GamepadModel::DualShock12: return "PlayStation DualShock 1 / 2";
+		case GamepadModel::DualShock3: return "PlayStation DualShock 3 / SIXAXIS";
+		case GamepadModel::DualShock4: return "PlayStation DualShock 4";
+		case GamepadModel::DualSense: return "PlayStation DualSense (PS5)";
+		case GamepadModel::PlayStationGeneric: return "PlayStation DualShock Controller";
+		case GamepadModel::Unknown:
+		default: return "Standard Gamepad";
+	}
+}
+
+[[nodiscard]] inline GamepadModel detect_gamepad_model(int jid) noexcept {
+	if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST || !glfwJoystickPresent(jid)) {
+		return GamepadModel::Unknown;
+	}
+	auto to_lower = [](const char* text) {
+		std::string result;
+		if (text == nullptr) return result;
+		result.reserve(std::strlen(text));
+		for (const char* p = text; *p != '\0'; ++p) {
+			result.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+		}
+		return result;
+	};
+	const std::string gp_name = to_lower(glfwGetGamepadName(jid));
+	const std::string js_name = to_lower(glfwGetJoystickName(jid));
+	const std::string guid = to_lower(glfwGetJoystickGUID(jid));
+	const std::string combined = gp_name + " " + js_name;
+	const bool is_sony_vid = guid.find("4c05") != std::string::npos || guid.find("054c") != std::string::npos;
+
+	if (combined.find("dualsense") != std::string::npos || combined.find("ps5") != std::string::npos) {
+		return GamepadModel::DualSense;
+	}
+	if (combined.find("dualshock 4") != std::string::npos || combined.find("ps4") != std::string::npos || (is_sony_vid && combined.find("wireless controller") != std::string::npos)) {
+		return GamepadModel::DualShock4;
+	}
+	if (combined.find("playstation(r)3") != std::string::npos || combined.find("dualshock 3") != std::string::npos || combined.find("sixaxis") != std::string::npos || combined.find("ps3") != std::string::npos) {
+		return GamepadModel::DualShock3;
+	}
+	if (combined.find("dualshock 2") != std::string::npos || combined.find("dualshock 1") != std::string::npos || combined.find("ps2") != std::string::npos || combined.find("ps1") != std::string::npos || combined.find("psx") != std::string::npos || combined.find("twin usb") != std::string::npos) {
+		return GamepadModel::DualShock12;
+	}
+	if (is_sony_vid || combined.find("playstation") != std::string::npos || combined.find("dualshock") != std::string::npos || combined.find("sony") != std::string::npos) {
+		return GamepadModel::PlayStationGeneric;
+	}
+	if (combined.find("xbox") != std::string::npos || combined.find("xinput") != std::string::npos || combined.find("x-box") != std::string::npos) {
+		return GamepadModel::Xbox;
+	}
+	return GamepadModel::Unknown;
+}
+
+[[nodiscard]] inline bool is_supported_gamepad_joystick(int jid) noexcept {
+	if (jid < GLFW_JOYSTICK_1 || jid > GLFW_JOYSTICK_LAST || !glfwJoystickPresent(jid)) {
+		return false;
+	}
+	if (glfwJoystickIsGamepad(jid)) {
+		return true;
+	}
+	return is_playstation_model(detect_gamepad_model(jid));
+}
+
+[[nodiscard]] inline int resolve_active_gamepad_joystick(int preferred_jid = -1) noexcept {
+	if (preferred_jid >= GLFW_JOYSTICK_1 && preferred_jid <= GLFW_JOYSTICK_LAST) {
+		if (is_supported_gamepad_joystick(preferred_jid)) {
+			return preferred_jid;
+		}
+	}
+	for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
+		if (is_supported_gamepad_joystick(jid)) {
+			return jid;
+		}
+	}
+	return -1;
+}
+
+[[nodiscard]] inline bool is_any_gamepad_connected(int preferred_jid = -1) noexcept {
+	return resolve_active_gamepad_joystick(preferred_jid) >= 0;
+}
 
 enum class GamepadButton : uint8_t {
 	A = GLFW_GAMEPAD_BUTTON_A,
@@ -50,33 +157,40 @@ inline constexpr int kGamepadVirtualLeftTrigger = 23;
 inline constexpr int kGamepadVirtualRightTrigger = 24;
 inline constexpr size_t kGamepadButtonTotalCount = 25;
 
-[[nodiscard]] constexpr const char* gamepad_button_name(int button) noexcept {
+[[nodiscard]] constexpr bool resolve_playstation_labels(GamepadButtonStyle style, GamepadModel model) noexcept {
+	if (style == GamepadButtonStyle::PlayStation) return true;
+	if (style == GamepadButtonStyle::Xbox) return false;
+	return is_playstation_model(model);
+}
+
+[[nodiscard]] constexpr const char* gamepad_button_name(int button, GamepadButtonStyle style = GamepadButtonStyle::Auto, GamepadModel model = GamepadModel::Unknown) noexcept {
+	const bool ps = resolve_playstation_labels(style, model);
 	switch (button) {
-		case GLFW_GAMEPAD_BUTTON_A: return "A";
-		case GLFW_GAMEPAD_BUTTON_B: return "B";
-		case GLFW_GAMEPAD_BUTTON_X: return "X";
-		case GLFW_GAMEPAD_BUTTON_Y: return "Y";
-		case GLFW_GAMEPAD_BUTTON_LEFT_BUMPER: return "LB";
-		case GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER: return "RB";
-		case GLFW_GAMEPAD_BUTTON_BACK: return "View/Back";
-		case GLFW_GAMEPAD_BUTTON_START: return "Start";
-		case GLFW_GAMEPAD_BUTTON_GUIDE: return "Guide/Xbox";
-		case GLFW_GAMEPAD_BUTTON_LEFT_THUMB: return "LS Click";
-		case GLFW_GAMEPAD_BUTTON_RIGHT_THUMB: return "RS Click";
+		case GLFW_GAMEPAD_BUTTON_A: return ps ? "Cross" : "A";
+		case GLFW_GAMEPAD_BUTTON_B: return ps ? "Circle" : "B";
+		case GLFW_GAMEPAD_BUTTON_X: return ps ? "Square" : "X";
+		case GLFW_GAMEPAD_BUTTON_Y: return ps ? "Triangle" : "Y";
+		case GLFW_GAMEPAD_BUTTON_LEFT_BUMPER: return ps ? "L1" : "LB";
+		case GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER: return ps ? "R1" : "RB";
+		case GLFW_GAMEPAD_BUTTON_BACK: return ps ? ((model == GamepadModel::DualSense) ? "Create" : ((model == GamepadModel::DualShock4) ? "Share" : "Select")) : "View/Back";
+		case GLFW_GAMEPAD_BUTTON_START: return ps ? ((model == GamepadModel::DualShock4 || model == GamepadModel::DualSense) ? "Options" : "Start") : "Start";
+		case GLFW_GAMEPAD_BUTTON_GUIDE: return ps ? "PS" : "Guide/Xbox";
+		case GLFW_GAMEPAD_BUTTON_LEFT_THUMB: return ps ? "L3" : "LS Click";
+		case GLFW_GAMEPAD_BUTTON_RIGHT_THUMB: return ps ? "R3" : "RS Click";
 		case GLFW_GAMEPAD_BUTTON_DPAD_UP: return "D-Pad Up";
 		case GLFW_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-Pad Right";
 		case GLFW_GAMEPAD_BUTTON_DPAD_DOWN: return "D-Pad Down";
 		case GLFW_GAMEPAD_BUTTON_DPAD_LEFT: return "D-Pad Left";
-		case kGamepadVirtualLeftStickUp: return "LSB Up";
-		case kGamepadVirtualLeftStickDown: return "LSB Down";
-		case kGamepadVirtualLeftStickLeft: return "LSB Left";
-		case kGamepadVirtualLeftStickRight: return "LSB Right";
-		case kGamepadVirtualRightStickUp: return "RSB Up";
-		case kGamepadVirtualRightStickDown: return "RSB Down";
-		case kGamepadVirtualRightStickLeft: return "RSB Left";
-		case kGamepadVirtualRightStickRight: return "RSB Right";
-		case kGamepadVirtualLeftTrigger: return "LT";
-		case kGamepadVirtualRightTrigger: return "RT";
+		case kGamepadVirtualLeftStickUp: return ps ? "L3 Up" : "LSB Up";
+		case kGamepadVirtualLeftStickDown: return ps ? "L3 Down" : "LSB Down";
+		case kGamepadVirtualLeftStickLeft: return ps ? "L3 Left" : "LSB Left";
+		case kGamepadVirtualLeftStickRight: return ps ? "L3 Right" : "LSB Right";
+		case kGamepadVirtualRightStickUp: return ps ? "R3 Up" : "RSB Up";
+		case kGamepadVirtualRightStickDown: return ps ? "R3 Down" : "RSB Down";
+		case kGamepadVirtualRightStickLeft: return ps ? "R3 Left" : "RSB Left";
+		case kGamepadVirtualRightStickRight: return ps ? "R3 Right" : "RSB Right";
+		case kGamepadVirtualLeftTrigger: return ps ? "L2" : "LT";
+		case kGamepadVirtualRightTrigger: return ps ? "R2" : "RT";
 		default: return "---";
 	}
 }
@@ -138,6 +252,7 @@ struct GamepadMotionDeltas {
 struct GamepadConfig {
 	bool enabled{true};
 	int selected_joystick{-1};
+	GamepadButtonStyle button_style{GamepadButtonStyle::Auto};
 	GamepadAxesConfig axes{};
 	std::array<GamepadBinding, static_cast<size_t>(InputAction::Count)> bindings{};
 
@@ -152,6 +267,7 @@ class GamepadState {
 public:
 	bool connected{false};
 	int joystick_id{-1};
+	GamepadModel model{GamepadModel::Unknown};
 	std::string name{"Disconnected"};
 	GLFWgamepadstate raw_state{};
 	std::array<float, 6> filtered_axes{};
@@ -174,25 +290,97 @@ public:
 		return sign * (scaled * scaled);
 	}
 
+	static bool read_raw_playstation_state(int jid, GamepadModel detected_model, GLFWgamepadstate& out_state) noexcept {
+		int axis_count = 0;
+		const float* axes = glfwGetJoystickAxes(jid, &axis_count);
+		int button_count = 0;
+		const unsigned char* buttons = glfwGetJoystickButtons(jid, &button_count);
+		int hat_count = 0;
+		const unsigned char* hats = glfwGetJoystickHats(jid, &hat_count);
+		if (axes == nullptr && buttons == nullptr) {
+			return false;
+		}
+
+		std::fill(std::begin(out_state.axes), std::end(out_state.axes), 0.0f);
+		out_state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = -1.0f;
+		out_state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
+		std::fill(std::begin(out_state.buttons), std::end(out_state.buttons), GLFW_RELEASE);
+
+		if (axes != nullptr) {
+			if (axis_count >= 2) {
+				out_state.axes[GLFW_GAMEPAD_AXIS_LEFT_X] = axes[0];
+				out_state.axes[GLFW_GAMEPAD_AXIS_LEFT_Y] = axes[1];
+			}
+			if (axis_count >= 4) {
+				out_state.axes[GLFW_GAMEPAD_AXIS_RIGHT_X] = axes[2];
+				out_state.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y] = axes[3];
+			}
+			if (axis_count >= 6) {
+				out_state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = axes[4];
+				out_state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = axes[5];
+			}
+		}
+
+		auto btn = [buttons, button_count](int index) noexcept -> unsigned char {
+			return (buttons != nullptr && index >= 0 && index < button_count && buttons[index] == GLFW_PRESS) ? GLFW_PRESS : GLFW_RELEASE;
+		};
+
+		if (detected_model == GamepadModel::DualShock4 || detected_model == GamepadModel::DualSense) {
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_X] = btn(0);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_A] = btn(1);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_B] = btn(2);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_Y] = btn(3);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = btn(4);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = btn(5);
+			if (axis_count < 6) {
+				if (btn(6) == GLFW_PRESS) out_state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 1.0f;
+				if (btn(7) == GLFW_PRESS) out_state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = 1.0f;
+			}
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_BACK] = btn(8);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_START] = btn(9);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_THUMB] = btn(10);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = btn(11);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_GUIDE] = btn(12);
+		} else {
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_Y] = btn(0);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_B] = btn(1);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_A] = btn(2);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_X] = btn(3);
+			if (axis_count < 6) {
+				if (btn(4) == GLFW_PRESS) out_state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 1.0f;
+				if (btn(5) == GLFW_PRESS) out_state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = 1.0f;
+			}
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = btn(6);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = btn(7);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_BACK] = btn(8);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_START] = btn(9);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_THUMB] = btn(10);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = btn(11);
+			out_state.buttons[GLFW_GAMEPAD_BUTTON_GUIDE] = btn(12);
+			if (hat_count == 0 && button_count >= 17) {
+				out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] = btn(13);
+				out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] = btn(14);
+				out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = btn(15);
+				out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] = btn(16);
+			}
+		}
+
+		if (hats != nullptr && hat_count > 0) {
+			const unsigned char hat = hats[0];
+			if ((hat & GLFW_HAT_UP) != 0) out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] = GLFW_PRESS;
+			if ((hat & GLFW_HAT_RIGHT) != 0) out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] = GLFW_PRESS;
+			if ((hat & GLFW_HAT_DOWN) != 0) out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = GLFW_PRESS;
+			if ((hat & GLFW_HAT_LEFT) != 0) out_state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] = GLFW_PRESS;
+		}
+		return true;
+	}
+
 	void update(int preferred_jid, const GamepadAxesConfig& cfg, double current_time) noexcept {
-		joystick_id = -1;
-		connected = false;
-
-		if (preferred_jid >= GLFW_JOYSTICK_1 && preferred_jid <= GLFW_JOYSTICK_LAST) {
-			if (glfwJoystickPresent(preferred_jid) && glfwJoystickIsGamepad(preferred_jid)) {
-				joystick_id = preferred_jid;
-			}
-		}
-		if (joystick_id < 0) {
-			for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
-				if (glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid)) {
-					joystick_id = jid;
-					break;
-				}
-			}
-		}
+		joystick_id = resolve_active_gamepad_joystick(preferred_jid);
 
 		if (joystick_id < 0) {
+			connected = false;
+			model = GamepadModel::Unknown;
 			name = "Disconnected";
 			filtered_axes.fill(0.0f);
 			button_pressed.fill(false);
@@ -200,11 +388,15 @@ public:
 		}
 
 		connected = true;
-		const char* jname = glfwGetGamepadName(joystick_id);
-		name = (jname != nullptr) ? jname : "Gamepad Controller";
+		model = detect_gamepad_model(joystick_id);
+		const char* jname = glfwJoystickIsGamepad(joystick_id) ? glfwGetGamepadName(joystick_id) : glfwGetJoystickName(joystick_id);
+		name = (jname != nullptr) ? jname : gamepad_model_name(model);
 
 		button_prev = button_pressed;
-		if (glfwGetGamepadState(joystick_id, &raw_state)) {
+		const bool has_state = glfwJoystickIsGamepad(joystick_id)
+			? (glfwGetGamepadState(joystick_id, &raw_state) == GLFW_TRUE)
+			: read_raw_playstation_state(joystick_id, model, raw_state);
+		if (has_state) {
 			filtered_axes[GLFW_GAMEPAD_AXIS_LEFT_X] = apply_deadzone(raw_state.axes[GLFW_GAMEPAD_AXIS_LEFT_X], cfg.left_stick_deadzone);
 			filtered_axes[GLFW_GAMEPAD_AXIS_LEFT_Y] = apply_deadzone(raw_state.axes[GLFW_GAMEPAD_AXIS_LEFT_Y], cfg.left_stick_deadzone);
 			filtered_axes[GLFW_GAMEPAD_AXIS_RIGHT_X] = apply_deadzone(raw_state.axes[GLFW_GAMEPAD_AXIS_RIGHT_X], cfg.right_stick_deadzone);
@@ -373,14 +565,14 @@ inline void GamepadConfig::reset_to_defaults() noexcept {
 	bindings[static_cast<size_t>(InputAction::FovDecrease)] = GamepadBinding{GLFW_GAMEPAD_BUTTON_DPAD_DOWN, static_cast<int>(GamepadButton::None), 0};
 }
 
-[[nodiscard]] inline std::string format_gamepad_binding(const GamepadBinding& binding) noexcept {
+[[nodiscard]] inline std::string format_gamepad_binding(const GamepadBinding& binding, GamepadButtonStyle style = GamepadButtonStyle::Auto, GamepadModel model = GamepadModel::Unknown) noexcept {
 	if (binding.empty()) return "---";
 	std::string s;
 	if (binding.modifier_button != static_cast<int>(GamepadButton::None)) {
-		s += gamepad_button_name(binding.modifier_button);
+		s += gamepad_button_name(binding.modifier_button, style, model);
 		s += "+";
 	}
-	s += gamepad_button_name(binding.button);
+	s += gamepad_button_name(binding.button, style, model);
 	return s;
 }
 

@@ -185,213 +185,75 @@ struct HudLayoutConfig {
 
 	HudLayoutConfig() noexcept {
 		for (size_t i = 0; i < static_cast<size_t>(InputAction::Count); ++i) {
-			const bool is_nav = (input_action_category(static_cast<InputAction>(i)) == InputActionCategory::Movement)
-				|| (static_cast<InputAction>(i) == InputAction::ZoomModifier)
-				|| (static_cast<InputAction>(i) == InputAction::ResetRoll)
-				|| (static_cast<InputAction>(i) == InputAction::TogglePausePlay)
-				|| (static_cast<InputAction>(i) == InputAction::SingleStepTick)
-				|| (static_cast<InputAction>(i) == InputAction::CycleProjectionMode)
-				|| (static_cast<InputAction>(i) == InputAction::FovIncrease)
-				|| (static_cast<InputAction>(i) == InputAction::FovDecrease);
+			const auto action = static_cast<InputAction>(i);
+			const bool is_nav = (input_action_category(action) == InputActionCategory::Movement)
+				|| (action == InputAction::ZoomModifier)
+				|| (action == InputAction::ResetRoll)
+				|| (action == InputAction::TogglePausePlay)
+				|| (action == InputAction::SingleStepTick)
+				|| (action == InputAction::CycleProjectionMode)
+				|| (action == InputAction::FovIncrease)
+				|| (action == InputAction::FovDecrease);
 			keybind_summary_visible[i] = is_nav;
 			gamepad_summary_visible[i] = is_nav;
 		}
-		element(HudElementId::FrameTimeReadout).offset_x = 16.0f;
-		element(HudElementId::FrameTimeReadout).offset_y = 48.0f;
-		element(HudElementId::FrameTimeReadout).text_color = {0.2f, 1.0f, 0.4f, 1.0f};
 
-		element(HudElementId::CameraDistanceReadout).offset_x = 16.0f;
-		element(HudElementId::CameraDistanceReadout).offset_y = 70.0f;
+		struct HudElementDefault {
+			HudElementId id;
+			bool enabled;
+			HudAnchor anchor;
+			float offset_y;
+			std::array<float, 4> color;
+			int priority;
+		};
+		static constexpr std::array<float, 4> kDefaultText{0.9f, 0.9f, 0.9f, 1.0f};
+		static constexpr std::array<float, 4> kProbeGold{1.0f, 0.85f, 0.45f, 1.0f};
+		static constexpr HudElementDefault kDefaults[] = {
+			{HudElementId::FrameTimeReadout, true, HudAnchor::TopLeft, 48.0f, {0.2f, 1.0f, 0.4f, 1.0f}, 0},
+			{HudElementId::CameraDistanceReadout, true, HudAnchor::TopLeft, 70.0f, kDefaultText, 0},
+			{HudElementId::CameraAnglesReadout, true, HudAnchor::TopLeft, 92.0f, kDefaultText, 0},
+			{HudElementId::CameraOrientationReadout, true, HudAnchor::TopLeft, 114.0f, kDefaultText, 0},
+			{HudElementId::MetricSummaryReadout, true, HudAnchor::TopLeft, 136.0f, kDefaultText, 0},
+			{HudElementId::RayStatisticsReadout, true, HudAnchor::TopLeft, 158.0f, {0.7f, 0.7f, 1.0f, 0.9f}, 0},
+			{HudElementId::CameraPositionReadout, true, HudAnchor::TopLeft, 180.0f, {0.7f, 1.0f, 0.8f, 1.0f}, 0},
+			{HudElementId::NavigationControlsPanel, true, HudAnchor::TopRight, 16.0f, kDefaultText, 0},
+			{HudElementId::ViewportToolbar, true, HudAnchor::TopLeft, 16.0f, kDefaultText, 0},
+			{HudElementId::LoadingIndicator, true, HudAnchor::BottomRight, 16.0f, kDefaultText, 0},
+			{HudElementId::SimulationClockReadout, false, HudAnchor::BottomLeft, 16.0f, kDefaultText, 0},
+			{HudElementId::WarpFactorReadout, false, HudAnchor::BottomLeft, 38.0f, kDefaultText, 0},
+			{HudElementId::PerformancePresetReadout, false, HudAnchor::BottomLeft, 60.0f, kDefaultText, 0},
+			{HudElementId::TelemetryQuickReadout, false, HudAnchor::BottomLeft, 82.0f, kDefaultText, 0},
+			{HudElementId::SpectrographQuickReadout, false, HudAnchor::BottomLeft, 104.0f, kDefaultText, 0},
+			{HudElementId::DiagnosticsQuickReadout, false, HudAnchor::BottomLeft, 126.0f, kDefaultText, 0},
+			{HudElementId::ProfilerFrameTimeReadout, false, HudAnchor::BottomLeft, 148.0f, {0.55f, 0.85f, 1.0f, 1.0f}, 0},
+			{HudElementId::ProfilerBottleneckReadout, false, HudAnchor::BottomLeft, 170.0f, {1.0f, 0.75f, 0.4f, 1.0f}, 0},
+			{HudElementId::ProfilerStageBreakdownReadout, false, HudAnchor::BottomLeft, 192.0f, kDefaultText, 0},
+			{HudElementId::ProfilerRayClassificationReadout, false, HudAnchor::BottomLeft, 214.0f, kDefaultText, 0},
+			{HudElementId::ProfilerIterationRangeReadout, false, HudAnchor::BottomLeft, 236.0f, kDefaultText, 0},
+			{HudElementId::ProfilerGpuCpuSplitReadout, false, HudAnchor::BottomLeft, 258.0f, {0.6f, 0.9f, 1.0f, 1.0f}, 0},
+			{HudElementId::BodyCountReadout, false, HudAnchor::BottomLeft, 280.0f, kDefaultText, 0},
+			{HudElementId::GpuComputeStatusReadout, false, HudAnchor::BottomLeft, 302.0f, kDefaultText, 0},
+			{HudElementId::IntegratorStatsReadout, false, HudAnchor::BottomLeft, 324.0f, kDefaultText, 0},
+			{HudElementId::ConstantsQuickReadout, false, HudAnchor::BottomLeft, 346.0f, {0.8f, 0.75f, 1.0f, 1.0f}, 0},
+			{HudElementId::RayProbeReadout, false, HudAnchor::BottomLeft, 368.0f, kProbeGold, 0},
+			{HudElementId::RayProbeEmissionReadout, false, HudAnchor::BottomLeft, 390.0f, kProbeGold, 0},
+			{HudElementId::PolarizationQuickReadout, false, HudAnchor::BottomLeft, 412.0f, {0.65f, 0.9f, 1.0f, 1.0f}, 0},
+			{HudElementId::InterferometryQuickReadout, false, HudAnchor::BottomLeft, 434.0f, {0.6f, 1.0f, 0.75f, 1.0f}, 0},
+			{HudElementId::RayProbeGeometryReadout, false, HudAnchor::BottomLeft, 456.0f, kProbeGold, 0},
+			{HudElementId::DarkMatterQuickReadout, false, HudAnchor::BottomLeft, 478.0f, {0.75f, 0.6f, 1.0f, 1.0f}, 0},
+			{HudElementId::CursorReadout, false, HudAnchor::BottomLeft, 544.0f, {1.0f, 0.95f, 0.6f, 1.0f}, 0},
+			{HudElementId::ArrowKeysModeReadout, false, HudAnchor::BottomLeft, 566.0f, {1.0f, 0.85f, 0.25f, 1.0f}, -10}
+		};
 
-		element(HudElementId::CameraAnglesReadout).offset_x = 16.0f;
-		element(HudElementId::CameraAnglesReadout).offset_y = 92.0f;
-
-		element(HudElementId::CameraOrientationReadout).offset_x = 16.0f;
-		element(HudElementId::CameraOrientationReadout).offset_y = 114.0f;
-
-		element(HudElementId::MetricSummaryReadout).offset_x = 16.0f;
-		element(HudElementId::MetricSummaryReadout).offset_y = 136.0f;
-
-		element(HudElementId::RayStatisticsReadout).offset_x = 16.0f;
-		element(HudElementId::RayStatisticsReadout).offset_y = 158.0f;
-		element(HudElementId::RayStatisticsReadout).text_color = {0.7f, 0.7f, 1.0f, 0.9f};
-
-		auto& nav_panel = element(HudElementId::NavigationControlsPanel);
-		nav_panel.anchor = HudAnchor::TopRight;
-		nav_panel.offset_x = 16.0f;
-		nav_panel.offset_y = 16.0f;
-
-		element(HudElementId::ViewportToolbar).offset_x = 16.0f;
-		element(HudElementId::ViewportToolbar).offset_y = 16.0f;
-
-		auto& loading = element(HudElementId::LoadingIndicator);
-		loading.anchor = HudAnchor::BottomRight;
-		loading.offset_x = 16.0f;
-		loading.offset_y = 16.0f;
-
-		auto& sim_clock = element(HudElementId::SimulationClockReadout);
-		sim_clock.enabled = false;
-		sim_clock.anchor = HudAnchor::BottomLeft;
-		sim_clock.offset_x = 16.0f;
-		sim_clock.offset_y = 16.0f;
-
-		auto& warp = element(HudElementId::WarpFactorReadout);
-		warp.enabled = false;
-		warp.anchor = HudAnchor::BottomLeft;
-		warp.offset_x = 16.0f;
-		warp.offset_y = 38.0f;
-
-		auto& preset = element(HudElementId::PerformancePresetReadout);
-		preset.enabled = false;
-		preset.anchor = HudAnchor::BottomLeft;
-		preset.offset_x = 16.0f;
-		preset.offset_y = 60.0f;
-
-		auto& telemetry_ro = element(HudElementId::TelemetryQuickReadout);
-		telemetry_ro.enabled = false;
-		telemetry_ro.anchor = HudAnchor::BottomLeft;
-		telemetry_ro.offset_x = 16.0f;
-		telemetry_ro.offset_y = 82.0f;
-
-		auto& spectro_ro = element(HudElementId::SpectrographQuickReadout);
-		spectro_ro.enabled = false;
-		spectro_ro.anchor = HudAnchor::BottomLeft;
-		spectro_ro.offset_x = 16.0f;
-		spectro_ro.offset_y = 104.0f;
-
-		auto& diag_ro = element(HudElementId::DiagnosticsQuickReadout);
-		diag_ro.enabled = false;
-		diag_ro.anchor = HudAnchor::BottomLeft;
-		diag_ro.offset_x = 16.0f;
-		diag_ro.offset_y = 126.0f;
-
-		auto& prof_ft_ro = element(HudElementId::ProfilerFrameTimeReadout);
-		prof_ft_ro.enabled = false;
-		prof_ft_ro.anchor = HudAnchor::BottomLeft;
-		prof_ft_ro.offset_x = 16.0f;
-		prof_ft_ro.offset_y = 148.0f;
-		prof_ft_ro.text_color = {0.55f, 0.85f, 1.0f, 1.0f};
-
-		auto& prof_bn_ro = element(HudElementId::ProfilerBottleneckReadout);
-		prof_bn_ro.enabled = false;
-		prof_bn_ro.anchor = HudAnchor::BottomLeft;
-		prof_bn_ro.offset_x = 16.0f;
-		prof_bn_ro.offset_y = 170.0f;
-		prof_bn_ro.text_color = {1.0f, 0.75f, 0.4f, 1.0f};
-
-		auto& prof_sb_ro = element(HudElementId::ProfilerStageBreakdownReadout);
-		prof_sb_ro.enabled = false;
-		prof_sb_ro.anchor = HudAnchor::BottomLeft;
-		prof_sb_ro.offset_x = 16.0f;
-		prof_sb_ro.offset_y = 192.0f;
-
-		auto& prof_rc_ro = element(HudElementId::ProfilerRayClassificationReadout);
-		prof_rc_ro.enabled = false;
-		prof_rc_ro.anchor = HudAnchor::BottomLeft;
-		prof_rc_ro.offset_x = 16.0f;
-		prof_rc_ro.offset_y = 214.0f;
-
-		auto& prof_ir_ro = element(HudElementId::ProfilerIterationRangeReadout);
-		prof_ir_ro.enabled = false;
-		prof_ir_ro.anchor = HudAnchor::BottomLeft;
-		prof_ir_ro.offset_x = 16.0f;
-		prof_ir_ro.offset_y = 236.0f;
-
-		auto& prof_gpu_split_ro = element(HudElementId::ProfilerGpuCpuSplitReadout);
-		prof_gpu_split_ro.enabled = false;
-		prof_gpu_split_ro.anchor = HudAnchor::BottomLeft;
-		prof_gpu_split_ro.offset_x = 16.0f;
-		prof_gpu_split_ro.offset_y = 258.0f;
-		prof_gpu_split_ro.text_color = {0.6f, 0.9f, 1.0f, 1.0f};
-
-		auto& body_count_ro = element(HudElementId::BodyCountReadout);
-		body_count_ro.enabled = false;
-		body_count_ro.anchor = HudAnchor::BottomLeft;
-		body_count_ro.offset_x = 16.0f;
-		body_count_ro.offset_y = 280.0f;
-
-		auto& gpu_status_ro = element(HudElementId::GpuComputeStatusReadout);
-		gpu_status_ro.enabled = false;
-		gpu_status_ro.anchor = HudAnchor::BottomLeft;
-		gpu_status_ro.offset_x = 16.0f;
-		gpu_status_ro.offset_y = 302.0f;
-
-		auto& integrator_stats_ro = element(HudElementId::IntegratorStatsReadout);
-		integrator_stats_ro.enabled = false;
-		integrator_stats_ro.anchor = HudAnchor::BottomLeft;
-		integrator_stats_ro.offset_x = 16.0f;
-		integrator_stats_ro.offset_y = 324.0f;
-
-		auto& constants_ro = element(HudElementId::ConstantsQuickReadout);
-		constants_ro.enabled = false;
-		constants_ro.anchor = HudAnchor::BottomLeft;
-		constants_ro.offset_x = 16.0f;
-		constants_ro.offset_y = 346.0f;
-		constants_ro.text_color = {0.8f, 0.75f, 1.0f, 1.0f};
-
-		auto& probe_ro = element(HudElementId::RayProbeReadout);
-		probe_ro.enabled = false;
-		probe_ro.anchor = HudAnchor::BottomLeft;
-		probe_ro.offset_x = 16.0f;
-		probe_ro.offset_y = 368.0f;
-		probe_ro.text_color = {1.0f, 0.85f, 0.45f, 1.0f};
-
-		auto& probe_emission_ro = element(HudElementId::RayProbeEmissionReadout);
-		probe_emission_ro.enabled = false;
-		probe_emission_ro.anchor = HudAnchor::BottomLeft;
-		probe_emission_ro.offset_x = 16.0f;
-		probe_emission_ro.offset_y = 390.0f;
-		probe_emission_ro.text_color = {1.0f, 0.85f, 0.45f, 1.0f};
-
-		auto& polarization_ro = element(HudElementId::PolarizationQuickReadout);
-		polarization_ro.enabled = false;
-		polarization_ro.anchor = HudAnchor::BottomLeft;
-		polarization_ro.offset_x = 16.0f;
-		polarization_ro.offset_y = 412.0f;
-		polarization_ro.text_color = {0.65f, 0.9f, 1.0f, 1.0f};
-
-		auto& interferometry_ro = element(HudElementId::InterferometryQuickReadout);
-		interferometry_ro.enabled = false;
-		interferometry_ro.anchor = HudAnchor::BottomLeft;
-		interferometry_ro.offset_x = 16.0f;
-		interferometry_ro.offset_y = 434.0f;
-		interferometry_ro.text_color = {0.6f, 1.0f, 0.75f, 1.0f};
-
-		auto& probe_geometry_ro = element(HudElementId::RayProbeGeometryReadout);
-		probe_geometry_ro.enabled = false;
-		probe_geometry_ro.anchor = HudAnchor::BottomLeft;
-		probe_geometry_ro.offset_x = 16.0f;
-		probe_geometry_ro.offset_y = 456.0f;
-		probe_geometry_ro.text_color = {1.0f, 0.85f, 0.45f, 1.0f};
-
-		auto& dark_matter_ro = element(HudElementId::DarkMatterQuickReadout);
-		dark_matter_ro.enabled = false;
-		dark_matter_ro.anchor = HudAnchor::BottomLeft;
-		dark_matter_ro.offset_x = 16.0f;
-		dark_matter_ro.offset_y = 478.0f;
-		dark_matter_ro.text_color = {0.75f, 0.6f, 1.0f, 1.0f};
-
-		auto& camera_position_ro = element(HudElementId::CameraPositionReadout);
-		camera_position_ro.enabled = true;
-		camera_position_ro.anchor = HudAnchor::TopLeft;
-		camera_position_ro.offset_x = 16.0f;
-		camera_position_ro.offset_y = 180.0f;
-		camera_position_ro.text_color = {0.7f, 1.0f, 0.8f, 1.0f};
-
-		auto& cursor_ro = element(HudElementId::CursorReadout);
-		cursor_ro.enabled = false;
-		cursor_ro.anchor = HudAnchor::BottomLeft;
-		cursor_ro.offset_x = 16.0f;
-		cursor_ro.offset_y = 544.0f;
-		cursor_ro.text_color = {1.0f, 0.95f, 0.6f, 1.0f};
-
-		auto& arrow_ro = element(HudElementId::ArrowKeysModeReadout);
-		arrow_ro.enabled = false;
-		arrow_ro.anchor = HudAnchor::BottomLeft;
-		arrow_ro.offset_x = 16.0f;
-		arrow_ro.offset_y = 566.0f;
-		arrow_ro.text_color = {1.0f, 0.85f, 0.25f, 1.0f};
-		arrow_ro.draw_priority = -10;
+		for (const auto& def : kDefaults) {
+			auto& el = element(def.id);
+			el.enabled = def.enabled;
+			el.anchor = def.anchor;
+			el.offset_x = 16.0f;
+			el.offset_y = def.offset_y;
+			el.text_color = def.color;
+			el.draw_priority = def.priority;
+		}
 	}
 
 	[[nodiscard]] HudElementStyle& element(HudElementId id) noexcept {

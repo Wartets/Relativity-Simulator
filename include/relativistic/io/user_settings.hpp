@@ -411,6 +411,7 @@ struct UserSettings {
 
 		camera_controls.gamepad.enabled = get_bool(kv, "gp_enabled", camera_controls.gamepad.enabled);
 		camera_controls.gamepad.selected_joystick = get_i32(kv, "gp_selected_joystick", camera_controls.gamepad.selected_joystick);
+		camera_controls.gamepad.button_style = static_cast<UI::GamepadButtonStyle>(std::min<uint32_t>(get_u32(kv, "gp_button_style", static_cast<uint32_t>(camera_controls.gamepad.button_style)), 2U));
 		camera_controls.gamepad.axes.left_stick_deadzone = static_cast<float>(get_dbl(kv, "gp_left_deadzone", camera_controls.gamepad.axes.left_stick_deadzone));
 		camera_controls.gamepad.axes.right_stick_deadzone = static_cast<float>(get_dbl(kv, "gp_right_deadzone", camera_controls.gamepad.axes.right_stick_deadzone));
 		camera_controls.gamepad.axes.trigger_deadzone = static_cast<float>(get_dbl(kv, "gp_trigger_deadzone", camera_controls.gamepad.axes.trigger_deadzone));
@@ -1013,6 +1014,7 @@ struct UserSettings {
 
 		out << "gp_enabled=" << (camera_controls.gamepad.enabled ? 1 : 0) << "\n";
 		out << "gp_selected_joystick=" << camera_controls.gamepad.selected_joystick << "\n";
+		out << "gp_button_style=" << static_cast<uint32_t>(camera_controls.gamepad.button_style) << "\n";
 		out << "gp_left_deadzone=" << camera_controls.gamepad.axes.left_stick_deadzone << "\n";
 		out << "gp_right_deadzone=" << camera_controls.gamepad.axes.right_stick_deadzone << "\n";
 		out << "gp_trigger_deadzone=" << camera_controls.gamepad.axes.trigger_deadzone << "\n";

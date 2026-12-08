@@ -176,6 +176,52 @@ private:
 		}
 	}
 
+	template <typename ModeSetter>
+	void render_activation_mode_controls(InputAction action, InputActivationMode current_mode, float& tap_duration, float& double_tap_window, const char* id_suffix, ModeSetter&& on_mode_change) noexcept {
+		const char* all_mode_names[] = {"Hold", "Toggle", "Tap", "Double-Tap"};
+		std::vector<const char*> available_names;
+		std::vector<InputActivationMode> available_modes;
+		for (uint32_t m = 0; m <= 3; ++m) {
+			const auto mode_candidate = static_cast<InputActivationMode>(m);
+			if (action_supports_activation_mode(action, mode_candidate)) {
+				available_names.push_back(all_mode_names[m]);
+				available_modes.push_back(mode_candidate);
+			}
+		}
+
+		int current_mode_pos = 0;
+		for (size_t m = 0; m < available_modes.size(); ++m) {
+			if (available_modes[m] == current_mode) {
+				current_mode_pos = static_cast<int>(m);
+				break;
+			}
+		}
+
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(105.0f);
+		const std::string combo_id = std::string("##mode_") + id_suffix;
+		if (ImGui::Combo(combo_id.c_str(), &current_mode_pos, available_names.data(), static_cast<int>(available_names.size()))) {
+			on_mode_change(available_modes[static_cast<size_t>(current_mode_pos)]);
+		}
+		render_setting_tooltip("Activation policy: Hold requires holding the key continuously. Toggle keeps the action active until pressed again. Tap triggers on a brief click. Double-Tap requires two quick presses.");
+
+		if (current_mode == InputActivationMode::Tap || current_mode == InputActivationMode::DoubleTap) {
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(70.0f);
+			const std::string tap_id = std::string("##tap_") + id_suffix;
+			ImGui::SliderFloat(tap_id.c_str(), &tap_duration, 0.05f, 0.60f, "%.2fs");
+			render_setting_tooltip("Maximum duration in seconds for a press to be registered as a quick tap.");
+		}
+
+		if (current_mode == InputActivationMode::DoubleTap) {
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(70.0f);
+			const std::string dbl_id = std::string("##dbl_") + id_suffix;
+			ImGui::SliderFloat(dbl_id.c_str(), &double_tap_window, 0.10f, 0.80f, "%.2fs");
+			render_setting_tooltip("Maximum time window between consecutive taps to trigger a double-tap.");
+		}
+	}
+
 	void render_action_row(InputAction action, const ConflictInfo& conflicts) noexcept {
 		const size_t idx = static_cast<size_t>(action);
 		const auto& binding = config_->keybinds.get(action);
@@ -237,50 +283,13 @@ private:
 			}
 		}
 
-		ImGui::SameLine();
-		const char* all_mode_names[] = {"Hold", "Toggle", "Tap", "Double-Tap"};
-		std::vector<const char*> available_names;
-		std::vector<InputActivationMode> available_modes;
-		for (uint32_t m = 0; m <= 3; ++m) {
-			const auto mode_candidate = static_cast<InputActivationMode>(m);
-			if (action_supports_activation_mode(action, mode_candidate)) {
-				available_names.push_back(all_mode_names[m]);
-				available_modes.push_back(mode_candidate);
-			}
-		}
-
-		int current_mode_pos = 0;
-		for (size_t m = 0; m < available_modes.size(); ++m) {
-			if (available_modes[m] == binding.mode) {
-				current_mode_pos = static_cast<int>(m);
-				break;
-			}
-		}
-
-		ImGui::SetNextItemWidth(105.0f);
-		if (ImGui::Combo("##activation_mode", &current_mode_pos, available_names.data(), static_cast<int>(available_names.size()))) {
-			config_->keybinds.set_mode(action, available_modes[static_cast<size_t>(current_mode_pos)]);
-		}
-		render_setting_tooltip("Activation policy: Hold requires holding the key continuously. Toggle keeps the action active until pressed again. Tap triggers on a brief click. Double-Tap requires two quick presses.");
-
-		if (binding.mode == InputActivationMode::Tap || binding.mode == InputActivationMode::DoubleTap) {
-			ImGui::SameLine();
-			float tap_d = binding.tap_duration_seconds;
-			ImGui::SetNextItemWidth(70.0f);
-			if (ImGui::SliderFloat("##tap_dur", &tap_d, 0.05f, 0.60f, "%.2fs")) {
-				config_->keybinds.set_timing(action, tap_d, binding.double_tap_window_seconds);
-			}
-			render_setting_tooltip("Maximum duration in seconds for a key press to be registered as a quick tap.");
-		}
-
-		if (binding.mode == InputActivationMode::DoubleTap) {
-			ImGui::SameLine();
-			float dbl_w = binding.double_tap_window_seconds;
-			ImGui::SetNextItemWidth(70.0f);
-			if (ImGui::SliderFloat("##dbl_win", &dbl_w, 0.10f, 0.80f, "%.2fs")) {
-				config_->keybinds.set_timing(action, binding.tap_duration_seconds, dbl_w);
-			}
-			render_setting_tooltip("Maximum time window between consecutive taps to trigger a double-tap.");
+		float tap_d = binding.tap_duration_seconds;
+		float dbl_w = binding.double_tap_window_seconds;
+		render_activation_mode_controls(action, binding.mode, tap_d, dbl_w, "kb", [&](InputActivationMode new_mode) {
+			config_->keybinds.set_mode(action, new_mode);
+		});
+		if (tap_d != binding.tap_duration_seconds || dbl_w != binding.double_tap_window_seconds) {
+			config_->keybinds.set_timing(action, tap_d, dbl_w);
 		}
 
 		ImGui::PopID();
@@ -298,7 +307,7 @@ void render_gamepad_capture_banner() noexcept {
 		if (held_mod != static_cast<int>(GamepadButton::None)) {
 			ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f),
 				"Chord: Holding [%s] + press another button for '%s'. Click 'Cancel' or press ESC.",
-				gamepad_button_name(held_mod),
+				gamepad_button_name(held_mod, config_->gamepad.button_style, live_gamepad_.model),
 				std::string(input_action_name(static_cast<InputAction>(listening_gamepad_action_))).c_str());
 		} else {
 			ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f),
@@ -334,20 +343,27 @@ void render_gamepad_capture_banner() noexcept {
 
 		ImGui::Separator();
 		if (live_gamepad_.connected) {
-			ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Connected: %s (ID: %d)", live_gamepad_.name.c_str(), live_gamepad_.joystick_id);
+			ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Connected: %s [%s] (ID: %d)", live_gamepad_.name.c_str(), gamepad_model_name(live_gamepad_.model), live_gamepad_.joystick_id);
 		} else {
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "No gamepad detected. Connect an Xbox, PlayStation, or generic controller via USB or Bluetooth.");
+			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "No gamepad detected. Connect a PlayStation DualShock (1/2/3/4), DualSense (PS5), Xbox, or generic controller via USB or Bluetooth.");
 		}
+
+		const char* button_styles[] = {"Auto-Detect From Controller", "Xbox (A / B / X / Y)", "PlayStation DualShock (Cross / Circle / Square / Triangle)"};
+		int style_idx = static_cast<int>(config_->gamepad.button_style);
+		if (ImGui::Combo("Button Label Style", &style_idx, button_styles, IM_ARRAYSIZE(button_styles))) {
+			config_->gamepad.button_style = static_cast<GamepadButtonStyle>(style_idx);
+		}
+		render_setting_tooltip("Controls whether controller bindings display Xbox or PlayStation DualShock button names.");
 
 		std::vector<int> joystick_ids;
 		std::vector<std::string> joystick_labels;
 		joystick_ids.push_back(-1);
 		joystick_labels.push_back("Auto-Select (First Active Controller)");
 		for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
-			if (glfwJoystickPresent(jid) && glfwJoystickIsGamepad(jid)) {
+			if (is_supported_gamepad_joystick(jid)) {
 				joystick_ids.push_back(jid);
-				const char* jname = glfwGetGamepadName(jid);
-				joystick_labels.push_back(std::string("Controller ") + std::to_string(jid) + ": " + (jname ? jname : "Gamepad"));
+				const char* jname = glfwJoystickIsGamepad(jid) ? glfwGetGamepadName(jid) : glfwGetJoystickName(jid);
+				joystick_labels.push_back(std::string("Controller ") + std::to_string(jid) + ": " + (jname ? jname : gamepad_model_name(detect_gamepad_model(jid))));
 			}
 		}
 		int current_joystick_index = 0;
@@ -417,8 +433,8 @@ void render_gamepad_capture_banner() noexcept {
 			ImGui::TextUnformatted(std::string(input_action_name(action)).c_str());
 			ImGui::SameLine(260.0f);
 
-			const std::string btn_label = format_gamepad_binding(binding) + "##gpbtn";
-			if (ImGui::Button(btn_label.c_str(), ImVec2(130.0f, 0.0f))) {
+			const std::string btn_label = format_gamepad_binding(binding, config_->gamepad.button_style, live_gamepad_.model) + "##gpbtn";
+			if (ImGui::Button(btn_label.c_str(), ImVec2(140.0f, 0.0f))) {
 				listening_gamepad_action_ = static_cast<int>(i);
 			}
 
@@ -436,48 +452,16 @@ void render_gamepad_capture_banner() noexcept {
 				}
 			}
 
-			ImGui::SameLine();
-			const char* all_mode_names[] = {"Hold", "Toggle", "Tap", "Double-Tap"};
-			std::vector<const char*> available_names;
-			std::vector<InputActivationMode> available_modes;
-			for (uint32_t m = 0; m <= 3; ++m) {
-				const auto candidate = static_cast<InputActivationMode>(m);
-				if (action_supports_activation_mode(action, candidate)) {
-					available_names.push_back(all_mode_names[m]);
-					available_modes.push_back(candidate);
+			render_activation_mode_controls(
+				action,
+				static_cast<InputActivationMode>(binding.mode),
+				binding.tap_duration_seconds,
+				binding.double_tap_window_seconds,
+				"gp",
+				[&](InputActivationMode new_mode) {
+					binding.mode = static_cast<uint32_t>(new_mode);
 				}
-			}
-
-			int current_mode_pos = 0;
-			for (size_t m = 0; m < available_modes.size(); ++m) {
-				if (static_cast<uint32_t>(available_modes[m]) == binding.mode) {
-					current_mode_pos = static_cast<int>(m);
-					break;
-				}
-			}
-
-			ImGui::SetNextItemWidth(105.0f);
-			if (ImGui::Combo("##gpmode", &current_mode_pos, available_names.data(), static_cast<int>(available_names.size()))) {
-				binding.mode = static_cast<uint32_t>(available_modes[static_cast<size_t>(current_mode_pos)]);
-			}
-
-			if (binding.mode == static_cast<uint32_t>(InputActivationMode::Tap) || binding.mode == static_cast<uint32_t>(InputActivationMode::DoubleTap)) {
-				ImGui::SameLine();
-				float tap_d = binding.tap_duration_seconds;
-				ImGui::SetNextItemWidth(70.0f);
-				if (ImGui::SliderFloat("##gptap", &tap_d, 0.05f, 0.60f, "%.2fs")) {
-					binding.tap_duration_seconds = tap_d;
-				}
-			}
-
-			if (binding.mode == static_cast<uint32_t>(InputActivationMode::DoubleTap)) {
-				ImGui::SameLine();
-				float dbl_w = binding.double_tap_window_seconds;
-				ImGui::SetNextItemWidth(70.0f);
-				if (ImGui::SliderFloat("##gpdbl", &dbl_w, 0.10f, 0.80f, "%.2fs")) {
-					binding.double_tap_window_seconds = dbl_w;
-				}
-			}
+			);
 
 			ImGui::PopID();
 		}

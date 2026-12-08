@@ -715,10 +715,12 @@ Relativity-Simulator/
 │       │   │   └── system_presets.hpp
 │       │   │
 │       │   ├── hud/
+│       │   │   ├── hud_element_registry.hpp
 │       │   │   ├── hud_layout_config.hpp
 │       │   │   ├── hud_linked_readouts.hpp
 │       │   │   ├── hud_manager_window.hpp
-│       │   │   └── hud_preferences.hpp
+│       │   │   ├── hud_preferences.hpp
+│       │   │   └── hud_settings_panel.hpp
 │       │   │
 │       │   ├── input/
 │       │   │   ├── gamepad_input.hpp

@@ -169,6 +169,7 @@ private:
 		visitor("render_distance_toggle", tb.render_distance_toggle);
 		visitor("pole_precision_nudge", tb.pole_precision_nudge);
 		visitor("coordinate_cycle", tb.coordinate_cycle);
+		visitor("arrow_keys_mode_toggle", tb.arrow_keys_mode_toggle);
 	}
 
 	template <typename Schematic, typename Visitor>

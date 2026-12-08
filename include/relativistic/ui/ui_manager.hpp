@@ -429,6 +429,7 @@ public:
 		report_startup(Startup::StartupStage::Interface, 0.8f, "Configuring physics", "Applying camera, keybind and HUD configuration...");
 		camera_controller_.config() = user_settings_.camera_controls;
 		keybind_window_.attach_hud_layout(user_settings_.hud_layout);
+		hud_manager_window_.attach_context(orchestrator_, camera_controller_.config().keybinds, camera_controller_.config().gamepad);
 		report_startup(Startup::StartupStage::Interface, 0.9f, "Configuring physics", "Configuring electromagnetic, collision, thermodynamic and fragmentation models...");
 
 		{
@@ -807,6 +808,10 @@ public:
 		if (body_manager_window_.open_state()) {
 			auto theme = window_chrome_.scope(WindowThemeId::Bodies);
 			body_manager_window_.render();
+		}
+
+		if (hud_manager_window_.open_state()) {
+			hud_manager_window_.render();
 		}
 
 		if (keybind_window_.open_state()) {

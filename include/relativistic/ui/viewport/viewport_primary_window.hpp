@@ -18,6 +18,7 @@
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/ui/gpu_quality_evaluator.hpp"
+#include "relativistic/ui/hud/hud_element_registry.hpp"
 #include "relativistic/ui/hud/hud_layout_config.hpp"
 #include "relativistic/ui/hud/hud_linked_readouts.hpp"
 #include "relativistic/ui/input/input_actions.hpp"
@@ -62,11 +63,6 @@ namespace Relativistic::UI {
 
 class ViewportPrimaryWindow {
 private:
-	struct HudTextLine {
-		std::string text;
-		ImU32 color{0};
-	};
-
 	Orchestrator::SimulationOrchestrator<1024>& orchestrator_;
 	InteractiveCameraController& camera_controller_;
 	HudLayoutConfig& hud_layout_;
@@ -128,6 +124,7 @@ private:
 	uint32_t display_frame_width_{0};
 	uint32_t display_frame_height_{0};
 	HudLinkedReadouts linked_readouts_{};
+	HudElementCache hud_cache_{};
 	bool cursor_inside_{false};
 	uint32_t cursor_pixel_x_{0};
 	uint32_t cursor_pixel_y_{0};
@@ -2136,23 +2133,40 @@ private:
 		std::vector<PendingHudBlock> pending;
 		pending.reserve(static_cast<size_t>(HudElementId::Count));
 
-		auto push_block = [&](HudElementId id, std::vector<HudTextLine> lines) {
+		const double hud_now = ImGui::GetTime();
+		const auto& unit_prefs = orchestrator_.unit_preferences();
+		const auto& kb = camera_controller_.config().keybinds;
+		const auto& gpc = camera_controller_.config().gamepad;
+		const int active_gamepad_jid = gpc.enabled ? resolve_active_gamepad_joystick(gpc.selected_joystick) : -1;
+		const bool gamepad_connected = active_gamepad_jid >= 0;
+		const GamepadModel active_gamepad_model = gamepad_connected ? detect_gamepad_model(active_gamepad_jid) : GamepadModel::Unknown;
+
+		auto emit_hud_element = [&](HudElementId id, auto&& builder) {
 			const auto& style = hud_layout_.element(id);
-			if (!style.enabled || lines.empty()) return;
-			pending.push_back(PendingHudBlock{&style, std::move(lines)});
+			if (!style.enabled) return;
+			if (hud_cache_.should_recompute(id, style, hud_now)) {
+				std::vector<HudTextLine> built = builder(style);
+				hud_cache_.store(id, std::move(built), hud_now);
+			}
+			const auto& cached = hud_cache_.get(id);
+			if (!cached.empty()) {
+				pending.push_back(PendingHudBlock{&style, cached});
+			}
 		};
 
-		{
-			const auto& ft_style = hud_layout_.element(HudElementId::FrameTimeReadout);
+		auto base_color = [](const HudElementStyle& style) noexcept -> ImU32 {
+			return ImGui::ColorConvertFloat4ToU32(ImVec4(style.text_color[0], style.text_color[1], style.text_color[2], style.text_color[3]));
+		};
+
+		emit_hud_element(HudElementId::FrameTimeReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[192];
 			const double instant_fps = (current_frame_time_ms_ > 0.0) ? (1000.0 / current_frame_time_ms_) : 0.0;
 			const double effective_fps = has_sufficient_rolling_frames_ ? (1000.0 / rolling_average_time_ms_) : instant_fps;
-			const int prec = std::clamp(ft_style.decimal_precision, 0, 6);
-			const auto frame_rate_unit_pref = orchestrator_.unit_preferences().frame_rate;
-			if (ft_style.display_mode == HudDisplayMode::Compact) {
-				const std::string fps_display = Units::format_frame_time(has_sufficient_rolling_frames_ ? rolling_average_time_ms_ : current_frame_time_ms_, frame_rate_unit_pref, prec);
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			if (style.display_mode == HudDisplayMode::Compact || !style.show_label) {
+				const std::string fps_display = Units::format_frame_time(has_sufficient_rolling_frames_ ? rolling_average_time_ms_ : current_frame_time_ms_, unit_prefs.frame_rate, prec);
 				std::snprintf(buf, sizeof(buf), "%s", fps_display.c_str());
-			} else if (ft_style.display_mode == HudDisplayMode::Extended) {
+			} else if (style.display_mode == HudDisplayMode::Extended) {
 				if (has_sufficient_rolling_frames_) {
 					std::snprintf(buf, sizeof(buf), "Frame Time: %.*f ms | Instant: %.1f FPS | Avg[%u]: %.*f ms (%.1f FPS) | Samples: %zu", prec, current_frame_time_ms_, instant_fps, static_cast<unsigned int>(target_samples), prec, rolling_average_time_ms_, 1000.0 / rolling_average_time_ms_, frame_times_history_.size());
 				} else {
@@ -2165,84 +2179,78 @@ private:
 					std::snprintf(buf, sizeof(buf), "Frame Time: %.*f ms (Avg: warming up %zu/%u...)", prec, current_frame_time_ms_, frame_times_history_.size(), static_cast<unsigned int>(target_samples));
 				}
 			}
-			const ImU32 base_col = ImGui::ColorConvertFloat4ToU32(ImVec4(ft_style.text_color[0], ft_style.text_color[1], ft_style.text_color[2], ft_style.text_color[3]));
-			const ImU32 dyn_col = hud_resolve_dynamic_color(ft_style, effective_fps, base_col);
-			push_block(HudElementId::FrameTimeReadout, {HudTextLine{buf, dyn_col}});
-		}
+			return {HudTextLine{buf, hud_resolve_dynamic_color(style, effective_fps, base_color(style))}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::CameraDistanceReadout);
+		emit_hud_element(HudElementId::CameraDistanceReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[160];
 			const int prec = std::clamp(style.decimal_precision, 0, 6);
-			const auto& unit_prefs = orchestrator_.unit_preferences();
-			const double meters_per_geo_unit = orchestrator_.constants_engine().length_scale();
-			const std::string radius_display = Units::format_distance(cam.radius * meters_per_geo_unit, unit_prefs.distance, prec);
-			if (style.display_mode == HudDisplayMode::Compact) {
+			const std::string radius_display = Units::format_distance(cam.radius * coordinate_length_scale, unit_prefs.distance, prec);
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%s", radius_display.c_str());
+			} else if (style.display_mode == HudDisplayMode::Compact) {
 				std::snprintf(buf, sizeof(buf), "r=%s", radius_display.c_str());
 			} else if (style.display_mode == HudDisplayMode::Extended) {
-				const std::string orbit_display = Units::format_distance(cam.orbit_distance * meters_per_geo_unit, unit_prefs.distance, prec);
+				const std::string orbit_display = Units::format_distance(cam.orbit_distance * coordinate_length_scale, unit_prefs.distance, prec);
 				std::snprintf(buf, sizeof(buf), "Camera Distance (r): %s | Orbit Distance: %s", radius_display.c_str(), orbit_display.c_str());
 			} else {
 				std::snprintf(buf, sizeof(buf), "Camera Distance (r): %s", radius_display.c_str());
 			}
-			push_block(HudElementId::CameraDistanceReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::CameraAnglesReadout);
+		emit_hud_element(HudElementId::CameraAnglesReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[176];
 			const int prec = std::clamp(style.decimal_precision, 0, 6);
-			const auto angle_unit = orchestrator_.unit_preferences().angle;
-			const double theta_disp = Units::convert_angle_from_radians(cam.theta, angle_unit);
-			const double phi_disp = Units::convert_angle_from_radians(cam.phi, angle_unit);
-			const char* angle_suffix = Units::angle_unit_suffix(angle_unit);
-			if (style.display_mode == HudDisplayMode::Compact) {
+			const double theta_disp = Units::convert_angle_from_radians(cam.theta, unit_prefs.angle);
+			const double phi_disp = Units::convert_angle_from_radians(cam.phi, unit_prefs.angle);
+			const char* angle_suffix = Units::angle_unit_suffix(unit_prefs.angle);
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%.*f, %.*f %s", prec, theta_disp, prec, phi_disp, angle_suffix);
+			} else if (style.display_mode == HudDisplayMode::Compact) {
 				std::snprintf(buf, sizeof(buf), "(t,p)=(%.*f, %.*f) %s", prec, theta_disp, prec, phi_disp, angle_suffix);
 			} else if (style.display_mode == HudDisplayMode::Extended) {
 				std::snprintf(buf, sizeof(buf), "Angles (theta, phi): (%.*f, %.*f) %s | (%.4f, %.4f) rad", prec, theta_disp, prec, phi_disp, angle_suffix, cam.theta, cam.phi);
 			} else {
 				std::snprintf(buf, sizeof(buf), "Angles (theta, phi): (%.*f, %.*f) %s", prec, theta_disp, prec, phi_disp, angle_suffix);
 			}
-			push_block(HudElementId::CameraAnglesReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::CameraOrientationReadout);
+		emit_hud_element(HudElementId::CameraOrientationReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[176];
 			const int prec = std::clamp(style.decimal_precision, 0, 6);
-			const auto angle_unit = orchestrator_.unit_preferences().angle;
 			const double deg_to_rad = std::numbers::pi / 180.0;
-			const double pitch_disp = Units::convert_angle_from_radians(cam.pitch * deg_to_rad, angle_unit);
-			const double yaw_disp = Units::convert_angle_from_radians(cam.yaw * deg_to_rad, angle_unit);
-			const double roll_disp = Units::convert_angle_from_radians(cam.roll * deg_to_rad, angle_unit);
-			const char* angle_suffix = Units::angle_unit_suffix(angle_unit);
-			if (style.display_mode == HudDisplayMode::Compact) {
+			const double pitch_disp = Units::convert_angle_from_radians(cam.pitch * deg_to_rad, unit_prefs.angle);
+			const double yaw_disp = Units::convert_angle_from_radians(cam.yaw * deg_to_rad, unit_prefs.angle);
+			const double roll_disp = Units::convert_angle_from_radians(cam.roll * deg_to_rad, unit_prefs.angle);
+			const char* angle_suffix = Units::angle_unit_suffix(unit_prefs.angle);
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%.*f, %.*f, %.*f %s", prec, pitch_disp, prec, yaw_disp, prec, roll_disp, angle_suffix);
+			} else if (style.display_mode == HudDisplayMode::Compact) {
 				std::snprintf(buf, sizeof(buf), "P/Y/R: %.0f/%.0f/%.0f %s", pitch_disp, yaw_disp, roll_disp, angle_suffix);
 			} else {
 				std::snprintf(buf, sizeof(buf), "Orientation (Pitch, Yaw, Roll): (%.*f, %.*f, %.*f) %s", prec, pitch_disp, prec, yaw_disp, prec, roll_disp, angle_suffix);
 			}
-			push_block(HudElementId::CameraOrientationReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::MetricSummaryReadout);
+		emit_hud_element(HudElementId::MetricSummaryReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[192];
 			const int prec = std::clamp(style.decimal_precision, 0, 6);
-			const auto& unit_prefs = orchestrator_.unit_preferences();
 			const std::string mass_disp = Units::format_mass(params.mass, unit_prefs.mass, prec);
 			const std::string charge_disp = Units::format_charge(params.charge, unit_prefs.charge, prec);
-			if (style.display_mode == HudDisplayMode::Compact) {
+			if (style.display_mode == HudDisplayMode::Compact || !style.show_label) {
 				std::snprintf(buf, sizeof(buf), "%s", orchestrator_.active_metric_name().c_str());
 			} else if (style.display_mode == HudDisplayMode::Extended) {
 				std::snprintf(buf, sizeof(buf), "Metric: %s (Mass=%s, Spin=%.3f, Charge=%s) | Integrator: %s", orchestrator_.active_metric_name().c_str(), mass_disp.c_str(), params.spin, charge_disp.c_str(), orchestrator_.active_integrator_name().c_str());
 			} else {
 				std::snprintf(buf, sizeof(buf), "Metric: %s (Mass=%s, Spin=%.2f, Charge=%s)", orchestrator_.active_metric_name().c_str(), mass_disp.c_str(), params.spin, charge_disp.c_str());
 			}
-			push_block(HudElementId::MetricSummaryReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::RayStatisticsReadout);
+		emit_hud_element(HudElementId::RayStatisticsReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[160];
 			if (style.display_mode == HudDisplayMode::Compact) {
 				std::snprintf(buf, sizeof(buf), "Abs %llu | Esc %llu", static_cast<unsigned long long>(tel.horizon_pixels_absorbed), static_cast<unsigned long long>(tel.celestial_pixels_hit));
@@ -2251,51 +2259,50 @@ private:
 			} else {
 				std::snprintf(buf, sizeof(buf), "Absorbed Rays: %llu | Celestial Rays: %llu", static_cast<unsigned long long>(tel.horizon_pixels_absorbed), static_cast<unsigned long long>(tel.celestial_pixels_hit));
 			}
-			push_block(HudElementId::RayStatisticsReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::SimulationClockReadout);
+		emit_hud_element(HudElementId::SimulationClockReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[128];
 			const int prec = std::clamp(style.decimal_precision, 0, 6);
-			const auto& unit_prefs = orchestrator_.unit_preferences();
 			const std::string time_display = Units::format_time(snap.logical_time, unit_prefs.time, prec);
-			if (style.display_mode == HudDisplayMode::Compact) {
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%s", time_display.c_str());
+			} else if (style.display_mode == HudDisplayMode::Compact) {
 				std::snprintf(buf, sizeof(buf), "t=%s", time_display.c_str());
 			} else if (style.display_mode == HudDisplayMode::Extended) {
 				std::snprintf(buf, sizeof(buf), "Logical Time: %s | Tick #%llu | Rate: %.0f Hz", time_display.c_str(), static_cast<unsigned long long>(snap.tick_index), snap.tick_rate_hz);
 			} else {
 				std::snprintf(buf, sizeof(buf), "Logical Time: %s | Tick #%llu", time_display.c_str(), static_cast<unsigned long long>(snap.tick_index));
 			}
-			push_block(HudElementId::SimulationClockReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::WarpFactorReadout);
+		emit_hud_element(HudElementId::WarpFactorReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[80];
-			if (style.display_mode == HudDisplayMode::Extended) {
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%.2fx", snap.warp_factor);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
 				std::snprintf(buf, sizeof(buf), "Warp Factor: %.2fx | Paused: %s", snap.warp_factor, snap.is_paused ? "Yes" : "No");
 			} else {
 				std::snprintf(buf, sizeof(buf), "Warp Factor: %.2fx", snap.warp_factor);
 			}
-			push_block(HudElementId::WarpFactorReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::PerformancePresetReadout);
+		emit_hud_element(HudElementId::PerformancePresetReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[64];
 			static constexpr const char* kPresetNames[] = {"Potato", "Performance", "Balanced", "High", "Ultra", "Extreme", "Custom", "Auto-Tuned"};
 			const uint32_t preset_idx = std::min<uint32_t>(params.performance_preset, 7U);
-			if (style.display_mode == HudDisplayMode::Compact) {
+			if (style.display_mode == HudDisplayMode::Compact || !style.show_label) {
 				std::snprintf(buf, sizeof(buf), "%s", kPresetNames[preset_idx]);
 			} else {
 				std::snprintf(buf, sizeof(buf), "Performance Preset: %s", kPresetNames[preset_idx]);
 			}
-			push_block(HudElementId::PerformancePresetReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::TelemetryQuickReadout);
+		emit_hud_element(HudElementId::TelemetryQuickReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const double r_safe_link = std::max(cam.radius, 2.05 * params.mass);
 			Metrics::KerrMetric<double> tel_metric(params.mass, params.spin, 1.0, 1.0);
 			Core::FourVector<double> tel_pos(0.0, r_safe_link, cam.theta, cam.phi);
@@ -2317,16 +2324,15 @@ private:
 				std::snprintf(buf, sizeof(buf), "alpha=%.3f", lapse);
 			} else if (style.display_mode == HudDisplayMode::Extended) {
 				const double omega_zamo = (std::abs(params.spin) > 1e-9 && Observer::StaticObserverFrame::has_frame_dragging(tel_metric_id)) ? Metrics::compute_zamo_angular_velocity(tel_metric, tel_pos) : 0.0;
-				const std::string omega_str = Units::format_angular_velocity(omega_zamo, orchestrator_.unit_preferences().angular_velocity);
+				const std::string omega_str = Units::format_angular_velocity(omega_zamo, unit_prefs.angular_velocity);
 				std::snprintf(buf, sizeof(buf), "Lapse (alpha): %.4f | Time Dilation: %.3fx | ZAMO Omega: %s", lapse, 1.0 / std::max(lapse, 1e-12), omega_str.c_str());
 			} else {
 				std::snprintf(buf, sizeof(buf), "Lapse (alpha): %.4f | Time Dilation: %.3fx", lapse, 1.0 / std::max(lapse, 1e-12));
 			}
-			push_block(HudElementId::TelemetryQuickReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::SpectrographQuickReadout);
+		emit_hud_element(HudElementId::SpectrographQuickReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const bool on_disk = orchestrator_.has_primary_black_hole() && Optics::DiskThermalProfile::radius_within_disk(params.mass, params.spin, cam.radius);
 			const double g_link = on_disk ? Optics::DiskThermalProfile::circular_orbit_redshift_factor(params.mass, cam.radius) : 1.0;
 			char buf[144];
@@ -2335,135 +2341,122 @@ private:
 			} else {
 				std::snprintf(buf, sizeof(buf), "Doppler g: %.3f | Exposure: %.2f EV", g_link, params.camera_exposure);
 			}
-			push_block(HudElementId::SpectrographQuickReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::DiagnosticsQuickReadout);
+		emit_hud_element(HudElementId::DiagnosticsQuickReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[128];
-			if (style.display_mode == HudDisplayMode::Compact) {
+			if (style.display_mode == HudDisplayMode::Compact || !style.show_label) {
 				std::snprintf(buf, sizeof(buf), "%s", orchestrator_.active_metric_name().c_str());
 			} else {
 				std::snprintf(buf, sizeof(buf), "Metric: %s | Integrator: %s", orchestrator_.active_metric_name().c_str(), orchestrator_.active_integrator_name().c_str());
 			}
-			push_block(HudElementId::DiagnosticsQuickReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
+		emit_hud_element(HudElementId::ProfilerFrameTimeReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& profiler = orchestrator_.profiler();
-			if (!profiler.history().empty()) {
-				const auto& style = hud_layout_.element(HudElementId::ProfilerFrameTimeReadout);
-				const auto& latest = profiler.history().back();
-				char buf[176];
-				if (style.display_mode == HudDisplayMode::Compact) {
-					std::snprintf(buf, sizeof(buf), "%.2f ms", latest.frame_time_ms);
-				} else if (style.display_mode == HudDisplayMode::Extended) {
-					std::snprintf(buf, sizeof(buf), "Frame: %.2f ms | Dispatch: %.2f ms | Upload: %.2f ms | HUD: %.2f ms", latest.frame_time_ms, latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::RenderDispatch)], latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::TextureUpload)], latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::HudOverlay)]);
-				} else {
-					std::snprintf(buf, sizeof(buf), "Frame: %.2f ms | Dispatch: %.2f ms | Upload: %.2f ms", latest.frame_time_ms, latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::RenderDispatch)], latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::TextureUpload)]);
-				}
-				const ImU32 base_col = ImGui::ColorConvertFloat4ToU32(ImVec4(style.text_color[0], style.text_color[1], style.text_color[2], style.text_color[3]));
-				const ImU32 dyn_col = hud_resolve_dynamic_color(style, latest.frame_time_ms, base_col);
-				push_block(HudElementId::ProfilerFrameTimeReadout, {HudTextLine{buf, dyn_col}});
-			}
-		}
-
-		{
-			const auto& profiler = orchestrator_.profiler();
-			const auto& style = hud_layout_.element(HudElementId::ProfilerBottleneckReadout);
-			const auto report = profiler.analyze_bottleneck(120);
+			if (profiler.history().empty()) return {};
+			const auto& latest = profiler.history().back();
 			char buf[176];
-			if (style.display_mode == HudDisplayMode::Compact) {
+			if (style.display_mode == HudDisplayMode::Compact || !style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%.2f ms", latest.frame_time_ms);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
+				std::snprintf(buf, sizeof(buf), "Frame: %.2f ms | Dispatch: %.2f ms | Upload: %.2f ms | HUD: %.2f ms", latest.frame_time_ms, latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::RenderDispatch)], latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::TextureUpload)], latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::HudOverlay)]);
+			} else {
+				std::snprintf(buf, sizeof(buf), "Frame: %.2f ms | Dispatch: %.2f ms | Upload: %.2f ms", latest.frame_time_ms, latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::RenderDispatch)], latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::TextureUpload)]);
+			}
+			return {HudTextLine{buf, hud_resolve_dynamic_color(style, latest.frame_time_ms, base_color(style))}};
+		});
+
+		emit_hud_element(HudElementId::ProfilerBottleneckReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
+			const auto report = orchestrator_.profiler().analyze_bottleneck(120);
+			char buf[176];
+			if (style.display_mode == HudDisplayMode::Compact || !style.show_label) {
 				std::snprintf(buf, sizeof(buf), "%s", Orchestrator::profiler_stage_name(report.dominant_stage));
 			} else {
 				std::snprintf(buf, sizeof(buf), "Bottleneck: %s (%.0f%%)%s", Orchestrator::profiler_stage_name(report.dominant_stage), report.dominant_share * 100.0, report.ray_step_saturated ? " | Step-Saturated" : "");
 			}
-			const ImU32 base_col = ImGui::ColorConvertFloat4ToU32(ImVec4(style.text_color[0], style.text_color[1], style.text_color[2], style.text_color[3]));
-			const ImU32 dyn_col = hud_resolve_dynamic_color(style, report.dominant_share * 100.0, base_col);
-			push_block(HudElementId::ProfilerBottleneckReadout, {HudTextLine{buf, dyn_col}});
-		}
+			return {HudTextLine{buf, hud_resolve_dynamic_color(style, report.dominant_share * 100.0, base_color(style))}};
+		});
 
-		{
+		emit_hud_element(HudElementId::ProfilerStageBreakdownReadout, [&](const HudElementStyle&) -> std::vector<HudTextLine> {
 			const auto& profiler = orchestrator_.profiler();
-			if (!profiler.history().empty()) {
-				const auto& latest = profiler.history().back();
-				char buf[224];
-				std::snprintf(
-					buf, sizeof(buf),
-					"HUD Overlay: %.3f ms | Camera: %.3f ms | Schematic: %.3f ms | Post-Process: %.3f ms | Readback: %.3f ms",
-					latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::HudOverlay)],
-					latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::CameraUpdate)],
-					latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::SchematicOverlay)],
-					latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::PostProcessing)],
-					latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::FramebufferReadback)]
-				);
-				push_block(HudElementId::ProfilerStageBreakdownReadout, {HudTextLine{buf}});
-			}
-		}
+			if (profiler.history().empty()) return {};
+			const auto& latest = profiler.history().back();
+			char buf[224];
+			std::snprintf(
+				buf, sizeof(buf),
+				"HUD Overlay: %.3f ms | Camera: %.3f ms | Schematic: %.3f ms | Post-Process: %.3f ms | Readback: %.3f ms",
+				latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::HudOverlay)],
+				latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::CameraUpdate)],
+				latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::SchematicOverlay)],
+				latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::PostProcessing)],
+				latest.stage_time_ms[static_cast<size_t>(Orchestrator::ProfilerTaskStage::FramebufferReadback)]
+			);
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& profiler = orchestrator_.profiler();
-			const auto& history = profiler.history();
-			if (!history.empty()) {
-				const auto& style = hud_layout_.element(HudElementId::ProfilerGpuCpuSplitReadout);
-				const size_t window_count = std::min<size_t>(history.size(), 120);
-				size_t gpu_frames = 0;
-				for (size_t i = history.size() - window_count; i < history.size(); ++i) {
-					if (history[i].used_gpu_path) ++gpu_frames;
-				}
-				const double gpu_ratio = static_cast<double>(gpu_frames) / static_cast<double>(window_count) * 100.0;
-				char buf[128];
-				if (style.display_mode == HudDisplayMode::Extended) {
-					std::snprintf(buf, sizeof(buf), "GPU Path: %.0f%% | CPU Path: %.0f%% (last %zu frames)", gpu_ratio, 100.0 - gpu_ratio, window_count);
-				} else {
-					std::snprintf(buf, sizeof(buf), "GPU Path: %.0f%% | CPU Path: %.0f%%", gpu_ratio, 100.0 - gpu_ratio);
-				}
-				push_block(HudElementId::ProfilerGpuCpuSplitReadout, {HudTextLine{buf}});
+		emit_hud_element(HudElementId::ProfilerGpuCpuSplitReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
+			const auto& history = orchestrator_.profiler().history();
+			if (history.empty()) return {};
+			const size_t window_count = std::min<size_t>(history.size(), 120);
+			size_t gpu_frames = 0;
+			for (size_t i = history.size() - window_count; i < history.size(); ++i) {
+				if (history[i].used_gpu_path) ++gpu_frames;
 			}
-		}
-
-		{
-			const auto& profiler = orchestrator_.profiler();
-			if (!profiler.history().empty()) {
-				const auto& style = hud_layout_.element(HudElementId::ProfilerRayClassificationReadout);
-				const auto& latest = profiler.history().back();
-				char buf[176];
-				if (style.display_mode == HudDisplayMode::Extended) {
-					const uint64_t total = std::max<uint64_t>(latest.horizon_pixels + latest.celestial_pixels + latest.disk_pixels, uint64_t{1});
-					std::snprintf(buf, sizeof(buf), "Horizon: %llu (%.1f%%) | Celestial: %llu (%.1f%%) | Disk: %llu (%.1f%%)", static_cast<unsigned long long>(latest.horizon_pixels), static_cast<double>(latest.horizon_pixels) / static_cast<double>(total) * 100.0, static_cast<unsigned long long>(latest.celestial_pixels), static_cast<double>(latest.celestial_pixels) / static_cast<double>(total) * 100.0, static_cast<unsigned long long>(latest.disk_pixels), static_cast<double>(latest.disk_pixels) / static_cast<double>(total) * 100.0);
-				} else {
-					std::snprintf(buf, sizeof(buf), "Horizon: %llu | Celestial: %llu | Disk: %llu", static_cast<unsigned long long>(latest.horizon_pixels), static_cast<unsigned long long>(latest.celestial_pixels), static_cast<unsigned long long>(latest.disk_pixels));
-				}
-				push_block(HudElementId::ProfilerRayClassificationReadout, {HudTextLine{buf}});
+			const double gpu_ratio = static_cast<double>(gpu_frames) / static_cast<double>(window_count) * 100.0;
+			char buf[128];
+			if (style.display_mode == HudDisplayMode::Extended) {
+				std::snprintf(buf, sizeof(buf), "GPU Path: %.0f%% | CPU Path: %.0f%% (last %zu frames)", gpu_ratio, 100.0 - gpu_ratio, window_count);
+			} else {
+				std::snprintf(buf, sizeof(buf), "GPU Path: %.0f%% | CPU Path: %.0f%%", gpu_ratio, 100.0 - gpu_ratio);
 			}
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::ProfilerIterationRangeReadout);
+		emit_hud_element(HudElementId::ProfilerRayClassificationReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
+			const auto& history = orchestrator_.profiler().history();
+			if (history.empty()) return {};
+			const auto& latest = history.back();
+			char buf[176];
+			if (style.display_mode == HudDisplayMode::Extended) {
+				const uint64_t total = std::max<uint64_t>(latest.horizon_pixels + latest.celestial_pixels + latest.disk_pixels, uint64_t{1});
+				std::snprintf(buf, sizeof(buf), "Horizon: %llu (%.1f%%) | Celestial: %llu (%.1f%%) | Disk: %llu (%.1f%%)", static_cast<unsigned long long>(latest.horizon_pixels), static_cast<double>(latest.horizon_pixels) / static_cast<double>(total) * 100.0, static_cast<unsigned long long>(latest.celestial_pixels), static_cast<double>(latest.celestial_pixels) / static_cast<double>(total) * 100.0, static_cast<unsigned long long>(latest.disk_pixels), static_cast<double>(latest.disk_pixels) / static_cast<double>(total) * 100.0);
+			} else {
+				std::snprintf(buf, sizeof(buf), "Horizon: %llu | Celestial: %llu | Disk: %llu", static_cast<unsigned long long>(latest.horizon_pixels), static_cast<unsigned long long>(latest.celestial_pixels), static_cast<unsigned long long>(latest.disk_pixels));
+			}
+			return {HudTextLine{buf}};
+		});
+
+		emit_hud_element(HudElementId::ProfilerIterationRangeReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[112];
 			if (style.display_mode == HudDisplayMode::Extended) {
 				std::snprintf(buf, sizeof(buf), "Ray Iterations: %u - %u | Avg: %.1f", tel.min_iterations_used, tel.max_iterations_used, tel.average_iterations_used);
 			} else {
 				std::snprintf(buf, sizeof(buf), "Ray Iterations: %u - %u", tel.min_iterations_used, tel.max_iterations_used);
 			}
-			push_block(HudElementId::ProfilerIterationRangeReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
+		emit_hud_element(HudElementId::BodyCountReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[64];
-			std::snprintf(buf, sizeof(buf), "N-Body Count: %zu", orchestrator_.nbody_system().body_count());
-			push_block(HudElementId::BodyCountReadout, {HudTextLine{buf}});
-		}
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%zu", orchestrator_.nbody_system().body_count());
+			} else {
+				std::snprintf(buf, sizeof(buf), "N-Body Count: %zu", orchestrator_.nbody_system().body_count());
+			}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::GpuComputeStatusReadout);
+		emit_hud_element(HudElementId::GpuComputeStatusReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[112];
 			if (style.display_mode == HudDisplayMode::Extended) {
 				std::snprintf(buf, sizeof(buf), "GPU Path: %s | Enabled: %s | Available: %s", tel.used_gpu_path ? "Active" : "Idle", params.use_gpu_compute ? "Yes" : "No", pipeline_.gpu_compute_available() ? "Yes" : "No");
 			} else {
 				std::snprintf(buf, sizeof(buf), "GPU Path: %s", tel.used_gpu_path ? "Active" : "Idle");
 			}
-			std::vector<HudTextLine> gpu_status_lines{HudTextLine{buf}};
+			std::vector<HudTextLine> lines{HudTextLine{buf}};
 			if (pipeline_.cluster_extension().is_cluster_bound()) {
 				char cluster_buf[176];
 				const auto& cluster_frame = tel.cluster;
@@ -2474,273 +2467,250 @@ private:
 				} else {
 					std::snprintf(cluster_buf, sizeof(cluster_buf), "Cluster: %s | %u workers | Remote %u / Local %u tiles", tel.used_cluster_path ? "Active" : "Idle", pipeline_.cluster_extension().workers_active(), cluster_frame.tiles_remote, cluster_frame.tiles_local);
 				}
-				gpu_status_lines.push_back(HudTextLine{cluster_buf});
+				lines.push_back(HudTextLine{cluster_buf});
 			}
-			push_block(HudElementId::GpuComputeStatusReadout, std::move(gpu_status_lines));
-		}
+			return lines;
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::IntegratorStatsReadout);
+		emit_hud_element(HudElementId::IntegratorStatsReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			char buf[144];
-			if (style.display_mode == HudDisplayMode::Extended) {
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%s", orchestrator_.active_integrator_name().c_str());
+			} else if (style.display_mode == HudDisplayMode::Extended) {
 				std::snprintf(buf, sizeof(buf), "Integrator: %s | rtol: %.1e | atol: %.1e", orchestrator_.active_integrator_name().c_str(), params.integration_rtol, params.integration_atol);
 			} else {
 				std::snprintf(buf, sizeof(buf), "Integrator: %s", orchestrator_.active_integrator_name().c_str());
 			}
-			push_block(HudElementId::IntegratorStatsReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::ConstantsQuickReadout);
+		emit_hud_element(HudElementId::ConstantsQuickReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& constants = orchestrator_.constants_engine();
-			const auto& unit_prefs = orchestrator_.unit_preferences();
 			static constexpr const char* kPresetLabels[] = {"SI", "Planck", "Custom"};
 			const uint32_t preset_idx = std::min<uint32_t>(static_cast<uint32_t>(constants.active_preset()), 2U);
 			char buf[192];
-			if (style.display_mode == HudDisplayMode::Extended) {
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%s", kPresetLabels[preset_idx]);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
 				const std::string c_disp = Units::format_velocity(constants.sim_speed_of_light(), unit_prefs.velocity);
 				const std::string l0_disp = Units::format_distance(constants.length_scale(), unit_prefs.distance);
 				std::snprintf(buf, sizeof(buf), "Constants: %s | c=%s | G=%.3e | L0=%s", kPresetLabels[preset_idx], c_disp.c_str(), constants.sim_gravitational_constant(), l0_disp.c_str());
 			} else {
 				std::snprintf(buf, sizeof(buf), "Constants: %s Preset", kPresetLabels[preset_idx]);
 			}
-			push_block(HudElementId::ConstantsQuickReadout, {HudTextLine{buf}});
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::RayProbeReadout);
+		emit_hud_element(HudElementId::RayProbeReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& probe = ray_probe_result_;
-			if (style.enabled && probe.valid) {
-				const double mass_scale = std::max(params.mass, 1e-9);
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				const char* fate = probe.disk_hit ? "Disk" : Optics::ray_termination_name(probe.termination);
-				char buf[224];
-				if (style.display_mode == HudDisplayMode::Compact) {
-					std::snprintf(buf, sizeof(buf), "%s | g=%.*f", fate, prec, probe.spectral_shift_g);
-				} else if (style.display_mode == HudDisplayMode::Extended) {
-					std::snprintf(buf, sizeof(buf), "Probe (%u, %u): %s | g=%.*f | b=%.*f M | Q=%.*e | Iterations: %u", probe.pixel_x, probe.pixel_y, fate, prec, probe.spectral_shift_g, prec, probe.impact_parameter / mass_scale, prec, probe.carter_constant, probe.iterations);
-				} else {
-					std::snprintf(buf, sizeof(buf), "Probe: %s | g=%.*f | b=%.*f M", fate, prec, probe.spectral_shift_g, prec, probe.impact_parameter / mass_scale);
-				}
-				const ImU32 base_col = ImGui::ColorConvertFloat4ToU32(ImVec4(style.text_color[0], style.text_color[1], style.text_color[2], style.text_color[3]));
-				push_block(HudElementId::RayProbeReadout, {HudTextLine{buf, hud_resolve_dynamic_color(style, probe.spectral_shift_g, base_col)}});
+			if (!probe.valid) return {};
+			const double mass_scale = std::max(params.mass, 1e-9);
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			const char* fate = probe.disk_hit ? "Disk" : Optics::ray_termination_name(probe.termination);
+			char buf[224];
+			if (style.display_mode == HudDisplayMode::Compact) {
+				std::snprintf(buf, sizeof(buf), "%s | g=%.*f", fate, prec, probe.spectral_shift_g);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
+				std::snprintf(buf, sizeof(buf), "Probe (%u, %u): %s | g=%.*f | b=%.*f M | Q=%.*e | Iterations: %u", probe.pixel_x, probe.pixel_y, fate, prec, probe.spectral_shift_g, prec, probe.impact_parameter / mass_scale, prec, probe.carter_constant, probe.iterations);
+			} else {
+				std::snprintf(buf, sizeof(buf), "Probe: %s | g=%.*f | b=%.*f M", fate, prec, probe.spectral_shift_g, prec, probe.impact_parameter / mass_scale);
 			}
-		}
+			return {HudTextLine{buf, hud_resolve_dynamic_color(style, probe.spectral_shift_g, base_color(style))}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::RayProbeEmissionReadout);
+		emit_hud_element(HudElementId::RayProbeEmissionReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& probe = ray_probe_result_;
-			if (style.enabled && probe.valid) {
-				const double mass_scale = std::max(params.mass, 1e-9);
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				const auto& unit_prefs = orchestrator_.unit_preferences();
-				const double length_scale = orchestrator_.constants_engine().length_scale();
-				const double emission_sin_theta = std::sin(probe.emission_theta);
-				const Observer::CoordinateVector emission_cartesian{
-					probe.emission_r * emission_sin_theta * std::cos(probe.emission_phi),
-					probe.emission_r * emission_sin_theta * std::sin(probe.emission_phi),
-					probe.emission_r * std::cos(probe.emission_theta)
-				};
-				const auto emission_lines = describe_position_lines(
-					"Emission", emission_cartesian, coordinate_frame, length_scale, unit_prefs,
-					coordinate_display.primary, coordinate_display.secondary, coordinate_display.secondary_enabled,
-					prec, style.display_mode == HudDisplayMode::Compact, coordinate_display.show_axis_labels
-				);
-				std::vector<HudTextLine> emission_block;
-				for (const auto& emission_line : emission_lines) {
-					emission_block.push_back(HudTextLine{emission_line});
-				}
-				if (style.display_mode == HudDisplayMode::Extended) {
-					char buf[96];
-					std::snprintf(buf, sizeof(buf), "Closest Approach: %.*f M | r_e=%.*f M", prec, probe.minimum_radius / mass_scale, prec, probe.emission_r / mass_scale);
-					emission_block.push_back(HudTextLine{buf});
-				}
-				push_block(HudElementId::RayProbeEmissionReadout, std::move(emission_block));
+			if (!probe.valid) return {};
+			const double mass_scale = std::max(params.mass, 1e-9);
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			const double emission_sin_theta = std::sin(probe.emission_theta);
+			const Observer::CoordinateVector emission_cartesian{
+				probe.emission_r * emission_sin_theta * std::cos(probe.emission_phi),
+				probe.emission_r * emission_sin_theta * std::sin(probe.emission_phi),
+				probe.emission_r * std::cos(probe.emission_theta)
+			};
+			const auto emission_lines = describe_position_lines(
+				"Emission", emission_cartesian, coordinate_frame, coordinate_length_scale, unit_prefs,
+				coordinate_display.primary, coordinate_display.secondary, coordinate_display.secondary_enabled,
+				prec, style.display_mode == HudDisplayMode::Compact, coordinate_display.show_axis_labels
+			);
+			std::vector<HudTextLine> block;
+			for (const auto& emission_line : emission_lines) {
+				block.push_back(HudTextLine{emission_line});
 			}
-		}
+			if (style.display_mode == HudDisplayMode::Extended) {
+				char buf[96];
+				std::snprintf(buf, sizeof(buf), "Closest Approach: %.*f M | r_e=%.*f M", prec, probe.minimum_radius / mass_scale, prec, probe.emission_r / mass_scale);
+				block.push_back(HudTextLine{buf});
+			}
+			return block;
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::RayProbeGeometryReadout);
+		emit_hud_element(HudElementId::RayProbeGeometryReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& probe = ray_probe_result_;
-			if (style.enabled && probe.valid) {
-				const double mass_scale = std::max(params.mass, 1e-9);
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				const auto& unit_prefs = orchestrator_.unit_preferences();
-				const std::string deflection_text = Units::format_angle(probe.deflection_angle, unit_prefs.angle);
-				char buf[256];
-				if (style.display_mode == HudDisplayMode::Compact) {
-					std::snprintf(buf, sizeof(buf), "Deflection %s | Order %u", deflection_text.c_str(), probe.image_order);
-				} else if (style.display_mode == HudDisplayMode::Extended) {
-					const std::string temperature_text = probe.disk_hit ? Units::format_temperature(probe.disk_observed_temperature_k, unit_prefs.temperature) : std::string("n/a");
-					std::snprintf(buf, sizeof(buf), "Deflection: %s | Disk Image Order: %u | Closest Approach: %.*f M | E=%.*f | Observed Disk Temperature: %s", deflection_text.c_str(), probe.image_order, prec, probe.minimum_radius / mass_scale, prec, probe.energy, temperature_text.c_str());
-				} else {
-					std::snprintf(buf, sizeof(buf), "Deflection: %s | Disk Crossings: %u | Closest Approach: %.*f M", deflection_text.c_str(), probe.disk_crossings, prec, probe.minimum_radius / mass_scale);
-				}
-				push_block(HudElementId::RayProbeGeometryReadout, {HudTextLine{buf}});
+			if (!probe.valid) return {};
+			const double mass_scale = std::max(params.mass, 1e-9);
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			const std::string deflection_text = Units::format_angle(probe.deflection_angle, unit_prefs.angle);
+			char buf[256];
+			if (style.display_mode == HudDisplayMode::Compact) {
+				std::snprintf(buf, sizeof(buf), "Deflection %s | Order %u", deflection_text.c_str(), probe.image_order);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
+				const std::string temperature_text = probe.disk_hit ? Units::format_temperature(probe.disk_observed_temperature_k, unit_prefs.temperature) : std::string("n/a");
+				std::snprintf(buf, sizeof(buf), "Deflection: %s | Disk Image Order: %u | Closest Approach: %.*f M | E=%.*f | Observed Disk Temperature: %s", deflection_text.c_str(), probe.image_order, prec, probe.minimum_radius / mass_scale, prec, probe.energy, temperature_text.c_str());
+			} else {
+				std::snprintf(buf, sizeof(buf), "Deflection: %s | Disk Crossings: %u | Closest Approach: %.*f M", deflection_text.c_str(), probe.disk_crossings, prec, probe.minimum_radius / mass_scale);
 			}
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::PolarizationQuickReadout);
+		emit_hud_element(HudElementId::PolarizationQuickReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& pol = linked_readouts_.polarization;
-			if (style.enabled && pol.valid) {
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				char buf[224];
-				if (style.display_mode == HudDisplayMode::Compact) {
-					std::snprintf(buf, sizeof(buf), "DoLP %.*f%% | EVPA %.*f deg", prec, 100.0 * pol.dolp, prec, pol.evpa_deg);
-				} else if (style.display_mode == HudDisplayMode::Extended) {
-					std::snprintf(buf, sizeof(buf), "Polarization @ %.4g nm: DoLP %.*f%% | DoCP %.*f%% | EVPA %.*f deg | I=%.*e", pol.wavelength_nm, prec, 100.0 * pol.dolp, prec, 100.0 * pol.docp, prec, pol.evpa_deg, prec, pol.intensity);
-				} else {
-					std::snprintf(buf, sizeof(buf), "Polarization @ %.4g nm: DoLP %.*f%% | DoCP %.*f%% | EVPA %.*f deg", pol.wavelength_nm, prec, 100.0 * pol.dolp, prec, 100.0 * pol.docp, prec, pol.evpa_deg);
-				}
-				const ImU32 base_col = ImGui::ColorConvertFloat4ToU32(ImVec4(style.text_color[0], style.text_color[1], style.text_color[2], style.text_color[3]));
-				push_block(HudElementId::PolarizationQuickReadout, {HudTextLine{buf, hud_resolve_dynamic_color(style, pol.dolp * 100.0, base_col)}});
+			if (!pol.valid) return {};
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			char buf[224];
+			if (style.display_mode == HudDisplayMode::Compact) {
+				std::snprintf(buf, sizeof(buf), "DoLP %.*f%% | EVPA %.*f deg", prec, 100.0 * pol.dolp, prec, pol.evpa_deg);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
+				std::snprintf(buf, sizeof(buf), "Polarization @ %.4g nm: DoLP %.*f%% | DoCP %.*f%% | EVPA %.*f deg | I=%.*e", pol.wavelength_nm, prec, 100.0 * pol.dolp, prec, 100.0 * pol.docp, prec, pol.evpa_deg, prec, pol.intensity);
+			} else {
+				std::snprintf(buf, sizeof(buf), "Polarization @ %.4g nm: DoLP %.*f%% | DoCP %.*f%% | EVPA %.*f deg", pol.wavelength_nm, prec, 100.0 * pol.dolp, prec, 100.0 * pol.docp, prec, pol.evpa_deg);
 			}
-		}
+			return {HudTextLine{buf, hud_resolve_dynamic_color(style, pol.dolp * 100.0, base_color(style))}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::InterferometryQuickReadout);
+		emit_hud_element(HudElementId::InterferometryQuickReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& vlbi = linked_readouts_.interferometry;
-			if (style.enabled && vlbi.valid) {
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				char buf[224];
-				if (style.display_mode == HudDisplayMode::Compact) {
-					std::snprintf(buf, sizeof(buf), "VLBI %.*f uas", prec, vlbi.resolution_uas);
-				} else if (style.display_mode == HudDisplayMode::Extended) {
-					std::snprintf(buf, sizeof(buf), "VLBI: %zu visibilities | %zu closure phases | B_max %.*f Glambda | Resolution %.*f uas | Mean SNR %.*f", vlbi.visibility_count, vlbi.closure_count, prec, vlbi.maximum_baseline_glambda, prec, vlbi.resolution_uas, prec, vlbi.mean_snr);
-				} else {
-					std::snprintf(buf, sizeof(buf), "VLBI: %zu vis | B_max %.*f Glambda | Resolution %.*f uas", vlbi.visibility_count, prec, vlbi.maximum_baseline_glambda, prec, vlbi.resolution_uas);
-				}
-				const ImU32 base_col = ImGui::ColorConvertFloat4ToU32(ImVec4(style.text_color[0], style.text_color[1], style.text_color[2], style.text_color[3]));
-				push_block(HudElementId::InterferometryQuickReadout, {HudTextLine{buf, hud_resolve_dynamic_color(style, vlbi.mean_snr, base_col)}});
+			if (!vlbi.valid) return {};
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			char buf[224];
+			if (style.display_mode == HudDisplayMode::Compact) {
+				std::snprintf(buf, sizeof(buf), "VLBI %.*f uas", prec, vlbi.resolution_uas);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
+				std::snprintf(buf, sizeof(buf), "VLBI: %zu visibilities | %zu closure phases | B_max %.*f Glambda | Resolution %.*f uas | Mean SNR %.*f", vlbi.visibility_count, vlbi.closure_count, prec, vlbi.maximum_baseline_glambda, prec, vlbi.resolution_uas, prec, vlbi.mean_snr);
+			} else {
+				std::snprintf(buf, sizeof(buf), "VLBI: %zu vis | B_max %.*f Glambda | Resolution %.*f uas", vlbi.visibility_count, prec, vlbi.maximum_baseline_glambda, prec, vlbi.resolution_uas);
 			}
-		}
+			return {HudTextLine{buf, hud_resolve_dynamic_color(style, vlbi.mean_snr, base_color(style))}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::DarkMatterQuickReadout);
+		emit_hud_element(HudElementId::DarkMatterQuickReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			const auto& dm_field = params.dark_matter;
-			if (style.enabled && dm_field.enabled) {
-				uint32_t active_halos = 0;
-				for (uint32_t i = 0; i < dm_field.count; ++i) {
-					if (dm_field.halos[i].enabled) ++active_halos;
-				}
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				const size_t mode_index = std::min<size_t>(dm_field.visualization_mode, DarkMatter::kDarkMatterVisualizationModeCount - 1);
-				char buf[224];
-				if (style.display_mode == HudDisplayMode::Compact) {
-					std::snprintf(buf, sizeof(buf), "DM %u/%u", active_halos, dm_field.count);
-				} else if (style.display_mode == HudDisplayMode::Extended) {
-					std::snprintf(buf, sizeof(buf), "Dark Matter: %u/%u halos | Mass %.*f M | Lensing %s | Glow %s (%s) | N-Body %s", active_halos, dm_field.count, prec, dm_field.total_halo_mass(), dm_field.lensing_enabled ? "On" : "Off", dm_field.visualization_enabled ? "On" : "Off", DarkMatter::kDarkMatterVisualizationModeNames[mode_index], dm_field.affects_bodies ? "On" : "Off");
-				} else {
-					std::snprintf(buf, sizeof(buf), "Dark Matter: %u/%u halos | Mass %.*f M | Lensing %s", active_halos, dm_field.count, prec, dm_field.total_halo_mass(), dm_field.lensing_enabled ? "On" : "Off");
-				}
-				push_block(HudElementId::DarkMatterQuickReadout, {HudTextLine{buf}});
+			if (!dm_field.enabled) return {};
+			uint32_t active_halos = 0;
+			for (uint32_t i = 0; i < dm_field.count; ++i) {
+				if (dm_field.halos[i].enabled) ++active_halos;
 			}
-		}
-
-		{
-			const auto& style = hud_layout_.element(HudElementId::CameraPositionReadout);
-			if (style.enabled) {
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				const auto position_lines = describe_position_lines(
-					"Camera", cam.position, coordinate_frame, coordinate_length_scale, orchestrator_.unit_preferences(),
-					coordinate_display.primary, coordinate_display.secondary, coordinate_display.secondary_enabled,
-					prec, style.display_mode == HudDisplayMode::Compact, coordinate_display.show_axis_labels
-				);
-				std::vector<HudTextLine> position_block;
-				for (const auto& position_line : position_lines) {
-					position_block.push_back(HudTextLine{position_line});
-				}
-				push_block(HudElementId::CameraPositionReadout, std::move(position_block));
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			const size_t mode_index = std::min<size_t>(dm_field.visualization_mode, DarkMatter::kDarkMatterVisualizationModeCount - 1);
+			char buf[224];
+			if (style.display_mode == HudDisplayMode::Compact) {
+				std::snprintf(buf, sizeof(buf), "DM %u/%u", active_halos, dm_field.count);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
+				std::snprintf(buf, sizeof(buf), "Dark Matter: %u/%u halos | Mass %.*f M | Lensing %s | Glow %s (%s) | N-Body %s", active_halos, dm_field.count, prec, dm_field.total_halo_mass(), dm_field.lensing_enabled ? "On" : "Off", dm_field.visualization_enabled ? "On" : "Off", DarkMatter::kDarkMatterVisualizationModeNames[mode_index], dm_field.affects_bodies ? "On" : "Off");
+			} else {
+				std::snprintf(buf, sizeof(buf), "Dark Matter: %u/%u halos | Mass %.*f M | Lensing %s", active_halos, dm_field.count, prec, dm_field.total_halo_mass(), dm_field.lensing_enabled ? "On" : "Off");
 			}
-		}
+			return {HudTextLine{buf}};
+		});
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::CursorReadout);
-			if (style.enabled && cursor_inside_) {
-				const int prec = std::clamp(style.decimal_precision, 0, 6);
-				const ImVec2 mouse_screen = ImGui::GetMousePos();
-				const uint32_t cursor_frame_w = (display_frame_width_ > 0U) ? display_frame_width_ : current_width_;
-				const uint32_t cursor_frame_h = (display_frame_height_ > 0U) ? display_frame_height_ : current_height_;
-				const auto& unit_prefs = orchestrator_.unit_preferences();
-				std::vector<HudTextLine> cursor_block;
-				char buf[256];
-				if (style.display_mode == HudDisplayMode::Compact) {
-					std::snprintf(buf, sizeof(buf), "Cursor px (%u, %u)", cursor_pixel_x_, cursor_pixel_y_);
-				} else if (style.display_mode == HudDisplayMode::Extended) {
-					std::snprintf(buf, sizeof(buf), "Cursor: screen (%.0f, %.0f) | viewport (%.0f, %.0f) | pixel (%u, %u) / %ux%u | UV (%.*f, %.*f)", static_cast<double>(mouse_screen.x), static_cast<double>(mouse_screen.y), static_cast<double>(cursor_viewport_position_.x), static_cast<double>(cursor_viewport_position_.y), cursor_pixel_x_, cursor_pixel_y_, cursor_frame_w, cursor_frame_h, prec, static_cast<double>(cursor_uv_.x), prec, static_cast<double>(cursor_uv_.y));
-				} else {
-					std::snprintf(buf, sizeof(buf), "Cursor: screen (%.0f, %.0f) | pixel (%u, %u) / %ux%u", static_cast<double>(mouse_screen.x), static_cast<double>(mouse_screen.y), cursor_pixel_x_, cursor_pixel_y_, cursor_frame_w, cursor_frame_h);
-				}
+		emit_hud_element(HudElementId::CameraPositionReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			const auto position_lines = describe_position_lines(
+				"Camera", cam.position, coordinate_frame, coordinate_length_scale, unit_prefs,
+				coordinate_display.primary, coordinate_display.secondary, coordinate_display.secondary_enabled,
+				prec, style.display_mode == HudDisplayMode::Compact || !style.show_label, coordinate_display.show_axis_labels
+			);
+			std::vector<HudTextLine> block;
+			block.reserve(position_lines.size());
+			for (const auto& position_line : position_lines) {
+				block.push_back(HudTextLine{position_line});
+			}
+			return block;
+		});
+
+		emit_hud_element(HudElementId::CursorReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
+			if (!cursor_inside_) return {};
+			const int prec = std::clamp(style.decimal_precision, 0, 6);
+			const ImVec2 mouse_screen = ImGui::GetMousePos();
+			const uint32_t cursor_frame_w = (display_frame_width_ > 0U) ? display_frame_width_ : current_width_;
+			const uint32_t cursor_frame_h = (display_frame_height_ > 0U) ? display_frame_height_ : current_height_;
+			std::vector<HudTextLine> cursor_block;
+			char buf[256];
+			if (style.display_mode == HudDisplayMode::Compact) {
+				std::snprintf(buf, sizeof(buf), "Cursor px (%u, %u)", cursor_pixel_x_, cursor_pixel_y_);
+			} else if (style.display_mode == HudDisplayMode::Extended) {
+				std::snprintf(buf, sizeof(buf), "Cursor: screen (%.0f, %.0f) | viewport (%.0f, %.0f) | pixel (%u, %u) / %ux%u | UV (%.*f, %.*f)", static_cast<double>(mouse_screen.x), static_cast<double>(mouse_screen.y), static_cast<double>(cursor_viewport_position_.x), static_cast<double>(cursor_viewport_position_.y), cursor_pixel_x_, cursor_pixel_y_, cursor_frame_w, cursor_frame_h, prec, static_cast<double>(cursor_uv_.x), prec, static_cast<double>(cursor_uv_.y));
+			} else {
+				std::snprintf(buf, sizeof(buf), "Cursor: screen (%.0f, %.0f) | pixel (%u, %u) / %ux%u", static_cast<double>(mouse_screen.x), static_cast<double>(mouse_screen.y), cursor_pixel_x_, cursor_pixel_y_, cursor_frame_w, cursor_frame_h);
+			}
+			cursor_block.push_back(HudTextLine{buf});
+
+			const auto& cursor_probe = cursor_probe_result_;
+			if (cursor_probe.valid && style.display_mode != HudDisplayMode::Compact) {
+				const double cursor_mass_scale = std::max(params.mass, 1e-9);
+				const char* cursor_fate = cursor_probe.disk_hit ? "Disk" : Optics::ray_termination_name(cursor_probe.termination);
+				std::snprintf(buf, sizeof(buf), "Cursor Ray: %s | g=%.*f | b=%.*f M", cursor_fate, prec, cursor_probe.spectral_shift_g, prec, cursor_probe.impact_parameter / cursor_mass_scale);
 				cursor_block.push_back(HudTextLine{buf});
 
-				const auto& cursor_probe = cursor_probe_result_;
-				if (cursor_probe.valid && style.display_mode != HudDisplayMode::Compact) {
-					const double cursor_mass_scale = std::max(params.mass, 1e-9);
-					const char* cursor_fate = cursor_probe.disk_hit ? "Disk" : Optics::ray_termination_name(cursor_probe.termination);
-					std::snprintf(buf, sizeof(buf), "Cursor Ray: %s | g=%.*f | b=%.*f M", cursor_fate, prec, cursor_probe.spectral_shift_g, prec, cursor_probe.impact_parameter / cursor_mass_scale);
-					cursor_block.push_back(HudTextLine{buf});
-
-					const double cursor_sin_theta = std::sin(cursor_probe.emission_theta);
-					const Observer::CoordinateVector cursor_emission{
-						cursor_probe.emission_r * cursor_sin_theta * std::cos(cursor_probe.emission_phi),
-						cursor_probe.emission_r * cursor_sin_theta * std::sin(cursor_probe.emission_phi),
-						cursor_probe.emission_r * std::cos(cursor_probe.emission_theta)
-					};
-					const auto cursor_lines = describe_position_lines(
-						"Cursor Ray Emission", cursor_emission, coordinate_frame, coordinate_length_scale, unit_prefs,
-						coordinate_display.primary, coordinate_display.secondary, coordinate_display.secondary_enabled,
-						prec, false, coordinate_display.show_axis_labels
-					);
-					for (const auto& cursor_line : cursor_lines) {
-						cursor_block.push_back(HudTextLine{cursor_line});
-					}
-
-					if (style.display_mode == HudDisplayMode::Extended) {
-						const auto& direction = cursor_probe_query_.direction;
-						const double direction_length = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
-						const double direction_theta = (direction_length > 1e-12) ? std::acos(std::clamp(direction[2] / direction_length, -1.0, 1.0)) : 0.0;
-						const double direction_phi = std::atan2(direction[1], direction[0]);
-						const char* angle_suffix = Units::angle_unit_suffix(unit_prefs.angle);
-						std::snprintf(buf, sizeof(buf), "Ray Direction: theta=%.*f %s | phi=%.*f %s", prec, Units::convert_angle_from_radians(direction_theta, unit_prefs.angle), angle_suffix, prec, Units::convert_angle_from_radians(direction_phi, unit_prefs.angle), angle_suffix);
-						cursor_block.push_back(HudTextLine{buf});
-					}
+				const double cursor_sin_theta = std::sin(cursor_probe.emission_theta);
+				const Observer::CoordinateVector cursor_emission{
+					cursor_probe.emission_r * cursor_sin_theta * std::cos(cursor_probe.emission_phi),
+					cursor_probe.emission_r * cursor_sin_theta * std::sin(cursor_probe.emission_phi),
+					cursor_probe.emission_r * std::cos(cursor_probe.emission_theta)
+				};
+				const auto cursor_lines = describe_position_lines(
+					"Cursor Ray Emission", cursor_emission, coordinate_frame, coordinate_length_scale, unit_prefs,
+					coordinate_display.primary, coordinate_display.secondary, coordinate_display.secondary_enabled,
+					prec, false, coordinate_display.show_axis_labels
+				);
+				for (const auto& cursor_line : cursor_lines) {
+					cursor_block.push_back(HudTextLine{cursor_line});
 				}
-				push_block(HudElementId::CursorReadout, std::move(cursor_block));
-			}
-		}
 
-		{
-			const auto& style = hud_layout_.element(HudElementId::ArrowKeysModeReadout);
-			if (style.enabled) {
-				const auto am = camera_controller_.config().arrow_keys_mode;
-				char buf[128];
+				if (style.display_mode == HudDisplayMode::Extended) {
+					const auto& direction = cursor_probe_query_.direction;
+					const double direction_length = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+					const double direction_theta = (direction_length > 1e-12) ? std::acos(std::clamp(direction[2] / direction_length, -1.0, 1.0)) : 0.0;
+					const double direction_phi = std::atan2(direction[1], direction[0]);
+					const char* angle_suffix = Units::angle_unit_suffix(unit_prefs.angle);
+					std::snprintf(buf, sizeof(buf), "Ray Direction: theta=%.*f %s | phi=%.*f %s", prec, Units::convert_angle_from_radians(direction_theta, unit_prefs.angle), angle_suffix, prec, Units::convert_angle_from_radians(direction_phi, unit_prefs.angle), angle_suffix);
+					cursor_block.push_back(HudTextLine{buf});
+				}
+			}
+			return cursor_block;
+		});
+
+		emit_hud_element(HudElementId::ArrowKeysModeReadout, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
+			const auto am = camera_controller_.config().arrow_keys_mode;
+			char buf[128];
+			if (!style.show_label) {
+				std::snprintf(buf, sizeof(buf), "%s", arrow_keys_mode_name(am));
+			} else {
 				std::snprintf(buf, sizeof(buf), "Arrow Keys Mode: %s", arrow_keys_mode_name(am));
-				const ImU32 col = (am != ArrowKeysMode::Movement) ? IM_COL32(255, 215, 60, 240) : IM_COL32(180, 200, 220, 200);
-				push_block(HudElementId::ArrowKeysModeReadout, {HudTextLine{buf, col}});
 			}
-		}
+			const ImU32 col = (am != ArrowKeysMode::Movement) ? IM_COL32(255, 215, 60, 240) : IM_COL32(180, 200, 220, 200);
+			return {HudTextLine{buf, col}};
+		});
 
-		{
-			const auto& kb = camera_controller_.config().keybinds;
-			const auto& gpc = camera_controller_.config().gamepad;
+		emit_hud_element(HudElementId::NavigationControlsPanel, [&](const HudElementStyle& style) -> std::vector<HudTextLine> {
 			std::vector<HudTextLine> nav_lines;
-			nav_lines.push_back(HudTextLine{"Control Summary:", IM_COL32(102, 204, 255, 255)});
+			if (style.show_label) {
+				nav_lines.push_back(HudTextLine{"Control Summary:", IM_COL32(102, 204, 255, 255)});
+			}
 			for (size_t i = 0; i < static_cast<size_t>(InputAction::Count); ++i) {
 				const auto action = static_cast<InputAction>(i);
 				const auto& b = kb.get(action);
 				const bool kb_bound = (b.primary_key != GLFW_KEY_UNKNOWN) || (b.secondary_key != GLFW_KEY_UNKNOWN);
 				const bool kb_visible = kb_bound && hud_layout_.keybind_summary_visible[i];
 
-				bool gp_bound = false;
 				bool gp_visible = false;
 				std::string gp_str;
-				if (hud_layout_.show_gamepad_in_summary && i < gpc.bindings.size()) {
+				if (gamepad_connected && hud_layout_.show_gamepad_in_summary && i < gpc.bindings.size()) {
 					const auto& gpb = gpc.bindings[i];
-					gp_bound = !gpb.empty();
-					gp_visible = gp_bound && hud_layout_.gamepad_summary_visible[i];
-					if (gp_visible) {
-						gp_str = format_gamepad_binding(gpb);
+					if (!gpb.empty() && hud_layout_.gamepad_summary_visible[i]) {
+						gp_visible = true;
+						gp_str = format_gamepad_binding(gpb, gpc.button_style, active_gamepad_model);
 					}
 				}
 
@@ -2750,23 +2720,24 @@ private:
 
 				std::string combo_desc;
 				if (kb_visible && gp_visible) {
-					combo_desc = format_key_binding(b) + " [GP: " + gp_str + "]";
+					combo_desc = format_key_binding(b, kb.layout()) + " [GP: " + gp_str + "]";
 				} else if (kb_visible) {
-					combo_desc = format_key_binding(b);
+					combo_desc = format_key_binding(b, kb.layout());
 				} else {
 					combo_desc = "GP: " + gp_str;
 				}
 
 				const bool kb_active = (window != nullptr) && kb.is_pressed(action, window);
-				const bool gp_active = (i < gpc.bindings.size()) && camera_controller_.is_gamepad_action_active(i);
+				const bool gp_active = gamepad_connected && (i < gpc.bindings.size()) && camera_controller_.is_gamepad_action_active(i);
 				const bool active = kb_active || gp_active;
 				const ImU32 col = active ? IM_COL32(255, 242, 51, 255) : IM_COL32(178, 191, 204, 204);
 				nav_lines.push_back(HudTextLine{combo_desc + ": " + std::string(input_action_name(action)), col});
 			}
-			if (nav_lines.size() > 1) {
-				push_block(HudElementId::NavigationControlsPanel, std::move(nav_lines));
+			if (nav_lines.size() <= (style.show_label ? 1U : 0U)) {
+				return {};
 			}
-		}
+			return nav_lines;
+		});
 
 		std::stable_sort(pending.begin(), pending.end(), [](const PendingHudBlock& a, const PendingHudBlock& b) noexcept {
 			return a.style->draw_priority > b.style->draw_priority;

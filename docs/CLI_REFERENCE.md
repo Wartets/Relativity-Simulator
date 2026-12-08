@@ -59,7 +59,7 @@ Commands can be supplied directly via standard input or queued asynchronously th
 | `save` | `<path>` | Serializes the active simulation state to a YAML file. | `save scenarios/snapshot.yaml` |
 | `export` | `[format]` | Triggers file generation (`fits`, `hdf5`, `vtk`, `all`). | `export fits` |
 
-Supported metric names: `FlatMinkowski` (alias `Minkowski`), `Schwarzschild`, `Kerr`, `KerrSchild`, `ReissnerNordstrom`, `KerrNewman`, `SchwarzschildDeSitter`, `FLRW`, `MorrisThorne`, `Alcubierre`, `BSSN`, `LemaitreTolmanBondi` (alias `Lemaitre`), `QuintessenceCosmology` (alias `Quintessence`), `ChaplyginCosmology` (alias `Chaplygin`), `EvaporatingBlackHole` (alias `Vaidya`, `Evaporating`), `EddingtonFinkelstein` (alias `Eddington`), `PainleveGullstrand` (alias `Painleve`), `TeVeS` (alias `Tensor-Vector`).
+Supported metric names: `FlatMinkowski` (alias `Minkowski`), `Schwarzschild`, `Kerr`, `KerrSchild`, `ReissnerNordstrom`, `KerrNewman`, `SchwarzschildDeSitter`, `FLRW`, `MorrisThorne`, `Alcubierre`, `BSSN`, `LemaitreTolmanBondi` (alias `Lemaitre`), `QuintessenceCosmology` (alias `Quintessence`), `ChaplyginCosmology` (alias `Chaplygin`), `EvaporatingBlackHole` (alias `Vaidya`, `Evaporating`), `EddingtonFinkelstein` (alias `Eddington`), `PainleveGullstrand` (alias `Painleve`), `TeVeS` (alias `Tensor-Vector`), `NullConeQuantum` (alias `Quantum`, `Null-Cone`).
 
 The `metric` command stores the name without validating it. Two resolvers consume it:
 
@@ -122,7 +122,11 @@ The `set` command updates physical properties, optical settings, & solver tolera
 | `space_skip_radius` | Float | Radius, in units of central mass M, beyond which space-skipping may activate. | `set space_skip_radius 60.0` |
 | `pole_precision` | Float | Strength of the automatic step-size damping applied near the coordinate poles. | `set pole_precision 2.5` |
 | `tickrate` | Float | Scheduler frequency in Hertz (10.0 to 1000.0). | `set tickrate 60.0` |
-| `precision_mode` | Integer | Arithmetic precision of the software renderer (0: native FP64, 1: double-single emulation). Stored as a custom parameter and read by the viewport. | `set precision_mode 1` |
+| `precision_mode` | Integer | Arithmetic precision across CPU and GPU pipelines (0: native FP64, 1: double-single emulation, 2: native FP32). | `set precision_mode 1` |
+| `quantum_gamma0` | Float | Null-cone quantum black hole minimum polymer parameter $\gamma_0$. | `set quantum_gamma0 1.0` |
+| `quantum_alpha_loop` | Float | Quantum black hole loop correction amplitude $\alpha_{\text{loop}}$. | `set quantum_alpha_loop 1.0` |
+| `quantum_chi_anom` | Float | Quantum black hole chiral anomaly parameter $\chi_{\text{anom}}$. | `set quantum_chi_anom 0.0` |
+| `quantum_l_planck` | Float | Quantum black hole Planck length scale $l_{\text{Planck}}$ in simulation length units. | `set quantum_l_planck 0.2` |
 | `warp_radius`, `bubble_radius` | Float | Alcubierre bubble radius in simulation length units. | `set warp_radius 15.0` |
 | `warp_sharpness`, `wall_sharpness` | Float | Alcubierre bubble wall sharpness parameter $\sigma$. | `set warp_sharpness 0.4` |
 | `tidal_potential`, `wormhole_tidal` | Float | Morris-Thorne wormhole redshift potential parameter $\Phi_0$. | `set tidal_potential 0.0` |

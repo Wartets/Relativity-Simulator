@@ -214,6 +214,18 @@ Physical metric $\tilde{g}_{\mu\nu}$ conformal-disformal relation to Einstein me
 $$\tilde{g}_{\mu\nu} = e^{-2\phi} g_{\mu\nu} - 2\sinh(2\phi) U_\mu U_\nu$$
 where $\phi$ is the dynamical scalar field and $U^\mu$ is the unit timelike 4-vector field.
 
+### 1.15. Null-Cone Quantum Black Hole Metric
+
+Spherically symmetric quantum-corrected black hole geometry:
+$$ds^2 = -A(r) c^2 dt^2 + B(r)^{-1} dr^2 + r^2 \left( d\theta^2 + \sin^2\theta \, d\phi^2 \right)$$
+where $A(r) = f_0(r) (1 + \psi_A(r))$ and $B(r) = f_0(r) (1 + \psi_B(r))$.
+The polymer scale radius evaluates $r_0 = \sqrt{2\gamma_0} l_p$. For radial coordinate $r \ge r_0$ with dimensionless ratio $q = r_0 / r$:
+$$f_0(r) = 1 - \frac{2GM}{c^2 r (1 + q^3)}, \quad \psi_A(r) = \left[ -\alpha_{\text{loop}} + k_{\text{log}} \frac{GM}{c^2 r} \ln\left(1 + \frac{r^2}{l_p^2}\right) \right] \frac{l_p^2 / r^2}{1 + q^5}$$
+$$\psi_B(r) = \psi_A(r) + \chi_{\text{anom}} \frac{GM}{c^2 r} \frac{l_p^2 / r^2}{1 + q^5}, \quad k_{\text{log}} = \frac{212}{45\pi}$$
+When $27 r_0^3 < 4 r_s^3$, the outer event horizon radius satisfies:
+$$r_h = \frac{r_s}{3} \left[ 1 + 2 \cos\left( \frac{1}{3} \arccos\left(1 - \frac{27 r_0^3}{2 r_s^3}\right) \right) \right]$$
+while for $27 r_0^3 \ge 4 r_s^3$ the spacetime represents a horizonless quantum regular bounce with core radius $r_0$.
+
 ---
 
 ## 2. Geodesic Equations & Curvature Invariants
@@ -1080,7 +1092,45 @@ where $\beta$ is the throughput, $n$ = `disk_doppler_beaming_exponent` (default 
 
 The color $\mathbf{c}(T)$ is the blackbody spectrum at $T \in [800, 60000]$ K integrated against the CIE 1931 matching functions with 24 samples between 380 and 780 nm, converted to linear sRGB and divided by its largest component. The saturation $\varsigma$ (`disk_color_saturation`) is applied about the luminance $Y = 0.2126 R + 0.7152 G + 0.0722 B$ as $c \leftarrow \max(0, Y + \varsigma (c - Y))$.
 
-### 8.3. Tone Mapping and Color Grading
+### 8.3. Viewport Resizing Transformations & Spatial Reconstruction Filters
+
+#### Viewport Layout & Aspect Ratio Resolution
+Given window dimensions $(W_{\text{win}}, H_{\text{win}})$ with window aspect ratio $\mathcal{A}_{\text{win}} = W_{\text{win}} / H_{\text{win}}$, effective rendering dimensions $(W_{\text{ren}}, H_{\text{ren}})$ and display rect $[x_0, y_0, W_{\text{disp}}, H_{\text{disp}}]$ are evaluated according to `ViewportResizeMode`:
+- `AdaptiveAspectPreserving` (0): scales render buffers while preserving display aspect ratio without borders.
+- `FitWithBars` (1): determines target aspect $\mathcal{A}_{\text{tgt}}$ via preset; fits viewport inside window boundaries with centered letterbox or pillarbox bars:
+  $$\begin{cases} W_{\text{disp}} = H_{\text{win}} \cdot \mathcal{A}_{\text{tgt}}, \quad H_{\text{disp}} = H_{\text{win}}, \quad x_0 = \frac{1}{2}(W_{\text{win}} - W_{\text{disp}}), \quad y_0 = 0 & \text{if } \mathcal{A}_{\text{win}} > \mathcal{A}_{\text{tgt}} \\ W_{\text{disp}} = W_{\text{win}}, \quad H_{\text{disp}} = W_{\text{win}} / \mathcal{A}_{\text{tgt}}, \quad x_0 = 0, \quad y_0 = \frac{1}{2}(H_{\text{win}} - H_{\text{disp}}) & \text{if } \mathcal{A}_{\text{win}} \le \mathcal{A}_{\text{tgt}} \end{cases}$$
+- `FillAndCrop` (2): scales render buffer to cover the display area completely, cropping margins and applying FOV compensation $\tan(\theta_{\text{eff}}/2) = \tan(\theta_{\text{base}}/2) \cdot (\mathcal{A}_{\text{tgt}} / \mathcal{A}_{\text{win}})$.
+- `FixedResolution` (3): anchors rendering to explicit pixel dimensions $(W_{\text{fixed}}, H_{\text{fixed}})$.
+- `LegacyStretch` (4): stretches raster buffers directly over client area without aspect correction.
+
+#### FOV Scaling Modes (`ViewportFovScalingMode`)
+To adapt field-of-view aperture under dynamic window resizing:
+$$\tan\left(\frac{\theta_{\text{eff}}}{2}\right) = \begin{cases} \tan\left(\frac{\theta_{\text{base}}}{2}\right) & \text{Hor+ (locks vertical FOV)} \\ \tan\left(\frac{\theta_{\text{base}}}{2}\right) \cdot \frac{\mathcal{A}_{\text{tgt}}}{\mathcal{A}_{\text{win}}} & \text{Vert+ (locks horizontal FOV)} \\ \tan\left(\frac{\theta_{\text{base}}}{2}\right) \sqrt{\frac{1 + \mathcal{A}_{\text{tgt}}^2}{1 + \mathcal{A}_{\text{win}}^2}} & \text{Diagonal (preserves solid angle)} \\ \tan\left(\frac{\theta_{\text{base}}}{2}\right) \cdot \min\left(1.0, \; \sqrt{\frac{1 + \mathcal{A}_{\text{tgt}}^2}{1 + \mathcal{A}_{\text{win}}^2}}\right) & \text{AutoSmart} \end{cases}$$
+
+#### Spatial Reconstruction Pixel Filter Kernels
+During display blitting, 16 reconstruction filters $w(x)$ parameterize sub-pixel texture sampling:
+1. `NearestNeighbor` (0): $w(x) = \mathbf{1}_{|x| < 0.5}$.
+2. `Bilinear` (1): $w(x) = \max(0, 1 - |x|)$.
+3. `Bicubic` (2, Catmull-Rom spline $a = -0.5$):
+   $$w(x) = \begin{cases} (a + 2)|x|^3 - (a + 3)|x|^2 + 1 & \text{if } |x| \le 1 \\ a|x|^3 - 5a|x|^2 + 8a|x| - 4a & \text{if } 1 < |x| < 2 \\ 0 & \text{otherwise} \end{cases}$$
+4. `Lanczos` (3, radius $a = 3$): $w(x) = \operatorname{sinc}(x) \operatorname{sinc}(x/a) \mathbf{1}_{|x| < a}$.
+5. `Spline` (4, cubic B-spline):
+   $$w(x) = \begin{cases} \frac{2}{3} - |x|^2 + \frac{1}{2}|x|^3 & \text{if } |x| < 1 \\ \frac{1}{6}(2 - |x|)^3 & \text{if } 1 \le |x| < 2 \\ 0 & \text{otherwise} \end{cases}$$
+6. `Sinc` (5): $w(x) = \frac{\sin(\pi x)}{\pi x} \mathbf{1}_{|x| < R}$.
+7. `Hermite` (6): $w(x) = (2|x|^3 - 3|x|^2 + 1) \mathbf{1}_{|x| < 1}$.
+8. `MitchellNetravali` (7, parameters $B, C$):
+   $$w(x) = \frac{1}{6} \begin{cases} (12 - 9B - 6C)|x|^3 + (-18 + 12B + 6C)|x|^2 + (6 - 2B) & \text{if } |x| < 1 \\ (-B - 6C)|x|^3 + (6B + 30C)|x|^2 + (-12B - 48C)|x| + (8B + 24C) & \text{if } 1 \le |x| < 2 \\ 0 & \text{otherwise} \end{cases}$$
+9. `CatmullRom` (8): Mitchell-Netravali with $B = 0, C = 0.5$.
+10. `Area` (9) & `Box` (10): Box average over pixel unit width.
+11. `Hamming` (11): $w(x) = (0.54 + 0.46 \cos(\pi x / R)) \operatorname{sinc}(x) \mathbf{1}_{|x| < R}$.
+12. `Blackman` (12): $w(x) = (0.42 + 0.5 \cos(\pi x / R) + 0.08 \cos(2\pi x / R)) \operatorname{sinc}(x) \mathbf{1}_{|x| < R}$.
+13. `Gaussian` (13): $w(x) = \exp(-x^2 / (2\sigma^2)) \mathbf{1}_{|x| < R}$.
+14. `Bessel` (14): $w(x) = \frac{J_1(\pi x)}{\pi x} \mathbf{1}_{|x| < R}$.
+15. `Quadratic` (15): piecewise quadratic smoothing.
+
+---
+
+### 8.4. Tone Mapping and Color Grading
 
 With exposure $e$ in EV, linear values are scaled by $2^{e}$ and negative values are set to zero. The operators are:
 
@@ -1093,7 +1143,7 @@ The result is encoded with the sRGB transfer function ($12.92 x$ for $x \le 0.00
 
 The viewport then applies, per channel $c$, when any grading parameter differs from its neutral value: lift $c \leftarrow \text{clamp}(c + \ell (1 - c), 0, 4)$; contrast $c \leftarrow \max((c - 0.5) k + 0.5, 0)$; gamma and gain $c \leftarrow c^{1/\gamma} G$; highlights $c \leftarrow c + h \, w_h (1 - c) / 2$ with $w_h = \text{clamp}((c - 0.6)/0.4, 0, 1)$; shadows $c \leftarrow c + s \, w_s \, c / 2$ with $w_s = \text{clamp}(1 - c/0.4, 0, 1)$; clamp to $[0, 1]$. Saturation is applied about the luminance, and the vignette multiplies the color by $1 - v \, \min(2 (x_n^2 + y_n^2), 1)$, with $x_n, y_n \in [-0.5, 0.5]$ the normalized pixel coordinates.
 
-### 8.4. Celestial Body Shading
+### 8.5. Celestial Body Shading
 
 A celestial body of equatorial radius $R$ and oblateness ratio $o \in [0.1, 5.0]$ is represented by the quadric ellipsoid surface $(x_l/a)^2 + (y_l/b)^2 + (z_l/c)^2 = 1$ oriented by unit quaternion $\mathbf{q}$, with semi-axes defined according to the geometry model $M_{\text{geom}}$:
 - Oblate Spheroid (0): $a = b = R$, $c = R \cdot o$
@@ -1159,7 +1209,7 @@ Relativistic factors, with the body velocity components interpreted as fractions
 $$\mathcal{D} = \frac{1}{\gamma (1 - \boldsymbol{\beta} \cdot \hat{\mathbf{d}})}, \quad C \leftarrow C \cdot \text{clamp}(\mathcal{D}^3, 0.1, 10), \quad z_g = \sqrt{\max\left(1 - \frac{2 m}{R}, 0.05\right)}$$
 with $z_g$ applied to the channels as $(z_g, 0.9 z_g, 0.7 z_g)$. The atmospheric rim with $q = (1 - \hat{\mathbf{N}} \cdot \hat{\mathbf{V}})^3$, thickness $\tau_a$ and color $(\mathbf{c}_a, \alpha_a)$ gives $C \leftarrow C (1 - q \alpha_a) + \mathbf{c}_a \, q \, \tau_a \, g_{\text{atm}} \cdot 2.5$, where $g_{\text{atm}}$ is `body_atmosphere_global_intensity`. Each channel is clamped to $[0, 10]$.
 
-### 8.5. Schematic Overlay Deflection
+### 8.6. Schematic Overlay Deflection
 
 When the lens approximation is enabled, `SchematicViewRenderer` shifts a projected point by the first-order deflection
 $$\delta = \text{clamp}\left(\frac{4M}{b}, 0, 0.35\right), \quad b = \max\left(r_{\text{cam}} \sqrt{1 - \cos^2\chi}, 2.05 M\right)$$
@@ -1167,7 +1217,7 @@ where $\chi$ is the angle between the direction to the point and the direction t
 
 ---
 
-### 8.6. Gamepad Analog Transfer Functions & Observer Kinematic Integration
+### 8.7. Gamepad Analog Transfer Functions & Observer Kinematic Integration
 
 #### Non-Linear Quadratic Deadzone Transfer Function
 Raw analog stick and trigger axes $v_{\text{raw}} \in [-1, 1]$ undergo piecewise quadratic deadzone filtering parameterized by deadzone threshold $d \in [0, 1)$:

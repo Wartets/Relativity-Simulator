@@ -145,7 +145,7 @@ public:
 				} else if (body_tile) {
 					dispatch_scalar_impl<float>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, cull.tile_offsets, cull.tile_counts, cull.candidate_pool);
 				} else {
-					dispatch_fp32_simd(simd_window, strip_span, &inline_pool, cancel_flag, all_but_selected);
+					dispatch_fp32_simd(simd_window, strip_span, &inline_pool, cancel_flag, nullptr, all_but_selected);
 				}
 			} else if (scalar_only) {
 				dispatch_scalar_impl<double>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected);
@@ -682,7 +682,8 @@ public:
 		RaytraceCommon::parallel_dispatch_rect(width, height, use_tiling, pool, use_per_frame, cancel_flag, render_rect);
 	}
 
-	static void dispatch_fp64_simd(
+	template <typename Scalar>
+	static void dispatch_simd_impl(
 		const GpuCameraPushConstants& params,
 		std::span<GpuPixelOutput> output_framebuffer,
 		Core::ThreadPool* pool = nullptr,
@@ -690,6 +691,10 @@ public:
 		RenderStageStats* stage_stats = nullptr,
 		std::span<const uint8_t> skip_tile_mask = {}
 	) noexcept {
+		using Traits = Core::SimdBundleTraits<Scalar>;
+		using Bundle = typename Traits::Bundle;
+		constexpr size_t BundleWidth = Traits::Width;
+
 		const size_t width = params.screen_width;
 		const size_t height = params.screen_height;
 		const RaytraceCommon::RowWindow rows = RaytraceCommon::resolve_row_window(params);
@@ -704,6 +709,12 @@ public:
 			return;
 		}
 
+		const Scalar zero_s = static_cast<Scalar>(0);
+		const Scalar one_s = static_cast<Scalar>(1);
+		const Scalar two_s = static_cast<Scalar>(2);
+		const Scalar half_s = static_cast<Scalar>(0.5);
+		const Scalar pi_s = std::numbers::pi_v<Scalar>;
+
 		const uint32_t metric_id = params.metric_type;
 		const bool is_wormhole = (metric_id == 8);
 		const bool is_warp = (metric_id == 9);
@@ -712,54 +723,59 @@ public:
 		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
 		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
 
-		const double m = is_flat ? 0.0 : std::max(params.metric_mass, 1e-4);
+		const Scalar m = is_flat ? zero_s : static_cast<Scalar>(std::max(params.metric_mass, 1e-4));
 		const bool spin_metric = (metric_id == 2U || metric_id == 3U || metric_id == 5U);
 		const bool charge_metric = (metric_id == 4U || metric_id == 5U);
-		const double a_spin = spin_metric ? std::clamp(params.metric_spin, -0.999 * m, 0.999 * m) : 0.0;
-		const double charge_sq = charge_metric ? (params.metric_charge * params.metric_charge) : 0.0;
-		const double rs = 2.0 * m;
-		const double rh = (std::abs(a_spin) > 1e-12 || charge_sq > 1e-18 * m * m) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin - charge_sq, 0.0))) : rs;
-		const double aspect = static_cast<double>(width) / static_cast<double>(height);
+		const Scalar a_spin = spin_metric ? static_cast<Scalar>(std::clamp(params.metric_spin, -0.999 * static_cast<double>(m), 0.999 * static_cast<double>(m))) : zero_s;
+		const Scalar charge_s = charge_metric ? static_cast<Scalar>(params.metric_charge) : zero_s;
+		const Scalar charge_sq = charge_s * charge_s;
+		const Scalar rs = two_s * m;
+		const Scalar rh = (std::abs(a_spin) > Traits::spin_epsilon || charge_sq > Traits::charge_epsilon * m * m)
+			? (m + std::sqrt(std::max(m * m - a_spin * a_spin - charge_sq, zero_s)))
+			: rs;
+		const Scalar aspect = static_cast<Scalar>(width) / static_cast<Scalar>(height);
 
 		const auto primary_disk = AccretionDiskModel::resolve_primary_profile(params);
-		const double isco = (std::abs(a_spin) > 1e-12) ? RaytraceCommon::kerr_isco_radius(m, a_spin) : (6.0 * m);
-		const double disk_inner = isco * static_cast<double>(std::max(primary_disk.inner_radius_scale, 1.0f));
-		const double disk_outer = std::max(static_cast<double>(primary_disk.outer_radius_mass_units) * m, disk_inner * 1.05);
+		const Scalar isco = (std::abs(a_spin) > Traits::spin_epsilon)
+			? static_cast<Scalar>(RaytraceCommon::kerr_isco_radius(static_cast<double>(m), static_cast<double>(a_spin)))
+			: (static_cast<Scalar>(6) * m);
+		const Scalar disk_inner = isco * static_cast<Scalar>(std::max(primary_disk.inner_radius_scale, 1.0f));
+		const Scalar disk_outer = std::max(static_cast<Scalar>(primary_disk.outer_radius_mass_units) * m, disk_inner * static_cast<Scalar>(1.05));
 
-		const double fwd_x = params.tetrad_e1[1], fwd_y = params.tetrad_e1[2], fwd_z = params.tetrad_e1[3];
-		const double rgt_x = params.tetrad_e2[1], rgt_y = params.tetrad_e2[2], rgt_z = params.tetrad_e2[3];
-		const double up_x  = params.tetrad_e3[1], up_y  = params.tetrad_e3[2], up_z  = params.tetrad_e3[3];
+		const Scalar fwd_x = static_cast<Scalar>(params.tetrad_e1[1]), fwd_y = static_cast<Scalar>(params.tetrad_e1[2]), fwd_z = static_cast<Scalar>(params.tetrad_e1[3]);
+		const Scalar rgt_x = static_cast<Scalar>(params.tetrad_e2[1]), rgt_y = static_cast<Scalar>(params.tetrad_e2[2]), rgt_z = static_cast<Scalar>(params.tetrad_e2[3]);
+		const Scalar up_x  = static_cast<Scalar>(params.tetrad_e3[1]), up_y  = static_cast<Scalar>(params.tetrad_e3[2]), up_z  = static_cast<Scalar>(params.tetrad_e3[3]);
 
 		const bool space_skip_enabled = (params.render_flags & RenderFlags::SPACE_SKIP_ENABLED) != 0U;
-		const double effective_space_skip_radius = has_accretion_disk
-			? std::max(params.space_skip_radius_scale * m, disk_outer * 1.05)
-			: std::max(params.space_skip_radius_scale * m, rh * 2.0);
+		const Scalar effective_space_skip_radius = has_accretion_disk
+			? std::max(static_cast<Scalar>(params.space_skip_radius_scale) * m, disk_outer * static_cast<Scalar>(1.05))
+			: std::max(static_cast<Scalar>(params.space_skip_radius_scale) * m, rh * two_s);
 
 		const bool lod_active_simd = (params.render_flags & RenderFlags::USE_LOD_SYSTEM) != 0U && params.lod_distance_threshold > 0.0;
-		const double r_obs_pre = std::max(params.observer_position[1], std::max(rh * 1.02, 1e-6));
+		const double r_obs_pre = std::max(params.observer_position[1], std::max(static_cast<double>(rh) * 1.02, 1e-6));
 		const uint32_t effective_max_steps_simd = (lod_active_simd && r_obs_pre > params.lod_distance_threshold)
 			? std::min(params.max_integration_steps, params.lod_reduced_steps)
 			: params.max_integration_steps;
 
-		const double r_obs = r_obs_pre;
-		const double theta_obs = std::clamp(params.observer_position[2], 0.001, std::numbers::pi_v<double> - 0.001);
-		const double phi_obs = params.observer_position[3];
+		const Scalar r_obs = static_cast<Scalar>(r_obs_pre);
+		const Scalar theta_obs = std::clamp(static_cast<Scalar>(params.observer_position[2]), static_cast<Scalar>(0.001), pi_s - static_cast<Scalar>(0.001));
+		const Scalar phi_obs = static_cast<Scalar>(params.observer_position[3]);
 
 		const double angular_pixel_size_simd = params.field_of_view_rad / std::max(static_cast<double>(width), 1.0);
-		const double bh_angular_diameter_simd = (2.0 * rh) / r_obs;
+		const double bh_angular_diameter_simd = (2.0 * static_cast<double>(rh)) / r_obs_pre;
 		const double turbulence_aa_factor_simd = std::clamp(bh_angular_diameter_simd / std::max(angular_pixel_size_simd * 24.0, 1e-9), 0.0, 1.0);
 
-		const double sin_to = std::sin(theta_obs);
-		const double cos_to = std::cos(theta_obs);
-		const double sin_po = std::sin(phi_obs);
-		const double cos_po = std::cos(phi_obs);
+		const Scalar sin_to = std::sin(theta_obs);
+		const Scalar cos_to = std::cos(theta_obs);
+		const Scalar sin_po = std::sin(phi_obs);
+		const Scalar cos_po = std::cos(phi_obs);
 
-		const double er_x = sin_to * cos_po, er_y = sin_to * sin_po, er_z = cos_to;
-		const double eth_x = cos_to * cos_po, eth_y = cos_to * sin_po, eth_z = -sin_to;
-		const double eph_x = -sin_po, eph_y = cos_po, eph_z = 0.0;
+		const Scalar er_x = sin_to * cos_po, er_y = sin_to * sin_po, er_z = cos_to;
+		const Scalar eth_x = cos_to * cos_po, eth_y = cos_to * sin_po, eth_z = -sin_to;
+		const Scalar eph_x = -sin_po, eph_y = cos_po, eph_z = zero_s;
 
-		const double factor_obs = std::max(1.0 - rs / r_obs, 1e-6);
-		const double sqrt_factor_obs = std::sqrt(factor_obs);
+		const Scalar factor_obs = std::max(one_s - rs / r_obs, Traits::obs_factor_epsilon);
+		const Scalar sqrt_factor_obs = std::sqrt(factor_obs);
 
 		const auto proj_mode = static_cast<Observer::ProjectionMode>(params.projection_mode);
 		const double fov_rad = params.field_of_view_rad;
@@ -771,28 +787,28 @@ public:
 				if (y < rows.first || y >= rows.last) continue;
 				const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
 				const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
-				const double v_raw = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
-				const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
+				const Scalar v_raw = one_s - (static_cast<Scalar>(y) + half_s) / static_cast<Scalar>(height) * two_s;
+				const Scalar v_norm = (preserve_allsky && aspect > two_s) ? (v_raw * (two_s / aspect)) : v_raw;
 
-				for (size_t x = x_start; x < x_end; x += 4) {
-					Core::GeodesicBundle4d bundle;
-					const size_t lanes = std::min(size_t{4}, x_end - x);
+				for (size_t x = x_start; x < x_end; x += BundleWidth) {
+					Bundle bundle;
+					const size_t lanes = std::min(BundleWidth, x_end - x);
 
 					if (is_flat) {
 						for (size_t l = 0; l < lanes; ++l) {
 							const size_t cur_x = x + l;
-							const double u_base = (static_cast<double>(cur_x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
-							const double u_norm = is_allsky
-								? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+							const Scalar u_base = (static_cast<Scalar>(cur_x) + half_s) / static_cast<Scalar>(width) * two_s - one_s;
+							const Scalar u_norm = is_allsky
+								? ((preserve_allsky && aspect < two_s) ? (u_base * aspect * half_s) : u_base)
 								: (u_base * aspect);
 
 							const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
-								proj_mode, u_norm, v_norm, fov_rad
+								proj_mode, static_cast<double>(u_norm), static_cast<double>(v_norm), fov_rad
 							), params.observer_boost);
 
-							const double ray_dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
-							const double ray_dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
-							const double ray_dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z;
+							const double ray_dir_x = n_local[0] * static_cast<double>(fwd_x) + n_local[2] * static_cast<double>(rgt_x) + n_local[1] * static_cast<double>(up_x);
+							const double ray_dir_y = n_local[0] * static_cast<double>(fwd_y) + n_local[2] * static_cast<double>(rgt_y) + n_local[1] * static_cast<double>(up_y);
+							const double ray_dir_z = n_local[0] * static_cast<double>(fwd_z) + n_local[2] * static_cast<double>(rgt_z) + n_local[1] * static_cast<double>(up_z);
 
 							const auto sky_rgb = RaytraceCommon::compute_sky_radiance(ray_dir_x, ray_dir_y, ray_dir_z, params);
 							const auto mapped_srgb = ColorTonemapping::apply_tonemapping(
@@ -818,63 +834,70 @@ public:
 						continue;
 					}
 
-					std::array<double, 4> accum_r{0.0, 0.0, 0.0, 0.0};
-					std::array<double, 4> accum_g{0.0, 0.0, 0.0, 0.0};
-					std::array<double, 4> accum_b{0.0, 0.0, 0.0, 0.0};
-					std::array<double, 4> throughput{1.0, 1.0, 1.0, 1.0};
-					std::array<double, 4> redshift_rec{1.0, 1.0, 1.0, 1.0};
-					std::array<uint32_t, 4> status{0, 0, 0, 0};
-					std::array<uint32_t, 4> iters{0, 0, 0, 0};
+					std::array<Scalar, BundleWidth> accum_r{};
+					std::array<Scalar, BundleWidth> accum_g{};
+					std::array<Scalar, BundleWidth> accum_b{};
+					std::array<Scalar, BundleWidth> throughput{};
+					std::array<Scalar, BundleWidth> redshift_rec{};
+					throughput.fill(one_s);
+					redshift_rec.fill(one_s);
+					std::array<uint32_t, BundleWidth> status{};
+					std::array<uint32_t, BundleWidth> iters{};
 
-					for (size_t l = 0; l < 4; ++l) {
+					for (size_t l = 0; l < BundleWidth; ++l) {
 						if (l < lanes) {
 							const size_t cur_x = x + l;
-							const double u_base = (static_cast<double>(cur_x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
-							const double u_norm = is_allsky
-								? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+							const Scalar u_base = (static_cast<Scalar>(cur_x) + half_s) / static_cast<Scalar>(width) * two_s - one_s;
+							const Scalar u_norm = is_allsky
+								? ((preserve_allsky && aspect < two_s) ? (u_base * aspect * half_s) : u_base)
 								: (u_base * aspect);
 
-							const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
-								proj_mode, u_norm, v_norm, fov_rad
+							const auto n_local_d = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
+								proj_mode, static_cast<double>(u_norm), static_cast<double>(v_norm), fov_rad
 							), params.observer_boost);
+							const std::array<Scalar, 3> n_local{
+								static_cast<Scalar>(n_local_d[0]),
+								static_cast<Scalar>(n_local_d[1]),
+								static_cast<Scalar>(n_local_d[2])
+							};
 
-							const double ray_dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
-							const double ray_dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
-							const double ray_dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z;
+							const Scalar ray_dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
+							const Scalar ray_dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
+							const Scalar ray_dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z;
 
-							const double n_r = ray_dir_x * er_x + ray_dir_y * er_y + ray_dir_z * er_z;
-							const double n_th = ray_dir_x * eth_x + ray_dir_y * eth_y + ray_dir_z * eth_z;
-							const double n_ph = ray_dir_x * eph_x + ray_dir_y * eph_y + ray_dir_z * eph_z;
+							const Scalar n_r = ray_dir_x * er_x + ray_dir_y * er_y + ray_dir_z * er_z;
+							const Scalar n_th = ray_dir_x * eth_x + ray_dir_y * eth_y + ray_dir_z * eth_z;
+							const Scalar n_ph = ray_dir_x * eph_x + ray_dir_y * eph_y + ray_dir_z * eph_z;
 
-							bundle.x0[l] = 0.0;
+							bundle.x0[l] = zero_s;
 							bundle.x1[l] = r_obs;
 							bundle.x2[l] = theta_obs;
 							bundle.x3[l] = phi_obs;
 
-							bundle.p0[l] = 1.0 / factor_obs;
+							bundle.p0[l] = one_s / factor_obs;
 							bundle.p1[l] = -n_r;
 							bundle.p2[l] = -n_th / (r_obs * sqrt_factor_obs);
 							bundle.p3[l] = -n_ph / (r_obs * sin_to * sqrt_factor_obs);
 
-							const double lane_lz = bundle.p3[l] * (r_obs * r_obs * sin_to * sin_to);
-							const double lane_eta = (r_obs * r_obs * bundle.p2[l]) * (r_obs * r_obs * bundle.p2[l]) + lane_lz * lane_lz * (cos_to * cos_to) / std::max(sin_to * sin_to, 1e-12);
-							const auto lane_phase = Optics::CarterPhaseClassifier<double>::classify(m, 0.0, r_obs, rh, disk_outer, lane_lz, lane_eta, bundle.p1[l] < 0.0);
+							const Scalar lane_lz = bundle.p3[l] * (r_obs * r_obs * sin_to * sin_to);
+							const Scalar lane_eta = (r_obs * r_obs * bundle.p2[l]) * (r_obs * r_obs * bundle.p2[l]) + lane_lz * lane_lz * (cos_to * cos_to) / std::max(sin_to * sin_to, Traits::carter_sin2_epsilon);
+							const auto lane_phase = Optics::CarterPhaseClassifier<Scalar>::classify(m, zero_s, r_obs, rh, disk_outer, lane_lz, lane_eta, bundle.p1[l] < zero_s);
 							if (lane_phase.phase == Optics::GeodesicPhaseClass::CertainAbsorption) {
 								status[l] = PixelFlags::HORIZON_ABSORBED;
-								throughput[l] = 0.0;
+								throughput[l] = zero_s;
 								bundle.active_mask[l] = false;
 							} else {
 								bundle.active_mask[l] = true;
 							}
 						} else {
-							bundle.x0[l] = 0.0;
+							bundle.x0[l] = zero_s;
 							bundle.x1[l] = r_obs;
 							bundle.x2[l] = theta_obs;
 							bundle.x3[l] = phi_obs;
-							bundle.p0[l] = 1.0;
-							bundle.p1[l] = 0.0;
-							bundle.p2[l] = 0.0;
-							bundle.p3[l] = 0.0;
+							bundle.p0[l] = one_s;
+							bundle.p1[l] = zero_s;
+							bundle.p2[l] = zero_s;
+							bundle.p3[l] = zero_s;
 							bundle.active_mask[l] = false;
 						}
 					}
@@ -884,12 +907,12 @@ public:
 						for (size_t l = 0; l < lanes; ++l) {
 							if (bundle.active_mask[l]) {
 								iters[l] = step + 1;
-								const double delta_k = bundle.x1[l] * bundle.x1[l] - 2.0 * m * bundle.x1[l] + a_spin * a_spin + charge_sq;
-								if (has_event_horizon && (bundle.x1[l] <= rh * 1.0001 || delta_k <= 0.0)) {
+								const Scalar delta_k = bundle.x1[l] * bundle.x1[l] - two_s * m * bundle.x1[l] + a_spin * a_spin + charge_sq;
+								if (has_event_horizon && (bundle.x1[l] <= rh * static_cast<Scalar>(1.0001) || delta_k <= zero_s)) {
 									status[l] |= PixelFlags::HORIZON_ABSORBED;
-									throughput[l] = 0.0;
+									throughput[l] = zero_s;
 									bundle.active_mask[l] = false;
-								} else if (bundle.x1[l] >= params.escape_radius) {
+								} else if (bundle.x1[l] >= static_cast<Scalar>(params.escape_radius)) {
 									status[l] |= PixelFlags::CELESTIAL_HIT;
 									bundle.active_mask[l] = false;
 								}
@@ -901,89 +924,90 @@ public:
 						if (space_skip_enabled) {
 							for (size_t l = 0; l < lanes; ++l) {
 								if (bundle.active_mask[l] && bundle.x1[l] > effective_space_skip_radius) {
-									static_cast<void>(RaytraceCommon::attempt_analytic_space_skip(bundle.x1[l], bundle.x2[l], bundle.x3[l], bundle.p1[l], bundle.p2[l], bundle.p3[l], effective_space_skip_radius, params.escape_radius, m));
+									static_cast<void>(RaytraceCommon::attempt_analytic_space_skip(bundle.x1[l], bundle.x2[l], bundle.x3[l], bundle.p1[l], bundle.p2[l], bundle.p3[l], effective_space_skip_radius, static_cast<Scalar>(params.escape_radius), m));
 								}
 							}
 						}
 
-						for (size_t l = 0; l < 4; ++l) {
+						for (size_t l = 0; l < BundleWidth; ++l) {
 							if (bundle.active_mask[l]) {
-								const double r_scale = std::max(bundle.x1[l] - rh, 0.02 * m);
-								const double smooth_dt = params.step_size_factor * std::sqrt(bundle.x1[l] * r_scale);
-								const double far_field_factor = 1.0 + (params.far_field_step_scale - 1.0) * std::clamp((bundle.x1[l] - 20.0 * rh) / std::max(80.0 * rh, 1e-9), 0.0, 1.0);
-								bundle.step_size[l] = -std::clamp(smooth_dt * far_field_factor, params.min_step_size, params.max_step_size * params.far_field_step_scale);
+								const Scalar r_scale = std::max(bundle.x1[l] - rh, static_cast<Scalar>(0.02) * m);
+								const Scalar smooth_dt = static_cast<Scalar>(params.step_size_factor) * std::sqrt(bundle.x1[l] * r_scale);
+								const Scalar far_field_factor = one_s + (static_cast<Scalar>(params.far_field_step_scale) - one_s) * std::clamp((bundle.x1[l] - static_cast<Scalar>(20) * rh) / std::max(static_cast<Scalar>(80) * rh, Traits::far_field_denom_epsilon), zero_s, one_s);
+								bundle.step_size[l] = -std::clamp(smooth_dt * far_field_factor, static_cast<Scalar>(params.min_step_size), static_cast<Scalar>(params.max_step_size) * static_cast<Scalar>(params.far_field_step_scale));
 							} else {
-								bundle.step_size[l] = -0.01;
+								bundle.step_size[l] = static_cast<Scalar>(-0.01);
 							}
 						}
 
-						std::array<double, 4> prev_r{bundle.x1[0], bundle.x1[1], bundle.x1[2], bundle.x1[3]};
-						std::array<double, 4> prev_th{bundle.x2[0], bundle.x2[1], bundle.x2[2], bundle.x2[3]};
-						std::array<double, 4> prev_phi{bundle.x3[0], bundle.x3[1], bundle.x3[2], bundle.x3[3]};
+						std::array<Scalar, BundleWidth> prev_r{};
+						std::array<Scalar, BundleWidth> prev_th{};
+						std::array<Scalar, BundleWidth> prev_phi{};
+						for (size_t l = 0; l < BundleWidth; ++l) {
+							prev_r[l] = bundle.x1[l];
+							prev_th[l] = bundle.x2[l];
+							prev_phi[l] = bundle.x3[l];
+						}
 
-						bundle.step_schwarzschild_null(m, params.escape_radius, 1.0, 1.0);
+						bundle.step_schwarzschild_null(m, static_cast<Scalar>(params.escape_radius), one_s, one_s);
 
 						for (size_t l = 0; l < lanes; ++l) {
 							if (bundle.horizon_mask[l]) {
 								status[l] |= PixelFlags::HORIZON_ABSORBED;
-								throughput[l] = 0.0;
+								throughput[l] = zero_s;
 							}
 							if (bundle.celestial_mask[l]) {
 								status[l] |= PixelFlags::CELESTIAL_HIT;
 							}
 						}
 
-						const double mid_plane = std::numbers::pi_v<double> * 0.5;
+						const Scalar mid_plane = pi_s * half_s;
 						for (size_t l = 0; l < lanes; ++l) {
-							if (has_accretion_disk && throughput[l] > 0.01 && ((prev_th[l] - mid_plane) * (bundle.x2[l] - mid_plane) <= 0.0)) {
-								const double d_th_span = std::abs(bundle.x2[l] - prev_th[l]);
-								const double s_cross = (d_th_span > 1e-12) ? std::clamp(std::abs(prev_th[l] - mid_plane) / d_th_span, 0.0, 1.0) : 0.5;
-								const double r_cross = prev_r[l] + s_cross * (bundle.x1[l] - prev_r[l]);
-								const double phi_cross = prev_phi[l] + s_cross * (bundle.x3[l] - prev_phi[l]);
+							if (has_accretion_disk && throughput[l] > static_cast<Scalar>(0.01) && ((prev_th[l] - mid_plane) * (bundle.x2[l] - mid_plane) <= zero_s)) {
+								const Scalar d_th_span = std::abs(bundle.x2[l] - prev_th[l]);
+								const Scalar s_cross = (d_th_span > Traits::obs_factor_epsilon) ? std::clamp(std::abs(prev_th[l] - mid_plane) / d_th_span, zero_s, one_s) : half_s;
+								const Scalar r_cross = prev_r[l] + s_cross * (bundle.x1[l] - prev_r[l]);
+								const Scalar phi_cross = prev_phi[l] + s_cross * (bundle.x3[l] - prev_phi[l]);
 
 								if (primary_disk.enabled > 0.5f && r_cross >= disk_inner && r_cross <= disk_outer) {
 									status[l] |= PixelFlags::ACCRETION_DISK_HIT;
 
-									const double sin_cross = std::sin(bundle.x2[l]);
-									const double l_over_e = bundle.p3[l] * (bundle.x1[l] * bundle.x1[l] * std::max(sin_cross * sin_cross, 1e-6));
-									const double g_doppler = AccretionDiskModel::redshift_at(m, 0.0, r_cross, l_over_e);
-									redshift_rec[l] = g_doppler;
+									const Scalar sin_cross = std::sin(bundle.x2[l]);
+									const double l_over_e = static_cast<double>(bundle.p3[l] * (bundle.x1[l] * bundle.x1[l] * std::max(sin_cross * sin_cross, Traits::obs_factor_epsilon)));
+									const double g_doppler = AccretionDiskModel::redshift_at(static_cast<double>(m), 0.0, static_cast<double>(r_cross), l_over_e);
+									redshift_rec[l] = static_cast<Scalar>(g_doppler);
 
 									const auto shaded = AccretionDiskModel::shade(primary_disk, DiskSurfacePoint{
-										.mass = m, .spin = 0.0, .inner_radius = disk_inner, .outer_radius = disk_outer,
-										.radius = r_cross, .azimuth = phi_cross, .redshift = g_doppler,
+										.mass = static_cast<double>(m), .spin = 0.0, .inner_radius = static_cast<double>(disk_inner), .outer_radius = static_cast<double>(disk_outer),
+										.radius = static_cast<double>(r_cross), .azimuth = static_cast<double>(phi_cross), .redshift = g_doppler,
 										.time = params.time, .detail_scale = turbulence_aa_factor_simd
 									});
 									const auto& disk_rgb = shaded.radiance;
-									const double alpha_opacity = shaded.opacity;
+									const Scalar alpha_opacity = static_cast<Scalar>(shaded.opacity);
 
-									accum_r[l] += throughput[l] * static_cast<double>(disk_rgb[0]);
-									accum_g[l] += throughput[l] * static_cast<double>(disk_rgb[1]);
-									accum_b[l] += throughput[l] * static_cast<double>(disk_rgb[2]);
-									throughput[l] *= (1.0 - alpha_opacity);
+									accum_r[l] += throughput[l] * static_cast<Scalar>(disk_rgb[0]);
+									accum_g[l] += throughput[l] * static_cast<Scalar>(disk_rgb[1]);
+									accum_b[l] += throughput[l] * static_cast<Scalar>(disk_rgb[2]);
+									throughput[l] *= (one_s - alpha_opacity);
 								}
 							}
 						}
 					}
 
 					for (size_t l = 0; l < lanes; ++l) {
-						if (has_event_horizon && (status[l] & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && bundle.x1[l] < 3.0 * rs) {
-							throughput[l] = 0.0;
+						if (has_event_horizon && (status[l] & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && bundle.x1[l] < static_cast<Scalar>(3) * rs) {
+							throughput[l] = zero_s;
 						}
-						if (status[l] & PixelFlags::CELESTIAL_HIT || throughput[l] > 0.01) {
+						if ((status[l] & PixelFlags::CELESTIAL_HIT) != 0U || throughput[l] > static_cast<Scalar>(0.01)) {
 							const auto exit_direction = RaytraceCommon::schwarzschild_travel_direction(bundle.x1[l], bundle.x2[l], bundle.x3[l], bundle.p1[l], bundle.p2[l], bundle.p3[l], rs);
-							const double dir_x = exit_direction[0];
-							const double dir_y = exit_direction[1];
-							const double dir_z = exit_direction[2];
-
-							const auto sky_rgb = RaytraceCommon::compute_sky_radiance(dir_x, dir_y, dir_z, params);
-							accum_r[l] += throughput[l] * static_cast<double>(sky_rgb[0]);
-							accum_g[l] += throughput[l] * static_cast<double>(sky_rgb[1]);
-							accum_b[l] += throughput[l] * static_cast<double>(sky_rgb[2]);
+							const auto sky_rgb = RaytraceCommon::compute_sky_radiance(static_cast<double>(exit_direction[0]), static_cast<double>(exit_direction[1]), static_cast<double>(exit_direction[2]), params);
+							accum_r[l] += throughput[l] * static_cast<Scalar>(sky_rgb[0]);
+							accum_g[l] += throughput[l] * static_cast<Scalar>(sky_rgb[1]);
+							accum_b[l] += throughput[l] * static_cast<Scalar>(sky_rgb[2]);
 						}
 
 						const auto mapped_srgb = ColorTonemapping::apply_tonemapping(
-							{accum_r[l], accum_g[l], accum_b[l]},
+							{static_cast<double>(accum_r[l]), static_cast<double>(accum_g[l]), static_cast<double>(accum_b[l])},
 							params.tonemapping_mode,
 							params.camera_exposure
 						);
@@ -996,7 +1020,7 @@ public:
 								.b = mapped_srgb[2],
 								.a = 1.0f,
 								.redshift = static_cast<float>(redshift_rec[l]),
-								.affine_parameter = static_cast<float>(iters[l] * 0.05),
+								.affine_parameter = static_cast<float>(iters[l]) * 0.05f,
 								.status_flags = status[l],
 								.iterations_used = iters[l]
 							};
@@ -1007,26 +1031,37 @@ public:
 		};
 
 		const bool adaptive_prepass_enabled = (params.render_flags & RenderFlags::ADAPTIVE_TILE_PREPASS) != 0U;
+		const double aspect_d = static_cast<double>(aspect);
+		const double rh_d = static_cast<double>(rh);
+		const double m_d = static_cast<double>(m);
+		const double fwd_xd = static_cast<double>(fwd_x), fwd_yd = static_cast<double>(fwd_y), fwd_zd = static_cast<double>(fwd_z);
+		const double rgt_xd = static_cast<double>(rgt_x), rgt_yd = static_cast<double>(rgt_y), rgt_zd = static_cast<double>(rgt_z);
+		const double up_xd = static_cast<double>(up_x), up_yd = static_cast<double>(up_y), up_zd = static_cast<double>(up_z);
+		const double er_xd = static_cast<double>(er_x), er_yd = static_cast<double>(er_y), er_zd = static_cast<double>(er_z);
+		const double eth_xd = static_cast<double>(eth_x), eth_yd = static_cast<double>(eth_y), eth_zd = static_cast<double>(eth_z);
+		const double eph_xd = static_cast<double>(eph_x), eph_yd = static_cast<double>(eph_y), eph_zd = static_cast<double>(eph_z);
+		const double sin_tod = static_cast<double>(sin_to), cos_tod = static_cast<double>(cos_to);
+		const double sin_pod = static_cast<double>(sin_po), cos_pod = static_cast<double>(cos_po);
 
 		auto compute_tile_ray_direction = [&](size_t px, size_t py) noexcept -> std::array<double, 3> {
 			const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
 			const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
 			const double v_raw = 1.0 - (static_cast<double>(py) + 0.5) / static_cast<double>(height) * 2.0;
-			const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
+			const double v_norm = (preserve_allsky && aspect_d > 2.0) ? (v_raw * (2.0 / aspect_d)) : v_raw;
 			const double u_base = (static_cast<double>(px) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
 			const double u_norm = is_allsky
-				? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
-				: (u_base * aspect);
+				? ((preserve_allsky && aspect_d < 2.0) ? (u_base * aspect_d * 0.5) : u_base)
+				: (u_base * aspect_d);
 			const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, fov_rad), params.observer_boost);
 			return {
-				n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x,
-				n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y,
-				n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z
+				n_local[0] * fwd_xd + n_local[2] * rgt_xd + n_local[1] * up_xd,
+				n_local[0] * fwd_yd + n_local[2] * rgt_yd + n_local[1] * up_yd,
+				n_local[0] * fwd_zd + n_local[2] * rgt_zd + n_local[1] * up_zd
 			};
 		};
 
 		auto tile_is_pure_far_field_sky = [&](size_t x0, size_t x1, size_t y0, size_t y1) noexcept -> bool {
-			if (!adaptive_prepass_enabled || has_accretion_disk || r_obs < 160.0 * rh) {
+			if (!adaptive_prepass_enabled || has_accretion_disk || r_obs_pre < 160.0 * rh_d) {
 				return false;
 			}
 			const size_t mid_x = (x0 + x1) / 2;
@@ -1034,11 +1069,11 @@ public:
 			const std::array<std::pair<size_t, size_t>, 5> sample_pts{{{x0, y0}, {x1 - 1, y0}, {x0, y1 - 1}, {x1 - 1, y1 - 1}, {mid_x, mid_y}}};
 			for (const auto& pt : sample_pts) {
 				const auto dir = compute_tile_ray_direction(pt.first, pt.second);
-				const double radial_component = dir[0] * er_x + dir[1] * er_y + dir[2] * er_z;
-				const double lateral_a = dir[0] * eth_x + dir[1] * eth_y + dir[2] * eth_z;
-				const double lateral_b = dir[0] * eph_x + dir[1] * eph_y + dir[2] * eph_z;
-				const double impact_parameter = r_obs * std::sqrt(std::max(lateral_a * lateral_a + lateral_b * lateral_b, 1e-30));
-				if (radial_component > -0.05 || impact_parameter < 150.0 * rh) {
+				const double radial_component = dir[0] * er_xd + dir[1] * er_yd + dir[2] * er_zd;
+				const double lateral_a = dir[0] * eth_xd + dir[1] * eth_yd + dir[2] * eth_zd;
+				const double lateral_b = dir[0] * eph_xd + dir[1] * eph_yd + dir[2] * eph_zd;
+				const double impact_parameter = r_obs_pre * std::sqrt(std::max(lateral_a * lateral_a + lateral_b * lateral_b, 1e-30));
+				if (radial_component > -0.05 || impact_parameter < 150.0 * rh_d) {
 					return false;
 				}
 			}
@@ -1046,9 +1081,9 @@ public:
 		};
 
 		auto fill_tile_with_analytic_sky = [&](size_t x0, size_t x1, size_t y0, size_t y1) noexcept {
-			const double obs_x = r_obs * sin_to * cos_po;
-			const double obs_y = r_obs * sin_to * sin_po;
-			const double obs_z = r_obs * cos_to;
+			const double obs_x = r_obs_pre * sin_tod * cos_pod;
+			const double obs_y = r_obs_pre * sin_tod * sin_pod;
+			const double obs_z = r_obs_pre * cos_tod;
 			for (size_t y = y0; y < y1; ++y) {
 				if (y < rows.first || y >= rows.last) continue;
 				for (size_t x = x0; x < x1; ++x) {
@@ -1056,7 +1091,7 @@ public:
 					if (idx >= output_framebuffer.size()) continue;
 					const auto dir = compute_tile_ray_direction(x, y);
 					std::array<double, 3> deflected_dir = dir;
-					if (m > 1e-6) {
+					if (m_d > 1e-6) {
 						const double proj = obs_x * dir[0] + obs_y * dir[1] + obs_z * dir[2];
 						const double bx = obs_x - proj * dir[0];
 						const double by = obs_y - proj * dir[1];
@@ -1064,7 +1099,7 @@ public:
 						const double b_sq = bx * bx + by * by + bz * bz;
 						if (b_sq > 1e-12) {
 							const double b_len = std::sqrt(b_sq);
-							const double alpha = (4.0 * m / b_len) * (1.0 + (15.0 * std::numbers::pi / 16.0) * (m / b_len));
+							const double alpha = (4.0 * m_d / b_len) * (1.0 + (15.0 * std::numbers::pi / 16.0) * (m_d / b_len));
 							const double cos_a = std::cos(alpha);
 							const double sin_a = std::sin(alpha);
 							const double inv_b = 1.0 / b_len;
@@ -1128,298 +1163,26 @@ public:
 		);
 	}
 
+	static void dispatch_fp64_simd(
+		const GpuCameraPushConstants& params,
+		std::span<GpuPixelOutput> output_framebuffer,
+		Core::ThreadPool* pool = nullptr,
+		const std::atomic<bool>* cancel_flag = nullptr,
+		RenderStageStats* stage_stats = nullptr,
+		std::span<const uint8_t> skip_tile_mask = {}
+	) noexcept {
+		dispatch_simd_impl<double>(params, output_framebuffer, pool, cancel_flag, stage_stats, skip_tile_mask);
+	}
+
 	static void dispatch_fp32_simd(
 		const GpuCameraPushConstants& params,
 		std::span<GpuPixelOutput> output_framebuffer,
 		Core::ThreadPool* pool = nullptr,
 		const std::atomic<bool>* cancel_flag = nullptr,
+		RenderStageStats* stage_stats = nullptr,
 		std::span<const uint8_t> skip_tile_mask = {}
 	) noexcept {
-		const size_t width = params.screen_width;
-		const size_t height = params.screen_height;
-		const RaytraceCommon::RowWindow rows = RaytraceCommon::resolve_row_window(params);
-		const size_t total_pixels = width * rows.count;
-
-		if (output_framebuffer.size() < total_pixels || width == 0 || height == 0) {
-			return;
-		}
-
-		if ((params.render_flags & RenderFlags::BODIES_ONLY_MODE) != 0U) {
-			RaytraceCommon::fill_bodies_only_sky(params, output_framebuffer, pool, cancel_flag);
-			return;
-		}
-
-		const uint32_t metric_id = params.metric_type;
-		const bool is_wormhole = (metric_id == 8);
-		const bool is_warp = (metric_id == 9);
-		const bool is_sds_lambda = (metric_id == 6) && (std::abs(params.cosmological_lambda) > 1e-18);
-		const bool is_flat = (metric_id == 0) || (!is_wormhole && !is_warp && !is_sds_lambda && metric_id != 7 && metric_id != 10 && metric_id != 11 && metric_id != 12 && params.metric_mass <= 0.0);
-		const bool has_accretion_disk = !is_flat && (metric_id == 1 || metric_id == 2 || metric_id == 3 || metric_id == 4 || metric_id == 5);
-		const bool has_event_horizon = (!is_wormhole && !is_warp && !is_flat);
-
-		const float m = is_flat ? 0.0f : static_cast<float>(std::max(params.metric_mass, 1e-4));
-		const bool spin_metric = (metric_id == 2U || metric_id == 3U || metric_id == 5U);
-		const bool charge_metric = (metric_id == 4U || metric_id == 5U);
-		const float a_spin = spin_metric ? static_cast<float>(std::clamp(params.metric_spin, -0.999 * static_cast<double>(m), 0.999 * static_cast<double>(m))) : 0.0f;
-		const float charge_f = charge_metric ? static_cast<float>(params.metric_charge) : 0.0f;
-		const float charge_sq = charge_f * charge_f;
-		const float rs = 2.0f * m;
-		const float rh = (std::abs(a_spin) > 1e-6f || charge_sq > 1e-12f * m * m) ? (m + std::sqrt(std::max(m * m - a_spin * a_spin - charge_sq, 0.0f))) : rs;
-		const float aspect = static_cast<float>(width) / static_cast<float>(height);
-
-		const float isco = (std::abs(a_spin) > 1e-6f) ? static_cast<float>(RaytraceCommon::kerr_isco_radius(static_cast<double>(m), static_cast<double>(a_spin))) : (6.0f * m);
-		const auto primary_disk = AccretionDiskModel::resolve_primary_profile(params);
-		const float disk_inner = isco * std::max(primary_disk.inner_radius_scale, 1.0f);
-		const float disk_outer = std::max(primary_disk.outer_radius_mass_units * m, disk_inner * 1.05f);
-
-		const float fwd_x = static_cast<float>(params.tetrad_e1[1]), fwd_y = static_cast<float>(params.tetrad_e1[2]), fwd_z = static_cast<float>(params.tetrad_e1[3]);
-		const float rgt_x = static_cast<float>(params.tetrad_e2[1]), rgt_y = static_cast<float>(params.tetrad_e2[2]), rgt_z = static_cast<float>(params.tetrad_e2[3]);
-		const float up_x  = static_cast<float>(params.tetrad_e3[1]), up_y  = static_cast<float>(params.tetrad_e3[2]), up_z  = static_cast<float>(params.tetrad_e3[3]);
-
-		const bool space_skip_enabled = (params.render_flags & RenderFlags::SPACE_SKIP_ENABLED) != 0U;
-		const float effective_space_skip_radius = has_accretion_disk
-			? std::max(static_cast<float>(params.space_skip_radius_scale) * m, disk_outer * 1.05f)
-			: std::max(static_cast<float>(params.space_skip_radius_scale) * m, rh * 2.0f);
-
-		const bool lod_active_simd = (params.render_flags & RenderFlags::USE_LOD_SYSTEM) != 0U && params.lod_distance_threshold > 0.0;
-		const double r_obs_pre_f = std::max(params.observer_position[1], static_cast<double>(rh) * 1.02);
-		const uint32_t effective_max_steps_simd = (lod_active_simd && r_obs_pre_f > params.lod_distance_threshold)
-			? std::min(params.max_integration_steps, params.lod_reduced_steps)
-			: params.max_integration_steps;
-
-		const float r_obs = std::max(static_cast<float>(params.observer_position[1]), std::max(rh * 1.02f, 1e-6f));
-		const float theta_obs = std::clamp(static_cast<float>(params.observer_position[2]), 0.001f, std::numbers::pi_v<float> - 0.001f);
-		const float phi_obs = static_cast<float>(params.observer_position[3]);
-
-		const double angular_pixel_size_simd_f = params.field_of_view_rad / std::max(static_cast<double>(width), 1.0);
-		const double bh_angular_diameter_simd_f = (2.0 * static_cast<double>(rh)) / static_cast<double>(r_obs);
-		const float turbulence_aa_factor_simd_f = static_cast<float>(std::clamp(bh_angular_diameter_simd_f / std::max(angular_pixel_size_simd_f * 24.0, 1e-9), 0.0, 1.0));
-
-		const float sin_to = std::sin(theta_obs);
-		const float cos_to = std::cos(theta_obs);
-		const float sin_po = std::sin(phi_obs);
-		const float cos_po = std::cos(phi_obs);
-
-		const float er_x = sin_to * cos_po, er_y = sin_to * sin_po, er_z = cos_to;
-		const float eth_x = cos_to * cos_po, eth_y = cos_to * sin_po, eth_z = -sin_to;
-		const float eph_x = -sin_po, eph_y = cos_po, eph_z = 0.0f;
-
-		const float factor_obs = std::max(1.0f - rs / r_obs, 1e-4f);
-		const float sqrt_factor_obs = std::sqrt(factor_obs);
-
-		const auto proj_mode = static_cast<Observer::ProjectionMode>(params.projection_mode);
-
-		auto render_simd_rect = [&](size_t x_start, size_t x_end, size_t y_start, size_t y_end) noexcept {
-			for (size_t y = y_start; y < y_end; ++y) {
-				if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
-				if (params.interlace_mode != 0U && (y & size_t{1}) != static_cast<size_t>(params.interlace_phase & 1U)) continue;
-				if (y < rows.first || y >= rows.last) continue;
-				const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
-				const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
-				const float v_raw = 1.0f - (static_cast<float>(y) + 0.5f) / static_cast<float>(height) * 2.0f;
-				const float v_norm = (preserve_allsky && aspect > 2.0f) ? (v_raw * (2.0f / aspect)) : v_raw;
-
-				for (size_t x = x_start; x < x_end; x += 8) {
-					Core::GeodesicBundle8f bundle;
-					const size_t lanes = std::min(size_t{8}, x_end - x);
-
-					std::array<float, 8> accum_r{};
-					std::array<float, 8> accum_g{};
-					std::array<float, 8> accum_b{};
-					std::array<float, 8> throughput{};
-					std::array<float, 8> redshift_rec{};
-					throughput.fill(1.0f);
-					redshift_rec.fill(1.0f);
-					std::array<uint32_t, 8> status{};
-					std::array<uint32_t, 8> iters{};
-
-					for (size_t l = 0; l < 8; ++l) {
-						if (l < lanes) {
-							const size_t cur_x = x + l;
-							const float u_base = (static_cast<float>(cur_x) + 0.5f) / static_cast<float>(width) * 2.0f - 1.0f;
-							const float u_norm = is_allsky
-								? ((preserve_allsky && aspect < 2.0f) ? (u_base * aspect * 0.5f) : u_base)
-								: (u_base * aspect);
-
-							const auto n_local_d = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(
-								proj_mode, static_cast<double>(u_norm), static_cast<double>(v_norm), params.field_of_view_rad
-							), params.observer_boost);
-							const std::array<float, 3> n_local{
-								static_cast<float>(n_local_d[0]),
-								static_cast<float>(n_local_d[1]),
-								static_cast<float>(n_local_d[2])
-							};
-
-							const float ray_dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x;
-							const float ray_dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
-							const float ray_dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z;
-
-							const float n_r = ray_dir_x * er_x + ray_dir_y * er_y + ray_dir_z * er_z;
-							const float n_th = ray_dir_x * eth_x + ray_dir_y * eth_y + ray_dir_z * eth_z;
-							const float n_ph = ray_dir_x * eph_x + ray_dir_y * eph_y + ray_dir_z * eph_z;
-
-							bundle.x0[l] = 0.0f;
-							bundle.x1[l] = r_obs;
-							bundle.x2[l] = theta_obs;
-							bundle.x3[l] = phi_obs;
-
-							bundle.p0[l] = 1.0f / factor_obs;
-							bundle.p1[l] = -n_r;
-							bundle.p2[l] = -n_th / (r_obs * sqrt_factor_obs);
-							bundle.p3[l] = -n_ph / (r_obs * sin_to * sqrt_factor_obs);
-							bundle.active_mask[l] = true;
-						} else {
-							bundle.x0[l] = 0.0f;
-							bundle.x1[l] = r_obs;
-							bundle.x2[l] = theta_obs;
-							bundle.x3[l] = phi_obs;
-							bundle.p0[l] = 1.0f;
-							bundle.p1[l] = 0.0f;
-							bundle.p2[l] = 0.0f;
-							bundle.p3[l] = 0.0f;
-							bundle.active_mask[l] = false;
-						}
-					}
-
-					const uint32_t step_limit = effective_max_steps_simd;
-					for (uint32_t step = 0; step < step_limit && bundle.active_mask.any(); ++step) {
-						for (size_t l = 0; l < lanes; ++l) {
-							if (bundle.active_mask[l]) {
-								iters[l] = step + 1;
-								const float delta_k = bundle.x1[l] * bundle.x1[l] - 2.0f * m * bundle.x1[l] + a_spin * a_spin + charge_sq;
-								if (has_event_horizon && (bundle.x1[l] <= rh * 1.0001f || delta_k <= 0.0f)) {
-									status[l] |= PixelFlags::HORIZON_ABSORBED;
-									throughput[l] = 0.0f;
-									bundle.active_mask[l] = false;
-								} else if (bundle.x1[l] >= static_cast<float>(params.escape_radius)) {
-									status[l] |= PixelFlags::CELESTIAL_HIT;
-									bundle.active_mask[l] = false;
-								}
-							}
-						}
-
-						if (!bundle.active_mask.any()) break;
-
-						if (space_skip_enabled) {
-							for (size_t l = 0; l < lanes; ++l) {
-								if (bundle.active_mask[l] && bundle.x1[l] > effective_space_skip_radius) {
-									static_cast<void>(RaytraceCommon::attempt_analytic_space_skip(bundle.x1[l], bundle.x2[l], bundle.x3[l], bundle.p1[l], bundle.p2[l], bundle.p3[l], effective_space_skip_radius, static_cast<float>(params.escape_radius), m));
-								}
-							}
-						}
-
-						for (size_t l = 0; l < 8; ++l) {
-							if (bundle.active_mask[l]) {
-								const float r_scale = std::max(bundle.x1[l] - rh, 0.02f * m);
-								const float smooth_dt = static_cast<float>(params.step_size_factor) * std::sqrt(bundle.x1[l] * r_scale);
-								const float far_field_factor = 1.0f + (static_cast<float>(params.far_field_step_scale) - 1.0f) * std::clamp((bundle.x1[l] - 20.0f * rh) / std::max(80.0f * rh, 1e-6f), 0.0f, 1.0f);
-								bundle.step_size[l] = -std::clamp(smooth_dt * far_field_factor, static_cast<float>(params.min_step_size), static_cast<float>(params.max_step_size) * static_cast<float>(params.far_field_step_scale));
-							} else {
-								bundle.step_size[l] = -0.01f;
-							}
-						}
-
-						std::array<float, 8> prev_r{bundle.x1[0], bundle.x1[1], bundle.x1[2], bundle.x1[3], bundle.x1[4], bundle.x1[5], bundle.x1[6], bundle.x1[7]};
-						std::array<float, 8> prev_th{bundle.x2[0], bundle.x2[1], bundle.x2[2], bundle.x2[3], bundle.x2[4], bundle.x2[5], bundle.x2[6], bundle.x2[7]};
-						std::array<float, 8> prev_phi{bundle.x3[0], bundle.x3[1], bundle.x3[2], bundle.x3[3], bundle.x3[4], bundle.x3[5], bundle.x3[6], bundle.x3[7]};
-
-						bundle.step_schwarzschild_null(m, static_cast<float>(params.escape_radius), 1.0f, 1.0f);
-
-						for (size_t l = 0; l < lanes; ++l) {
-							if (bundle.horizon_mask[l]) {
-								status[l] |= PixelFlags::HORIZON_ABSORBED;
-								throughput[l] = 0.0f;
-							}
-							if (bundle.celestial_mask[l]) {
-								status[l] |= PixelFlags::CELESTIAL_HIT;
-							}
-						}
-
-						const float mid_plane = std::numbers::pi_v<float> * 0.5f;
-						for (size_t l = 0; l < lanes; ++l) {
-							if (has_accretion_disk && throughput[l] > 0.01f && ((prev_th[l] - mid_plane) * (bundle.x2[l] - mid_plane) <= 0.0f)) {
-								const float d_th_span = std::abs(bundle.x2[l] - prev_th[l]);
-								const float s_cross = (d_th_span > 1e-6f) ? std::clamp(std::abs(prev_th[l] - mid_plane) / d_th_span, 0.0f, 1.0f) : 0.5f;
-								const float r_cross = prev_r[l] + s_cross * (bundle.x1[l] - prev_r[l]);
-								const float phi_cross = prev_phi[l] + s_cross * (bundle.x3[l] - prev_phi[l]);
-
-								if (primary_disk.enabled > 0.5f && r_cross >= disk_inner && r_cross <= disk_outer) {
-									status[l] |= PixelFlags::ACCRETION_DISK_HIT;
-
-									const float sin_x_l = std::sin(bundle.x2[l]);
-									const double l_over_e = static_cast<double>(bundle.p3[l] * (bundle.x1[l] * bundle.x1[l] * std::max(sin_x_l * sin_x_l, 1e-6f)));
-									const double g_doppler = AccretionDiskModel::redshift_at(static_cast<double>(m), 0.0, static_cast<double>(r_cross), l_over_e);
-									redshift_rec[l] = static_cast<float>(g_doppler);
-
-									const auto shaded = AccretionDiskModel::shade(primary_disk, DiskSurfacePoint{
-										.mass = static_cast<double>(m), .spin = 0.0, .inner_radius = static_cast<double>(disk_inner), .outer_radius = static_cast<double>(disk_outer),
-										.radius = static_cast<double>(r_cross), .azimuth = static_cast<double>(phi_cross), .redshift = g_doppler,
-										.time = params.time, .detail_scale = static_cast<double>(turbulence_aa_factor_simd_f)
-									});
-									const auto& disk_rgb = shaded.radiance;
-									const float alpha_opacity = static_cast<float>(shaded.opacity);
-
-									accum_r[l] += throughput[l] * disk_rgb[0];
-									accum_g[l] += throughput[l] * disk_rgb[1];
-									accum_b[l] += throughput[l] * disk_rgb[2];
-									throughput[l] *= (1.0f - alpha_opacity);
-								}
-							}
-						}
-					}
-
-					for (size_t l = 0; l < lanes; ++l) {
-						if (has_event_horizon && (status[l] & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && bundle.x1[l] < 3.0f * rs) {
-							throughput[l] = 0.0f;
-						}
-						if (status[l] & PixelFlags::CELESTIAL_HIT || throughput[l] > 0.01f) {
-							const auto exit_direction = RaytraceCommon::schwarzschild_travel_direction(bundle.x1[l], bundle.x2[l], bundle.x3[l], bundle.p1[l], bundle.p2[l], bundle.p3[l], rs);
-							const float dir_x = exit_direction[0];
-							const float dir_y = exit_direction[1];
-							const float dir_z = exit_direction[2];
-
-							const auto sky_rgb = RaytraceCommon::compute_sky_radiance(static_cast<double>(dir_x), static_cast<double>(dir_y), static_cast<double>(dir_z), params);
-							accum_r[l] += throughput[l] * sky_rgb[0];
-							accum_g[l] += throughput[l] * sky_rgb[1];
-							accum_b[l] += throughput[l] * sky_rgb[2];
-						}
-
-						const auto mapped_srgb = ColorTonemapping::apply_tonemapping(
-							{static_cast<double>(accum_r[l]), static_cast<double>(accum_g[l]), static_cast<double>(accum_b[l])},
-							params.tonemapping_mode,
-							params.camera_exposure
-						);
-
-						const size_t out_idx = (y - rows.first) * width + (x + l);
-						if (out_idx < output_framebuffer.size()) {
-							output_framebuffer[out_idx] = GpuPixelOutput{
-								.r = mapped_srgb[0],
-								.g = mapped_srgb[1],
-								.b = mapped_srgb[2],
-								.a = 1.0f,
-								.redshift = redshift_rec[l],
-								.affine_parameter = static_cast<float>(iters[l]) * 0.05f,
-								.status_flags = status[l],
-								.iterations_used = iters[l]
-							};
-						}
-					}
-				}
-			}
-		};
-
-		const bool use_tiling = (params.render_flags & RenderFlags::USE_TILED_DISTRIBUTION) != 0U;
-		const bool use_per_frame = (params.render_flags & RenderFlags::USE_PER_FRAME_THREADS) != 0U;
-		RaytraceCommon::parallel_dispatch_work(
-			width, height, use_tiling, pool, use_per_frame, cancel_flag,
-			render_simd_rect,
-			[&](size_t t, size_t tx, size_t tx_end, size_t ty, size_t ty_end) noexcept {
-				if (!skip_tile_mask.empty() && t < skip_tile_mask.size() && skip_tile_mask[t] != 0U) {
-					return;
-				}
-				render_simd_rect(tx, tx_end, ty, ty_end);
-			}
-		);
+		dispatch_simd_impl<float>(params, output_framebuffer, pool, cancel_flag, stage_stats, skip_tile_mask);
 	}
 
 	static void dispatch_fp32(
@@ -1454,7 +1217,7 @@ public:
 			return;
 		}
 		if (bodies.empty()) {
-			dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag);
+			dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag, stage_stats);
 			return;
 		}
 		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies);
@@ -1463,10 +1226,10 @@ public:
 			stage_stats->total_tile_count.store(cull.total_tile_count, std::memory_order_relaxed);
 		}
 		if (cull.marked_tile_count == 0) {
-			dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag);
+			dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag, stage_stats);
 			return;
 		}
-		dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag, cull.tile_mask);
+		dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag, stage_stats, cull.tile_mask);
 		if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 		dispatch_scalar_impl<float>(params, output_framebuffer, bodies, pool, cancel_flag, cull.tile_mask, cull.tile_offsets, cull.tile_counts, cull.candidate_pool);
 	}

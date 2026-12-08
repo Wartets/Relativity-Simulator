@@ -14,6 +14,7 @@ struct alignas(64) GeodesicBundle {
 	static_assert(std::is_floating_point_v<T>, "GeodesicBundle requires floating-point scalar type");
 	static_assert((Width & (Width - 1)) == 0 && Width >= 1, "Width must be a power of two");
 
+	using scalar_type = T;
 	static constexpr size_t BUNDLE_SIZE = Width;
 
 	SimdVec<T, Width> x0;
@@ -361,5 +362,32 @@ static_assert(sizeof(GeodesicBundle4d) == 512);
 static_assert(sizeof(GeodesicBundle8d) == 960);
 static_assert(std::is_trivially_copyable_v<GeodesicBundle4d>);
 static_assert(std::is_trivially_copyable_v<GeodesicBundle8d>);
+
+template <typename Scalar>
+struct SimdBundleTraits;
+
+template <>
+struct SimdBundleTraits<double> {
+	using Scalar = double;
+	static constexpr size_t Width = 4;
+	using Bundle = GeodesicBundle4d;
+	static constexpr double spin_epsilon = 1e-12;
+	static constexpr double charge_epsilon = 1e-18;
+	static constexpr double obs_factor_epsilon = 1e-6;
+	static constexpr double far_field_denom_epsilon = 1e-9;
+	static constexpr double carter_sin2_epsilon = 1e-12;
+};
+
+template <>
+struct SimdBundleTraits<float> {
+	using Scalar = float;
+	static constexpr size_t Width = 8;
+	using Bundle = GeodesicBundle8f;
+	static constexpr float spin_epsilon = 1e-6f;
+	static constexpr float charge_epsilon = 1e-12f;
+	static constexpr float obs_factor_epsilon = 1e-4f;
+	static constexpr float far_field_denom_epsilon = 1e-6f;
+	static constexpr float carter_sin2_epsilon = 1e-6f;
+};
 
 }

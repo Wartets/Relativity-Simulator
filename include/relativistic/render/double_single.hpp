@@ -202,6 +202,19 @@ struct alignas(8) DoubleSingle {
 	return (a < b) ? a : b;
 }
 
+inline constexpr DoubleSingle ds_zero(0.0f, 0.0f);
+inline constexpr DoubleSingle ds_one(1.0f, 0.0f);
+inline constexpr DoubleSingle ds_two(2.0f, 0.0f);
+inline constexpr DoubleSingle ds_half(0.5f, 0.0f);
+inline constexpr DoubleSingle ds_pi(3.1415927410125732f, -8.742277657347586e-8f);
+inline constexpr DoubleSingle ds_half_pi(1.5707963705062866f, -4.371138828673793e-8f);
+inline constexpr DoubleSingle ds_two_pi(6.2831854820251465f, -1.7484555314695172e-7f);
+inline constexpr DoubleSingle ds_ln2(0.6931471824645996f, -1.904654299957768e-9f);
+
+[[nodiscard]] inline constexpr DoubleSingle ds_div(const DoubleSingle& a, const DoubleSingle& b) noexcept {
+	return a / b;
+}
+
 [[nodiscard]] inline constexpr DoubleSingle ds_clamp(const DoubleSingle& val, const DoubleSingle& min_val, const DoubleSingle& max_val) noexcept {
 	return ds_min(ds_max(val, min_val), max_val);
 }
@@ -217,54 +230,171 @@ struct alignas(8) DoubleSingle {
 	return DoubleSingle::quick_two_sum(s, diff_f);
 }
 
+inline void ds_sincos(const DoubleSingle& theta, DoubleSingle& out_sin, DoubleSingle& out_cos) noexcept {
+	const float q1 = std::floor(theta.hi * 0.6366197723675814f + 0.5f);
+	DoubleSingle r = theta - DoubleSingle(q1, 0.0f) * ds_half_pi;
+	const float q2 = std::floor(r.hi * 0.6366197723675814f + 0.5f);
+	r = r - DoubleSingle(q2, 0.0f) * ds_half_pi;
+	const int quad = (static_cast<int>(q1) + static_cast<int>(q2)) & 3;
+	const DoubleSingle r2 = r * r;
+
+	DoubleSingle s = ds_one - r2 / DoubleSingle(156.0f, 0.0f);
+	s = ds_one - (r2 / DoubleSingle(110.0f, 0.0f)) * s;
+	s = ds_one - (r2 / DoubleSingle(72.0f, 0.0f)) * s;
+	s = ds_one - (r2 / DoubleSingle(42.0f, 0.0f)) * s;
+	s = ds_one - (r2 / DoubleSingle(20.0f, 0.0f)) * s;
+	s = ds_one - (r2 / DoubleSingle(6.0f, 0.0f)) * s;
+	s = r * s;
+
+	DoubleSingle c = ds_one - r2 / DoubleSingle(182.0f, 0.0f);
+	c = ds_one - (r2 / DoubleSingle(132.0f, 0.0f)) * c;
+	c = ds_one - (r2 / DoubleSingle(90.0f, 0.0f)) * c;
+	c = ds_one - (r2 / DoubleSingle(56.0f, 0.0f)) * c;
+	c = ds_one - (r2 / DoubleSingle(30.0f, 0.0f)) * c;
+	c = ds_one - (r2 / DoubleSingle(12.0f, 0.0f)) * c;
+	c = ds_one - (r2 / ds_two) * c;
+
+	if (quad == 0) {
+		out_sin = s;
+		out_cos = c;
+	} else if (quad == 1) {
+		out_sin = c;
+		out_cos = -s;
+	} else if (quad == 2) {
+		out_sin = -s;
+		out_cos = -c;
+	} else {
+		out_sin = -c;
+		out_cos = s;
+	}
+}
+
 [[nodiscard]] inline DoubleSingle ds_sin(const DoubleSingle& x) noexcept {
-	const double x_d = static_cast<double>(x);
-	const double sin_d = std::sin(x_d);
-	return DoubleSingle(sin_d);
+	DoubleSingle s, c;
+	ds_sincos(x, s, c);
+	return s;
 }
 
 [[nodiscard]] inline DoubleSingle ds_cos(const DoubleSingle& x) noexcept {
-	const double x_d = static_cast<double>(x);
-	const double cos_d = std::cos(x_d);
-	return DoubleSingle(cos_d);
+	DoubleSingle s, c;
+	ds_sincos(x, s, c);
+	return c;
 }
 
-inline void ds_sincos(const DoubleSingle& x, DoubleSingle& out_sin, DoubleSingle& out_cos) noexcept {
-	const double x_d = static_cast<double>(x);
-	out_sin = DoubleSingle(std::sin(x_d));
-	out_cos = DoubleSingle(std::cos(x_d));
-}
-
-[[nodiscard]] inline DoubleSingle ds_tanh(const DoubleSingle& x) noexcept {
-	return DoubleSingle(std::tanh(static_cast<double>(x)));
-}
-
-[[nodiscard]] inline DoubleSingle ds_atan2(const DoubleSingle& y, const DoubleSingle& x) noexcept {
-	const double y_d = static_cast<double>(y);
-	const double x_d = static_cast<double>(x);
-	const double angle = std::atan2(y_d, x_d);
-	return DoubleSingle(angle);
-}
-
-[[nodiscard]] inline DoubleSingle ds_acos(const DoubleSingle& x) noexcept {
-	const double x_d = std::clamp(static_cast<double>(x), -1.0, 1.0);
-	return DoubleSingle(std::acos(x_d));
+[[nodiscard]] inline DoubleSingle ds_tan(const DoubleSingle& x) noexcept {
+	DoubleSingle s, c;
+	ds_sincos(x, s, c);
+	const DoubleSingle safe_c = (std::abs(c.hi) > 1e-30f) ? c : DoubleSingle(c.hi >= 0.0f ? 1e-30f : -1e-30f, 0.0f);
+	return s / safe_c;
 }
 
 [[nodiscard]] inline DoubleSingle ds_exp(const DoubleSingle& x) noexcept {
-	return DoubleSingle(std::exp(static_cast<double>(x)));
+	if (x.hi < -87.5f) {
+		return ds_zero;
+	}
+	if (x.hi > 88.0f) {
+		return DoubleSingle(3.4e38f, 0.0f);
+	}
+	const float kf = std::floor(x.hi / 0.6931471805599453f + 0.5f);
+	const DoubleSingle r = x - DoubleSingle(kf, 0.0f) * ds_ln2;
+	DoubleSingle term = ds_one;
+	DoubleSingle sum = ds_one;
+	for (int n = 1; n <= 14; ++n) {
+		term = (term * r) / DoubleSingle(static_cast<float>(n), 0.0f);
+		sum += term;
+	}
+	const int ki = static_cast<int>(kf);
+	return DoubleSingle(std::ldexp(sum.hi, ki), std::ldexp(sum.lo, ki));
+}
+
+[[nodiscard]] inline DoubleSingle ds_tanh(const DoubleSingle& x) noexcept {
+	if (x.hi > 40.0f) {
+		return ds_one;
+	}
+	if (x.hi < -40.0f) {
+		return DoubleSingle(-1.0f, 0.0f);
+	}
+	if (std::abs(x.hi) < 0.02f) {
+		const DoubleSingle x2 = x * x;
+		const DoubleSingle c1 = ds_one / DoubleSingle(3.0f, 0.0f);
+		const DoubleSingle c2 = ds_two / DoubleSingle(15.0f, 0.0f);
+		const DoubleSingle c3 = DoubleSingle(17.0f, 0.0f) / DoubleSingle(315.0f, 0.0f);
+		DoubleSingle poly = c2 - x2 * c3;
+		poly = c1 - x2 * poly;
+		poly = ds_one - x2 * poly;
+		return x * poly;
+	}
+	const DoubleSingle e2 = ds_exp(ds_two * x);
+	return ds_one - ds_two / (e2 + ds_one);
 }
 
 [[nodiscard]] inline DoubleSingle ds_log(const DoubleSingle& x) noexcept {
-	return DoubleSingle(std::log(static_cast<double>(x)));
+	if (x.hi <= 0.0f) {
+		return DoubleSingle(-1.0e30f, 0.0f);
+	}
+	int e = 0;
+	static_cast<void>(std::frexp(x.hi, &e));
+	const DoubleSingle xn(std::ldexp(x.hi, -e), std::ldexp(x.lo, -e));
+	DoubleSingle y(std::log(xn.hi), 0.0f);
+	for (int i = 0; i < 2; ++i) {
+		const DoubleSingle ev = ds_exp(y);
+		y += (ds_two * (xn - ev)) / (xn + ev);
+	}
+	return y + DoubleSingle(static_cast<float>(e), 0.0f) * ds_ln2;
 }
 
 [[nodiscard]] inline DoubleSingle ds_pow(const DoubleSingle& base, const DoubleSingle& exponent) noexcept {
-	return DoubleSingle(std::pow(static_cast<double>(base), static_cast<double>(exponent)));
+	return ds_exp(exponent * ds_log(ds_max(base, DoubleSingle(1e-30f, 0.0f))));
 }
 
 [[nodiscard]] inline DoubleSingle ds_cbrt(const DoubleSingle& x) noexcept {
-	return DoubleSingle(std::cbrt(static_cast<double>(x)));
+	if (x.hi == 0.0f && x.lo == 0.0f) {
+		return ds_zero;
+	}
+	const float sgn = (x.hi < 0.0f) ? -1.0f : 1.0f;
+	const DoubleSingle ax = ds_abs(x);
+	DoubleSingle y(sgn * std::pow(ax.hi, 1.0f / 3.0f), 0.0f);
+	for (int i = 0; i < 2; ++i) {
+		const DoubleSingle y2 = y * y;
+		y -= (y2 * y - x) / (DoubleSingle(3.0f, 0.0f) * y2);
+	}
+	return y;
+}
+
+[[nodiscard]] inline DoubleSingle ds_atan2(const DoubleSingle& y, const DoubleSingle& x) noexcept {
+	const DoubleSingle ay = ds_abs(y);
+	const DoubleSingle ax = ds_abs(x);
+	if (!(ax.hi + ay.hi >= 1e-30f)) {
+		return ds_zero;
+	}
+	int ex = 0;
+	int ey = 0;
+	static_cast<void>(std::frexp(std::max(ax.hi, 1e-30f), &ex));
+	static_cast<void>(std::frexp(std::max(ay.hi, 1e-30f), &ey));
+	const int scale_exp = std::max(ex, ey);
+	const DoubleSingle xs(std::ldexp(x.hi, -scale_exp), std::ldexp(x.lo, -scale_exp));
+	const DoubleSingle ys(std::ldexp(y.hi, -scale_exp), std::ldexp(y.lo, -scale_exp));
+	DoubleSingle angle(std::atan2(ys.hi, xs.hi), 0.0f);
+	for (int i = 0; i < 2; ++i) {
+		DoubleSingle s, c;
+		ds_sincos(angle, s, c);
+		const DoubleSingle res = xs * s - ys * c;
+		const DoubleSingle slope = xs * c + ys * s;
+		if (std::abs(slope.hi) > 1e-30f) {
+			angle -= res / slope;
+		}
+	}
+	return angle;
+}
+
+[[nodiscard]] inline DoubleSingle ds_acos(const DoubleSingle& x) noexcept {
+	const DoubleSingle xc = ds_clamp(x, DoubleSingle(-1.0f, 0.0f), ds_one);
+	return ds_atan2(ds_sqrt(ds_max(ds_one - xc * xc, ds_zero)), xc);
+}
+
+[[nodiscard]] inline DoubleSingle ds_asin(const DoubleSingle& x) noexcept {
+	const DoubleSingle xc = ds_clamp(x, DoubleSingle(-1.0f, 0.0f), ds_one);
+	return ds_atan2(xc, ds_sqrt(ds_max(ds_one - xc * xc, ds_zero)));
 }
 
 [[nodiscard]] inline constexpr DoubleSingle ds_floor(const DoubleSingle& val) noexcept {

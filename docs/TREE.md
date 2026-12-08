@@ -691,6 +691,7 @@ Relativity-Simulator/
 │       │   ├── application_resources.h
 │       │   ├── platform_bootstrap.hpp
 │       │   ├── single_instance_guard.hpp
+│       │   ├── startup_preview_session.hpp
 │       │   ├── startup_progress.hpp
 │       │   └── startup_window.hpp
 │       │

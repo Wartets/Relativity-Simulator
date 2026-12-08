@@ -254,27 +254,27 @@ int run_interactive(const CommandLineOptions& options) {
 	std::string failure_message;
 
 	try {
-		progress.report(Stage::Runtime, 0.0f, "Preparing runtime", "Initializing process environment, DPI awareness, and working directory");
-		progress.report(Stage::Runtime, 0.3f, "Preparing runtime", "Configuring diagnostics registry, crash guards, and high-resolution clock");
+		progress.report(Stage::Runtime, 0.0f, "Initializing process environment, DPI awareness, and working directory");
+		progress.report(Stage::Runtime, 0.3f, "Configuring diagnostics registry, crash guards, and high-resolution clock");
 		const unsigned int logical_processors = std::thread::hardware_concurrency();
 		progress.report(
-			Stage::Runtime, 0.65f, "Preparing runtime",
+			Stage::Runtime, 0.65f,
 			(logical_processors > 0U)
 				? (std::to_string(logical_processors) + " logical processor threads detected; calibrating thread concurrency")
 				: std::string("Detecting hardware concurrency and CPU capabilities")
 		);
-		progress.report(Stage::Runtime, 0.9f, "Preparing runtime", "Verifying shader, texture, and scenario asset search paths");
+		progress.report(Stage::Runtime, 0.9f, "Verifying shader, texture, and scenario asset search paths");
 		progress.throw_if_cancelled();
 
-		progress.report(Stage::Settings, 0.0f, "Loading configuration", "Reading user preferences from config/user_settings.cfg");
+		progress.report(Stage::Settings, 0.0f, "Reading user preferences from config/user_settings.cfg");
 		user_settings = std::make_unique<IO::UserSettings>(IO::UserSettings::load_or_default());
-		progress.report(Stage::Settings, 0.4f, "Loading configuration", "Validated user settings schema (format version " + std::to_string(user_settings->format_version) + ")");
+		progress.report(Stage::Settings, 0.4f, "Validated user settings schema (format version " + std::to_string(user_settings->format_version) + ")");
 		if (IO::UserSettings::previous_session_crashed()) {
 			Core::log_warning("The previous session did not terminate cleanly.");
-			progress.report(Stage::Settings, 0.7f, "Loading configuration", "Previous session ended unexpectedly; validating restored configuration state");
+			progress.report(Stage::Settings, 0.7f, "Previous session ended unexpectedly; validating restored configuration state");
 		} else {
 			progress.report(
-				Stage::Settings, 0.7f, "Loading configuration",
+				Stage::Settings, 0.7f,
 				"Applying startup preferences (" + std::to_string(user_settings->session_values.size()) + " session entries)"
 			);
 		}
@@ -284,33 +284,33 @@ int run_interactive(const CommandLineOptions& options) {
 		Core::Diagnostics::set_environment("settings.default.scenario", user_settings->default_scenario_path);
 		Core::Diagnostics::set_environment("settings.load.scenario.on.startup", user_settings->load_scenario_on_startup ? "yes" : "no");
 		Core::Diagnostics::record_milestone("user settings loaded");
-		progress.report(Stage::Settings, 0.9f, "Loading configuration", "Marking active session lock and synchronizing diagnostic environment");
+		progress.report(Stage::Settings, 0.9f, "Marking active session lock and synchronizing diagnostic environment");
 		IO::UserSettings::mark_session_started();
 		session_marked = true;
 		progress.throw_if_cancelled();
 
-		progress.report(Stage::Simulation, 0.0f, "Starting simulation core", "Allocating lock-free SPSC command queues and deterministic scheduler");
+		progress.report(Stage::Simulation, 0.0f, "Allocating lock-free SPSC command queues and deterministic scheduler");
 		orchestrator = std::make_unique<SimulationHost>();
-		progress.report(Stage::Simulation, 0.25f, "Starting simulation core", "Initialized physical constants engine and Post-Newtonian N-body host");
-		progress.report(Stage::Simulation, 0.45f, "Starting simulation core", "Restoring hardware performance profiler history from disk");
+		progress.report(Stage::Simulation, 0.25f, "Initialized physical constants engine and Post-Newtonian N-body host");
+		progress.report(Stage::Simulation, 0.45f, "Restoring hardware performance profiler history from disk");
 		orchestrator->profiler().load_from_disk();
-		progress.report(Stage::Simulation, 0.70f, "Starting simulation core", std::to_string(orchestrator->profiler().saved_runs().size()) + " benchmark runs restored; calibrating adaptive pacing");
-		progress.report(Stage::Simulation, 0.85f, "Starting simulation core", "Launching deterministic simulation thread and terminal REPL processor");
+		progress.report(Stage::Simulation, 0.70f, std::to_string(orchestrator->profiler().saved_runs().size()) + " benchmark runs restored; calibrating adaptive pacing");
+		progress.report(Stage::Simulation, 0.85f, "Launching deterministic simulation thread and terminal REPL processor");
 		sim_thread = start_simulation_thread(*orchestrator);
 		repl = std::make_unique<TerminalRepl>(*orchestrator);
-		progress.report(Stage::Simulation, 1.0f, "Starting simulation core", "Constructing user interface modules and GPU compute bridge");
+		progress.report(Stage::Simulation, 1.0f, "Constructing user interface modules and GPU compute bridge");
 		ui_manager = std::make_unique<UI::UiManager>(*orchestrator, *user_settings);
 
 		ui_manager->initialize();
 
-		progress.report(Stage::Finalize, 0.0f, "Finalizing", "Verifying simulation state, active metric, and N-body synchronization");
+		progress.report(Stage::Finalize, 0.0f, "Verifying simulation state, active metric, and N-body synchronization");
 		progress.throw_if_cancelled();
 		if (user_settings->show_system_console) {
-			progress.report(Stage::Finalize, 0.4f, "Finalizing", "Preparing diagnostic system console and command journal");
+			progress.report(Stage::Finalize, 0.4f, "Preparing diagnostic system console and command journal");
 			Core::SystemConsole::set_visible(true);
 			splash.bring_to_front();
 		}
-		progress.report(Stage::Finalize, 0.8f, "Finalizing", "Synchronizing swapchain and revealing main simulation workspace");
+		progress.report(Stage::Finalize, 0.8f, "Synchronizing swapchain and revealing main simulation workspace");
 		progress.throw_if_cancelled();
 
 		ui_manager->reveal_window();

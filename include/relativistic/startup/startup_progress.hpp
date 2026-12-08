@@ -15,6 +15,7 @@ namespace Relativistic::Startup {
 struct StartupRange {
 	float begin{0.0f};
 	float end{1.0f};
+	std::string_view title{};
 
 	[[nodiscard]] constexpr float at(float local_fraction) const noexcept {
 		const float clamped = local_fraction < 0.0f ? 0.0f : (local_fraction > 1.0f ? 1.0f : local_fraction);
@@ -24,15 +25,15 @@ struct StartupRange {
 
 namespace StartupStage {
 
-inline constexpr StartupRange Runtime{0.00f, 0.05f};
-inline constexpr StartupRange Settings{0.05f, 0.12f};
-inline constexpr StartupRange Simulation{0.12f, 0.22f};
-inline constexpr StartupRange WindowSystem{0.22f, 0.28f};
-inline constexpr StartupRange GraphicsContext{0.28f, 0.36f};
-inline constexpr StartupRange RenderBackend{0.36f, 0.70f};
-inline constexpr StartupRange Interface{0.70f, 0.84f};
-inline constexpr StartupRange Content{0.84f, 0.96f};
-inline constexpr StartupRange Finalize{0.96f, 1.00f};
+inline constexpr StartupRange Runtime{0.00f, 0.05f, "Preparing runtime"};
+inline constexpr StartupRange Settings{0.05f, 0.12f, "Loading configuration"};
+inline constexpr StartupRange Simulation{0.12f, 0.22f, "Starting simulation core"};
+inline constexpr StartupRange WindowSystem{0.22f, 0.28f, "Creating window system"};
+inline constexpr StartupRange GraphicsContext{0.28f, 0.36f, "Initializing graphics"};
+inline constexpr StartupRange RenderBackend{0.36f, 0.70f, "Starting render backend"};
+inline constexpr StartupRange Interface{0.70f, 0.84f, "Building interface"};
+inline constexpr StartupRange Content{0.84f, 0.96f, "Loading content"};
+inline constexpr StartupRange Finalize{0.96f, 1.00f, "Finalizing"};
 
 }
 
@@ -174,6 +175,10 @@ public:
 			stage_.assign(stage);
 			detail_.assign(detail);
 		});
+	}
+
+	void report(StartupRange range, float local_fraction, std::string_view detail) {
+		report(range, local_fraction, range.title, detail);
 	}
 
 	void note(std::string_view detail) {
@@ -329,7 +334,7 @@ public:
 			if (active) {
 				const float stage_progress = indeterminate ? 0.25f : (0.25f + 0.65f * compilation_fraction_);
 				fraction_ = std::max(fraction_, StartupStage::RenderBackend.at(stage_progress));
-				stage_.assign("Starting render backend");
+				stage_.assign(StartupStage::RenderBackend.title);
 				if (!stage_text.empty()) {
 					detail_.assign(stage_text);
 				} else {

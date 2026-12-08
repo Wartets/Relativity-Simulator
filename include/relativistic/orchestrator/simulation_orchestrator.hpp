@@ -26,7 +26,7 @@
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/jet/jet_settings.hpp"
-#include "relativistic/render/skybox_renderer.hpp"
+#include "relativistic/render/skybox/skybox_renderer.hpp"
 #include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <array>

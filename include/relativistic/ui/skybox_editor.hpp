@@ -3,7 +3,7 @@
 #include <imgui.h>
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/io/user_settings.hpp"
-#include "relativistic/render/skybox_renderer.hpp"
+#include "relativistic/render/skybox/skybox_renderer.hpp"
 #include "relativistic/optics/textures/sky_panorama_catalog.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
 #include "relativistic/ui/utils/tooltip_utils.hpp"

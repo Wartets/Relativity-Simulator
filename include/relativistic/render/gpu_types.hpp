@@ -1,7 +1,7 @@
 #pragma once
 
 #include "relativistic/optics/textures/earth_texture_catalog.hpp"
-#include "relativistic/render/skybox_renderer.hpp"
+#include "relativistic/render/skybox/skybox_renderer.hpp"
 #include <cstdint>
 #include <cstddef>
 #include <array>

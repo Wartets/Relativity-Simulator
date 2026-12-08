@@ -10,7 +10,7 @@
 #include "relativistic/render/color_tonemapping.hpp"
 #include "relativistic/render/double_single.hpp"
 #include "relativistic/render/gpu_types.hpp"
-#include "relativistic/render/skybox_renderer.hpp"
+#include "relativistic/render/skybox/skybox_renderer.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>

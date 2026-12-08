@@ -656,6 +656,10 @@ Relativity-Simulator/
 │       │   ├── jet/
 │       │   │   └── jet_settings.hpp
 │       │   │
+│       │   ├── skybox/
+│       │   │   ├── skybox_renderer.hpp
+│       │   │   └── skybox_settings.hpp
+│       │   │
 │       │   ├── tracers/
 │       │   │   ├── exact_geodesic_tracer.hpp
 │       │   │   ├── multi_source_tracer.hpp
@@ -674,8 +678,6 @@ Relativity-Simulator/
 │       │   ├── geodesic_compute_pipeline.hpp
 │       │   ├── gpu_types.hpp
 │       │   ├── render_diagnostics.hpp
-│       │   ├── skybox_renderer.hpp
-│       │   ├── skybox_settings.hpp
 │       │   ├── software_compute_engine.hpp
 │       │   └── viewport_display_config.hpp
 │       │

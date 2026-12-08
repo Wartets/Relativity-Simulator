@@ -2,7 +2,7 @@
 
 #include "relativistic/optics/textures/sky_panorama_image.hpp"
 #include "relativistic/render/color_tonemapping.hpp"
-#include "relativistic/render/skybox_settings.hpp"
+#include "relativistic/render/skybox/skybox_settings.hpp"
 #include <array>
 #include <cmath>
 #include <cstdint>

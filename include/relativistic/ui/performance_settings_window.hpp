@@ -41,6 +41,7 @@ private:
 	float far_field_step_scale_{1.0f};
 	bool interlace_enabled_{false};
 	bool adaptive_tile_prepass_enabled_{false};
+	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
 public:
@@ -60,6 +61,10 @@ public:
 
 	void attach_performance_analysis_window(bool& open_state_ref) noexcept {
 		performance_analysis_open_state_ = &open_state_ref;
+	}
+
+	void attach_reload_performance_flag(bool& flag) noexcept {
+		reload_performance_on_next_session_ = &flag;
 	}
 
 	void set_settings_persist_callback(std::function<void()> callback) noexcept {
@@ -481,6 +486,17 @@ public:
 			ImGui::Separator();
 			if (ImGui::CollapsingHeader("Auto-Tuning")) {
 				render_auto_tuner_settings_section(orchestrator_, render_pipeline_, performance_analysis_open_state_, settings_persist_callback_);
+			}
+
+			if (reload_performance_on_next_session_ != nullptr) {
+				ImGui::Spacing();
+				ImGui::Separator();
+				if (ImGui::Checkbox("Reload performance & render settings on next session", reload_performance_on_next_session_)) {
+					if (settings_persist_callback_) {
+						settings_persist_callback_();
+					}
+				}
+				render_setting_tooltip("When enabled, the current performance and rendering quality settings are restored at the start of the next session. Automatically unchecked if the application crashes.");
 			}
 		}
 		ImGui::End();

@@ -34,6 +34,8 @@ private:
 	SourceCreationTab source_creation_tab_{};
 	SystemDynamicsTab system_dynamics_tab_{};
 	InteractionsTab interactions_tab_{};
+	BodyManagerTab active_tab_{BodyManagerTab::ObjectCatalog};
+	bool restore_active_tab_{false};
 
 	[[nodiscard]] static ImGuiTabItemFlags tab_flags(const std::optional<BodyManagerTab>& requested, BodyManagerTab tab) noexcept {
 		return (requested.has_value() && *requested == tab) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
@@ -105,6 +107,33 @@ public:
 		object_catalog_tab_.filter().physical_ranges_open = settings.catalog_filter_ranges_open;
 		object_creation_tab_.randomizer_config() = settings.body_randomizer;
 		context_.randomizer_config() = settings.body_randomizer;
+
+		const auto& sv = settings.session_values;
+		const auto get_sv_int = [&sv](const char* key, int fallback) noexcept -> int {
+			const auto it = sv.find(key);
+			return (it != sv.end()) ? static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)) : fallback;
+		};
+		if (sv.contains("ui_bm_active_tab")) {
+			active_tab_ = static_cast<BodyManagerTab>(std::clamp(get_sv_int("ui_bm_active_tab", 0), 0, 6));
+			restore_active_tab_ = true;
+		}
+		filter.enabled_filter = get_sv_int("ui_bm_obj_en_filter", filter.enabled_filter);
+		filter.type_filter = get_sv_int("ui_bm_obj_type_filter", filter.type_filter);
+		filter.dynamics_filter = get_sv_int("ui_bm_obj_dyn_filter", filter.dynamics_filter);
+		filter.view_mode = get_sv_int("ui_bm_obj_view_mode", filter.view_mode);
+		filter.page = get_sv_int("ui_bm_obj_page", filter.page);
+		filter.page_size_index = get_sv_int("ui_bm_obj_page_sz", filter.page_size_index);
+		source_filter.enabled_filter = get_sv_int("ui_bm_src_en_filter", source_filter.enabled_filter);
+		source_filter.dynamics_filter = get_sv_int("ui_bm_src_dyn_filter", source_filter.dynamics_filter);
+		source_filter.view_mode = get_sv_int("ui_bm_src_view_mode", source_filter.view_mode);
+		source_filter.page = get_sv_int("ui_bm_src_page", source_filter.page);
+		source_filter.page_size_index = get_sv_int("ui_bm_src_page_sz", source_filter.page_size_index);
+		if (sv.contains("ui_bm_sel_obj")) {
+			context_.select_object(get_sv_int("ui_bm_sel_obj", BodyManagerContext::kNoSelection));
+		}
+		if (sv.contains("ui_bm_sel_src")) {
+			context_.select_source(get_sv_int("ui_bm_sel_src", BodyManagerContext::kCentralSourceId));
+		}
 	}
 
 	void sync_persisted_settings() noexcept {
@@ -156,6 +185,22 @@ public:
 		persisted_settings_->catalog_filter_ranges_open = object_catalog_tab_.filter().physical_ranges_open;
 		context_.randomizer_config() = object_creation_tab_.randomizer_config();
 		persisted_settings_->body_randomizer = object_creation_tab_.randomizer_config();
+
+		auto& sv = persisted_settings_->session_values;
+		sv["ui_bm_active_tab"] = std::to_string(static_cast<uint32_t>(active_tab_));
+		sv["ui_bm_obj_en_filter"] = std::to_string(filter.enabled_filter);
+		sv["ui_bm_obj_type_filter"] = std::to_string(filter.type_filter);
+		sv["ui_bm_obj_dyn_filter"] = std::to_string(filter.dynamics_filter);
+		sv["ui_bm_obj_view_mode"] = std::to_string(filter.view_mode);
+		sv["ui_bm_obj_page"] = std::to_string(filter.page);
+		sv["ui_bm_obj_page_sz"] = std::to_string(filter.page_size_index);
+		sv["ui_bm_src_en_filter"] = std::to_string(source_filter.enabled_filter);
+		sv["ui_bm_src_dyn_filter"] = std::to_string(source_filter.dynamics_filter);
+		sv["ui_bm_src_view_mode"] = std::to_string(source_filter.view_mode);
+		sv["ui_bm_src_page"] = std::to_string(source_filter.page);
+		sv["ui_bm_src_page_sz"] = std::to_string(source_filter.page_size_index);
+		sv["ui_bm_sel_obj"] = std::to_string(context_.selected_object_id());
+		sv["ui_bm_sel_src"] = std::to_string(context_.selected_source_id());
 	}
 
 	[[nodiscard]] bool& open_state() noexcept {
@@ -235,34 +280,45 @@ public:
 
 		ImGui::Separator();
 
-		const auto requested_tab = context_.take_requested_tab();
+		auto requested_tab = context_.take_requested_tab();
+		if (!requested_tab.has_value() && restore_active_tab_) {
+			requested_tab = active_tab_;
+			restore_active_tab_ = false;
+		}
 
 		if (ImGui::BeginTabBar("BodyManagerTabs", ImGuiTabBarFlags_None)) {
 			if (ImGui::BeginTabItem("Object Catalog", nullptr, tab_flags(requested_tab, BodyManagerTab::ObjectCatalog))) {
+				active_tab_ = BodyManagerTab::ObjectCatalog;
 				object_catalog_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Source Catalog", nullptr, tab_flags(requested_tab, BodyManagerTab::SourceCatalog))) {
+				active_tab_ = BodyManagerTab::SourceCatalog;
 				source_catalog_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Create Object", nullptr, tab_flags(requested_tab, BodyManagerTab::ObjectCreation))) {
+				active_tab_ = BodyManagerTab::ObjectCreation;
 				object_creation_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Create Source", nullptr, tab_flags(requested_tab, BodyManagerTab::SourceCreation))) {
+				active_tab_ = BodyManagerTab::SourceCreation;
 				source_creation_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("System Dynamics", nullptr, tab_flags(requested_tab, BodyManagerTab::SystemDynamics))) {
+				active_tab_ = BodyManagerTab::SystemDynamics;
 				system_dynamics_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Interactions", nullptr, tab_flags(requested_tab, BodyManagerTab::Interactions))) {
+				active_tab_ = BodyManagerTab::Interactions;
 				interactions_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Randomizer Controls", nullptr, tab_flags(requested_tab, BodyManagerTab::RandomizerSettings))) {
+				active_tab_ = BodyManagerTab::RandomizerSettings;
 				render_randomizer_controls_tab();
 				ImGui::EndTabItem();
 			}

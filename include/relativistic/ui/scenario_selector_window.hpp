@@ -71,6 +71,8 @@ private:
 	bool save_output_hdf5_{true};
 	bool save_output_vtk_{true};
 	char save_output_directory_[128]{"./output"};
+	int active_tab_{0};
+	bool restore_active_tab_{false};
 
 public:
 	void scan_scenario_directory() {
@@ -149,6 +151,25 @@ public:
 	explicit ScenarioSelectorWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator, IO::UserSettings& user_settings, InteractiveCameraController* cam_ctrl = nullptr)
 		: orchestrator_(orchestrator), user_settings_(user_settings), camera_controller_(cam_ctrl) {
 		scan_scenario_directory();
+		const auto& sv = user_settings_.session_values;
+		if (const auto it = sv.find("ui_scen_active_tab"); it != sv.end()) {
+			active_tab_ = std::clamp(static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)), 0, 1);
+			restore_active_tab_ = true;
+		}
+		if (const auto it = sv.find("ui_scen_sort_mode"); it != sv.end()) {
+			sort_mode_ = std::clamp(static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)), 0, 3);
+		}
+		if (const auto it = sv.find("ui_scen_pane_w"); it != sv.end()) {
+			left_pane_width_ = std::max(160.0f, static_cast<float>(std::strtod(it->second.c_str(), nullptr)));
+		}
+		if (const auto it = sv.find("ui_scen_search"); it != sv.end()) {
+			std::strncpy(search_filter_, it->second.c_str(), sizeof(search_filter_) - 1);
+			search_filter_[sizeof(search_filter_) - 1] = '\0';
+		}
+		if (const auto it = sv.find("ui_scen_sel_path"); it != sv.end() && !it->second.empty()) {
+			const int found = locate_preset_by_path(it->second);
+			if (found >= 0) selected_index_ = found;
+		}
 	}
 
 	[[nodiscard]] bool& open_state() noexcept {
@@ -170,16 +191,29 @@ public:
 		ImGui::SetNextWindowSizeConstraints(ImVec2(380.0f, 360.0f), ImVec2(FLT_MAX, FLT_MAX));
 
 		if (ImGui::Begin("Scenario Manager & Presets", &is_open_)) {
+			const ImGuiTabItemFlags browse_flags = (restore_active_tab_ && active_tab_ == 0) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			const ImGuiTabItemFlags save_flags = (restore_active_tab_ && active_tab_ == 1) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			restore_active_tab_ = false;
 			if (ImGui::BeginTabBar("ScenarioManagerTabs")) {
-				if (ImGui::BeginTabItem("Browse Catalog")) {
+				if (ImGui::BeginTabItem("Browse Catalog", nullptr, browse_flags)) {
+					active_tab_ = 0;
 					render_catalog_tab();
 					ImGui::EndTabItem();
 				}
-				if (ImGui::BeginTabItem("Save & Export")) {
+				if (ImGui::BeginTabItem("Save & Export", nullptr, save_flags)) {
+					active_tab_ = 1;
 					render_save_export_tab();
 					ImGui::EndTabItem();
 				}
 				ImGui::EndTabBar();
+			}
+			auto& sv = user_settings_.session_values;
+			sv["ui_scen_active_tab"] = std::to_string(active_tab_);
+			sv["ui_scen_sort_mode"] = std::to_string(sort_mode_);
+			sv["ui_scen_pane_w"] = std::to_string(left_pane_width_);
+			sv["ui_scen_search"] = search_filter_;
+			if (selected_index_ >= 0 && selected_index_ < static_cast<int>(presets_.size())) {
+				sv["ui_scen_sel_path"] = presets_[static_cast<size_t>(selected_index_)].filepath;
 			}
 		}
 		ImGui::End();

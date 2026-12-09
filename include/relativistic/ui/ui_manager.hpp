@@ -111,6 +111,7 @@ private:
 	std::chrono::steady_clock::time_point last_frame_time_;
 	double autosave_elapsed_seconds_{0.0};
 	static constexpr double kAutosaveIntervalSeconds = 20.0;
+	bool session_state_loaded_from_disk_{false};
 
 public:
 	explicit UiManager(Orchestrator::SimulationOrchestrator<1024>& orchestrator, IO::UserSettings& user_settings)
@@ -347,6 +348,7 @@ public:
 		performance_analysis_window_.set_settings_persist_callback(persist_settings);
 		performance_window_.attach_render_pipeline(viewport_window_->pipeline_ref());
 		performance_window_.attach_performance_analysis_window(performance_analysis_window_.open_state());
+		performance_window_.attach_reload_performance_flag(user_settings_.reload_performance_on_next_session);
 		control_panel_window_.attach_render_pipeline(viewport_window_->pipeline_ref());
 		performance_analysis_window_.attach_render_pipeline(viewport_window_->pipeline_ref());
 		spectrograph_window_.attach_ray_probe(&viewport_window_->ray_probe_result());
@@ -405,6 +407,10 @@ public:
 			if (user_settings_.default_performance_preset == Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET) {
 				orchestrator_.apply_performance_preset(Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET);
 			}
+		}
+		if (user_settings_.reload_performance_on_next_session && !IO::UserSettings::previous_session_crashed()) {
+			orchestrator_.apply_performance_profile(user_settings_.session_performance_profile);
+			orchestrator_.parameters().performance_preset = Orchestrator::SimulationOrchestrator<1024>::CUSTOM_PERFORMANCE_PRESET;
 		}
 
 		report_startup(
@@ -482,8 +488,24 @@ public:
 		orchestrator_.parameters().sync_sky_fields();
 		static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_camera_mode(user_settings_.default_camera_mode)));
 
-		report_startup(Startup::StartupStage::Content, 0.0f, "Loading content", "Resolving the startup scenario...");
-		queue_startup_scenario();
+		report_startup(Startup::StartupStage::Content, 0.0f, "Loading content", "Resolving the startup scenario or saved session...");
+		std::error_code session_file_ec;
+		const std::filesystem::path session_state_file = IO::UserSettings::settings_file_path().parent_path() / "session_state.yaml";
+		session_state_loaded_from_disk_ = (user_settings_.load_policy == IO::SettingsLoadPolicy::RestorePreviousSession)
+			&& std::filesystem::exists(session_state_file, session_file_ec);
+		if (session_state_loaded_from_disk_) {
+			orchestrator_.queue_post_command_action([path = session_state_file.generic_string()](Orchestrator::SimulationOrchestrator<1024>& orchestrator) {
+				Orchestrator::CommandResult res{};
+				orchestrator.load_scenario_file(path.c_str(), res, true);
+				if (res.success) {
+					Core::Diagnostics::record_milestone("session state file loaded: " + path);
+				} else {
+					Core::log_warning(std::string("Failed to restore saved session file: ") + res.message);
+				}
+			});
+		} else {
+			queue_startup_scenario();
+		}
 		report_startup(Startup::StartupStage::Content, 0.3f, "Loading content", "Queueing session state restoration...");
 		queue_session_restore();
 
@@ -604,8 +626,16 @@ public:
 		if (!last_active_window_.empty()) {
 			user_settings_.last_active_window = last_active_window_;
 		}
+		user_settings_.session_performance_profile = orchestrator_.capture_performance_profile();
 		window_chrome_.capture_geometries();
 		Orchestrator::SessionStateStore::capture(orchestrator_, user_settings_.session_values);
+		if (user_settings_.load_policy == IO::SettingsLoadPolicy::RestorePreviousSession) {
+			std::error_code ec;
+			const std::filesystem::path session_path = IO::UserSettings::settings_file_path().parent_path() / "session_state.yaml";
+			std::filesystem::create_directories(session_path.parent_path(), ec);
+			Orchestrator::CommandResult save_res{};
+			orchestrator_.save_scenario_file(session_path.generic_string().c_str(), save_res);
+		}
 		user_settings_.window_control_panel_open = control_panel_window_.open_state();
 		user_settings_.window_performance_open = performance_window_.open_state();
 		user_settings_.window_scenario_open = scenario_window_ ? scenario_window_->open_state() : user_settings_.window_scenario_open;
@@ -847,8 +877,15 @@ public:
 		window_chrome_.process_context_requests();
 		window_chrome_.render_popup();
 
-		if (focus_restore_frames_ > 0 && !last_active_window_.empty()) {
-			ImGui::SetWindowFocus(last_active_window_.c_str());
+		if (focus_restore_frames_ > 0) {
+			for (const std::string& win_name : user_settings_.window_chrome.focus_order) {
+				if (win_name != last_active_window_) {
+					ImGui::SetWindowFocus(win_name.c_str());
+				}
+			}
+			if (!last_active_window_.empty()) {
+				ImGui::SetWindowFocus(last_active_window_.c_str());
+			}
 			--focus_restore_frames_;
 		}
 
@@ -1077,14 +1114,56 @@ private:
 
 	void queue_session_restore() {
 		Core::Diagnostics::set_environment("session.restore.entries", std::to_string(user_settings_.session_values.size()));
-		if (user_settings_.session_values.empty()) {
+		if (user_settings_.session_values.empty() && !session_state_loaded_from_disk_) {
 			return;
 		}
-		orchestrator_.queue_post_command_action([values = user_settings_.session_values, preserve_scenario_camera = user_settings_.load_scenario_on_startup](Orchestrator::SimulationOrchestrator<1024>& orchestrator) {
+		const bool preserve_scenario_camera = !session_state_loaded_from_disk_ && user_settings_.load_scenario_on_startup;
+		const auto saved_sky = user_settings_.sky;
+		const auto saved_sky_enabled = user_settings_.sky_rendering_enabled;
+		const auto saved_sky_seed_locked = user_settings_.sky_seed_locked;
+		const auto saved_sky_bg_src = user_settings_.sky_background_source;
+		const auto saved_sky_pano_id = user_settings_.sky_panorama_id;
+		const auto saved_sky_pano_qual = user_settings_.sky_panorama_quality;
+		const auto saved_const_preset = user_settings_.constants_preset;
+		const auto saved_c = user_settings_.constants_c;
+		const auto saved_g = user_settings_.constants_g;
+		const auto saved_h = user_settings_.constants_h;
+		const auto saved_kb = user_settings_.constants_kb;
+		const auto saved_na = user_settings_.constants_na;
+		const auto saved_ke = user_settings_.constants_ke;
+		const auto saved_kcd = user_settings_.constants_kcd;
+		const auto saved_ic = orchestrator_.interaction_config();
+		const auto restored_session = session_state_loaded_from_disk_;
+
+		orchestrator_.queue_post_command_action([values = user_settings_.session_values, preserve_scenario_camera, restored_session, saved_sky, saved_sky_enabled, saved_sky_seed_locked, saved_sky_bg_src, saved_sky_pano_id, saved_sky_pano_qual, saved_const_preset, saved_c, saved_g, saved_h, saved_kb, saved_na, saved_ke, saved_kcd, saved_ic](Orchestrator::SimulationOrchestrator<1024>& orchestrator) {
 			const auto scenario_camera = orchestrator.camera();
-			Orchestrator::SessionStateStore::apply(orchestrator, values);
+			if (!values.empty()) {
+				Orchestrator::SessionStateStore::apply(orchestrator, values);
+			}
 			if (preserve_scenario_camera) {
 				orchestrator.camera() = scenario_camera;
+			}
+			if (restored_session) {
+				orchestrator.parameters().sky = saved_sky;
+				orchestrator.parameters().sky.enabled = saved_sky_enabled;
+				orchestrator.parameters().sky.seed_locked = saved_sky_seed_locked;
+				orchestrator.parameters().sky_background_source = saved_sky_bg_src;
+				orchestrator.parameters().sky_panorama_id = saved_sky_pano_id;
+				orchestrator.parameters().sky_panorama_quality = saved_sky_pano_qual;
+				orchestrator.parameters().sync_sky_fields();
+
+				orchestrator.constants_engine().apply_preset_by_index(saved_const_preset);
+				if (saved_const_preset == 2) {
+					orchestrator.constants_engine().set_speed_of_light(saved_c);
+					orchestrator.constants_engine().set_gravitational_constant(saved_g);
+					orchestrator.constants_engine().set_planck_constant(saved_h);
+					orchestrator.constants_engine().set_boltzmann_constant(saved_kb);
+					orchestrator.constants_engine().set_avogadro_constant(saved_na);
+					orchestrator.constants_engine().set_coulomb_constant(saved_ke);
+					orchestrator.constants_engine().set_luminous_efficacy(saved_kcd);
+				}
+				orchestrator.interaction_config() = saved_ic;
+				orchestrator.notify_state_changed();
 			}
 			Core::Diagnostics::record_milestone("session state restored (" + std::to_string(values.size()) + " entries)");
 		});

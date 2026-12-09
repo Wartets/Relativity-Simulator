@@ -206,6 +206,8 @@ struct UserSettings {
 	std::string auto_tuner_preset_summary{};
 	std::string auto_tuner_preset_timestamp{};
 	Orchestrator::OptimizationWeights auto_tuner_weights{};
+	bool reload_performance_on_next_session{false};
+	Orchestrator::PerformanceProfileSettings session_performance_profile{};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1562,6 +1564,45 @@ struct UserSettings {
 		auto_tuner_preset.body_lighting_detail = get_u32(kv, "tuned_body_light_detail", auto_tuner_preset.body_lighting_detail);
 		auto_tuner_preset.body_shadow_caster_limit = get_u32(kv, "tuned_body_shadow_lim", auto_tuner_preset.body_shadow_caster_limit);
 		auto_tuner_preset.body_emission_source_limit = get_u32(kv, "tuned_body_emiss_lim", auto_tuner_preset.body_emission_source_limit);
+
+		reload_performance_on_next_session = get_bool(kv, "reload_perf_next_session", reload_performance_on_next_session);
+		session_performance_profile.resolution_scale = get_dbl(kv, "sess_perf_res_scale", session_performance_profile.resolution_scale);
+		session_performance_profile.max_ray_steps = get_u32(kv, "sess_perf_max_ray_steps", session_performance_profile.max_ray_steps);
+		session_performance_profile.precision_mode = get_u32(kv, "sess_perf_precision_mode", session_performance_profile.precision_mode);
+		session_performance_profile.pixel_filter = static_cast<Render::ViewportPixelFilterMode>(get_u32(kv, "sess_perf_pixel_filter", static_cast<uint32_t>(session_performance_profile.pixel_filter)));
+		session_performance_profile.simd_pipeline = get_bool(kv, "sess_perf_simd_pipeline", session_performance_profile.simd_pipeline);
+		session_performance_profile.persistent_thread_pool = get_bool(kv, "sess_perf_persistent_pool", session_performance_profile.persistent_thread_pool);
+		session_performance_profile.tiled_distribution = get_bool(kv, "sess_perf_tiled_dist", session_performance_profile.tiled_distribution);
+		session_performance_profile.render_distance_scale = get_dbl(kv, "sess_perf_render_distance", session_performance_profile.render_distance_scale);
+		session_performance_profile.lod_enabled = get_bool(kv, "sess_perf_lod_enabled", session_performance_profile.lod_enabled);
+		session_performance_profile.lod_distance_scale = get_dbl(kv, "sess_perf_lod_distance", session_performance_profile.lod_distance_scale);
+		session_performance_profile.lod_reduced_ray_steps = get_u32(kv, "sess_perf_lod_steps", session_performance_profile.lod_reduced_ray_steps);
+		session_performance_profile.space_skipping_enabled = get_bool(kv, "sess_perf_space_skip", session_performance_profile.space_skipping_enabled);
+		session_performance_profile.space_skip_radius_scale = get_dbl(kv, "sess_perf_space_skip_radius", session_performance_profile.space_skip_radius_scale);
+		session_performance_profile.pole_guard_precision_scale = get_dbl(kv, "sess_perf_pole_guard", session_performance_profile.pole_guard_precision_scale);
+		session_performance_profile.far_field_step_scale = get_dbl(kv, "sess_perf_far_field", session_performance_profile.far_field_step_scale);
+		session_performance_profile.force_texture_reallocation = get_bool(kv, "sess_perf_force_realloc", session_performance_profile.force_texture_reallocation);
+		session_performance_profile.dynamic_resolution_enabled = get_bool(kv, "sess_perf_dynamic_res", session_performance_profile.dynamic_resolution_enabled);
+		session_performance_profile.dynamic_resolution_target_fps = get_dbl(kv, "sess_perf_dynamic_fps", session_performance_profile.dynamic_resolution_target_fps);
+		session_performance_profile.adaptive_tile_prepass_enabled = get_bool(kv, "sess_perf_tile_prepass", session_performance_profile.adaptive_tile_prepass_enabled);
+		session_performance_profile.interlace_rendering_enabled = get_bool(kv, "sess_perf_interlace", session_performance_profile.interlace_rendering_enabled);
+		session_performance_profile.use_gpu_compute = get_bool(kv, "sess_perf_use_gpu", session_performance_profile.use_gpu_compute);
+		session_performance_profile.motion_quality_mode = get_u32(kv, "sess_perf_motion_mode", session_performance_profile.motion_quality_mode);
+		session_performance_profile.motion_quality_scale = get_dbl(kv, "sess_perf_motion_scale", session_performance_profile.motion_quality_scale);
+		session_performance_profile.camera_motion_live_refresh = get_bool(kv, "sess_perf_motion_live", session_performance_profile.camera_motion_live_refresh);
+		session_performance_profile.step_controller_mode = get_u32(kv, "sess_perf_step_ctrl", session_performance_profile.step_controller_mode);
+		session_performance_profile.integration_rtol = get_dbl(kv, "sess_perf_rtol", session_performance_profile.integration_rtol);
+		session_performance_profile.integration_atol = get_dbl(kv, "sess_perf_atol", session_performance_profile.integration_atol);
+		session_performance_profile.body_render_lod_pixel_threshold = get_u32(kv, "sess_perf_body_lod_px", session_performance_profile.body_render_lod_pixel_threshold);
+		session_performance_profile.body_render_point_pixel_threshold = get_u32(kv, "sess_perf_body_pt_px", session_performance_profile.body_render_point_pixel_threshold);
+		session_performance_profile.body_noise_octaves = get_u32(kv, "sess_perf_body_octaves", session_performance_profile.body_noise_octaves);
+		session_performance_profile.body_render_low_power_mode = get_bool(kv, "sess_perf_body_low_power", session_performance_profile.body_render_low_power_mode);
+		session_performance_profile.body_shadows_enabled = get_bool(kv, "sess_perf_body_shadows", session_performance_profile.body_shadows_enabled);
+		session_performance_profile.body_disk_occlusion_enabled = get_bool(kv, "sess_perf_body_disk_occ", session_performance_profile.body_disk_occlusion_enabled);
+		session_performance_profile.body_atmosphere_global_intensity = get_dbl(kv, "sess_perf_body_atmo", session_performance_profile.body_atmosphere_global_intensity);
+		session_performance_profile.body_lighting_detail = get_u32(kv, "sess_perf_body_light_detail", session_performance_profile.body_lighting_detail);
+		session_performance_profile.body_shadow_caster_limit = get_u32(kv, "sess_perf_body_shadow_lim", session_performance_profile.body_shadow_caster_limit);
+		session_performance_profile.body_emission_source_limit = get_u32(kv, "sess_perf_body_emiss_lim", session_performance_profile.body_emission_source_limit);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1623,6 +1664,45 @@ struct UserSettings {
 		out << "tuned_body_light_detail=" << auto_tuner_preset.body_lighting_detail << "\n";
 		out << "tuned_body_shadow_lim=" << auto_tuner_preset.body_shadow_caster_limit << "\n";
 		out << "tuned_body_emiss_lim=" << auto_tuner_preset.body_emission_source_limit << "\n";
+
+		out << "reload_perf_next_session=" << (reload_performance_on_next_session ? 1 : 0) << "\n";
+		out << "sess_perf_res_scale=" << session_performance_profile.resolution_scale << "\n";
+		out << "sess_perf_max_ray_steps=" << session_performance_profile.max_ray_steps << "\n";
+		out << "sess_perf_precision_mode=" << session_performance_profile.precision_mode << "\n";
+		out << "sess_perf_pixel_filter=" << static_cast<uint32_t>(session_performance_profile.pixel_filter) << "\n";
+		out << "sess_perf_simd_pipeline=" << (session_performance_profile.simd_pipeline ? 1 : 0) << "\n";
+		out << "sess_perf_persistent_pool=" << (session_performance_profile.persistent_thread_pool ? 1 : 0) << "\n";
+		out << "sess_perf_tiled_dist=" << (session_performance_profile.tiled_distribution ? 1 : 0) << "\n";
+		out << "sess_perf_render_distance=" << session_performance_profile.render_distance_scale << "\n";
+		out << "sess_perf_lod_enabled=" << (session_performance_profile.lod_enabled ? 1 : 0) << "\n";
+		out << "sess_perf_lod_distance=" << session_performance_profile.lod_distance_scale << "\n";
+		out << "sess_perf_lod_steps=" << session_performance_profile.lod_reduced_ray_steps << "\n";
+		out << "sess_perf_space_skip=" << (session_performance_profile.space_skipping_enabled ? 1 : 0) << "\n";
+		out << "sess_perf_space_skip_radius=" << session_performance_profile.space_skip_radius_scale << "\n";
+		out << "sess_perf_pole_guard=" << session_performance_profile.pole_guard_precision_scale << "\n";
+		out << "sess_perf_far_field=" << session_performance_profile.far_field_step_scale << "\n";
+		out << "sess_perf_force_realloc=" << (session_performance_profile.force_texture_reallocation ? 1 : 0) << "\n";
+		out << "sess_perf_dynamic_res=" << (session_performance_profile.dynamic_resolution_enabled ? 1 : 0) << "\n";
+		out << "sess_perf_dynamic_fps=" << session_performance_profile.dynamic_resolution_target_fps << "\n";
+		out << "sess_perf_tile_prepass=" << (session_performance_profile.adaptive_tile_prepass_enabled ? 1 : 0) << "\n";
+		out << "sess_perf_interlace=" << (session_performance_profile.interlace_rendering_enabled ? 1 : 0) << "\n";
+		out << "sess_perf_use_gpu=" << (session_performance_profile.use_gpu_compute ? 1 : 0) << "\n";
+		out << "sess_perf_motion_mode=" << session_performance_profile.motion_quality_mode << "\n";
+		out << "sess_perf_motion_scale=" << session_performance_profile.motion_quality_scale << "\n";
+		out << "sess_perf_motion_live=" << (session_performance_profile.camera_motion_live_refresh ? 1 : 0) << "\n";
+		out << "sess_perf_step_ctrl=" << session_performance_profile.step_controller_mode << "\n";
+		out << "sess_perf_rtol=" << session_performance_profile.integration_rtol << "\n";
+		out << "sess_perf_atol=" << session_performance_profile.integration_atol << "\n";
+		out << "sess_perf_body_lod_px=" << session_performance_profile.body_render_lod_pixel_threshold << "\n";
+		out << "sess_perf_body_pt_px=" << session_performance_profile.body_render_point_pixel_threshold << "\n";
+		out << "sess_perf_body_octaves=" << session_performance_profile.body_noise_octaves << "\n";
+		out << "sess_perf_body_low_power=" << (session_performance_profile.body_render_low_power_mode ? 1 : 0) << "\n";
+		out << "sess_perf_body_shadows=" << (session_performance_profile.body_shadows_enabled ? 1 : 0) << "\n";
+		out << "sess_perf_body_disk_occ=" << (session_performance_profile.body_disk_occlusion_enabled ? 1 : 0) << "\n";
+		out << "sess_perf_body_atmo=" << session_performance_profile.body_atmosphere_global_intensity << "\n";
+		out << "sess_perf_body_light_detail=" << session_performance_profile.body_lighting_detail << "\n";
+		out << "sess_perf_body_shadow_lim=" << session_performance_profile.body_shadow_caster_limit << "\n";
+		out << "sess_perf_body_emiss_lim=" << session_performance_profile.body_emission_source_limit << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {
@@ -1727,6 +1807,9 @@ struct UserSettings {
 		}
 		if (std::filesystem::exists(performance_settings_path(), ec)) {
 			result.read_performance(parse_kv_file(performance_settings_path()));
+		}
+		if (previous_session_crashed()) {
+			result.reload_performance_on_next_session = false;
 		}
 		return result;
 	}

@@ -1301,7 +1301,8 @@ public:
 		params_.body_emission_source_limit = kPresetEmissionSources[preset_index];
 	}
 
-	void load_scenario_file(const char* filepath, CommandResult& res) noexcept {
+public:
+	void load_scenario_file(const char* filepath, CommandResult& res, bool is_session_restore = false) noexcept {
 		const auto resolved_path = IO::ScenarioLocator::resolve_file(filepath);
 		std::ifstream file;
 		if (resolved_path.has_value()) {
@@ -1327,16 +1328,18 @@ public:
 		}
 
 		const auto& s = *scenario_opt;
-		const auto val_res = IO::ScenarioSerializer::validate(s);
-		if (!val_res.is_valid) {
-			res.success = false;
-			std::strncpy(res.message, val_res.error_message.c_str(), sizeof(res.message) - 1);
-			Core::log_warning(std::string("Scenario validation failed: ") + val_res.error_message);
-			Core::Diagnostics::set_environment("scenario.last.failure", std::string("validation failed for ") + filepath + ": " + val_res.error_message);
-			return;
+		if (!is_session_restore) {
+			const auto val_res = IO::ScenarioSerializer::validate(s);
+			if (!val_res.is_valid) {
+				res.success = false;
+				std::strncpy(res.message, val_res.error_message.c_str(), sizeof(res.message) - 1);
+				Core::log_warning(std::string("Scenario validation failed: ") + val_res.error_message);
+				Core::Diagnostics::set_environment("scenario.last.failure", std::string("validation failed for ") + filepath + ": " + val_res.error_message);
+				return;
+			}
+			active_scenario_name_ = s.scenario_name;
+			active_scenario_path_ = resolved_path->generic_string();
 		}
-		active_scenario_name_ = s.scenario_name;
-		active_scenario_path_ = resolved_path->generic_string();
 		active_metric_name_ = s.metric_type;
 		params_.mass = s.central_mass;
 		params_.spin = s.central_spin;
@@ -2273,6 +2276,7 @@ public:
 		Core::log_info("Scenario loaded: " + active_scenario_name_ + " (metric " + active_metric_name_ + ", " + std::to_string(s.bodies.size()) + " bodies, path " + active_scenario_path_ + ")");
 	}
 
+public:
 	void save_scenario_file(
 		const char* filepath,
 		CommandResult& res,
@@ -2451,7 +2455,7 @@ public:
 		s.skybox.orientation_roll_deg = params_.sky.orientation_roll_deg;
 		s.skybox.seed = params_.sky.seed;
 
-		s.has_primary_disk = params_.primary_disk.enabled;
+		s.has_primary_disk = true;
 		s.primary_disk.enabled = params_.primary_disk.enabled;
 		s.primary_disk.inner_radius_scale = params_.primary_disk.inner_radius_scale;
 		s.primary_disk.outer_radius_mass_units = params_.primary_disk.outer_radius_mass_units;
@@ -2488,7 +2492,7 @@ public:
 		s.primary_disk.optical_depth_scale = params_.hydro_disk.optical_depth_scale;
 		s.primary_disk.hydro_sampling_density = params_.hydro_disk.sampling_density;
 
-		s.has_primary_jet = params_.jet.enabled;
+		s.has_primary_jet = true;
 		s.primary_jet.enabled = params_.jet.enabled;
 		s.primary_jet.geometry = static_cast<uint32_t>(params_.jet.geometry);
 		s.primary_jet.field_line_index = params_.jet.field_line_index;
@@ -3488,6 +3492,14 @@ public:
 
 	[[nodiscard]] constexpr CameraState& camera() noexcept {
 		return camera_;
+	}
+
+	[[nodiscard]] constexpr const CameraState& home_camera() const noexcept {
+		return home_camera_;
+	}
+
+	[[nodiscard]] constexpr CameraState& home_camera() noexcept {
+		return home_camera_;
 	}
 
 	[[nodiscard]] Dynamics::BodySurfaceLayerRegistry& surface_layers() noexcept {

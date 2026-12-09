@@ -76,6 +76,9 @@ struct WindowChromeSettings {
 	std::array<std::array<float, 3>, kWindowThemeCount> accents{};
 	std::array<bool, kWindowThemeCount> customized{};
 	std::unordered_map<std::string, WindowGeometry> geometries{};
+	std::vector<std::string> focus_order{};
+	std::unordered_map<std::string, std::array<float, 2>> scroll_positions{};
+	std::unordered_map<std::string, std::vector<std::pair<uint32_t, int32_t>>> widget_states{};
 
 	WindowChromeSettings() {
 		reset_all_accents();
@@ -123,6 +126,29 @@ struct WindowChromeSettings {
 			out << "wgeo_" << index << "_h=" << geometry.height << "\n";
 			++index;
 		}
+		out << "wfocus_count=" << focus_order.size() << "\n";
+		for (size_t i = 0; i < focus_order.size(); ++i) {
+			out << "wfocus_" << i << "=" << focus_order[i] << "\n";
+		}
+		out << "wscroll_count=" << scroll_positions.size() << "\n";
+		size_t s_idx = 0;
+		for (const auto& [wname, sp] : scroll_positions) {
+			out << "wscroll_" << s_idx << "_name=" << wname << "\n";
+			out << "wscroll_" << s_idx << "_x=" << sp[0] << "\n";
+			out << "wscroll_" << s_idx << "_y=" << sp[1] << "\n";
+			++s_idx;
+		}
+		out << "wwstate_count=" << widget_states.size() << "\n";
+		size_t ws_idx = 0;
+		for (const auto& [wname, pairs] : widget_states) {
+			out << "wwstate_" << ws_idx << "_name=" << wname << "\n";
+			out << "wwstate_" << ws_idx << "_n=" << pairs.size() << "\n";
+			for (size_t j = 0; j < pairs.size(); ++j) {
+				out << "wwstate_" << ws_idx << "_" << j << "_k=" << pairs[j].first << "\n";
+				out << "wwstate_" << ws_idx << "_" << j << "_v=" << pairs[j].second << "\n";
+			}
+			++ws_idx;
+		}
 	}
 
 	void read(const std::unordered_map<std::string, std::string>& entries) {
@@ -145,6 +171,42 @@ struct WindowChromeSettings {
 				continue;
 			}
 			geometries[name->second] = WindowGeometry{real(prefix + "x", 0.0f), real(prefix + "y", 0.0f), real(prefix + "w", 0.0f), real(prefix + "h", 0.0f)};
+		}
+		focus_order.clear();
+		const size_t focus_count = std::min<size_t>(static_cast<size_t>(std::max(real("wfocus_count", 0.0f), 0.0f)), 128U);
+		for (size_t i = 0; i < focus_count; ++i) {
+			const auto it = entries.find("wfocus_" + std::to_string(i));
+			if (it != entries.end() && !it->second.empty()) {
+				focus_order.push_back(it->second);
+			}
+		}
+		scroll_positions.clear();
+		const size_t scroll_count = std::min<size_t>(static_cast<size_t>(std::max(real("wscroll_count", 0.0f), 0.0f)), 512U);
+		for (size_t i = 0; i < scroll_count; ++i) {
+			const std::string prefix = "wscroll_" + std::to_string(i) + "_";
+			const auto name = entries.find(prefix + "name");
+			if (name == entries.end() || name->second.empty()) continue;
+			scroll_positions[name->second] = {real(prefix + "x", 0.0f), real(prefix + "y", 0.0f)};
+		}
+		widget_states.clear();
+		const size_t ws_count = std::min<size_t>(static_cast<size_t>(std::max(real("wwstate_count", 0.0f), 0.0f)), 512U);
+		for (size_t i = 0; i < ws_count; ++i) {
+			const std::string prefix = "wwstate_" + std::to_string(i) + "_";
+			const auto name = entries.find(prefix + "name");
+			if (name == entries.end() || name->second.empty()) continue;
+			const size_t pair_count = std::min<size_t>(static_cast<size_t>(std::max(real(prefix + "n", 0.0f), 0.0f)), 1024U);
+			auto& vec = widget_states[name->second];
+			vec.reserve(pair_count);
+			for (size_t j = 0; j < pair_count; ++j) {
+				const auto kt = entries.find(prefix + std::to_string(j) + "_k");
+				const auto vt = entries.find(prefix + std::to_string(j) + "_v");
+				if (kt != entries.end() && vt != entries.end()) {
+					vec.emplace_back(
+						static_cast<uint32_t>(std::strtoul(kt->second.c_str(), nullptr, 10)),
+						static_cast<int32_t>(std::strtol(vt->second.c_str(), nullptr, 10))
+					);
+				}
+			}
 		}
 	}
 };
@@ -289,7 +351,11 @@ private:
 	std::vector<OwnedWindow> owned_{};
 	std::vector<std::string> known_titles_{};
 	std::unordered_set<std::string> restored_{};
+	std::unordered_set<std::string> restored_states_{};
 	std::unordered_map<std::string, WindowGeometry> pending_{};
+	std::unordered_map<std::string, std::array<float, 2>> pending_scrolls_{};
+	std::unordered_map<std::string, int> scroll_attempts_{};
+	bool pending_scrolls_initialized_{false};
 	WindowThemeId popup_target_{WindowThemeId::Viewport};
 
 	[[nodiscard]] static bool is_top_level(const ImGuiWindow* window) noexcept {
@@ -403,6 +469,39 @@ public:
 
 	void begin_frame() noexcept {
 		owned_.clear();
+		if (!pending_scrolls_initialized_) {
+			pending_scrolls_ = settings_.scroll_positions;
+			pending_scrolls_initialized_ = true;
+		}
+		ImGuiContext& context = *ImGui::GetCurrentContext();
+		for (ImGuiWindow* window : context.Windows) {
+			if (window == nullptr || window->Name == nullptr || window->Name[0] == '\0') {
+				continue;
+			}
+			const std::string title = window->Name;
+			if (restored_states_.insert(title).second) {
+				const auto state_it = settings_.widget_states.find(title);
+				if (state_it != settings_.widget_states.end()) {
+					for (const auto& [key, val] : state_it->second) {
+						window->StateStorage.SetInt(static_cast<ImGuiID>(key), val);
+					}
+				}
+			}
+			if (window->WasActive) {
+				const auto scroll_it = pending_scrolls_.find(title);
+				if (scroll_it != pending_scrolls_.end()) {
+					const float tx = scroll_it->second[0];
+					const float ty = scroll_it->second[1];
+					const int attempts = ++scroll_attempts_[title];
+					if ((window->ScrollMax.x >= tx && window->ScrollMax.y >= ty) || attempts >= 12) {
+						window->Scroll.x = std::clamp(tx, 0.0f, window->ScrollMax.x);
+						window->Scroll.y = std::clamp(ty, 0.0f, window->ScrollMax.y);
+						pending_scrolls_.erase(scroll_it);
+						scroll_attempts_.erase(title);
+					}
+				}
+			}
+		}
 	}
 
 	void place(std::string_view title, const WindowGeometry& geometry) {
@@ -508,6 +607,39 @@ public:
 				continue;
 			}
 			settings_.geometries[title] = WindowGeometry{window->Pos.x, window->Pos.y, window->SizeFull.x, window->SizeFull.y};
+		}
+		ImGuiContext& context = *ImGui::GetCurrentContext();
+		settings_.focus_order.clear();
+		for (const ImGuiWindow* window : context.WindowsFocusOrder) {
+			if (window != nullptr && window->WasActive && is_top_level(window) && window->Name != nullptr && window->Name[0] != '\0') {
+				const std::string_view name(window->Name);
+				if (name.rfind("##", 0) != 0) {
+					settings_.focus_order.emplace_back(name);
+				}
+			}
+		}
+		settings_.scroll_positions.clear();
+		settings_.widget_states.clear();
+		for (const ImGuiWindow* window : context.Windows) {
+			if (window == nullptr || window->Name == nullptr || window->Name[0] == '\0') {
+				continue;
+			}
+			const std::string title = window->Name;
+			if (window->Scroll.x > 0.0f || window->Scroll.y > 0.0f) {
+				settings_.scroll_positions[title] = {window->Scroll.x, window->Scroll.y};
+			}
+			if (window->StateStorage.Data.Size > 0) {
+				auto& vec = settings_.widget_states[title];
+				for (int i = 0; i < window->StateStorage.Data.Size; ++i) {
+					const ImGuiStoragePair& pair = window->StateStorage.Data[i];
+					if (pair.val_i >= -1 && pair.val_i <= 1024) {
+						vec.emplace_back(static_cast<uint32_t>(pair.key), static_cast<int32_t>(pair.val_i));
+					}
+				}
+				if (vec.empty()) {
+					settings_.widget_states.erase(title);
+				}
+			}
 		}
 	}
 };

@@ -116,10 +116,38 @@ public:
 		: orchestrator_(orchestrator), camera_controller_(camera_controller), hud_layout_(hud_layout), schematic_cfg_(schematic_cfg), spatial_cfg_(spatial_cfg), hud_manager_open_(hud_manager_open), keybind_settings_open_(keybind_settings_open), user_settings_(user_settings) {
 		sync_from_orchestrator();
 		initialize_tab_bar();
+		if (user_settings_ != nullptr) {
+			restore_tab_state();
+		}
 	}
 
 	void attach_user_settings(IO::UserSettings& user_settings) noexcept {
 		user_settings_ = &user_settings;
+		restore_tab_state();
+	}
+
+	void restore_tab_state() noexcept {
+		if (user_settings_ == nullptr) return;
+		const auto& sv = user_settings_->session_values;
+		if (const auto it = sv.find("ui_ctrl_active_tab"); it != sv.end()) {
+			active_tab_ = std::clamp(static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)), 0, 13);
+		}
+		if (const auto it = sv.find("ui_ctrl_tab_order"); it != sv.end() && !it->second.empty()) {
+			std::vector<int> order;
+			size_t pos = 0;
+			while (pos < it->second.size()) {
+				const size_t comma = it->second.find(',', pos);
+				const std::string token = (comma == std::string::npos) ? it->second.substr(pos) : it->second.substr(pos, comma - pos);
+				if (!token.empty()) {
+					order.push_back(static_cast<int>(std::strtol(token.c_str(), nullptr, 10)));
+				}
+				if (comma == std::string::npos) break;
+				pos = comma + 1;
+			}
+			if (!order.empty()) {
+				tab_bar_.set_tab_order(order);
+			}
+		}
 	}
 
 	void attach_render_pipeline(Render::GeodesicComputePipeline& pipeline) noexcept {
@@ -214,7 +242,15 @@ public:
 		ImGui::SetNextWindowSize(ImVec2(init_w, init_h), ImGuiCond_FirstUseEver);
 
 		if (ImGui::Begin("Master Simulation Controls", &is_open_)) {
-			tab_bar_.render(active_tab_);
+			if (tab_bar_.render(active_tab_) && user_settings_ != nullptr) {
+				user_settings_->session_values["ui_ctrl_active_tab"] = std::to_string(active_tab_);
+				std::string order_str;
+				for (size_t i = 0; i < tab_bar_.tab_order().size(); ++i) {
+					if (i > 0) order_str.push_back(',');
+					order_str += std::to_string(tab_bar_.tab_order()[i]);
+				}
+				user_settings_->session_values["ui_ctrl_tab_order"] = std::move(order_str);
+			}
 			render_active_tab_content();
 		}
 		ImGui::End();
@@ -1144,7 +1180,7 @@ private:
 	}
 
 	void render_dark_matter_tab() noexcept {
-		dark_matter_panel_.render(orchestrator_, render_pipeline_);
+		dark_matter_panel_.render(orchestrator_, render_pipeline_, user_settings_ != nullptr ? &user_settings_->session_values : nullptr);
 	}
 
 	void render_cosmology_tab() noexcept {

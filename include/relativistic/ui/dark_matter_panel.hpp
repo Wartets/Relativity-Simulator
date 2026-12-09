@@ -25,13 +25,28 @@ namespace Relativistic::UI {
 
 class DarkMatterPanel {
 public:
-	void render(Orchestrator::SimulationOrchestrator<1024>& orchestrator, const Render::GeodesicComputePipeline* pipeline) {
+	void render(
+		Orchestrator::SimulationOrchestrator<1024>& orchestrator,
+		const Render::GeodesicComputePipeline* pipeline,
+		std::unordered_map<std::string, std::string>* session_values = nullptr
+	) {
 		auto& field = orchestrator.parameters().dark_matter;
 		bool changed = false;
 
 		DarkMatter::DarkMatterPreferences& prefs = field.preferences;
 		if (!preferences_applied_) {
 			new_halo_preset_ = static_cast<int>(std::min<uint32_t>(prefs.default_preset, static_cast<uint32_t>(DarkMatter::kDarkMatterPresetCount - 1)));
+			if (session_values != nullptr) {
+				if (const auto it = session_values->find("ui_dm_selected"); it != session_values->end()) {
+					selected_ = static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10));
+				}
+				if (const auto it = session_values->find("ui_dm_preset"); it != session_values->end()) {
+					new_halo_preset_ = std::clamp(static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)), 0, static_cast<int>(DarkMatter::kDarkMatterPresetCount) - 1);
+				}
+				if (const auto it = session_values->find("ui_dm_pop_profile"); it != session_values->end()) {
+					population_profile_ = std::clamp(static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)), 0, static_cast<int>(DarkMatter::kDarkMatterProfileNames.size()) - 1);
+				}
+			}
 			preferences_applied_ = true;
 		}
 
@@ -67,6 +82,12 @@ public:
 		}
 		ImGui::Separator();
 		changed = render_preferences(field) || changed;
+
+		if (session_values != nullptr) {
+			(*session_values)["ui_dm_selected"] = std::to_string(selected_);
+			(*session_values)["ui_dm_preset"] = std::to_string(new_halo_preset_);
+			(*session_values)["ui_dm_pop_profile"] = std::to_string(population_profile_);
+		}
 
 		if (changed) {
 			field.sanitize();

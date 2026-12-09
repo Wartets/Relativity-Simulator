@@ -40,18 +40,67 @@ public:
 		p.jet.store(out);
 		p.dark_matter.store(out);
 		p.cosmology.store(out);
+		const Render::AccretionDiskSettings& pd = p.primary_disk;
+		out["pd_enabled"] = pd.enabled ? "1" : "0";
+		out["pd_inner"] = format_real(pd.inner_radius_scale);
+		out["pd_outer"] = format_real(pd.outer_radius_mass_units);
+		out["pd_peak_t"] = format_real(pd.peak_temperature_k);
+		out["pd_floor_t"] = format_real(pd.floor_temperature_k);
+		out["pd_bright"] = format_real(pd.brightness);
+		out["pd_opac"] = format_real(pd.opacity_scale);
+		out["pd_beam"] = format_real(pd.extra_beaming_exponent);
+		out["pd_sat"] = format_real(pd.color_saturation);
+		out["pd_edge"] = format_real(pd.edge_softness);
+		out["pd_texp"] = format_real(pd.temperature_exponent);
+		out["pd_zt"] = format_real(pd.zero_torque_strength);
+		out["pd_tstr"] = format_real(pd.tint_strength);
+		out["pd_tr"] = format_real(pd.tint[0]);
+		out["pd_tg"] = format_real(pd.tint[1]);
+		out["pd_tb"] = format_real(pd.tint[2]);
+		out["pd_rot"] = format_real(pd.rotation_speed_scale);
+		out["pd_ramp"] = format_real(pd.ring_amplitude);
+		out["pd_rfreq"] = format_real(pd.ring_frequency);
+		out["pd_rsharp"] = format_real(pd.ring_sharpness);
+		out["pd_sarms"] = std::to_string(pd.spiral_arm_count);
+		out["pd_samp"] = format_real(pd.spiral_amplitude);
+		out["pd_spitch"] = format_real(pd.spiral_pitch);
+		out["pd_tamp"] = format_real(pd.turbulence_amplitude);
+		out["pd_tscale"] = format_real(pd.turbulence_scale);
+		out["pd_toct"] = std::to_string(pd.turbulence_octaves);
+		out["pd_rstretch"] = format_real(pd.radial_stretch);
+		out["pd_gamp"] = format_real(pd.grain_amplitude);
+		out["pd_gscale"] = format_real(pd.grain_scale);
+		out["pd_seed"] = std::to_string(pd.noise_seed);
+
 		const CameraState& camera = orchestrator.camera();
 		out["cam_x"] = format_real(camera.position[0]);
 		out["cam_y"] = format_real(camera.position[1]);
 		out["cam_z"] = format_real(camera.position[2]);
+		out["cam_tx"] = format_real(camera.target[0]);
+		out["cam_ty"] = format_real(camera.target[1]);
+		out["cam_tz"] = format_real(camera.target[2]);
+		out["cam_orbit_dist"] = format_real(camera.orbit_distance);
 		out["cam_pitch"] = format_real(camera.pitch);
 		out["cam_yaw"] = format_real(camera.yaw);
 		out["cam_roll"] = format_real(camera.roll);
 		out["cam_fov"] = format_real(camera.fov_deg);
 		out["cam_speed"] = format_real(camera.speed);
-		out["warp_factor"] = format_real(orchestrator.scheduler().warp_factor());
+		const CameraState& home = orchestrator.home_camera();
+		out["home_cam_x"] = format_real(home.position[0]);
+		out["home_cam_y"] = format_real(home.position[1]);
+		out["home_cam_z"] = format_real(home.position[2]);
+		out["home_cam_pitch"] = format_real(home.pitch);
+		out["home_cam_yaw"] = format_real(home.yaw);
+		out["home_cam_roll"] = format_real(home.roll);
+		out["home_cam_fov"] = format_real(home.fov_deg);
+		const auto sched_snap = orchestrator.scheduler().snapshot();
+		out["warp_factor"] = format_real(sched_snap.warp_factor);
+		out["sched_paused"] = sched_snap.is_paused ? "1" : "0";
+		out["sched_tick_rate"] = format_real(sched_snap.tick_rate_hz);
 		out["metric_name"] = orchestrator.active_metric_name();
 		out["integrator_name"] = orchestrator.active_integrator_name();
+		out["active_scenario_name"] = orchestrator.active_scenario_name();
+		out["active_scenario_path"] = orchestrator.active_scenario_path();
 
 		for (auto it = out.begin(); it != out.end();) {
 			if (it->first.rfind("ext_phys_", 0) == 0) {
@@ -152,6 +201,41 @@ public:
 		hydro.optical_depth_scale = read_hydro_value("hydro_disk_optical_depth_scale", hydro.optical_depth_scale);
 		hydro.sampling_density = read_hydro_value("hydro_disk_sampling_density", hydro.sampling_density);
 		hydro.sanitize();
+
+		if (in.contains("pd_enabled")) {
+			Render::AccretionDiskSettings& pd = p.primary_disk;
+			if (const auto it = in.find("pd_enabled"); it != in.end()) pd.enabled = std::strtoul(it->second.c_str(), nullptr, 10) != 0UL;
+			pd.inner_radius_scale = read_hydro_value("pd_inner", pd.inner_radius_scale);
+			pd.outer_radius_mass_units = read_hydro_value("pd_outer", pd.outer_radius_mass_units);
+			pd.peak_temperature_k = read_hydro_value("pd_peak_t", pd.peak_temperature_k);
+			pd.floor_temperature_k = read_hydro_value("pd_floor_t", pd.floor_temperature_k);
+			pd.brightness = read_hydro_value("pd_bright", pd.brightness);
+			pd.opacity_scale = read_hydro_value("pd_opac", pd.opacity_scale);
+			pd.extra_beaming_exponent = read_hydro_value("pd_beam", pd.extra_beaming_exponent);
+			pd.color_saturation = read_hydro_value("pd_sat", pd.color_saturation);
+			pd.edge_softness = read_hydro_value("pd_edge", pd.edge_softness);
+			pd.temperature_exponent = read_hydro_value("pd_texp", pd.temperature_exponent);
+			pd.zero_torque_strength = read_hydro_value("pd_zt", pd.zero_torque_strength);
+			pd.tint_strength = read_hydro_value("pd_tstr", pd.tint_strength);
+			pd.tint[0] = read_hydro_value("pd_tr", pd.tint[0]);
+			pd.tint[1] = read_hydro_value("pd_tg", pd.tint[1]);
+			pd.tint[2] = read_hydro_value("pd_tb", pd.tint[2]);
+			pd.rotation_speed_scale = read_hydro_value("pd_rot", pd.rotation_speed_scale);
+			pd.ring_amplitude = read_hydro_value("pd_ramp", pd.ring_amplitude);
+			pd.ring_frequency = read_hydro_value("pd_rfreq", pd.ring_frequency);
+			pd.ring_sharpness = read_hydro_value("pd_rsharp", pd.ring_sharpness);
+			if (const auto it = in.find("pd_sarms"); it != in.end()) pd.spiral_arm_count = static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10));
+			pd.spiral_amplitude = read_hydro_value("pd_samp", pd.spiral_amplitude);
+			pd.spiral_pitch = read_hydro_value("pd_spitch", pd.spiral_pitch);
+			pd.turbulence_amplitude = read_hydro_value("pd_tamp", pd.turbulence_amplitude);
+			pd.turbulence_scale = read_hydro_value("pd_tscale", pd.turbulence_scale);
+			if (const auto it = in.find("pd_toct"); it != in.end()) pd.turbulence_octaves = static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10));
+			pd.radial_stretch = read_hydro_value("pd_rstretch", pd.radial_stretch);
+			pd.grain_amplitude = read_hydro_value("pd_gamp", pd.grain_amplitude);
+			pd.grain_scale = read_hydro_value("pd_gscale", pd.grain_scale);
+			if (const auto it = in.find("pd_seed"); it != in.end()) pd.noise_seed = static_cast<uint32_t>(std::strtoul(it->second.c_str(), nullptr, 10));
+		}
+
 		p.jet.restore(in);
 		p.dark_matter.restore(in);
 		p.cosmology.restore(in);
@@ -167,12 +251,23 @@ public:
 		};
 		if (in.contains("cam_x") && in.contains("cam_y") && in.contains("cam_z")) {
 			camera.position = {real("cam_x", camera.position[0]), real("cam_y", camera.position[1]), real("cam_z", camera.position[2])};
+			camera.target = {real("cam_tx", camera.target[0]), real("cam_ty", camera.target[1]), real("cam_tz", camera.target[2])};
 			camera.pitch = std::clamp(real("cam_pitch", camera.pitch), -89.0, 89.0);
 			camera.yaw = real("cam_yaw", camera.yaw);
 			camera.roll = real("cam_roll", camera.roll);
 			camera.velocity = {0.0, 0.0, 0.0};
 			camera.synchronize_spherical();
-			camera.orbit_distance = camera.radius;
+			camera.orbit_distance = real("cam_orbit_dist", camera.radius);
+		}
+		if (in.contains("home_cam_x") && in.contains("home_cam_y") && in.contains("home_cam_z")) {
+			CameraState& home = orchestrator.home_camera();
+			home.position = {real("home_cam_x", home.position[0]), real("home_cam_y", home.position[1]), real("home_cam_z", home.position[2])};
+			home.pitch = std::clamp(real("home_cam_pitch", home.pitch), -89.0, 89.0);
+			home.yaw = real("home_cam_yaw", home.yaw);
+			home.roll = real("home_cam_roll", home.roll);
+			home.fov_deg = std::clamp(real("home_cam_fov", home.fov_deg), 5.0, 175.0);
+			home.synchronize_spherical();
+			home.orbit_distance = home.radius;
 		}
 		camera.fov_deg = std::clamp(real("cam_fov", camera.fov_deg), 5.0, 175.0);
 		camera.speed = std::max(real("cam_speed", camera.speed), 0.001);
@@ -181,11 +276,30 @@ public:
 
 		const double warp = real("warp_factor", orchestrator.scheduler().warp_factor());
 		orchestrator.scheduler().set_warp_factor(warp);
+		if (const auto it = in.find("sched_tick_rate"); it != in.end()) {
+			const double rate = std::strtod(it->second.c_str(), nullptr);
+			if (std::isfinite(rate) && rate >= 10.0 && rate <= 1000.0) {
+				orchestrator.scheduler().set_tick_rate(rate);
+			}
+		}
+		if (const auto it = in.find("sched_paused"); it != in.end()) {
+			if (std::strtoul(it->second.c_str(), nullptr, 10) != 0UL) {
+				orchestrator.scheduler().pause();
+			} else {
+				orchestrator.scheduler().resume();
+			}
+		}
 		if (const auto it = in.find("metric_name"); it != in.end() && !it->second.empty()) {
 			orchestrator.set_active_metric_name(it->second);
 		}
 		if (const auto it = in.find("integrator_name"); it != in.end() && !it->second.empty()) {
 			orchestrator.set_active_integrator_name(it->second);
+		}
+		if (const auto it = in.find("active_scenario_name"); it != in.end() && !it->second.empty()) {
+			orchestrator.set_active_scenario_name(it->second);
+		}
+		if (const auto it = in.find("active_scenario_path"); it != in.end()) {
+			orchestrator.set_active_scenario_path(it->second);
 		}
 
 		for (const auto& body : orchestrator.nbody_system().bodies()) {
@@ -276,6 +390,9 @@ private:
 		{"cosmological_lambda", &PhysicalParameters::cosmological_lambda, 0.0, 1.0},
 		{"wormhole_throat", &PhysicalParameters::wormhole_throat, 0.01, 1.0e6},
 		{"warp_velocity", &PhysicalParameters::warp_velocity, 0.0, 100.0},
+		{"warp_bubble_radius", &PhysicalParameters::warp_bubble_radius, 0.5, 1000.0},
+		{"warp_wall_sharpness", &PhysicalParameters::warp_wall_sharpness, 0.01, 20.0},
+		{"wormhole_tidal_potential", &PhysicalParameters::wormhole_tidal_potential, -20.0, 20.0},
 		{"teves_critical_acceleration", &PhysicalParameters::teves_critical_acceleration, 1.0e-9, 1.0},
 		{"quantum_gamma0", &PhysicalParameters::quantum_gamma0, 1.0e-4, 100.0},
 		{"quantum_alpha_loop", &PhysicalParameters::quantum_alpha_loop, 0.0, 50.0},
@@ -340,6 +457,8 @@ private:
 		{"projection_mode", &PhysicalParameters::projection_mode, 0U, 7U},
 		{"time_flow_mode", &PhysicalParameters::time_flow_mode, 0U, 1U},
 		{"tonemapping_mode", &PhysicalParameters::tonemapping_mode, 0U, 3U},
+		{"camera_mode", &PhysicalParameters::camera_mode, 0U, 10U},
+		{"surface_walk_body_id", &PhysicalParameters::surface_walk_body_id, 0U, 0xFFFFFFFFU},
 		{"sky_procedural_seed", &PhysicalParameters::sky_procedural_seed, 0U, 0xFFFFFFFFU},
 		{"sky_background_source", &PhysicalParameters::sky_background_source, 0U, 1U},
 		{"sky_panorama_id", &PhysicalParameters::sky_panorama_id, 0U, 2U},

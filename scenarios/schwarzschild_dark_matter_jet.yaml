@@ -1,0 +1,320 @@
+format_version: 1
+scenario_name: "Schwarzschild with Dark Matter Halo and Blandford-Znajek Jet Magnetosphere"
+description: "Schwarzschild black hole (M=60) with Dark Matter Halo and Blandford-Znajek Jet Magnetosphere"
+author: "C. Bossu Réaubourg"
+created_at: "2026-12-09 17:30:39"
+version_tag: "1.0.1"
+units:
+  distance: "km"
+  mass: "M_sun"
+  velocity: "km/s"
+  time: "s"
+  energy: "J"
+  temperature: "K"
+  charge: "C"
+  angle: "rad"
+spacetime:
+  metric_type: "Schwarzschild"
+  central_mass: 60
+  central_spin: 0.2
+  central_charge: 0
+  cosmological_lambda: 0
+  wormhole_throat: 1
+  warp_velocity: 0
+  warp_bubble_radius: 15
+  warp_wall_sharpness: 0.4
+  wormhole_tidal_potential: 0
+  teves_critical_acceleration: 0.001
+  quantum_gamma0: 1
+  quantum_alpha_loop: 1
+  quantum_chi_anom: 0
+  quantum_l_planck: 0.2
+  pole_guard_precision_scale: 5.5
+  far_field_step_scale: 7.8
+  speed_of_light: 1
+  gravitational_constant: 1
+time:
+  warp_factor: 1
+  tick_rate: 60
+  is_paused: true
+skybox:
+  enabled: true
+  stars_enabled: true
+  star_density: 91.064
+  star_brightness: 1.81
+  nebula_enabled: true
+  nebula_intensity: 0.23
+  galaxies_enabled: false
+  galaxy_density: 0.5
+  galaxy_brightness: 0.07
+  clusters_enabled: false
+  cluster_density: 0.184
+  cluster_brightness: 0
+  dust_enabled: true
+  dust_density: 3.85
+  dust_intensity: 1.3
+  grid_enabled: false
+  grid_opacity: 0.5
+  grid_line_width: 0.0001
+  grid_cell_fill_mode: 0
+  grid_cell_opacity: 0.1
+  grid_cell_color_count: 2
+  grid_cell_color_0: [0.100000001490116, 0.119999997317791, 0.180000007152557]
+  grid_cell_color_1: [0.0500000007450581, 0.0700000002980232, 0.119999997317791]
+  grid_cell_color_2: [0, 1, 0]
+  grid_cell_color_3: [1, 1, 0]
+  background_source: 0
+  panorama_id: 0
+  background_color: [0, 0, 0]
+  orientation_yaw_deg: 0
+  orientation_pitch_deg: 0
+  orientation_roll_deg: 0
+  seed: 2745619964
+primary_disk:
+  enabled: true
+  inner_radius_scale: 1.25
+  outer_radius_mass_units: 109.099998474121
+  peak_temperature_k: 12546
+  floor_temperature_k: 1200
+  brightness: 0.449999988079071
+  opacity_scale: 0.670000016689301
+  doppler_beaming_exponent: 0
+  color_saturation: 1.02999997138977
+  edge_softness: 6
+  temperature_exponent: 0.746999979019165
+  zero_torque_strength: 0.939999997615814
+  tint_strength: 0.479999989271164
+  tint: [0.0792709738016129, 0.191176474094391, 0.0552912354469299]
+  rotation_speed_scale: 4
+  ring_amplitude: 0.189999997615814
+  ring_frequency: 9
+  ring_sharpness: 6.30000019073486
+  spiral_arm_count: 4
+  spiral_amplitude: 0.610000014305115
+  spiral_pitch: 0.829999983310699
+  turbulence_amplitude: 1.70000004768372
+  turbulence_scale: 6.5
+  turbulence_octaves: 6
+  radial_stretch: 2.40000009536743
+  grain_amplitude: 0.629999995231628
+  grain_scale: 94
+  noise_seed: 3
+  hydro_model: 0
+  accretion_rate_scale: 1
+  torus_inner_radius: 6
+  torus_center_radius: 12
+  adiabatic_index: 1.33333337306976
+  optical_depth_scale: 0.349999994039536
+  hydro_sampling_density: 2
+primary_jet:
+  enabled: true
+  geometry: 2
+  field_line_index: 2.8199999332428
+  angular_velocity_law: 0
+  angular_velocity_fraction: 0.398000001907349
+  angular_velocity_variation: 0.224000006914139
+  fixed_angular_velocity: 0.100000001490116
+  toroidal_field_scale: 3.45000004768372
+  rotation_coupling: 0.219999998807907
+  magnetization: 41.686939239502
+  magnetization_index: -1.12999999523163
+  inner_radius_scale: 1.00100004673004
+  footpoint_edge_deg: 70.1999969482422
+  footpoint_softness_deg: 18.7000007629395
+  outer_radius_mass_units: 615.599975585938
+  lorentz_factor_inner: 1
+  lorentz_factor_max: 3.3199999332428
+  acceleration_radius_mass_units: 74.1999969482422
+  acceleration_index: 1.64999997615814
+  doppler_beaming_enabled: true
+  gravitational_redshift_enabled: true
+  emission_model: 0
+  power_law_index: 4.90999984741211
+  minimum_lorentz_factor: 10
+  non_thermal_fraction: 0.0199999995529652
+  electron_temperature_k: 30000001024
+  temperature_index: 0.5
+  observing_frequency_hz: 230000001024
+  absorption_scale: 1
+  faraday_scale: 1
+  display_mode: 2
+  auto_normalization: false
+  reference_brightness_temperature_k: 1000000
+  horizon_field_tesla: 69183.125
+  core_density_scale: 1
+  brightness: 1
+  tint: [0.609708845615387, 0.0519031174480915, 0.70588231086731]
+  polarization_coherence: 0.839999973773956
+  sampling_density: 5.34999990463257
+  max_samples: 110
+  use_engine_length_scale: true
+  meters_per_length_unit: 14770
+integrator:
+  scheme: "RK45"
+  initial_step: 0.01
+  min_step: 1e-08
+  max_step: 10
+  relative_tolerance: 0.1
+  absolute_tolerance: 0.0001
+output:
+  fits_enabled: true
+  hdf5_enabled: true
+  vtk_enabled: true
+  export_directory: "./output"
+lighting:
+  source_mode: 0
+  attenuation_mode: 0
+  source_body_id: 0
+  body_emission_lighting_enabled: false
+  body_lighting_detail: 2
+  body_shadow_caster_limit: 32
+  body_emission_source_limit: 8
+  intensity: 1
+  color: [1, 1, 1]
+  ambient: 0.04
+  terminator_softness: 0.12
+  specular_scale: 1
+  direction_azimuth_deg: 45
+  direction_elevation_deg: 35
+  position: [100, 0, 0]
+  reference_distance: 50
+  body_emission_lighting_gain: 1
+  body_emission_lighting_reference_distance: 30
+  body_atmosphere_global_intensity: 1
+  body_shadows_enabled: true
+  body_disk_occlusion_enabled: true
+  bodies_only_render_mode: false
+dark_matter:
+  enabled: true
+  lensing_enabled: true
+  visualization_enabled: true
+  affects_bodies: true
+  lensing_strength: 1
+  visualization_mode: 0
+  visual_intensity: 0.25
+  step_fraction: 0.408
+  halos:
+    - name: "Cluster Halo"
+      enabled: true
+      profile: 0
+      mass: 2400
+      scale_radius: 7200
+      concentration: 6
+      shape: 0
+      softening: 0
+      truncation_radius: 0
+      anchor_body_id: 0
+      position: [0, 0, 0]
+      velocity: [0, 0, 0]
+      axis_ratio_y: 0.8
+      axis_ratio_z: 0.65
+      yaw_deg: 25
+      pitch_deg: 0
+      roll_deg: 0
+      lensing_enabled: false
+      affects_bodies: false
+      visualize: true
+      lens_scale: 1
+      visual_gain: 0.2
+      tint: [1, 0.563235282897949, 0.449999988079071]
+      orbit_enabled: false
+      orbit_radius: 0
+      orbit_eccentricity: 0
+      orbit_inclination_deg: 0
+      orbit_node_deg: 0
+      orbit_periapsis_deg: 0
+      orbit_phase_deg: 0
+      orbit_angular_speed: 0
+    - name: "Plummer Clump"
+      enabled: true
+      profile: 4
+      mass: 60
+      scale_radius: 480
+      concentration: 10
+      shape: 0
+      softening: 0
+      truncation_radius: 0
+      anchor_body_id: 0
+      position: [0, 0, 0]
+      velocity: [0, 0, 0]
+      axis_ratio_y: 1
+      axis_ratio_z: 1
+      yaw_deg: 0
+      pitch_deg: 0
+      roll_deg: 0
+      lensing_enabled: true
+      affects_bodies: true
+      visualize: true
+      lens_scale: 2.072
+      visual_gain: 1.657
+      tint: [0.921568632125854, 0.515127122402191, 0.320742011070251]
+      orbit_enabled: false
+      orbit_radius: 0
+      orbit_eccentricity: 0
+      orbit_inclination_deg: 0
+      orbit_node_deg: 0
+      orbit_periapsis_deg: 0
+      orbit_phase_deg: 0
+      orbit_angular_speed: 0
+cosmology:
+  ltb:
+    hubble0: 0.005
+    void_radius: 60
+    void_width: 25
+    omega_inner: 0.2
+    omega_outer: 1
+  dark_energy:
+    omega_matter: 0.3
+    omega_radiation: 9e-05
+    potential: 1
+    potential_slope: 2
+    potential_scale: 1
+    initial_field: 0.1
+    chaplygin_stiffness: 0.8
+    chaplygin_exponent: 1
+  evaporation:
+    enabled: false
+    spectrum: 0
+    custom_degrees_of_freedom: 2
+    model: 0
+    greybody_factor: 1
+    time_acceleration: 1
+    spin_down_ratio: 3
+    minimum_mass_kg: 2.176434e-08
+    detector_gap_ev: 1e-06
+    detector_coupling: 1
+interactions:
+  electricity_enabled: false
+  magnetism_enabled: false
+  vacuum_permittivity: 8.8541878128e-12
+  vacuum_permeability: 1.25663706212e-06
+  collisions_enabled: false
+  collision_response_model: 0
+  collision_consider_rotation: true
+  collision_consider_friction: true
+  collision_restitution_multiplier: 1
+  collision_stiffness_scale: 1e-09
+  collision_position_correction_factor: 0.2
+  thermodynamics_enabled: false
+  ambient_temperature_kelvin: -1
+  radiative_coupling_scale: 1
+  fragmentation_enabled: false
+  fragmentation_tidal_stress_enabled: false
+  minimum_fragment_mass: 1e-06
+  max_fragments_per_event: 2
+  collision_energy_to_integrity_loss: 1e-06
+  tidal_stress_to_integrity_loss: 1e-06
+  annihilation_enabled: false
+  annihilation_contact_scale: 1
+  annihilation_require_opposite_charge: true
+bodies:
+observers:
+  - name: "PrimaryCamera"
+    fov_deg: 57.5
+    resolution: [1920, 1080]
+    position: [0, -2028, 266, 349.747056]
+    orientation: [-9.71029969767092, -7.47246981869016, 0]
+    orientation_convention: 1
+    position_unit: "km"
+    fov_unit: "deg"
+    four_velocity: [1, 0, 0, 0]

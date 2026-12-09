@@ -362,12 +362,24 @@ private:
 					const std::string throat_str = Units::format_distance(def.wormhole_throat * meters_per_l, unit_prefs.distance);
 					ImGui::Text("Wormhole Throat (b0): %.4g (%s)", def.wormhole_throat, throat_str.c_str());
 				}
+				if (def.metric_type.find("Wormhole") != std::string::npos || def.metric_type.find("Morris") != std::string::npos || def.wormhole_tidal_potential != 0.0) {
+					ImGui::Text("Wormhole Redshift:    %.4g", def.wormhole_tidal_potential);
+				}
 				if (def.metric_type.find("Warp") != std::string::npos || def.metric_type.find("Alcubierre") != std::string::npos || def.warp_velocity != 0.0) {
 					const std::string vel_str = Units::format_velocity(def.warp_velocity * orchestrator_.constants_engine().sim_speed_of_light(), unit_prefs.velocity);
 					ImGui::Text("Warp Velocity (vs):   %.4g c (%s)", def.warp_velocity, vel_str.c_str());
+					ImGui::Text("Warp Bubble Radius:   %.4g | Wall Sharpness: %.4g", def.warp_bubble_radius, def.warp_wall_sharpness);
+				}
+				if (def.metric_type.find("TeVeS") != std::string::npos) {
+					ImGui::Text("TeVeS Critical a0:    %.4e", def.teves_critical_acceleration);
+				}
+				if (def.metric_type.find("Quantum") != std::string::npos || def.metric_type.find("Null-Cone") != std::string::npos || def.metric_type.find("NullCone") != std::string::npos) {
+					ImGui::Text("Quantum (gamma0, lP): %.4g, %.4g", def.quantum_gamma0, def.quantum_l_planck);
+					ImGui::Text("Quantum (alpha, chi): %.4g, %.4g", def.quantum_alpha_loop, def.quantum_chi_anom);
 				}
 				ImGui::Text("Speed of Light (c):   %.9g", def.speed_of_light);
 				ImGui::Text("Gravitational (G):    %.9g", def.gravitational_constant);
+				ImGui::Text("Clock State:          %s | Warp: %.4gx | Rate: %.0f Hz", def.time.is_paused ? "Paused" : "Running", def.time.warp_factor, def.time.tick_rate_hz);
 
 				ImGui::Spacing();
 				ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Integrator Configuration:");
@@ -407,8 +419,8 @@ private:
 				}
 
 				ImGui::Spacing();
-				ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Bodies (%zu):", def.bodies.size());
-				if (!def.bodies.empty() && ImGui::TreeNode("BodyCatalogDetail", "Detailed Body Catalog")) {
+				ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Bodies & Sources (%zu):", def.bodies.size());
+				if (!def.bodies.empty() && ImGui::TreeNode("BodyCatalogDetail", "Detailed Body & Source Catalog")) {
 					for (const auto& b : def.bodies) {
 						const double bx = b.initial_position[1];
 						const double by = b.initial_position[2];
@@ -419,10 +431,16 @@ private:
 						const std::string brad_str = Units::format_distance(b.radius * meters_per_l, unit_prefs.distance);
 						const std::string bdist_str = Units::format_distance(bdist * meters_per_l, unit_prefs.distance);
 						const std::string bspd_str = Units::format_velocity(bspeed * orchestrator_.constants_engine().sim_speed_of_light(), unit_prefs.velocity);
-						ImGui::BulletText("%s [ID #%u] - %s", b.name.c_str(), b.body_id, b.enabled ? "Enabled" : "Disabled");
+						const bool has_disk = b.disk_enabled || (b.has_disk_detail && b.disk_detail.enabled);
+						ImGui::BulletText("%s [%s #%u] - %s", b.name.c_str(), b.is_spacetime_source ? "Source" : "Body", b.body_id, b.enabled ? "Enabled" : "Disabled");
 						ImGui::Text("  Mass: %s (%.4g) | Radius: %s (%.4g)", bmass_str.c_str(), b.mass, brad_str.c_str(), b.radius);
 						ImGui::Text("  Position: (%.4g, %.4g, %.4g) [r = %s]", bx, by, bz, bdist_str.c_str());
 						ImGui::Text("  Velocity: (%.4g, %.4g, %.4g) [|v| = %s]", b.initial_velocity[1], b.initial_velocity[2], b.initial_velocity[3], bspd_str.c_str());
+						if (b.is_spacetime_source) {
+							ImGui::Text("  Kerr Spin (a/M): %.4f | Charge: %.4g | Disk: %s", b.spin, b.charge, has_disk ? "Enabled" : "Off");
+						} else if (has_disk || !b.surface_layers.empty() || b.has_emission_config || b.has_extended_physics) {
+							ImGui::Text("  Surface Layers: %zu | Emission Cfg: %s | Extended Physics: %s", b.surface_layers.size(), b.has_emission_config ? "Yes" : "No", b.has_extended_physics ? "Yes" : "No");
+						}
 						if (b.temperature > 0.0) {
 							const std::string btemp_str = Units::format_temperature(b.temperature, unit_prefs.temperature);
 							ImGui::Text("  Temperature: %s | Heat Cap: %.3e", btemp_str.c_str(), b.heat_capacity);
@@ -431,6 +449,54 @@ private:
 							ImGui::Text("  Composition: %s", b.composition.c_str());
 						}
 					}
+					ImGui::TreePop();
+				}
+
+				if (!def.patterns.empty() && ImGui::TreeNode("PatternsPreview", "Procedural Patterns (%zu)", def.patterns.size())) {
+					for (const auto& pat : def.patterns) {
+						ImGui::BulletText("%s (%u objects, preset: %s, archetype: %s)", pat.pattern_type.c_str(), pat.object_count, pat.preset.c_str(), pat.archetype.c_str());
+					}
+					ImGui::TreePop();
+				}
+
+				if (def.has_primary_disk && ImGui::TreeNode("PrimaryDiskPreview", "Primary Accretion Disk")) {
+					ImGui::Text("Enabled: %s | Hydro Model: %u", def.primary_disk.enabled ? "Yes" : "No", def.primary_disk.hydro_model);
+					ImGui::Text("Extent: %.2f ISCO .. %.1f M | Peak Temp: %.0f K", static_cast<double>(def.primary_disk.inner_radius_scale), static_cast<double>(def.primary_disk.outer_radius_mass_units), static_cast<double>(def.primary_disk.peak_temperature_k));
+					ImGui::Text("Brightness: %.2f | Opacity: %.2f | Beaming: %.2f", static_cast<double>(def.primary_disk.brightness), static_cast<double>(def.primary_disk.opacity_scale), static_cast<double>(def.primary_disk.doppler_beaming_exponent));
+					ImGui::TreePop();
+				}
+
+				if (def.has_primary_jet && ImGui::TreeNode("PrimaryJetPreview", "Blandford-Znajek Jet Magnetosphere")) {
+					ImGui::Text("Enabled: %s | Geometry: %u | Emission Model: %u", def.primary_jet.enabled ? "Yes" : "No", def.primary_jet.geometry, def.primary_jet.emission_model);
+					ImGui::Text("Horizon Field: %.3e T | Magnetization: %.2f | Max Gamma: %.2f", static_cast<double>(def.primary_jet.horizon_field_tesla), static_cast<double>(def.primary_jet.magnetization), static_cast<double>(def.primary_jet.lorentz_factor_max));
+					ImGui::Text("Outer Radius: %.1f M | Footpoint Edge: %.1f deg | Brightness: %.2f", static_cast<double>(def.primary_jet.outer_radius_mass_units), static_cast<double>(def.primary_jet.footpoint_edge_deg), static_cast<double>(def.primary_jet.brightness));
+					ImGui::TreePop();
+				}
+
+				if (def.has_skybox && ImGui::TreeNode("SkyboxPreview", "Skybox & Environment")) {
+					ImGui::Text("Enabled: %s | Stars: %s (Density %.2f) | Nebulae: %s (%.2f)", def.skybox.enabled ? "Yes" : "No", def.skybox.stars_enabled ? "Yes" : "No", def.skybox.star_density, def.skybox.nebulae_enabled ? "Yes" : "No", def.skybox.nebula_intensity);
+					ImGui::Text("Galaxies: %s | Clusters: %s | Dust: %s | Grid: %s | Seed: %u", def.skybox.galaxies_enabled ? "Yes" : "No", def.skybox.clusters_enabled ? "Yes" : "No", def.skybox.dust_enabled ? "Yes" : "No", def.skybox.grid_enabled ? "Yes" : "No", def.skybox.seed);
+					ImGui::TreePop();
+				}
+
+				if (def.has_lighting && ImGui::TreeNode("LightingPreview", "Lighting System")) {
+					ImGui::Text("Source Mode: %u | Attenuation: %u | Intensity: %.2f", def.lighting.source_mode, def.lighting.attenuation_mode, def.lighting.intensity);
+					ImGui::Text("Body Emission Lighting: %s (Gain %.2f) | Shadows: %s | Disk Occlusion: %s", def.lighting.body_emission_lighting_enabled ? "Active" : "Off", def.lighting.body_emission_lighting_gain, def.lighting.body_shadows_enabled ? "On" : "Off", def.lighting.body_disk_occlusion_enabled ? "On" : "Off");
+					ImGui::TreePop();
+				}
+
+				if (def.has_dark_matter && ImGui::TreeNode("DarkMatterPreview", "Dark Matter Field (%zu Halos)", def.dark_matter.halos.size())) {
+					ImGui::Text("Enabled: %s | Lensing: %s (%.2fx) | Glow: %s | N-Body: %s", def.dark_matter.enabled ? "Yes" : "No", def.dark_matter.lensing_enabled ? "On" : "Off", def.dark_matter.lensing_strength, def.dark_matter.visualization_enabled ? "On" : "Off", def.dark_matter.affects_bodies ? "On" : "Off");
+					for (const auto& h : def.dark_matter.halos) {
+						ImGui::BulletText("%s (%s): M=%.4g, a=%.4g, Lensing=%s, Orbit=%s", h.name.c_str(), h.enabled ? "On" : "Off", h.mass, h.scale_radius, h.lensing_enabled ? "Yes" : "No", h.orbit_enabled ? "Yes" : "No");
+					}
+					ImGui::TreePop();
+				}
+
+				if (def.has_cosmology && ImGui::TreeNode("CosmologyPreview", "Cosmology & Hawking Evaporation")) {
+					ImGui::Text("LTB Void: H0=%.4g, R=%.1f, Width=%.1f, Omega=(%.2f, %.2f)", def.cosmology.ltb_hubble0, def.cosmology.ltb_void_radius, def.cosmology.ltb_void_width, def.cosmology.ltb_omega_inner, def.cosmology.ltb_omega_outer);
+					ImGui::Text("Dark Energy: Omega_m=%.3f, Potential=%u, Chaplygin=(%.2f, %.2f)", def.cosmology.de_omega_matter, def.cosmology.de_potential, def.cosmology.de_chaplygin_stiffness, def.cosmology.de_chaplygin_exponent);
+					ImGui::Text("Hawking Evaporation: %s (Time Accel: %.3e, Remnant: %.3e kg)", def.cosmology.evap_enabled ? "Active" : "Disabled", def.cosmology.evap_time_acceleration, def.cosmology.evap_minimum_mass_kg);
 					ImGui::TreePop();
 				}
 
@@ -625,9 +691,16 @@ private:
 
 		{
 			const auto& live_params = orchestrator_.parameters();
+			const auto live_snap = orchestrator_.scheduler().snapshot();
+			const auto& live_ic = orchestrator_.interaction_config();
 			ImGui::BulletText("Metric: %s", orchestrator_.active_metric_name().c_str());
 			ImGui::BulletText("Mass: %.6g | Spin: %.6g | Charge: %.6g | Lambda: %.6g", live_params.mass, live_params.spin, live_params.charge, live_params.cosmological_lambda);
-			ImGui::BulletText("Wormhole Throat: %.4g | Warp Velocity: %.4g", live_params.wormhole_throat, live_params.warp_velocity);
+			ImGui::BulletText("Wormhole Throat: %.4g | Warp Velocity: %.4g | Quantum (g0, lP): %.3g, %.3g", live_params.wormhole_throat, live_params.warp_velocity, live_params.quantum_gamma0, live_params.quantum_l_planck);
+			ImGui::BulletText("Clock: %s | Warp: %.4gx | Rate: %.0f Hz", live_snap.is_paused ? "Paused" : "Running", live_snap.warp_factor, live_snap.tick_rate_hz);
+			ImGui::BulletText("Primary Disk: %s (Hydro=%u, Peak=%.0f K) | BZ Jet: %s (B=%.2e T, Gamma=%.1f)", live_params.primary_disk.enabled ? "On" : "Off", static_cast<unsigned>(live_params.hydro_disk.model), static_cast<double>(live_params.primary_disk.peak_temperature_k), live_params.jet.enabled ? "On" : "Off", static_cast<double>(live_params.jet.horizon_field_tesla), static_cast<double>(live_params.jet.lorentz_factor_max));
+			ImGui::BulletText("Skybox: %s (Seed=%u) | Lighting Mode: %u (Body Emission: %s)", live_params.sky.enabled ? "On" : "Off", live_params.sky.seed, live_params.light_source_mode, live_params.body_emission_lighting_enabled ? "On" : "Off");
+			ImGui::BulletText("Dark Matter: %s (%u halos, M_tot=%.4g) | Hawking Evaporation: %s", live_params.dark_matter.enabled ? "On" : "Off", live_params.dark_matter.count, live_params.dark_matter.total_halo_mass(), live_params.cosmology.evaporation.enabled ? "On" : "Off");
+			ImGui::BulletText("Interactions: EM=%s, Collisions=%s, Thermo=%s, Frag=%s, Annih=%s", (live_ic.electromagnetic.electricity_enabled || live_ic.electromagnetic.magnetism_enabled) ? "On" : "Off", live_ic.collisions.enabled ? "On" : "Off", live_ic.thermodynamics.enabled ? "On" : "Off", live_ic.fragmentation.enabled ? "On" : "Off", live_ic.annihilation.enabled ? "On" : "Off");
 			ImGui::BulletText("Integrator: %s (rtol=%.2e, atol=%.2e)", orchestrator_.active_integrator_name().c_str(), live_params.integration_rtol, live_params.integration_atol);
 			const auto& live_cam = orchestrator_.camera();
 			ImGui::BulletText("Observer Position: (%.3f, %.3f, %.3f) | FOV: %.1f deg", live_cam.position[0], live_cam.position[1], live_cam.position[2], live_cam.fov_deg);
@@ -636,14 +709,17 @@ private:
 			const auto live_bodies_view = live_sys.bodies();
 			int duplicate_request_id = -1;
 			int delete_request_id = -1;
-			ImGui::Text("Bodies (%zu):", live_bodies_view.size());
+			ImGui::Text("Bodies & Sources (%zu):", live_bodies_view.size());
 			ImGui::BeginChild("ScenarioBodySummary", ImVec2(0.0f, 150.0f), true);
 			for (const auto& body : live_bodies_view) {
 				ImGui::PushID(static_cast<int>(body.id));
 				const std::string body_label = body.has_name() ? std::string(body.name_view()) : ("Body #" + std::to_string(body.id));
-				ImGui::TextColored(body.enabled ? ImVec4(0.5f, 0.9f, 0.6f, 1.0f) : ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "%s", body_label.c_str());
+				const auto layers = orchestrator_.surface_layers().get(body.id);
+				const auto ext = orchestrator_.extended_physics().get(body.id);
+				const bool has_ext = ext.atmosphere.detail_level != Render::AtmosphereDetailLevel::SimpleRim || ext.internal_structure.enabled || ext.thermal_inertia.enabled || ext.tidal_geothermal.enabled;
+				ImGui::TextColored(body.enabled ? (body.is_spacetime_source ? ImVec4(1.0f, 0.7f, 0.35f, 1.0f) : ImVec4(0.5f, 0.9f, 0.6f, 1.0f)) : ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "[%s] %s", body.is_spacetime_source ? "BH" : "Body", body_label.c_str());
 				ImGui::SameLine();
-				ImGui::TextDisabled("M=%.4g r=%.4g pos=(%.2f,%.2f,%.2f)", body.mass, body.radius, body.position[0], body.position[1], body.position[2]);
+				ImGui::TextDisabled("M=%.4g r=%.4g pos=(%.2f,%.2f,%.2f)%s%s%s", body.mass, body.radius, body.position[0], body.position[1], body.position[2], body.accretion_disk.enabled ? " [Disk]" : "", layers.count > 0U ? (" [L:" + std::to_string(layers.count) + "]").c_str() : "", has_ext ? " [ExtPhys]" : "");
 				ImGui::SameLine();
 				if (ImGui::SmallButton("Duplicate")) {
 					duplicate_request_id = static_cast<int>(body.id);

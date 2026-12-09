@@ -140,6 +140,163 @@ struct ScenarioJetConfig {
 	float meters_per_length_unit{1.477e3f};
 };
 
+struct ScenarioLightingConfig {
+	uint32_t source_mode{0};
+	uint32_t attenuation_mode{0};
+	uint32_t source_body_id{0};
+	bool body_emission_lighting_enabled{false};
+	uint32_t body_lighting_detail{2};
+	uint32_t body_shadow_caster_limit{32};
+	uint32_t body_emission_source_limit{8};
+	double intensity{1.0};
+	std::array<float, 3> color{1.0f, 1.0f, 1.0f};
+	double ambient{0.04};
+	double terminator_softness{0.12};
+	double specular_scale{1.0};
+	double direction_azimuth_deg{45.0};
+	double direction_elevation_deg{35.0};
+	std::array<double, 3> position{100.0, 0.0, 0.0};
+	double reference_distance{50.0};
+	double body_emission_lighting_gain{1.0};
+	double body_emission_lighting_reference_distance{30.0};
+	double body_atmosphere_global_intensity{1.0};
+	bool body_shadows_enabled{true};
+	bool body_disk_occlusion_enabled{true};
+	bool bodies_only_render_mode{false};
+};
+
+struct ScenarioDarkMatterHaloConfig {
+	bool enabled{true};
+	std::string name{"Halo"};
+	uint32_t profile{0};
+	double mass{1.0};
+	double scale_radius{10.0};
+	double concentration{10.0};
+	double shape{1.0};
+	double softening{0.1};
+	double truncation_radius{0.0};
+	uint32_t anchor_body_id{0};
+	std::array<double, 3> position{0.0, 0.0, 0.0};
+	std::array<double, 3> velocity{0.0, 0.0, 0.0};
+	double axis_ratio_y{1.0};
+	double axis_ratio_z{1.0};
+	double yaw_deg{0.0};
+	double pitch_deg{0.0};
+	double roll_deg{0.0};
+	bool lensing_enabled{true};
+	bool affects_bodies{true};
+	bool visualize{true};
+	double lens_scale{1.0};
+	double visual_gain{1.0};
+	std::array<float, 3> tint{0.45f, 0.65f, 1.0f};
+	bool orbit_enabled{false};
+	double orbit_radius{20.0};
+	double orbit_eccentricity{0.0};
+	double orbit_inclination_deg{0.0};
+	double orbit_node_deg{0.0};
+	double orbit_periapsis_deg{0.0};
+	double orbit_phase_deg{0.0};
+	double orbit_angular_speed{0.0};
+};
+
+struct ScenarioDarkMatterConfig {
+	bool enabled{false};
+	bool lensing_enabled{true};
+	bool visualization_enabled{true};
+	bool affects_bodies{true};
+	double lensing_strength{1.0};
+	uint32_t visualization_mode{0};
+	double visual_intensity{1.0};
+	double step_fraction{0.25};
+	std::vector<ScenarioDarkMatterHaloConfig> halos{};
+};
+
+struct ScenarioCosmologyConfig {
+	double ltb_hubble0{0.05};
+	double ltb_void_radius{200.0};
+	double ltb_void_width{50.0};
+	double ltb_omega_inner{0.3};
+	double ltb_omega_outer{1.0};
+	double de_omega_matter{0.3};
+	double de_omega_radiation{8.4e-5};
+	uint32_t de_potential{0};
+	double de_potential_slope{1.0};
+	double de_potential_scale{1.0};
+	double de_initial_field{1.0};
+	double de_chaplygin_stiffness{0.7};
+	double de_chaplygin_exponent{1.0};
+	bool evap_enabled{false};
+	uint32_t evap_spectrum{0};
+	double evap_custom_dof{1.0};
+	uint32_t evap_model{0};
+	double evap_greybody_factor{1.0};
+	double evap_time_acceleration{1.0};
+	double evap_spin_down_ratio{1.0};
+	double evap_minimum_mass_kg{1.0e15};
+	double evap_detector_gap_ev{1.0e-3};
+	double evap_detector_coupling{1.0};
+};
+
+struct ScenarioSurfaceLayerConfig {
+	bool enabled{true};
+	uint32_t pattern{0};
+	uint32_t blend{0};
+	uint32_t mask{0};
+	std::array<float, 3> color{1.0f, 1.0f, 1.0f};
+	float opacity{1.0f};
+	float scale{4.0f};
+	float contrast{1.0f};
+	float threshold{0.5f};
+	float softness{0.1f};
+	float mask_width{0.25f};
+	float rotation_factor{0.0f};
+	float emission{0.0f};
+	uint32_t octaves{4};
+	uint32_t seed{0};
+};
+
+struct ScenarioBodyEmissionConfig {
+	float self_glow_multiplier{1.0f};
+	uint32_t color_mode{0};
+	std::array<float, 3> color{1.0f, 1.0f, 1.0f};
+	bool illuminates_others{false};
+	float falloff_exponent{2.0f};
+	float max_range{0.0f};
+};
+
+struct ScenarioBodyInternalLayerConfig {
+	bool enabled{true};
+	double outer_radius_fraction{1.0};
+	double density_kg_m3{3000.0};
+	double shear_modulus_pa{0.0};
+	double viscosity_pa_s{0.0};
+};
+
+struct ScenarioBodyExtendedPhysicsConfig {
+	uint32_t atmo_detail_level{0};
+	uint32_t atmo_profile_type{0};
+	float atmo_scale_height{0.08f};
+	float atmo_surface_density{1.0f};
+	float atmo_refractive_index_n0{0.00029f};
+	std::array<float, 3> atmo_rayleigh_coefficients{0.18f, 0.42f, 1.0f};
+	float atmo_mie_density{0.15f};
+	float atmo_mie_anisotropy{0.76f};
+	std::array<float, 3> atmo_absorption_coefficients{0.05f, 0.04f, 0.01f};
+	float atmo_adiabatic_index{1.4f};
+	bool internal_structure_enabled{false};
+	std::vector<ScenarioBodyInternalLayerConfig> internal_layers{};
+	bool thermal_inertia_enabled{false};
+	double thermal_inertia{0.3};
+	double surface_conductivity{0.5};
+	double heat_retention_factor{0.5};
+	bool tidal_geothermal_enabled{false};
+	double tidal_heating_gain{1.0};
+	double tidal_viscosity_dissipation_scale{1.0};
+	double tidal_fissure_luminescence_gain{1.0};
+	double tidal_fissure_scale{10.0};
+	double tidal_manual_internal_heat_flux{0.0};
+};
+
 struct ScenarioBodyConfig {
 	std::string name{"CelestialBody"};
 	uint32_t body_id{0};
@@ -218,6 +375,15 @@ struct ScenarioBodyConfig {
 	float disk_opacity{1.0f};
 	float disk_beaming{0.0f};
 	float disk_saturation{1.0f};
+	bool has_spin_vector{false};
+	std::array<double, 3> spin_vector{0.0, 0.0, 0.0};
+	bool has_disk_detail{false};
+	ScenarioAccretionDiskConfig disk_detail{};
+	std::vector<ScenarioSurfaceLayerConfig> surface_layers{};
+	bool has_emission_config{false};
+	ScenarioBodyEmissionConfig emission_config{};
+	bool has_extended_physics{false};
+	ScenarioBodyExtendedPhysicsConfig extended_physics{};
 	std::string mass_unit{"kg"};
 	std::string radius_unit{"m"};
 	std::string position_unit{"m"};
@@ -392,6 +558,10 @@ struct ScenarioDefinition {
 	double warp_wall_sharpness{0.4};
 	double wormhole_tidal_potential{0.0};
 	double teves_critical_acceleration{1.0e-3};
+	double quantum_gamma0{1.0};
+	double quantum_alpha_loop{1.0};
+	double quantum_chi_anom{0.0};
+	double quantum_l_planck{0.2};
 	double speed_of_light{1.0};
 	double gravitational_constant{1.0};
 	double pole_guard_precision_scale{5.5};
@@ -404,6 +574,12 @@ struct ScenarioDefinition {
 	ScenarioAccretionDiskConfig primary_disk{};
 	bool has_primary_jet{false};
 	ScenarioJetConfig primary_jet{};
+	bool has_lighting{false};
+	ScenarioLightingConfig lighting{};
+	bool has_dark_matter{false};
+	ScenarioDarkMatterConfig dark_matter{};
+	bool has_cosmology{false};
+	ScenarioCosmologyConfig cosmology{};
 
 	std::vector<ScenarioPatternConfig> patterns{};
 	std::vector<ScenarioBodyConfig> bodies{};
@@ -540,6 +716,10 @@ public:
 		ss << "  warp_wall_sharpness: " << s.warp_wall_sharpness << "\n";
 		ss << "  wormhole_tidal_potential: " << s.wormhole_tidal_potential << "\n";
 		ss << "  teves_critical_acceleration: " << s.teves_critical_acceleration << "\n";
+		ss << "  quantum_gamma0: " << s.quantum_gamma0 << "\n";
+		ss << "  quantum_alpha_loop: " << s.quantum_alpha_loop << "\n";
+		ss << "  quantum_chi_anom: " << s.quantum_chi_anom << "\n";
+		ss << "  quantum_l_planck: " << s.quantum_l_planck << "\n";
 		ss << "  pole_guard_precision_scale: " << s.pole_guard_precision_scale << "\n";
 		ss << "  far_field_step_scale: " << s.far_field_step_scale << "\n";
 		ss << "  speed_of_light: " << s.speed_of_light << "\n";
@@ -581,6 +761,8 @@ public:
 			ss << "  panorama_id: " << s.skybox.panorama_id << "\n";
 			ss << "  background_color: [" << s.skybox.background_color[0] << ", " << s.skybox.background_color[1] << ", " << s.skybox.background_color[2] << "]\n";
 			ss << "  orientation_yaw_deg: " << s.skybox.orientation_yaw_deg << "\n";
+			ss << "  orientation_pitch_deg: " << s.skybox.orientation_pitch_deg << "\n";
+			ss << "  orientation_roll_deg: " << s.skybox.orientation_roll_deg << "\n";
 			ss << "  seed: " << s.skybox.seed << "\n";
 		}
 
@@ -682,6 +864,110 @@ public:
 		ss << "  hdf5_enabled: " << (s.output.hdf5_enabled ? "true" : "false") << "\n";
 		ss << "  vtk_enabled: " << (s.output.vtk_enabled ? "true" : "false") << "\n";
 		ss << "  export_directory: \"" << s.output.export_directory << "\"\n";
+
+		if (s.has_lighting) {
+			ss << "lighting:\n";
+			ss << "  source_mode: " << s.lighting.source_mode << "\n";
+			ss << "  attenuation_mode: " << s.lighting.attenuation_mode << "\n";
+			ss << "  source_body_id: " << s.lighting.source_body_id << "\n";
+			ss << "  body_emission_lighting_enabled: " << (s.lighting.body_emission_lighting_enabled ? "true" : "false") << "\n";
+			ss << "  body_lighting_detail: " << s.lighting.body_lighting_detail << "\n";
+			ss << "  body_shadow_caster_limit: " << s.lighting.body_shadow_caster_limit << "\n";
+			ss << "  body_emission_source_limit: " << s.lighting.body_emission_source_limit << "\n";
+			ss << "  intensity: " << s.lighting.intensity << "\n";
+			ss << "  color: [" << s.lighting.color[0] << ", " << s.lighting.color[1] << ", " << s.lighting.color[2] << "]\n";
+			ss << "  ambient: " << s.lighting.ambient << "\n";
+			ss << "  terminator_softness: " << s.lighting.terminator_softness << "\n";
+			ss << "  specular_scale: " << s.lighting.specular_scale << "\n";
+			ss << "  direction_azimuth_deg: " << s.lighting.direction_azimuth_deg << "\n";
+			ss << "  direction_elevation_deg: " << s.lighting.direction_elevation_deg << "\n";
+			ss << "  position: [" << s.lighting.position[0] << ", " << s.lighting.position[1] << ", " << s.lighting.position[2] << "]\n";
+			ss << "  reference_distance: " << s.lighting.reference_distance << "\n";
+			ss << "  body_emission_lighting_gain: " << s.lighting.body_emission_lighting_gain << "\n";
+			ss << "  body_emission_lighting_reference_distance: " << s.lighting.body_emission_lighting_reference_distance << "\n";
+			ss << "  body_atmosphere_global_intensity: " << s.lighting.body_atmosphere_global_intensity << "\n";
+			ss << "  body_shadows_enabled: " << (s.lighting.body_shadows_enabled ? "true" : "false") << "\n";
+			ss << "  body_disk_occlusion_enabled: " << (s.lighting.body_disk_occlusion_enabled ? "true" : "false") << "\n";
+			ss << "  bodies_only_render_mode: " << (s.lighting.bodies_only_render_mode ? "true" : "false") << "\n";
+		}
+
+		if (s.has_dark_matter) {
+			ss << "dark_matter:\n";
+			ss << "  enabled: " << (s.dark_matter.enabled ? "true" : "false") << "\n";
+			ss << "  lensing_enabled: " << (s.dark_matter.lensing_enabled ? "true" : "false") << "\n";
+			ss << "  visualization_enabled: " << (s.dark_matter.visualization_enabled ? "true" : "false") << "\n";
+			ss << "  affects_bodies: " << (s.dark_matter.affects_bodies ? "true" : "false") << "\n";
+			ss << "  lensing_strength: " << s.dark_matter.lensing_strength << "\n";
+			ss << "  visualization_mode: " << s.dark_matter.visualization_mode << "\n";
+			ss << "  visual_intensity: " << s.dark_matter.visual_intensity << "\n";
+			ss << "  step_fraction: " << s.dark_matter.step_fraction << "\n";
+			if (!s.dark_matter.halos.empty()) {
+				ss << "  halos:\n";
+				for (const auto& h : s.dark_matter.halos) {
+					ss << "    - name: \"" << h.name << "\"\n";
+					ss << "      enabled: " << (h.enabled ? "true" : "false") << "\n";
+					ss << "      profile: " << h.profile << "\n";
+					ss << "      mass: " << h.mass << "\n";
+					ss << "      scale_radius: " << h.scale_radius << "\n";
+					ss << "      concentration: " << h.concentration << "\n";
+					ss << "      shape: " << h.shape << "\n";
+					ss << "      softening: " << h.softening << "\n";
+					ss << "      truncation_radius: " << h.truncation_radius << "\n";
+					ss << "      anchor_body_id: " << h.anchor_body_id << "\n";
+					ss << "      position: [" << h.position[0] << ", " << h.position[1] << ", " << h.position[2] << "]\n";
+					ss << "      velocity: [" << h.velocity[0] << ", " << h.velocity[1] << ", " << h.velocity[2] << "]\n";
+					ss << "      axis_ratio_y: " << h.axis_ratio_y << "\n";
+					ss << "      axis_ratio_z: " << h.axis_ratio_z << "\n";
+					ss << "      yaw_deg: " << h.yaw_deg << "\n";
+					ss << "      pitch_deg: " << h.pitch_deg << "\n";
+					ss << "      roll_deg: " << h.roll_deg << "\n";
+					ss << "      lensing_enabled: " << (h.lensing_enabled ? "true" : "false") << "\n";
+					ss << "      affects_bodies: " << (h.affects_bodies ? "true" : "false") << "\n";
+					ss << "      visualize: " << (h.visualize ? "true" : "false") << "\n";
+					ss << "      lens_scale: " << h.lens_scale << "\n";
+					ss << "      visual_gain: " << h.visual_gain << "\n";
+					ss << "      tint: [" << h.tint[0] << ", " << h.tint[1] << ", " << h.tint[2] << "]\n";
+					ss << "      orbit_enabled: " << (h.orbit_enabled ? "true" : "false") << "\n";
+					ss << "      orbit_radius: " << h.orbit_radius << "\n";
+					ss << "      orbit_eccentricity: " << h.orbit_eccentricity << "\n";
+					ss << "      orbit_inclination_deg: " << h.orbit_inclination_deg << "\n";
+					ss << "      orbit_node_deg: " << h.orbit_node_deg << "\n";
+					ss << "      orbit_periapsis_deg: " << h.orbit_periapsis_deg << "\n";
+					ss << "      orbit_phase_deg: " << h.orbit_phase_deg << "\n";
+					ss << "      orbit_angular_speed: " << h.orbit_angular_speed << "\n";
+				}
+			}
+		}
+
+		if (s.has_cosmology) {
+			ss << "cosmology:\n";
+			ss << "  ltb:\n";
+			ss << "    hubble0: " << s.cosmology.ltb_hubble0 << "\n";
+			ss << "    void_radius: " << s.cosmology.ltb_void_radius << "\n";
+			ss << "    void_width: " << s.cosmology.ltb_void_width << "\n";
+			ss << "    omega_inner: " << s.cosmology.ltb_omega_inner << "\n";
+			ss << "    omega_outer: " << s.cosmology.ltb_omega_outer << "\n";
+			ss << "  dark_energy:\n";
+			ss << "    omega_matter: " << s.cosmology.de_omega_matter << "\n";
+			ss << "    omega_radiation: " << s.cosmology.de_omega_radiation << "\n";
+			ss << "    potential: " << s.cosmology.de_potential << "\n";
+			ss << "    potential_slope: " << s.cosmology.de_potential_slope << "\n";
+			ss << "    potential_scale: " << s.cosmology.de_potential_scale << "\n";
+			ss << "    initial_field: " << s.cosmology.de_initial_field << "\n";
+			ss << "    chaplygin_stiffness: " << s.cosmology.de_chaplygin_stiffness << "\n";
+			ss << "    chaplygin_exponent: " << s.cosmology.de_chaplygin_exponent << "\n";
+			ss << "  evaporation:\n";
+			ss << "    enabled: " << (s.cosmology.evap_enabled ? "true" : "false") << "\n";
+			ss << "    spectrum: " << s.cosmology.evap_spectrum << "\n";
+			ss << "    custom_degrees_of_freedom: " << s.cosmology.evap_custom_dof << "\n";
+			ss << "    model: " << s.cosmology.evap_model << "\n";
+			ss << "    greybody_factor: " << s.cosmology.evap_greybody_factor << "\n";
+			ss << "    time_acceleration: " << s.cosmology.evap_time_acceleration << "\n";
+			ss << "    spin_down_ratio: " << s.cosmology.evap_spin_down_ratio << "\n";
+			ss << "    minimum_mass_kg: " << s.cosmology.evap_minimum_mass_kg << "\n";
+			ss << "    detector_gap_ev: " << s.cosmology.evap_detector_gap_ev << "\n";
+			ss << "    detector_coupling: " << s.cosmology.evap_detector_coupling << "\n";
+		}
 
 		ss << "interactions:\n";
 		ss << "  electricity_enabled: " << (s.interactions.electricity_enabled ? "true" : "false") << "\n";
@@ -790,6 +1076,103 @@ public:
 			ss << "    j3: " << b.j3 << "\n";
 			ss << "    j4: " << b.j4 << "\n";
 			ss << "    reference_radius: " << b.reference_radius << "\n";
+			if (b.has_spin_vector) {
+				ss << "    spin_vector: [" << b.spin_vector[0] << ", " << b.spin_vector[1] << ", " << b.spin_vector[2] << "]\n";
+			}
+			if (b.has_disk_detail) {
+				ss << "    accretion_disk:\n";
+				ss << "      enabled: " << (b.disk_detail.enabled ? "true" : "false") << "\n";
+				ss << "      inner_radius_scale: " << b.disk_detail.inner_radius_scale << "\n";
+				ss << "      outer_radius_mass_units: " << b.disk_detail.outer_radius_mass_units << "\n";
+				ss << "      peak_temperature_k: " << b.disk_detail.peak_temperature_k << "\n";
+				ss << "      floor_temperature_k: " << b.disk_detail.floor_temperature_k << "\n";
+				ss << "      brightness: " << b.disk_detail.brightness << "\n";
+				ss << "      opacity_scale: " << b.disk_detail.opacity_scale << "\n";
+				ss << "      doppler_beaming_exponent: " << b.disk_detail.doppler_beaming_exponent << "\n";
+				ss << "      color_saturation: " << b.disk_detail.color_saturation << "\n";
+				ss << "      edge_softness: " << b.disk_detail.edge_softness << "\n";
+				ss << "      temperature_exponent: " << b.disk_detail.temperature_exponent << "\n";
+				ss << "      zero_torque_strength: " << b.disk_detail.zero_torque_strength << "\n";
+				ss << "      tint_strength: " << b.disk_detail.tint_strength << "\n";
+				ss << "      tint: [" << b.disk_detail.tint[0] << ", " << b.disk_detail.tint[1] << ", " << b.disk_detail.tint[2] << "]\n";
+				ss << "      rotation_speed_scale: " << b.disk_detail.rotation_speed_scale << "\n";
+				ss << "      ring_amplitude: " << b.disk_detail.ring_amplitude << "\n";
+				ss << "      ring_frequency: " << b.disk_detail.ring_frequency << "\n";
+				ss << "      ring_sharpness: " << b.disk_detail.ring_sharpness << "\n";
+				ss << "      spiral_arm_count: " << b.disk_detail.spiral_arm_count << "\n";
+				ss << "      spiral_amplitude: " << b.disk_detail.spiral_amplitude << "\n";
+				ss << "      spiral_pitch: " << b.disk_detail.spiral_pitch << "\n";
+				ss << "      turbulence_amplitude: " << b.disk_detail.turbulence_amplitude << "\n";
+				ss << "      turbulence_scale: " << b.disk_detail.turbulence_scale << "\n";
+				ss << "      turbulence_octaves: " << b.disk_detail.turbulence_octaves << "\n";
+				ss << "      radial_stretch: " << b.disk_detail.radial_stretch << "\n";
+				ss << "      grain_amplitude: " << b.disk_detail.grain_amplitude << "\n";
+				ss << "      grain_scale: " << b.disk_detail.grain_scale << "\n";
+				ss << "      noise_seed: " << b.disk_detail.noise_seed << "\n";
+			}
+			if (!b.surface_layers.empty()) {
+				ss << "    surface_layers:\n";
+				for (const auto& l : b.surface_layers) {
+					ss << "      - pattern: " << l.pattern << "\n";
+					ss << "        enabled: " << (l.enabled ? "true" : "false") << "\n";
+					ss << "        blend: " << l.blend << "\n";
+					ss << "        mask: " << l.mask << "\n";
+					ss << "        color: [" << l.color[0] << ", " << l.color[1] << ", " << l.color[2] << "]\n";
+					ss << "        opacity: " << l.opacity << "\n";
+					ss << "        scale: " << l.scale << "\n";
+					ss << "        contrast: " << l.contrast << "\n";
+					ss << "        threshold: " << l.threshold << "\n";
+					ss << "        softness: " << l.softness << "\n";
+					ss << "        mask_width: " << l.mask_width << "\n";
+					ss << "        rotation_factor: " << l.rotation_factor << "\n";
+					ss << "        emission: " << l.emission << "\n";
+					ss << "        octaves: " << l.octaves << "\n";
+					ss << "        seed: " << l.seed << "\n";
+				}
+			}
+			if (b.has_emission_config) {
+				ss << "    emission_config:\n";
+				ss << "      self_glow_multiplier: " << b.emission_config.self_glow_multiplier << "\n";
+				ss << "      color_mode: " << b.emission_config.color_mode << "\n";
+				ss << "      color: [" << b.emission_config.color[0] << ", " << b.emission_config.color[1] << ", " << b.emission_config.color[2] << "]\n";
+				ss << "      illuminates_others: " << (b.emission_config.illuminates_others ? "true" : "false") << "\n";
+				ss << "      falloff_exponent: " << b.emission_config.falloff_exponent << "\n";
+				ss << "      max_range: " << b.emission_config.max_range << "\n";
+			}
+			if (b.has_extended_physics) {
+				ss << "    extended_physics:\n";
+				ss << "      atmo_detail_level: " << b.extended_physics.atmo_detail_level << "\n";
+				ss << "      atmo_profile_type: " << b.extended_physics.atmo_profile_type << "\n";
+				ss << "      atmo_scale_height: " << b.extended_physics.atmo_scale_height << "\n";
+				ss << "      atmo_surface_density: " << b.extended_physics.atmo_surface_density << "\n";
+				ss << "      atmo_refractive_index_n0: " << b.extended_physics.atmo_refractive_index_n0 << "\n";
+				ss << "      atmo_rayleigh_coefficients: [" << b.extended_physics.atmo_rayleigh_coefficients[0] << ", " << b.extended_physics.atmo_rayleigh_coefficients[1] << ", " << b.extended_physics.atmo_rayleigh_coefficients[2] << "]\n";
+				ss << "      atmo_mie_density: " << b.extended_physics.atmo_mie_density << "\n";
+				ss << "      atmo_mie_anisotropy: " << b.extended_physics.atmo_mie_anisotropy << "\n";
+				ss << "      atmo_absorption_coefficients: [" << b.extended_physics.atmo_absorption_coefficients[0] << ", " << b.extended_physics.atmo_absorption_coefficients[1] << ", " << b.extended_physics.atmo_absorption_coefficients[2] << "]\n";
+				ss << "      atmo_adiabatic_index: " << b.extended_physics.atmo_adiabatic_index << "\n";
+				ss << "      internal_structure_enabled: " << (b.extended_physics.internal_structure_enabled ? "true" : "false") << "\n";
+				if (!b.extended_physics.internal_layers.empty()) {
+					ss << "      internal_layers:\n";
+					for (const auto& il : b.extended_physics.internal_layers) {
+						ss << "        - enabled: " << (il.enabled ? "true" : "false") << "\n";
+						ss << "          outer_radius_fraction: " << il.outer_radius_fraction << "\n";
+						ss << "          density_kg_m3: " << il.density_kg_m3 << "\n";
+						ss << "          shear_modulus_pa: " << il.shear_modulus_pa << "\n";
+						ss << "          viscosity_pa_s: " << il.viscosity_pa_s << "\n";
+					}
+				}
+				ss << "      thermal_inertia_enabled: " << (b.extended_physics.thermal_inertia_enabled ? "true" : "false") << "\n";
+				ss << "      thermal_inertia: " << b.extended_physics.thermal_inertia << "\n";
+				ss << "      surface_conductivity: " << b.extended_physics.surface_conductivity << "\n";
+				ss << "      heat_retention_factor: " << b.extended_physics.heat_retention_factor << "\n";
+				ss << "      tidal_geothermal_enabled: " << (b.extended_physics.tidal_geothermal_enabled ? "true" : "false") << "\n";
+				ss << "      tidal_heating_gain: " << b.extended_physics.tidal_heating_gain << "\n";
+				ss << "      tidal_viscosity_dissipation_scale: " << b.extended_physics.tidal_viscosity_dissipation_scale << "\n";
+				ss << "      tidal_fissure_luminescence_gain: " << b.extended_physics.tidal_fissure_luminescence_gain << "\n";
+				ss << "      tidal_fissure_scale: " << b.extended_physics.tidal_fissure_scale << "\n";
+				ss << "      tidal_manual_internal_heat_flux: " << b.extended_physics.tidal_manual_internal_heat_flux << "\n";
+			}
 			ss << "    mass_unit: \"" << b.mass_unit << "\"\n";
 			ss << "    radius_unit: \"" << b.radius_unit << "\"\n";
 			ss << "    position_unit: \"" << b.position_unit << "\"\n";
@@ -906,12 +1289,29 @@ public:
 		const bool known = (m == "Schwarzschild" || m == "Kerr" || m == "FlatMinkowski" ||
 		                    m == "Minkowski" || m == "ReissnerNordstrom" || m == "KerrNewman" ||
 		                    m == "SchwarzschildDeSitter" || m == "FLRW" || m == "MorrisThorne" ||
-		                    m == "Alcubierre" || m == "BSSN" ||
+		                    m == "Alcubierre" || m == "BSSN" || m == "KerrSchild" ||
+		                    m == "LemaitreTolmanBondi" || m == "QuintessenceCosmology" ||
+		                    m == "ChaplyginCosmology" || m == "EvaporatingBlackHole" ||
+		                    m == "EddingtonFinkelstein" || m == "PainleveGullstrand" ||
+		                    m == "TeVeS" || m == "NullConeQuantum" || m == "NullConeQuantumBlackHole" ||
 		                    m.find("Schwarzschild") != std::string::npos ||
 		                    m.find("Kerr") != std::string::npos ||
 		                    m.find("Minkowski") != std::string::npos ||
 		                    m.find("Wormhole") != std::string::npos ||
-		                    m.find("Warp") != std::string::npos);
+		                    m.find("Warp") != std::string::npos ||
+		                    m.find("Reissner") != std::string::npos ||
+		                    m.find("de Sitter") != std::string::npos ||
+		                    m.find("DeSitter") != std::string::npos ||
+		                    m.find("Lemaitre") != std::string::npos ||
+		                    m.find("Quintessence") != std::string::npos ||
+		                    m.find("Chaplygin") != std::string::npos ||
+		                    m.find("Vaidya") != std::string::npos ||
+		                    m.find("Evaporating") != std::string::npos ||
+		                    m.find("Eddington") != std::string::npos ||
+		                    m.find("Painleve") != std::string::npos ||
+		                    m.find("TeVeS") != std::string::npos ||
+		                    m.find("Null-Cone") != std::string::npos ||
+		                    m.find("Quantum") != std::string::npos);
 		if (!known) {
 			return {false, "Unknown or unsupported metric type: '" + m + "'."};
 		}
@@ -952,6 +1352,16 @@ public:
 			if (b.mass < 0.0 || b.radius < 0.0) {
 				return {false, "Body mass and radius must be non-negative."};
 			}
+		}
+		if (s.has_dark_matter) {
+			for (const auto& h : s.dark_matter.halos) {
+				if (h.mass < 0.0 || h.scale_radius <= 0.0) {
+					return {false, "Dark matter halo mass must be non-negative and scale radius must be positive."};
+				}
+			}
+		}
+		if (s.quantum_l_planck <= 0.0) {
+			return {false, "Quantum Planck length scale must be strictly positive."};
 		}
 		return {true, "Compatible"};
 	}
@@ -1085,8 +1495,13 @@ public:
 			return {static_cast<float>(values[0]), static_cast<float>(values[1]), static_cast<float>(values[2]), static_cast<float>(values[3])};
 		};
 
-		enum class Section : uint8_t { Root, Spacetime, Integrator, Output, Interactions, Bodies, Sources, Observers, Units, Time, Skybox, PrimaryDisk, PrimaryJet, Patterns };
+		enum class Section : uint8_t { Root, Spacetime, Integrator, Output, Interactions, Bodies, Sources, Observers, Units, Time, Skybox, PrimaryDisk, PrimaryJet, Patterns, Lighting, DarkMatter, Cosmology };
+		enum class BodySubSection : uint8_t { None, AccretionDisk, SurfaceLayers, EmissionConfig, ExtendedPhysics, InternalLayers };
+		enum class CosmoSubSection : uint8_t { None, Ltb, DarkEnergy, Evaporation };
 		Section current_section = Section::Root;
+		BodySubSection body_sub = BodySubSection::None;
+		CosmoSubSection cosmo_sub = CosmoSubSection::None;
+		bool in_dm_halos = false;
 
 		std::vector<std::pair<std::string, std::string>> current_body_raw_props;
 
@@ -1162,6 +1577,7 @@ public:
 			else if (key == "composition") b.composition = unquote(val);
 			else if (key == "position") b.initial_position = parse_vec4(val);
 			else if (key == "velocity") b.initial_velocity = parse_vec4(val);
+			else if (key == "spin_vector") { auto v = parse_vec4(val); b.spin_vector = {v[0], v[1], v[2]}; b.has_spin_vector = true; }
 			else if (key == "quadrupole") b.quadrupole_moment = ScenarioValueSampler::sample(val, b.quadrupole_moment);
 			else if (key == "j2") b.j2 = ScenarioValueSampler::sample(val, b.j2);
 			else if (key == "j3") b.j3 = ScenarioValueSampler::sample(val, b.j3);
@@ -1203,6 +1619,8 @@ public:
 		};
 
 		while (std::getline(stream, line)) {
+			size_t indent = 0;
+			while (indent < line.size() && line[indent] == ' ') ++indent;
 			std::string_view sv = trim(line);
 			if (sv.empty() || sv.front() == '#') continue;
 
@@ -1212,19 +1630,27 @@ public:
 			const std::string_view key = trim(sv.substr(0, colon));
 			const std::string_view val = trim(sv.substr(colon + 1));
 
-			if (key == "units") { expand_current_body(); current_section = Section::Units; continue; }
-			if (key == "spacetime") { expand_current_body(); current_section = Section::Spacetime; continue; }
-			if (key == "time" || key == "scheduler") { expand_current_body(); current_section = Section::Time; continue; }
-			if (key == "skybox" || key == "sky") { expand_current_body(); current_section = Section::Skybox; s.has_skybox = true; continue; }
-			if (key == "primary_disk" || key == "accretion_disk") { expand_current_body(); current_section = Section::PrimaryDisk; s.has_primary_disk = true; continue; }
-			if (key == "primary_jet" || key == "jet") { expand_current_body(); current_section = Section::PrimaryJet; s.has_primary_jet = true; continue; }
-			if (key == "integrator") { expand_current_body(); current_section = Section::Integrator; continue; }
-			if (key == "output") { expand_current_body(); current_section = Section::Output; continue; }
-			if (key == "interactions") { expand_current_body(); current_section = Section::Interactions; continue; }
-			if (key == "patterns" || key == "formations") { expand_current_body(); current_section = Section::Patterns; continue; }
-			if (key == "bodies") { expand_current_body(); current_section = Section::Bodies; continue; }
-			if (key == "sources") { expand_current_body(); current_section = Section::Sources; continue; }
-			if (key == "observers") { expand_current_body(); current_section = Section::Observers; continue; }
+			if (indent == 0) {
+				body_sub = BodySubSection::None;
+				cosmo_sub = CosmoSubSection::None;
+				in_dm_halos = false;
+				if (key == "units") { expand_current_body(); current_section = Section::Units; continue; }
+				if (key == "spacetime") { expand_current_body(); current_section = Section::Spacetime; continue; }
+				if (key == "time" || key == "scheduler") { expand_current_body(); current_section = Section::Time; continue; }
+				if (key == "skybox" || key == "sky") { expand_current_body(); current_section = Section::Skybox; s.has_skybox = true; continue; }
+				if (key == "primary_disk" || key == "accretion_disk") { expand_current_body(); current_section = Section::PrimaryDisk; s.has_primary_disk = true; continue; }
+				if (key == "primary_jet" || key == "jet") { expand_current_body(); current_section = Section::PrimaryJet; s.has_primary_jet = true; continue; }
+				if (key == "lighting") { expand_current_body(); current_section = Section::Lighting; s.has_lighting = true; continue; }
+				if (key == "dark_matter") { expand_current_body(); current_section = Section::DarkMatter; s.has_dark_matter = true; continue; }
+				if (key == "cosmology") { expand_current_body(); current_section = Section::Cosmology; s.has_cosmology = true; continue; }
+				if (key == "integrator") { expand_current_body(); current_section = Section::Integrator; continue; }
+				if (key == "output") { expand_current_body(); current_section = Section::Output; continue; }
+				if (key == "interactions") { expand_current_body(); current_section = Section::Interactions; continue; }
+				if (key == "patterns" || key == "formations") { expand_current_body(); current_section = Section::Patterns; continue; }
+				if (key == "bodies") { expand_current_body(); current_section = Section::Bodies; continue; }
+				if (key == "sources") { expand_current_body(); current_section = Section::Sources; continue; }
+				if (key == "observers") { expand_current_body(); current_section = Section::Observers; continue; }
+			}
 
 			if (current_section == Section::Units) {
 				if (key == "distance") s.units.distance_unit = unquote(val);
@@ -1388,6 +1814,132 @@ public:
 				continue;
 			}
 
+			if (current_section == Section::Lighting) {
+				s.has_lighting = true;
+				if (key == "source_mode") s.lighting.source_mode = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+				else if (key == "attenuation_mode") s.lighting.attenuation_mode = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+				else if (key == "source_body_id") s.lighting.source_body_id = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+				else if (key == "body_emission_lighting_enabled") s.lighting.body_emission_lighting_enabled = (val == "true");
+				else if (key == "body_lighting_detail") s.lighting.body_lighting_detail = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 2.0));
+				else if (key == "body_shadow_caster_limit") s.lighting.body_shadow_caster_limit = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 32.0));
+				else if (key == "body_emission_source_limit") s.lighting.body_emission_source_limit = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 8.0));
+				else if (key == "intensity") s.lighting.intensity = ScenarioValueSampler::sample(val, s.lighting.intensity);
+				else if (key == "color") { auto c = parse_color(val); s.lighting.color = {c[0], c[1], c[2]}; }
+				else if (key == "ambient") s.lighting.ambient = ScenarioValueSampler::sample(val, s.lighting.ambient);
+				else if (key == "terminator_softness") s.lighting.terminator_softness = ScenarioValueSampler::sample(val, s.lighting.terminator_softness);
+				else if (key == "specular_scale") s.lighting.specular_scale = ScenarioValueSampler::sample(val, s.lighting.specular_scale);
+				else if (key == "direction_azimuth_deg") s.lighting.direction_azimuth_deg = ScenarioValueSampler::sample(val, s.lighting.direction_azimuth_deg);
+				else if (key == "direction_elevation_deg") s.lighting.direction_elevation_deg = ScenarioValueSampler::sample(val, s.lighting.direction_elevation_deg);
+				else if (key == "position") { auto v = parse_vec4(val); s.lighting.position = {v[0], v[1], v[2]}; }
+				else if (key == "reference_distance") s.lighting.reference_distance = ScenarioValueSampler::sample(val, s.lighting.reference_distance);
+				else if (key == "body_emission_lighting_gain") s.lighting.body_emission_lighting_gain = ScenarioValueSampler::sample(val, s.lighting.body_emission_lighting_gain);
+				else if (key == "body_emission_lighting_reference_distance") s.lighting.body_emission_lighting_reference_distance = ScenarioValueSampler::sample(val, s.lighting.body_emission_lighting_reference_distance);
+				else if (key == "body_atmosphere_global_intensity") s.lighting.body_atmosphere_global_intensity = ScenarioValueSampler::sample(val, s.lighting.body_atmosphere_global_intensity);
+				else if (key == "body_shadows_enabled") s.lighting.body_shadows_enabled = (val != "false");
+				else if (key == "body_disk_occlusion_enabled") s.lighting.body_disk_occlusion_enabled = (val != "false");
+				else if (key == "bodies_only_render_mode") s.lighting.bodies_only_render_mode = (val == "true");
+				continue;
+			}
+
+			if (current_section == Section::DarkMatter) {
+				s.has_dark_matter = true;
+				if (key == "halos") {
+					in_dm_halos = true;
+					continue;
+				}
+				if (in_dm_halos) {
+					if (sv.starts_with("-")) {
+						s.dark_matter.halos.emplace_back();
+						const size_t sub_colon = sv.find(':');
+						if (sub_colon != std::string_view::npos) {
+							const std::string_view skey = trim(sv.substr(1, sub_colon - 1));
+							const std::string_view sval = trim(sv.substr(sub_colon + 1));
+							if (skey == "name") s.dark_matter.halos.back().name = unquote(sval);
+						}
+						continue;
+					}
+					if (!s.dark_matter.halos.empty()) {
+						auto& h = s.dark_matter.halos.back();
+						if (key == "name") h.name = unquote(val);
+						else if (key == "enabled") h.enabled = (val != "false");
+						else if (key == "profile") h.profile = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+						else if (key == "mass") h.mass = ScenarioValueSampler::sample(val, h.mass);
+						else if (key == "scale_radius") h.scale_radius = ScenarioValueSampler::sample(val, h.scale_radius);
+						else if (key == "concentration") h.concentration = ScenarioValueSampler::sample(val, h.concentration);
+						else if (key == "shape") h.shape = ScenarioValueSampler::sample(val, h.shape);
+						else if (key == "softening") h.softening = ScenarioValueSampler::sample(val, h.softening);
+						else if (key == "truncation_radius") h.truncation_radius = ScenarioValueSampler::sample(val, h.truncation_radius);
+						else if (key == "anchor_body_id") h.anchor_body_id = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+						else if (key == "position") { auto v = parse_vec4(val); h.position = {v[0], v[1], v[2]}; }
+						else if (key == "velocity") { auto v = parse_vec4(val); h.velocity = {v[0], v[1], v[2]}; }
+						else if (key == "axis_ratio_y") h.axis_ratio_y = ScenarioValueSampler::sample(val, h.axis_ratio_y);
+						else if (key == "axis_ratio_z") h.axis_ratio_z = ScenarioValueSampler::sample(val, h.axis_ratio_z);
+						else if (key == "yaw_deg") h.yaw_deg = ScenarioValueSampler::sample(val, h.yaw_deg);
+						else if (key == "pitch_deg") h.pitch_deg = ScenarioValueSampler::sample(val, h.pitch_deg);
+						else if (key == "roll_deg") h.roll_deg = ScenarioValueSampler::sample(val, h.roll_deg);
+						else if (key == "lensing_enabled") h.lensing_enabled = (val != "false");
+						else if (key == "affects_bodies") h.affects_bodies = (val != "false");
+						else if (key == "visualize") h.visualize = (val != "false");
+						else if (key == "lens_scale") h.lens_scale = ScenarioValueSampler::sample(val, h.lens_scale);
+						else if (key == "visual_gain") h.visual_gain = ScenarioValueSampler::sample(val, h.visual_gain);
+						else if (key == "tint") { auto c = parse_color(val); h.tint = {c[0], c[1], c[2]}; }
+						else if (key == "orbit_enabled") h.orbit_enabled = (val == "true");
+						else if (key == "orbit_radius") h.orbit_radius = ScenarioValueSampler::sample(val, h.orbit_radius);
+						else if (key == "orbit_eccentricity") h.orbit_eccentricity = ScenarioValueSampler::sample(val, h.orbit_eccentricity);
+						else if (key == "orbit_inclination_deg") h.orbit_inclination_deg = ScenarioValueSampler::sample(val, h.orbit_inclination_deg);
+						else if (key == "orbit_node_deg") h.orbit_node_deg = ScenarioValueSampler::sample(val, h.orbit_node_deg);
+						else if (key == "orbit_periapsis_deg") h.orbit_periapsis_deg = ScenarioValueSampler::sample(val, h.orbit_periapsis_deg);
+						else if (key == "orbit_phase_deg") h.orbit_phase_deg = ScenarioValueSampler::sample(val, h.orbit_phase_deg);
+						else if (key == "orbit_angular_speed") h.orbit_angular_speed = ScenarioValueSampler::sample(val, h.orbit_angular_speed);
+					}
+					continue;
+				}
+				if (key == "enabled") s.dark_matter.enabled = (val == "true");
+				else if (key == "lensing_enabled") s.dark_matter.lensing_enabled = (val != "false");
+				else if (key == "visualization_enabled") s.dark_matter.visualization_enabled = (val != "false");
+				else if (key == "affects_bodies") s.dark_matter.affects_bodies = (val != "false");
+				else if (key == "lensing_strength") s.dark_matter.lensing_strength = ScenarioValueSampler::sample(val, s.dark_matter.lensing_strength);
+				else if (key == "visualization_mode") s.dark_matter.visualization_mode = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+				else if (key == "visual_intensity") s.dark_matter.visual_intensity = ScenarioValueSampler::sample(val, s.dark_matter.visual_intensity);
+				else if (key == "step_fraction") s.dark_matter.step_fraction = ScenarioValueSampler::sample(val, s.dark_matter.step_fraction);
+				continue;
+			}
+
+			if (current_section == Section::Cosmology) {
+				s.has_cosmology = true;
+				if (key == "ltb") { cosmo_sub = CosmoSubSection::Ltb; continue; }
+				if (key == "dark_energy") { cosmo_sub = CosmoSubSection::DarkEnergy; continue; }
+				if (key == "evaporation") { cosmo_sub = CosmoSubSection::Evaporation; continue; }
+				if (cosmo_sub == CosmoSubSection::Ltb) {
+					if (key == "hubble0") s.cosmology.ltb_hubble0 = ScenarioValueSampler::sample(val, s.cosmology.ltb_hubble0);
+					else if (key == "void_radius") s.cosmology.ltb_void_radius = ScenarioValueSampler::sample(val, s.cosmology.ltb_void_radius);
+					else if (key == "void_width") s.cosmology.ltb_void_width = ScenarioValueSampler::sample(val, s.cosmology.ltb_void_width);
+					else if (key == "omega_inner") s.cosmology.ltb_omega_inner = ScenarioValueSampler::sample(val, s.cosmology.ltb_omega_inner);
+					else if (key == "omega_outer") s.cosmology.ltb_omega_outer = ScenarioValueSampler::sample(val, s.cosmology.ltb_omega_outer);
+				} else if (cosmo_sub == CosmoSubSection::DarkEnergy) {
+					if (key == "omega_matter") s.cosmology.de_omega_matter = ScenarioValueSampler::sample(val, s.cosmology.de_omega_matter);
+					else if (key == "omega_radiation") s.cosmology.de_omega_radiation = ScenarioValueSampler::sample(val, s.cosmology.de_omega_radiation);
+					else if (key == "potential") s.cosmology.de_potential = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+					else if (key == "potential_slope") s.cosmology.de_potential_slope = ScenarioValueSampler::sample(val, s.cosmology.de_potential_slope);
+					else if (key == "potential_scale") s.cosmology.de_potential_scale = ScenarioValueSampler::sample(val, s.cosmology.de_potential_scale);
+					else if (key == "initial_field") s.cosmology.de_initial_field = ScenarioValueSampler::sample(val, s.cosmology.de_initial_field);
+					else if (key == "chaplygin_stiffness") s.cosmology.de_chaplygin_stiffness = ScenarioValueSampler::sample(val, s.cosmology.de_chaplygin_stiffness);
+					else if (key == "chaplygin_exponent") s.cosmology.de_chaplygin_exponent = ScenarioValueSampler::sample(val, s.cosmology.de_chaplygin_exponent);
+				} else if (cosmo_sub == CosmoSubSection::Evaporation) {
+					if (key == "enabled") s.cosmology.evap_enabled = (val == "true");
+					else if (key == "spectrum") s.cosmology.evap_spectrum = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+					else if (key == "custom_degrees_of_freedom") s.cosmology.evap_custom_dof = ScenarioValueSampler::sample(val, s.cosmology.evap_custom_dof);
+					else if (key == "model") s.cosmology.evap_model = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+					else if (key == "greybody_factor") s.cosmology.evap_greybody_factor = ScenarioValueSampler::sample(val, s.cosmology.evap_greybody_factor);
+					else if (key == "time_acceleration") s.cosmology.evap_time_acceleration = ScenarioValueSampler::sample(val, s.cosmology.evap_time_acceleration);
+					else if (key == "spin_down_ratio") s.cosmology.evap_spin_down_ratio = ScenarioValueSampler::sample(val, s.cosmology.evap_spin_down_ratio);
+					else if (key == "minimum_mass_kg") s.cosmology.evap_minimum_mass_kg = ScenarioValueSampler::sample(val, s.cosmology.evap_minimum_mass_kg);
+					else if (key == "detector_gap_ev") s.cosmology.evap_detector_gap_ev = ScenarioValueSampler::sample(val, s.cosmology.evap_detector_gap_ev);
+					else if (key == "detector_coupling") s.cosmology.evap_detector_coupling = ScenarioValueSampler::sample(val, s.cosmology.evap_detector_coupling);
+				}
+				continue;
+			}
+
 			if (current_section == Section::Patterns) {
 				if (sv.starts_with("-")) {
 					s.patterns.emplace_back();
@@ -1473,8 +2025,9 @@ public:
 			}
 
 			if (current_section == Section::Bodies || current_section == Section::Sources) {
-				if (sv.starts_with("-")) {
+				if (indent <= 2 && sv.starts_with("-")) {
 					expand_current_body();
+					body_sub = BodySubSection::None;
 					s.bodies.emplace_back();
 					if (current_section == Section::Sources) {
 						s.bodies.back().is_spacetime_source = true;
@@ -1489,8 +2042,141 @@ public:
 					continue;
 				}
 				if (!s.bodies.empty()) {
+					auto& cur_b = s.bodies.back();
+					if (indent == 4) {
+						if (key == "accretion_disk") { body_sub = BodySubSection::AccretionDisk; cur_b.has_disk_detail = true; continue; }
+						if (key == "surface_layers") { body_sub = BodySubSection::SurfaceLayers; continue; }
+						if (key == "emission_config") { body_sub = BodySubSection::EmissionConfig; cur_b.has_emission_config = true; continue; }
+						if (key == "extended_physics") { body_sub = BodySubSection::ExtendedPhysics; cur_b.has_extended_physics = true; continue; }
+						body_sub = BodySubSection::None;
+					}
+					if (body_sub == BodySubSection::AccretionDisk) {
+						cur_b.has_disk_detail = true;
+						auto& d = cur_b.disk_detail;
+						if (key == "enabled") d.enabled = (val == "true");
+						else if (key == "inner_radius_scale") d.inner_radius_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.inner_radius_scale));
+						else if (key == "outer_radius_mass_units") d.outer_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, d.outer_radius_mass_units));
+						else if (key == "peak_temperature_k") d.peak_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, d.peak_temperature_k));
+						else if (key == "floor_temperature_k") d.floor_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, d.floor_temperature_k));
+						else if (key == "brightness") d.brightness = static_cast<float>(ScenarioValueSampler::sample(val, d.brightness));
+						else if (key == "opacity_scale") d.opacity_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.opacity_scale));
+						else if (key == "doppler_beaming_exponent") d.doppler_beaming_exponent = static_cast<float>(ScenarioValueSampler::sample(val, d.doppler_beaming_exponent));
+						else if (key == "color_saturation") d.color_saturation = static_cast<float>(ScenarioValueSampler::sample(val, d.color_saturation));
+						else if (key == "edge_softness") d.edge_softness = static_cast<float>(ScenarioValueSampler::sample(val, d.edge_softness));
+						else if (key == "temperature_exponent") d.temperature_exponent = static_cast<float>(ScenarioValueSampler::sample(val, d.temperature_exponent));
+						else if (key == "zero_torque_strength") d.zero_torque_strength = static_cast<float>(ScenarioValueSampler::sample(val, d.zero_torque_strength));
+						else if (key == "tint_strength") d.tint_strength = static_cast<float>(ScenarioValueSampler::sample(val, d.tint_strength));
+						else if (key == "tint") { auto c = parse_color(val); d.tint = {c[0], c[1], c[2]}; }
+						else if (key == "rotation_speed_scale") d.rotation_speed_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.rotation_speed_scale));
+						else if (key == "ring_amplitude") d.ring_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.ring_amplitude));
+						else if (key == "ring_frequency") d.ring_frequency = static_cast<float>(ScenarioValueSampler::sample(val, d.ring_frequency));
+						else if (key == "ring_sharpness") d.ring_sharpness = static_cast<float>(ScenarioValueSampler::sample(val, d.ring_sharpness));
+						else if (key == "spiral_arm_count") d.spiral_arm_count = static_cast<int>(ScenarioValueSampler::sample(val, d.spiral_arm_count));
+						else if (key == "spiral_amplitude") d.spiral_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.spiral_amplitude));
+						else if (key == "spiral_pitch") d.spiral_pitch = static_cast<float>(ScenarioValueSampler::sample(val, d.spiral_pitch));
+						else if (key == "turbulence_amplitude") d.turbulence_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.turbulence_amplitude));
+						else if (key == "turbulence_scale") d.turbulence_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.turbulence_scale));
+						else if (key == "turbulence_octaves") d.turbulence_octaves = static_cast<int>(ScenarioValueSampler::sample(val, d.turbulence_octaves));
+						else if (key == "radial_stretch") d.radial_stretch = static_cast<float>(ScenarioValueSampler::sample(val, d.radial_stretch));
+						else if (key == "grain_amplitude") d.grain_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.grain_amplitude));
+						else if (key == "grain_scale") d.grain_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.grain_scale));
+						else if (key == "noise_seed") d.noise_seed = static_cast<uint32_t>(ScenarioValueSampler::sample(val, d.noise_seed));
+						continue;
+					}
+					if (body_sub == BodySubSection::SurfaceLayers) {
+						if (sv.starts_with("-")) {
+							cur_b.surface_layers.emplace_back();
+							const size_t sub_colon = sv.find(':');
+							if (sub_colon != std::string_view::npos) {
+								const std::string_view skey = trim(sv.substr(1, sub_colon - 1));
+								const std::string_view sval = trim(sv.substr(sub_colon + 1));
+								if (skey == "pattern") cur_b.surface_layers.back().pattern = static_cast<uint32_t>(ScenarioValueSampler::sample(sval, 0.0));
+							}
+							continue;
+						}
+						if (!cur_b.surface_layers.empty()) {
+							auto& l = cur_b.surface_layers.back();
+							if (key == "pattern") l.pattern = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+							else if (key == "enabled") l.enabled = (val != "false");
+							else if (key == "blend") l.blend = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+							else if (key == "mask") l.mask = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+							else if (key == "color") { auto c = parse_color(val); l.color = {c[0], c[1], c[2]}; }
+							else if (key == "opacity") l.opacity = static_cast<float>(ScenarioValueSampler::sample(val, l.opacity));
+							else if (key == "scale") l.scale = static_cast<float>(ScenarioValueSampler::sample(val, l.scale));
+							else if (key == "contrast") l.contrast = static_cast<float>(ScenarioValueSampler::sample(val, l.contrast));
+							else if (key == "threshold") l.threshold = static_cast<float>(ScenarioValueSampler::sample(val, l.threshold));
+							else if (key == "softness") l.softness = static_cast<float>(ScenarioValueSampler::sample(val, l.softness));
+							else if (key == "mask_width") l.mask_width = static_cast<float>(ScenarioValueSampler::sample(val, l.mask_width));
+							else if (key == "rotation_factor") l.rotation_factor = static_cast<float>(ScenarioValueSampler::sample(val, l.rotation_factor));
+							else if (key == "emission") l.emission = static_cast<float>(ScenarioValueSampler::sample(val, l.emission));
+							else if (key == "octaves") l.octaves = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 4.0));
+							else if (key == "seed") l.seed = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+						}
+						continue;
+					}
+					if (body_sub == BodySubSection::EmissionConfig) {
+						auto& em = cur_b.emission_config;
+						if (key == "self_glow_multiplier") em.self_glow_multiplier = static_cast<float>(ScenarioValueSampler::sample(val, em.self_glow_multiplier));
+						else if (key == "color_mode") em.color_mode = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+						else if (key == "color") { auto c = parse_color(val); em.color = {c[0], c[1], c[2]}; }
+						else if (key == "illuminates_others") em.illuminates_others = (val == "true");
+						else if (key == "falloff_exponent") em.falloff_exponent = static_cast<float>(ScenarioValueSampler::sample(val, em.falloff_exponent));
+						else if (key == "max_range") em.max_range = static_cast<float>(ScenarioValueSampler::sample(val, em.max_range));
+						continue;
+					}
+					if (body_sub == BodySubSection::ExtendedPhysics || body_sub == BodySubSection::InternalLayers) {
+						auto& ep = cur_b.extended_physics;
+						if (indent == 6 && key == "internal_layers") {
+							body_sub = BodySubSection::InternalLayers;
+							continue;
+						}
+						if (body_sub == BodySubSection::InternalLayers && indent >= 8) {
+							if (sv.starts_with("-")) {
+								ep.internal_layers.emplace_back();
+								const size_t sub_colon = sv.find(':');
+								if (sub_colon != std::string_view::npos) {
+									const std::string_view skey = trim(sv.substr(1, sub_colon - 1));
+									const std::string_view sval = trim(sv.substr(sub_colon + 1));
+									if (skey == "enabled") ep.internal_layers.back().enabled = (sval != "false");
+								}
+								continue;
+							}
+							if (!ep.internal_layers.empty()) {
+								auto& il = ep.internal_layers.back();
+								if (key == "enabled") il.enabled = (val != "false");
+								else if (key == "outer_radius_fraction") il.outer_radius_fraction = ScenarioValueSampler::sample(val, il.outer_radius_fraction);
+								else if (key == "density_kg_m3") il.density_kg_m3 = ScenarioValueSampler::sample(val, il.density_kg_m3);
+								else if (key == "shear_modulus_pa") il.shear_modulus_pa = ScenarioValueSampler::sample(val, il.shear_modulus_pa);
+								else if (key == "viscosity_pa_s") il.viscosity_pa_s = ScenarioValueSampler::sample(val, il.viscosity_pa_s);
+								continue;
+							}
+						}
+						if (indent == 6) body_sub = BodySubSection::ExtendedPhysics;
+						if (key == "atmo_detail_level") ep.atmo_detail_level = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+						else if (key == "atmo_profile_type") ep.atmo_profile_type = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
+						else if (key == "atmo_scale_height") ep.atmo_scale_height = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_scale_height));
+						else if (key == "atmo_surface_density") ep.atmo_surface_density = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_surface_density));
+						else if (key == "atmo_refractive_index_n0") ep.atmo_refractive_index_n0 = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_refractive_index_n0));
+						else if (key == "atmo_rayleigh_coefficients") { auto c = parse_color(val); ep.atmo_rayleigh_coefficients = {c[0], c[1], c[2]}; }
+						else if (key == "atmo_mie_density") ep.atmo_mie_density = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_mie_density));
+						else if (key == "atmo_mie_anisotropy") ep.atmo_mie_anisotropy = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_mie_anisotropy));
+						else if (key == "atmo_absorption_coefficients") { auto c = parse_color(val); ep.atmo_absorption_coefficients = {c[0], c[1], c[2]}; }
+						else if (key == "atmo_adiabatic_index") ep.atmo_adiabatic_index = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_adiabatic_index));
+						else if (key == "internal_structure_enabled") ep.internal_structure_enabled = (val == "true");
+						else if (key == "thermal_inertia_enabled") ep.thermal_inertia_enabled = (val == "true");
+						else if (key == "thermal_inertia") ep.thermal_inertia = ScenarioValueSampler::sample(val, ep.thermal_inertia);
+						else if (key == "surface_conductivity") ep.surface_conductivity = ScenarioValueSampler::sample(val, ep.surface_conductivity);
+						else if (key == "heat_retention_factor") ep.heat_retention_factor = ScenarioValueSampler::sample(val, ep.heat_retention_factor);
+						else if (key == "tidal_geothermal_enabled") ep.tidal_geothermal_enabled = (val == "true");
+						else if (key == "tidal_heating_gain") ep.tidal_heating_gain = ScenarioValueSampler::sample(val, ep.tidal_heating_gain);
+						else if (key == "tidal_viscosity_dissipation_scale") ep.tidal_viscosity_dissipation_scale = ScenarioValueSampler::sample(val, ep.tidal_viscosity_dissipation_scale);
+						else if (key == "tidal_fissure_luminescence_gain") ep.tidal_fissure_luminescence_gain = ScenarioValueSampler::sample(val, ep.tidal_fissure_luminescence_gain);
+						else if (key == "tidal_fissure_scale") ep.tidal_fissure_scale = ScenarioValueSampler::sample(val, ep.tidal_fissure_scale);
+						else if (key == "tidal_manual_internal_heat_flux") ep.tidal_manual_internal_heat_flux = ScenarioValueSampler::sample(val, ep.tidal_manual_internal_heat_flux);
+						continue;
+					}
 					current_body_raw_props.emplace_back(std::string(key), std::string(val));
-					apply_body_prop(s.bodies.back(), key, val);
+					apply_body_prop(cur_b, key, val);
 				}
 				continue;
 			}
@@ -1561,6 +2247,10 @@ public:
 			else if (key == "warp_wall_sharpness") s.warp_wall_sharpness = ScenarioValueSampler::sample(val, s.warp_wall_sharpness);
 			else if (key == "wormhole_tidal_potential") s.wormhole_tidal_potential = ScenarioValueSampler::sample(val, s.wormhole_tidal_potential);
 			else if (key == "teves_critical_acceleration") s.teves_critical_acceleration = ScenarioValueSampler::sample(val, s.teves_critical_acceleration);
+			else if (key == "quantum_gamma0") s.quantum_gamma0 = ScenarioValueSampler::sample(val, s.quantum_gamma0);
+			else if (key == "quantum_alpha_loop") s.quantum_alpha_loop = ScenarioValueSampler::sample(val, s.quantum_alpha_loop);
+			else if (key == "quantum_chi_anom") s.quantum_chi_anom = ScenarioValueSampler::sample(val, s.quantum_chi_anom);
+			else if (key == "quantum_l_planck") s.quantum_l_planck = ScenarioValueSampler::sample(val, s.quantum_l_planck);
 			else if (key == "pole_guard_precision_scale") s.pole_guard_precision_scale = ScenarioValueSampler::sample(val, s.pole_guard_precision_scale);
 			else if (key == "far_field_step_scale") s.far_field_step_scale = ScenarioValueSampler::sample(val, s.far_field_step_scale);
 			else if (key == "warp_factor") s.time.warp_factor = ScenarioValueSampler::sample(val, s.time.warp_factor);

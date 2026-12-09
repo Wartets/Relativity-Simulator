@@ -1369,6 +1369,10 @@ public:
 		params_.warp_wall_sharpness = s.warp_wall_sharpness;
 		params_.wormhole_tidal_potential = s.wormhole_tidal_potential;
 		params_.teves_critical_acceleration = s.teves_critical_acceleration;
+		params_.quantum_gamma0 = s.quantum_gamma0;
+		params_.quantum_alpha_loop = s.quantum_alpha_loop;
+		params_.quantum_chi_anom = s.quantum_chi_anom;
+		params_.quantum_l_planck = s.quantum_l_planck;
 		params_.pole_guard_precision_scale = s.pole_guard_precision_scale;
 		params_.far_field_step_scale = s.far_field_step_scale;
 
@@ -1434,7 +1438,9 @@ public:
 			params_.primary_disk.inner_radius_scale = s.primary_disk.inner_radius_scale;
 			params_.primary_disk.outer_radius_mass_units = s.primary_disk.outer_radius_mass_units;
 			params_.primary_disk.peak_temperature_k = s.primary_disk.peak_temperature_k;
+			params_.disk_temperature_scale_k = static_cast<double>(s.primary_disk.peak_temperature_k);
 			params_.primary_disk.floor_temperature_k = s.primary_disk.floor_temperature_k;
+			params_.disk_temperature_floor_k = static_cast<double>(s.primary_disk.floor_temperature_k);
 			params_.primary_disk.brightness = s.primary_disk.brightness;
 			params_.primary_disk.opacity_scale = s.primary_disk.opacity_scale;
 			params_.primary_disk.extra_beaming_exponent = s.primary_disk.doppler_beaming_exponent;
@@ -1519,6 +1525,140 @@ public:
 		} else {
 			params_.jet = Render::JetSettings{};
 		}
+
+		if (s.has_lighting) {
+			params_.light_source_mode = s.lighting.source_mode;
+			params_.light_attenuation_mode = s.lighting.attenuation_mode;
+			params_.light_source_body_id = s.lighting.source_body_id;
+			params_.body_emission_lighting_enabled = s.lighting.body_emission_lighting_enabled;
+			params_.body_lighting_detail = s.lighting.body_lighting_detail;
+			params_.body_shadow_caster_limit = s.lighting.body_shadow_caster_limit;
+			params_.body_emission_source_limit = s.lighting.body_emission_source_limit;
+			params_.light_intensity = s.lighting.intensity;
+			params_.light_color_r = static_cast<double>(s.lighting.color[0]);
+			params_.light_color_g = static_cast<double>(s.lighting.color[1]);
+			params_.light_color_b = static_cast<double>(s.lighting.color[2]);
+			params_.light_ambient = s.lighting.ambient;
+			params_.light_terminator_softness = s.lighting.terminator_softness;
+			params_.light_specular_scale = s.lighting.specular_scale;
+			params_.light_direction_azimuth_deg = s.lighting.direction_azimuth_deg;
+			params_.light_direction_elevation_deg = s.lighting.direction_elevation_deg;
+			params_.light_position_x = s.lighting.position[0];
+			params_.light_position_y = s.lighting.position[1];
+			params_.light_position_z = s.lighting.position[2];
+			params_.light_reference_distance = s.lighting.reference_distance;
+			params_.body_emission_lighting_gain = s.lighting.body_emission_lighting_gain;
+			params_.body_emission_lighting_reference_distance = s.lighting.body_emission_lighting_reference_distance;
+			params_.body_atmosphere_global_intensity = s.lighting.body_atmosphere_global_intensity;
+			params_.body_shadows_enabled = s.lighting.body_shadows_enabled;
+			params_.body_disk_occlusion_enabled = s.lighting.body_disk_occlusion_enabled;
+			params_.bodies_only_render_mode = s.lighting.bodies_only_render_mode;
+		} else {
+			const PhysicalParameters default_lighting{};
+			params_.light_source_mode = default_lighting.light_source_mode;
+			params_.light_attenuation_mode = default_lighting.light_attenuation_mode;
+			params_.light_source_body_id = default_lighting.light_source_body_id;
+			params_.body_emission_lighting_enabled = default_lighting.body_emission_lighting_enabled;
+			params_.light_intensity = default_lighting.light_intensity;
+			params_.light_color_r = default_lighting.light_color_r;
+			params_.light_color_g = default_lighting.light_color_g;
+			params_.light_color_b = default_lighting.light_color_b;
+			params_.light_ambient = default_lighting.light_ambient;
+			params_.light_terminator_softness = default_lighting.light_terminator_softness;
+			params_.light_specular_scale = default_lighting.light_specular_scale;
+			params_.light_direction_azimuth_deg = default_lighting.light_direction_azimuth_deg;
+			params_.light_direction_elevation_deg = default_lighting.light_direction_elevation_deg;
+			params_.light_position_x = default_lighting.light_position_x;
+			params_.light_position_y = default_lighting.light_position_y;
+			params_.light_position_z = default_lighting.light_position_z;
+			params_.light_reference_distance = default_lighting.light_reference_distance;
+			params_.body_emission_lighting_gain = default_lighting.body_emission_lighting_gain;
+			params_.body_emission_lighting_reference_distance = default_lighting.body_emission_lighting_reference_distance;
+			params_.body_atmosphere_global_intensity = default_lighting.body_atmosphere_global_intensity;
+			params_.body_shadows_enabled = default_lighting.body_shadows_enabled;
+			params_.body_disk_occlusion_enabled = default_lighting.body_disk_occlusion_enabled;
+			params_.bodies_only_render_mode = default_lighting.bodies_only_render_mode;
+		}
+
+		if (s.has_dark_matter) {
+			params_.dark_matter.enabled = s.dark_matter.enabled;
+			params_.dark_matter.lensing_enabled = s.dark_matter.lensing_enabled;
+			params_.dark_matter.visualization_enabled = s.dark_matter.visualization_enabled;
+			params_.dark_matter.affects_bodies = s.dark_matter.affects_bodies;
+			params_.dark_matter.lensing_strength = s.dark_matter.lensing_strength;
+			params_.dark_matter.visualization_mode = s.dark_matter.visualization_mode;
+			params_.dark_matter.visual_intensity = s.dark_matter.visual_intensity;
+			params_.dark_matter.step_fraction = s.dark_matter.step_fraction;
+			params_.dark_matter.clear();
+			for (const auto& hc : s.dark_matter.halos) {
+				DarkMatter::DarkMatterHaloSettings halo{};
+				halo.enabled = hc.enabled;
+				std::snprintf(halo.name.data(), halo.name.size(), "%s", hc.name.c_str());
+				halo.profile = static_cast<DarkMatter::DarkMatterProfileType>(hc.profile);
+				halo.mass = hc.mass;
+				halo.scale_radius = hc.scale_radius;
+				halo.concentration = hc.concentration;
+				halo.shape = hc.shape;
+				halo.softening = hc.softening;
+				halo.truncation_radius = hc.truncation_radius;
+				halo.anchor_body_id = hc.anchor_body_id;
+				halo.position = hc.position;
+				halo.velocity = hc.velocity;
+				halo.axis_ratio_y = hc.axis_ratio_y;
+				halo.axis_ratio_z = hc.axis_ratio_z;
+				halo.yaw_deg = hc.yaw_deg;
+				halo.pitch_deg = hc.pitch_deg;
+				halo.roll_deg = hc.roll_deg;
+				halo.lensing_enabled = hc.lensing_enabled;
+				halo.affects_bodies = hc.affects_bodies;
+				halo.visualize = hc.visualize;
+				halo.lens_scale = hc.lens_scale;
+				halo.visual_gain = hc.visual_gain;
+				halo.tint = hc.tint;
+				halo.orbit.enabled = hc.orbit_enabled;
+				halo.orbit.radius = hc.orbit_radius;
+				halo.orbit.eccentricity = hc.orbit_eccentricity;
+				halo.orbit.inclination_deg = hc.orbit_inclination_deg;
+				halo.orbit.node_deg = hc.orbit_node_deg;
+				halo.orbit.periapsis_deg = hc.orbit_periapsis_deg;
+				halo.orbit.phase_deg = hc.orbit_phase_deg;
+				halo.orbit.angular_speed = hc.orbit_angular_speed;
+				if (params_.dark_matter.add_halo(halo) < 0) break;
+			}
+			params_.dark_matter.sanitize();
+		} else {
+			params_.dark_matter = DarkMatter::DarkMatterFieldSettings{};
+		}
+
+		if (s.has_cosmology) {
+			params_.cosmology.ltb.hubble0 = s.cosmology.ltb_hubble0;
+			params_.cosmology.ltb.void_radius = s.cosmology.ltb_void_radius;
+			params_.cosmology.ltb.void_width = s.cosmology.ltb_void_width;
+			params_.cosmology.ltb.omega_inner = s.cosmology.ltb_omega_inner;
+			params_.cosmology.ltb.omega_outer = s.cosmology.ltb_omega_outer;
+			params_.cosmology.dark_energy.omega_matter = s.cosmology.de_omega_matter;
+			params_.cosmology.dark_energy.omega_radiation = s.cosmology.de_omega_radiation;
+			params_.cosmology.dark_energy.potential = static_cast<Cosmology::QuintessencePotential>(s.cosmology.de_potential);
+			params_.cosmology.dark_energy.potential_slope = s.cosmology.de_potential_slope;
+			params_.cosmology.dark_energy.potential_scale = s.cosmology.de_potential_scale;
+			params_.cosmology.dark_energy.initial_field = s.cosmology.de_initial_field;
+			params_.cosmology.dark_energy.chaplygin_stiffness = s.cosmology.de_chaplygin_stiffness;
+			params_.cosmology.dark_energy.chaplygin_exponent = s.cosmology.de_chaplygin_exponent;
+			params_.cosmology.evaporation.enabled = s.cosmology.evap_enabled;
+			params_.cosmology.evaporation.spectrum = static_cast<Semiclassical::EmissionSpectrum>(s.cosmology.evap_spectrum);
+			params_.cosmology.evaporation.custom_degrees_of_freedom = s.cosmology.evap_custom_dof;
+			params_.cosmology.evaporation.model = static_cast<Semiclassical::StressTensorModel>(s.cosmology.evap_model);
+			params_.cosmology.evaporation.greybody_factor = s.cosmology.evap_greybody_factor;
+			params_.cosmology.evaporation.time_acceleration = s.cosmology.evap_time_acceleration;
+			params_.cosmology.evaporation.spin_down_ratio = s.cosmology.evap_spin_down_ratio;
+			params_.cosmology.evaporation.minimum_mass_kg = s.cosmology.evap_minimum_mass_kg;
+			params_.cosmology.evaporation.detector_gap_ev = s.cosmology.evap_detector_gap_ev;
+			params_.cosmology.evaporation.detector_coupling = s.cosmology.evap_detector_coupling;
+			params_.cosmology.sanitize();
+		} else {
+			params_.cosmology = Cosmology::CosmologySettings{};
+		}
+		cosmology_cache_.valid = false;
 
 		if (!s.units.distance_unit.empty()) unit_preferences_.distance = Units::parse_distance_unit(s.units.distance_unit, unit_preferences_.distance);
 		if (!s.units.mass_unit.empty()) unit_preferences_.mass = Units::parse_mass_unit(s.units.mass_unit, unit_preferences_.mass);
@@ -1714,21 +1854,62 @@ public:
 			body.earth_terminator_softness = b.earth_terminator_softness;
 			body.set_composition(b.composition);
 
+			if (!b.is_spacetime_source && b.has_spin_vector) {
+				body.spin = b.spin_vector;
+			}
+
+			auto apply_disk_detail = [](Render::AccretionDiskSettings& dst, const IO::ScenarioAccretionDiskConfig& src) noexcept {
+				dst.enabled = src.enabled;
+				dst.inner_radius_scale = src.inner_radius_scale;
+				dst.outer_radius_mass_units = src.outer_radius_mass_units;
+				dst.peak_temperature_k = src.peak_temperature_k;
+				dst.floor_temperature_k = src.floor_temperature_k;
+				dst.brightness = src.brightness;
+				dst.opacity_scale = src.opacity_scale;
+				dst.extra_beaming_exponent = src.doppler_beaming_exponent;
+				dst.color_saturation = src.color_saturation;
+				dst.edge_softness = src.edge_softness;
+				dst.temperature_exponent = src.temperature_exponent;
+				dst.zero_torque_strength = src.zero_torque_strength;
+				dst.tint_strength = src.tint_strength;
+				dst.tint = src.tint;
+				dst.rotation_speed_scale = src.rotation_speed_scale;
+				dst.ring_amplitude = src.ring_amplitude;
+				dst.ring_frequency = src.ring_frequency;
+				dst.ring_sharpness = src.ring_sharpness;
+				dst.spiral_arm_count = src.spiral_arm_count;
+				dst.spiral_amplitude = src.spiral_amplitude;
+				dst.spiral_pitch = src.spiral_pitch;
+				dst.turbulence_amplitude = src.turbulence_amplitude;
+				dst.turbulence_scale = src.turbulence_scale;
+				dst.turbulence_octaves = src.turbulence_octaves;
+				dst.radial_stretch = src.radial_stretch;
+				dst.grain_amplitude = src.grain_amplitude;
+				dst.grain_scale = src.grain_scale;
+				dst.noise_seed = src.noise_seed;
+			};
+
 			if (b.is_spacetime_source) {
 				body.is_spacetime_source = true;
 				body.set_spin_state(b.spin, b.spin_axis);
 				body.radius = body.kerr_outer_horizon_radius();
 				body.reference_radius = body.radius;
 				body.enforce_spacetime_source_invariants();
-				body.accretion_disk.enabled = b.disk_enabled;
-				body.accretion_disk.inner_radius_scale = b.disk_inner_scale;
-				body.accretion_disk.outer_radius_mass_units = b.disk_outer_rg;
-				body.accretion_disk.peak_temperature_k = b.disk_peak_temp;
-				body.accretion_disk.floor_temperature_k = b.disk_floor_temp;
-				body.accretion_disk.brightness = b.disk_brightness;
-				body.accretion_disk.opacity_scale = b.disk_opacity;
-				body.accretion_disk.extra_beaming_exponent = b.disk_beaming;
-				body.accretion_disk.color_saturation = b.disk_saturation;
+				if (b.has_disk_detail) {
+					apply_disk_detail(body.accretion_disk, b.disk_detail);
+				} else {
+					body.accretion_disk.enabled = b.disk_enabled;
+					body.accretion_disk.inner_radius_scale = b.disk_inner_scale;
+					body.accretion_disk.outer_radius_mass_units = b.disk_outer_rg;
+					body.accretion_disk.peak_temperature_k = b.disk_peak_temp;
+					body.accretion_disk.floor_temperature_k = b.disk_floor_temp;
+					body.accretion_disk.brightness = b.disk_brightness;
+					body.accretion_disk.opacity_scale = b.disk_opacity;
+					body.accretion_disk.extra_beaming_exponent = b.disk_beaming;
+					body.accretion_disk.color_saturation = b.disk_saturation;
+				}
+			} else if (b.has_disk_detail) {
+				apply_disk_detail(body.accretion_disk, b.disk_detail);
 			} else if (b.disk_enabled) {
 				body.accretion_disk.enabled = true;
 				body.accretion_disk.inner_radius_scale = b.disk_inner_scale;
@@ -1743,14 +1924,79 @@ public:
 
 			const uint32_t added_id = nbody_system_.add_body(body);
 			Dynamics::BodySurfaceLayerSet layers{};
-			if (b.layer_template_1 >= 0) {
-				static_cast<void>(layers.add(Dynamics::SurfaceLayerDefinition::from_template(static_cast<Dynamics::SurfaceLayerTemplate>(b.layer_template_1))));
-			}
-			if (b.layer_template_2 >= 0) {
-				static_cast<void>(layers.add(Dynamics::SurfaceLayerDefinition::from_template(static_cast<Dynamics::SurfaceLayerTemplate>(b.layer_template_2))));
+			if (!b.surface_layers.empty()) {
+				for (const auto& sl : b.surface_layers) {
+					Dynamics::SurfaceLayerDefinition def{};
+					def.enabled = sl.enabled;
+					def.pattern = static_cast<Render::SurfaceLayerPattern>(sl.pattern);
+					def.blend = static_cast<Render::SurfaceLayerBlend>(sl.blend);
+					def.mask = static_cast<Render::SurfaceLayerMask>(sl.mask);
+					def.color = {sl.color[0], sl.color[1], sl.color[2], 1.0f};
+					def.opacity = sl.opacity;
+					def.scale = sl.scale;
+					def.contrast = sl.contrast;
+					def.threshold = sl.threshold;
+					def.softness = sl.softness;
+					def.mask_width = sl.mask_width;
+					def.rotation_factor = sl.rotation_factor;
+					def.emission = sl.emission;
+					def.octaves = sl.octaves;
+					def.seed = sl.seed;
+					if (!layers.add(def)) break;
+				}
+			} else {
+				if (b.layer_template_1 >= 0) {
+					static_cast<void>(layers.add(Dynamics::SurfaceLayerDefinition::from_template(static_cast<Dynamics::SurfaceLayerTemplate>(b.layer_template_1))));
+				}
+				if (b.layer_template_2 >= 0) {
+					static_cast<void>(layers.add(Dynamics::SurfaceLayerDefinition::from_template(static_cast<Dynamics::SurfaceLayerTemplate>(b.layer_template_2))));
+				}
 			}
 			if (layers.count > 0U) {
 				surface_layers_.set(added_id, layers);
+			}
+			if (b.has_emission_config) {
+				Render::BodyEmissionConfig em{};
+				em.self_glow_multiplier = b.emission_config.self_glow_multiplier;
+				em.color_mode = b.emission_config.color_mode;
+				em.color = b.emission_config.color;
+				em.illuminates_others = b.emission_config.illuminates_others;
+				em.falloff_exponent = b.emission_config.falloff_exponent;
+				em.max_range = b.emission_config.max_range;
+				body_emissions_.set(added_id, em);
+			}
+			if (b.has_extended_physics) {
+				Render::BodyExtendedPhysicsConfig ext{};
+				ext.atmosphere.detail_level = static_cast<Render::AtmosphereDetailLevel>(b.extended_physics.atmo_detail_level);
+				ext.atmosphere.profile_type = static_cast<Render::AtmosphereProfileType>(b.extended_physics.atmo_profile_type);
+				ext.atmosphere.scale_height = b.extended_physics.atmo_scale_height;
+				ext.atmosphere.surface_density = b.extended_physics.atmo_surface_density;
+				ext.atmosphere.refractive_index_n0 = b.extended_physics.atmo_refractive_index_n0;
+				ext.atmosphere.rayleigh_coefficients = b.extended_physics.atmo_rayleigh_coefficients;
+				ext.atmosphere.mie_density = b.extended_physics.atmo_mie_density;
+				ext.atmosphere.mie_anisotropy = b.extended_physics.atmo_mie_anisotropy;
+				ext.atmosphere.absorption_coefficients = b.extended_physics.atmo_absorption_coefficients;
+				ext.atmosphere.adiabatic_index = b.extended_physics.atmo_adiabatic_index;
+				ext.internal_structure.enabled = b.extended_physics.internal_structure_enabled;
+				for (size_t li = 0; li < ext.internal_structure.layers.size() && li < b.extended_physics.internal_layers.size(); ++li) {
+					ext.internal_structure.layers[li].enabled = b.extended_physics.internal_layers[li].enabled;
+					ext.internal_structure.layers[li].outer_radius_fraction = b.extended_physics.internal_layers[li].outer_radius_fraction;
+					ext.internal_structure.layers[li].density_kg_m3 = b.extended_physics.internal_layers[li].density_kg_m3;
+					ext.internal_structure.layers[li].shear_modulus_pa = b.extended_physics.internal_layers[li].shear_modulus_pa;
+					ext.internal_structure.layers[li].viscosity_pa_s = b.extended_physics.internal_layers[li].viscosity_pa_s;
+				}
+				ext.thermal_inertia.enabled = b.extended_physics.thermal_inertia_enabled;
+				ext.thermal_inertia.thermal_inertia = b.extended_physics.thermal_inertia;
+				ext.thermal_inertia.surface_conductivity = b.extended_physics.surface_conductivity;
+				ext.thermal_inertia.heat_retention_factor = b.extended_physics.heat_retention_factor;
+				ext.tidal_geothermal.enabled = b.extended_physics.tidal_geothermal_enabled;
+				ext.tidal_geothermal.heating_gain = b.extended_physics.tidal_heating_gain;
+				ext.tidal_geothermal.viscosity_dissipation_scale = b.extended_physics.tidal_viscosity_dissipation_scale;
+				ext.tidal_geothermal.fissure_luminescence_gain = b.extended_physics.tidal_fissure_luminescence_gain;
+				ext.tidal_geothermal.fissure_scale = b.extended_physics.tidal_fissure_scale;
+				ext.tidal_geothermal.manual_internal_heat_flux = b.extended_physics.tidal_manual_internal_heat_flux;
+				refresh_body_extended_physics(body, ext);
+				extended_physics_.set(added_id, ext);
 			}
 		}
 		if (!s.patterns.empty()) {
@@ -1873,6 +2119,7 @@ public:
 			}
 		}
 
+		nbody_system_.set_external_field(resolve_dark_matter_field(nbody_system_.time()));
 		if (!s.bodies.empty() || !s.patterns.empty()) {
 			nbody_system_.update_accelerations();
 		}
@@ -2063,8 +2310,109 @@ public:
 		s.warp_wall_sharpness = params_.warp_wall_sharpness;
 		s.wormhole_tidal_potential = params_.wormhole_tidal_potential;
 		s.teves_critical_acceleration = params_.teves_critical_acceleration;
+		s.quantum_gamma0 = params_.quantum_gamma0;
+		s.quantum_alpha_loop = params_.quantum_alpha_loop;
+		s.quantum_chi_anom = params_.quantum_chi_anom;
+		s.quantum_l_planck = params_.quantum_l_planck;
 		s.pole_guard_precision_scale = params_.pole_guard_precision_scale;
 		s.far_field_step_scale = params_.far_field_step_scale;
+
+		s.has_lighting = true;
+		s.lighting.source_mode = params_.light_source_mode;
+		s.lighting.attenuation_mode = params_.light_attenuation_mode;
+		s.lighting.source_body_id = params_.light_source_body_id;
+		s.lighting.body_emission_lighting_enabled = params_.body_emission_lighting_enabled;
+		s.lighting.body_lighting_detail = params_.body_lighting_detail;
+		s.lighting.body_shadow_caster_limit = params_.body_shadow_caster_limit;
+		s.lighting.body_emission_source_limit = params_.body_emission_source_limit;
+		s.lighting.intensity = params_.light_intensity;
+		s.lighting.color = {static_cast<float>(params_.light_color_r), static_cast<float>(params_.light_color_g), static_cast<float>(params_.light_color_b)};
+		s.lighting.ambient = params_.light_ambient;
+		s.lighting.terminator_softness = params_.light_terminator_softness;
+		s.lighting.specular_scale = params_.light_specular_scale;
+		s.lighting.direction_azimuth_deg = params_.light_direction_azimuth_deg;
+		s.lighting.direction_elevation_deg = params_.light_direction_elevation_deg;
+		s.lighting.position = {params_.light_position_x, params_.light_position_y, params_.light_position_z};
+		s.lighting.reference_distance = params_.light_reference_distance;
+		s.lighting.body_emission_lighting_gain = params_.body_emission_lighting_gain;
+		s.lighting.body_emission_lighting_reference_distance = params_.body_emission_lighting_reference_distance;
+		s.lighting.body_atmosphere_global_intensity = params_.body_atmosphere_global_intensity;
+		s.lighting.body_shadows_enabled = params_.body_shadows_enabled;
+		s.lighting.body_disk_occlusion_enabled = params_.body_disk_occlusion_enabled;
+		s.lighting.bodies_only_render_mode = params_.bodies_only_render_mode;
+
+		s.has_dark_matter = params_.dark_matter.enabled || params_.dark_matter.count > 0U;
+		if (s.has_dark_matter) {
+			s.dark_matter.enabled = params_.dark_matter.enabled;
+			s.dark_matter.lensing_enabled = params_.dark_matter.lensing_enabled;
+			s.dark_matter.visualization_enabled = params_.dark_matter.visualization_enabled;
+			s.dark_matter.affects_bodies = params_.dark_matter.affects_bodies;
+			s.dark_matter.lensing_strength = params_.dark_matter.lensing_strength;
+			s.dark_matter.visualization_mode = params_.dark_matter.visualization_mode;
+			s.dark_matter.visual_intensity = params_.dark_matter.visual_intensity;
+			s.dark_matter.step_fraction = params_.dark_matter.step_fraction;
+			for (uint32_t hi = 0; hi < params_.dark_matter.count; ++hi) {
+				const auto& h = params_.dark_matter.halos[hi];
+				IO::ScenarioDarkMatterHaloConfig hc{};
+				hc.enabled = h.enabled;
+				hc.name = std::string(h.name.data());
+				hc.profile = static_cast<uint32_t>(h.profile);
+				hc.mass = h.mass;
+				hc.scale_radius = h.scale_radius;
+				hc.concentration = h.concentration;
+				hc.shape = h.shape;
+				hc.softening = h.softening;
+				hc.truncation_radius = h.truncation_radius;
+				hc.anchor_body_id = h.anchor_body_id;
+				hc.position = h.position;
+				hc.velocity = h.velocity;
+				hc.axis_ratio_y = h.axis_ratio_y;
+				hc.axis_ratio_z = h.axis_ratio_z;
+				hc.yaw_deg = h.yaw_deg;
+				hc.pitch_deg = h.pitch_deg;
+				hc.roll_deg = h.roll_deg;
+				hc.lensing_enabled = h.lensing_enabled;
+				hc.affects_bodies = h.affects_bodies;
+				hc.visualize = h.visualize;
+				hc.lens_scale = h.lens_scale;
+				hc.visual_gain = h.visual_gain;
+				hc.tint = h.tint;
+				hc.orbit_enabled = h.orbit.enabled;
+				hc.orbit_radius = h.orbit.radius;
+				hc.orbit_eccentricity = h.orbit.eccentricity;
+				hc.orbit_inclination_deg = h.orbit.inclination_deg;
+				hc.orbit_node_deg = h.orbit.node_deg;
+				hc.orbit_periapsis_deg = h.orbit.periapsis_deg;
+				hc.orbit_phase_deg = h.orbit.phase_deg;
+				hc.orbit_angular_speed = h.orbit.angular_speed;
+				s.dark_matter.halos.push_back(std::move(hc));
+			}
+		}
+
+		s.has_cosmology = true;
+		s.cosmology.ltb_hubble0 = params_.cosmology.ltb.hubble0;
+		s.cosmology.ltb_void_radius = params_.cosmology.ltb.void_radius;
+		s.cosmology.ltb_void_width = params_.cosmology.ltb.void_width;
+		s.cosmology.ltb_omega_inner = params_.cosmology.ltb.omega_inner;
+		s.cosmology.ltb_omega_outer = params_.cosmology.ltb.omega_outer;
+		s.cosmology.de_omega_matter = params_.cosmology.dark_energy.omega_matter;
+		s.cosmology.de_omega_radiation = params_.cosmology.dark_energy.omega_radiation;
+		s.cosmology.de_potential = static_cast<uint32_t>(params_.cosmology.dark_energy.potential);
+		s.cosmology.de_potential_slope = params_.cosmology.dark_energy.potential_slope;
+		s.cosmology.de_potential_scale = params_.cosmology.dark_energy.potential_scale;
+		s.cosmology.de_initial_field = params_.cosmology.dark_energy.initial_field;
+		s.cosmology.de_chaplygin_stiffness = params_.cosmology.dark_energy.chaplygin_stiffness;
+		s.cosmology.de_chaplygin_exponent = params_.cosmology.dark_energy.chaplygin_exponent;
+		s.cosmology.evap_enabled = params_.cosmology.evaporation.enabled;
+		s.cosmology.evap_spectrum = static_cast<uint32_t>(params_.cosmology.evaporation.spectrum);
+		s.cosmology.evap_custom_dof = params_.cosmology.evaporation.custom_degrees_of_freedom;
+		s.cosmology.evap_model = static_cast<uint32_t>(params_.cosmology.evaporation.model);
+		s.cosmology.evap_greybody_factor = params_.cosmology.evaporation.greybody_factor;
+		s.cosmology.evap_time_acceleration = params_.cosmology.evaporation.time_acceleration;
+		s.cosmology.evap_spin_down_ratio = params_.cosmology.evaporation.spin_down_ratio;
+		s.cosmology.evap_minimum_mass_kg = params_.cosmology.evaporation.minimum_mass_kg;
+		s.cosmology.evap_detector_gap_ev = params_.cosmology.evaporation.detector_gap_ev;
+		s.cosmology.evap_detector_coupling = params_.cosmology.evaporation.detector_coupling;
 
 		s.time.warp_factor = scheduler_.warp_factor();
 		s.time.tick_rate_hz = scheduler_.snapshot().tick_rate_hz;
@@ -2240,7 +2588,11 @@ public:
 			bc.body_id = body.id;
 			bc.mass = body.mass;
 			bc.radius = body.radius;
-			bc.spin = std::sqrt(body.spin[0] * body.spin[0] + body.spin[1] * body.spin[1] + body.spin[2] * body.spin[2]);
+			bc.spin = body.is_spacetime_source ? body.kerr_spin_parameter() : std::sqrt(body.spin[0] * body.spin[0] + body.spin[1] * body.spin[1] + body.spin[2] * body.spin[2]);
+			if (!body.is_spacetime_source) {
+				bc.has_spin_vector = true;
+				bc.spin_vector = body.spin;
+			}
 			bc.charge = body.charge;
 			bc.enabled = body.enabled;
 			bc.is_spacetime_source = body.is_spacetime_source;
@@ -2309,6 +2661,112 @@ public:
 			bc.velocity_unit = Units::velocity_unit_suffix(unit_preferences_.velocity);
 			bc.temperature_unit = Units::temperature_unit_suffix(unit_preferences_.temperature);
 			bc.charge_unit = Units::charge_unit_suffix(unit_preferences_.charge);
+			if (body.is_spacetime_source || body.accretion_disk.enabled) {
+				bc.has_disk_detail = true;
+				bc.disk_detail.enabled = body.accretion_disk.enabled;
+				bc.disk_detail.inner_radius_scale = body.accretion_disk.inner_radius_scale;
+				bc.disk_detail.outer_radius_mass_units = body.accretion_disk.outer_radius_mass_units;
+				bc.disk_detail.peak_temperature_k = body.accretion_disk.peak_temperature_k;
+				bc.disk_detail.floor_temperature_k = body.accretion_disk.floor_temperature_k;
+				bc.disk_detail.brightness = body.accretion_disk.brightness;
+				bc.disk_detail.opacity_scale = body.accretion_disk.opacity_scale;
+				bc.disk_detail.doppler_beaming_exponent = body.accretion_disk.extra_beaming_exponent;
+				bc.disk_detail.color_saturation = body.accretion_disk.color_saturation;
+				bc.disk_detail.edge_softness = body.accretion_disk.edge_softness;
+				bc.disk_detail.temperature_exponent = body.accretion_disk.temperature_exponent;
+				bc.disk_detail.zero_torque_strength = body.accretion_disk.zero_torque_strength;
+				bc.disk_detail.tint_strength = body.accretion_disk.tint_strength;
+				bc.disk_detail.tint = body.accretion_disk.tint;
+				bc.disk_detail.rotation_speed_scale = body.accretion_disk.rotation_speed_scale;
+				bc.disk_detail.ring_amplitude = body.accretion_disk.ring_amplitude;
+				bc.disk_detail.ring_frequency = body.accretion_disk.ring_frequency;
+				bc.disk_detail.ring_sharpness = body.accretion_disk.ring_sharpness;
+				bc.disk_detail.spiral_arm_count = body.accretion_disk.spiral_arm_count;
+				bc.disk_detail.spiral_amplitude = body.accretion_disk.spiral_amplitude;
+				bc.disk_detail.spiral_pitch = body.accretion_disk.spiral_pitch;
+				bc.disk_detail.turbulence_amplitude = body.accretion_disk.turbulence_amplitude;
+				bc.disk_detail.turbulence_scale = body.accretion_disk.turbulence_scale;
+				bc.disk_detail.turbulence_octaves = body.accretion_disk.turbulence_octaves;
+				bc.disk_detail.radial_stretch = body.accretion_disk.radial_stretch;
+				bc.disk_detail.grain_amplitude = body.accretion_disk.grain_amplitude;
+				bc.disk_detail.grain_scale = body.accretion_disk.grain_scale;
+				bc.disk_detail.noise_seed = body.accretion_disk.noise_seed;
+			}
+			{
+				const auto layers = surface_layers_.get(body.id);
+				for (uint32_t li = 0; li < layers.count; ++li) {
+					const auto& src = layers.layers[li];
+					IO::ScenarioSurfaceLayerConfig dst{};
+					dst.enabled = src.enabled;
+					dst.pattern = static_cast<uint32_t>(src.pattern);
+					dst.blend = static_cast<uint32_t>(src.blend);
+					dst.mask = static_cast<uint32_t>(src.mask);
+					dst.color = {src.color[0], src.color[1], src.color[2]};
+					dst.opacity = src.opacity;
+					dst.scale = src.scale;
+					dst.contrast = src.contrast;
+					dst.threshold = src.threshold;
+					dst.softness = src.softness;
+					dst.mask_width = src.mask_width;
+					dst.rotation_factor = src.rotation_factor;
+					dst.emission = src.emission;
+					dst.octaves = src.octaves;
+					dst.seed = src.seed;
+					bc.surface_layers.push_back(dst);
+				}
+			}
+			{
+				const auto em = body_emissions_.get(body.id);
+				if (em.illuminates_others || em.color_mode != 0U || std::abs(em.self_glow_multiplier - 1.0f) > 1e-4f) {
+					bc.has_emission_config = true;
+					bc.emission_config.self_glow_multiplier = em.self_glow_multiplier;
+					bc.emission_config.color_mode = em.color_mode;
+					bc.emission_config.color = em.color;
+					bc.emission_config.illuminates_others = em.illuminates_others;
+					bc.emission_config.falloff_exponent = em.falloff_exponent;
+					bc.emission_config.max_range = em.max_range;
+				}
+			}
+			{
+				const auto ext = extended_physics_.get(body.id);
+				const bool has_custom_ext = ext.atmosphere.detail_level != Render::AtmosphereDetailLevel::SimpleRim
+					|| ext.internal_structure.enabled
+					|| ext.thermal_inertia.enabled
+					|| ext.tidal_geothermal.enabled;
+				if (has_custom_ext) {
+					bc.has_extended_physics = true;
+					bc.extended_physics.atmo_detail_level = static_cast<uint32_t>(ext.atmosphere.detail_level);
+					bc.extended_physics.atmo_profile_type = static_cast<uint32_t>(ext.atmosphere.profile_type);
+					bc.extended_physics.atmo_scale_height = ext.atmosphere.scale_height;
+					bc.extended_physics.atmo_surface_density = ext.atmosphere.surface_density;
+					bc.extended_physics.atmo_refractive_index_n0 = ext.atmosphere.refractive_index_n0;
+					bc.extended_physics.atmo_rayleigh_coefficients = ext.atmosphere.rayleigh_coefficients;
+					bc.extended_physics.atmo_mie_density = ext.atmosphere.mie_density;
+					bc.extended_physics.atmo_mie_anisotropy = ext.atmosphere.mie_anisotropy;
+					bc.extended_physics.atmo_absorption_coefficients = ext.atmosphere.absorption_coefficients;
+					bc.extended_physics.atmo_adiabatic_index = ext.atmosphere.adiabatic_index;
+					bc.extended_physics.internal_structure_enabled = ext.internal_structure.enabled;
+					for (const auto& il : ext.internal_structure.layers) {
+						IO::ScenarioBodyInternalLayerConfig dst_il{};
+						dst_il.enabled = il.enabled;
+						dst_il.outer_radius_fraction = il.outer_radius_fraction;
+						dst_il.density_kg_m3 = il.density_kg_m3;
+						dst_il.shear_modulus_pa = il.shear_modulus_pa;
+						dst_il.viscosity_pa_s = il.viscosity_pa_s;
+						bc.extended_physics.internal_layers.push_back(dst_il);
+					}
+					bc.extended_physics.thermal_inertia_enabled = ext.thermal_inertia.enabled;
+					bc.extended_physics.thermal_inertia = ext.thermal_inertia.thermal_inertia;
+					bc.extended_physics.surface_conductivity = ext.thermal_inertia.surface_conductivity;
+					bc.extended_physics.heat_retention_factor = ext.thermal_inertia.heat_retention_factor;
+					bc.extended_physics.tidal_geothermal_enabled = ext.tidal_geothermal.enabled;
+					bc.extended_physics.tidal_heating_gain = ext.tidal_geothermal.heating_gain;
+					bc.extended_physics.tidal_viscosity_dissipation_scale = ext.tidal_geothermal.viscosity_dissipation_scale;
+					bc.extended_physics.tidal_fissure_luminescence_gain = ext.tidal_geothermal.fissure_luminescence_gain;
+					bc.extended_physics.tidal_fissure_scale = ext.tidal_geothermal.fissure_scale;
+					bc.extended_physics.tidal_manual_internal_heat_flux = ext.tidal_geothermal.manual_internal_heat_flux;
+				}
+			}
 				s.bodies.push_back(bc);
 			}
 		}

@@ -2277,9 +2277,7 @@ public:
 	}
 
 public:
-	void save_scenario_file(
-		const char* filepath,
-		CommandResult& res,
+	[[nodiscard]] IO::ScenarioDefinition build_scenario_definition(
 		std::string_view author = "Unknown",
 		std::string_view created_at = "",
 		std::string_view version_tag = "1.0.0",
@@ -2775,6 +2773,25 @@ public:
 			}
 		}
 
+		return s;
+	}
+
+	void save_scenario_file(
+		const char* filepath,
+		CommandResult& res,
+		std::string_view author = "Unknown",
+		std::string_view created_at = "",
+		std::string_view version_tag = "1.0.0",
+		std::string_view description = "",
+		bool export_fits_enabled = true,
+		bool export_hdf5_enabled = true,
+		bool export_vtk_enabled = true,
+		std::string_view export_directory = "./output"
+	) noexcept {
+		const IO::ScenarioDefinition s = build_scenario_definition(
+			author, created_at, version_tag, description,
+			export_fits_enabled, export_hdf5_enabled, export_vtk_enabled, export_directory
+		);
 		const std::string yaml_str = IO::ScenarioSerializer::to_yaml(s);
 		std::ofstream out(filepath);
 		if (!out.is_open()) {

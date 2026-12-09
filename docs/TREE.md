@@ -534,6 +534,7 @@ Relativity-Simulator/
 │       │   │   └── image_stream_writers.hpp
 │       │   │
 │       │   ├── scenario/
+│       │   │   ├── scenario_diff.hpp
 │       │   │   ├── scenario_locator.hpp
 │       │   │   └── scenario_serializer.hpp
 │       │   │
@@ -837,6 +838,7 @@ Relativity-Simulator/
 │   ├── random_accretion_and_jets.yaml
 │   ├── reissner_nordstrom_charged.yaml
 │   ├── schwarzschild_accretion.yaml
+│   ├── schwarzschild_dark_matter_jet.yaml
 │   ├── schwarzschild_de_sitter_lambda.yaml
 │   ├── solar_system_mercury.yaml
 │   ├── thermodynamic_radiative_cooling.yaml

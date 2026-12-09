@@ -2,9 +2,12 @@
 
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/orchestrator/command.hpp"
+#include "relativistic/io/scenario/scenario_diff.hpp"
 #include "relativistic/io/scenario/scenario_serializer.hpp"
 #include "relativistic/io/scenario/scenario_locator.hpp"
 #include "relativistic/io/user_settings.hpp"
+#include "relativistic/metrics/kerr.hpp"
+#include "relativistic/optics/disk_thermal_profile.hpp"
 #include "relativistic/dynamics/pn/pn_body.hpp"
 #include "relativistic/ui/interactive_camera_controller.hpp"
 #include "relativistic/ui/utils/tooltip_utils.hpp"
@@ -73,6 +76,12 @@ private:
 	char save_output_directory_[128]{"./output"};
 	int active_tab_{0};
 	bool restore_active_tab_{false};
+	bool request_switch_to_save_tab_{false};
+	int edit_target_index_{-1};
+	bool save_fields_initialized_{false};
+	bool confirm_overwrite_selected_preset_{false};
+	int diff_category_filter_{0};
+	char diff_search_filter_[64]{};
 
 public:
 	void scan_scenario_directory() {
@@ -191,9 +200,10 @@ public:
 		ImGui::SetNextWindowSizeConstraints(ImVec2(380.0f, 360.0f), ImVec2(FLT_MAX, FLT_MAX));
 
 		if (ImGui::Begin("Scenario Manager & Presets", &is_open_)) {
-			const ImGuiTabItemFlags browse_flags = (restore_active_tab_ && active_tab_ == 0) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-			const ImGuiTabItemFlags save_flags = (restore_active_tab_ && active_tab_ == 1) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			const ImGuiTabItemFlags browse_flags = (restore_active_tab_ && active_tab_ == 0 && !request_switch_to_save_tab_) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			const ImGuiTabItemFlags save_flags = ((restore_active_tab_ && active_tab_ == 1) || request_switch_to_save_tab_) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
 			restore_active_tab_ = false;
+			request_switch_to_save_tab_ = false;
 			if (ImGui::BeginTabBar("ScenarioManagerTabs")) {
 				if (ImGui::BeginTabItem("Browse Catalog", nullptr, browse_flags)) {
 					active_tab_ = 0;
@@ -360,203 +370,7 @@ private:
 			const bool detail_is_startup = (startup_preset_index_ == selected_index_);
 
 			if (item.is_compatible) {
-				ImGui::TextColored(detail_is_active ? ImVec4(0.4f, 0.85f, 1.0f, 1.0f) : ImVec4(0.3f, 1.0f, 0.5f, 1.0f), "%s", def.scenario_name.c_str());
-				if (detail_is_active) {
-					ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Currently active scenario");
-				}
-				if (detail_is_startup) {
-					ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.35f, 1.0f), "Loaded automatically at startup");
-				}
-				ImGui::TextDisabled("File: %s", item.filename.c_str());
-				ImGui::TextDisabled("Author: %s", def.author.empty() ? "Unknown" : def.author.c_str());
-				ImGui::TextDisabled("Version: %s", def.version_tag.empty() ? "Unversioned" : def.version_tag.c_str());
-				if (!def.created_at.empty()) {
-					ImGui::TextDisabled("Created: %s", def.created_at.c_str());
-				}
-				ImGui::Spacing();
-				ImGui::TextWrapped("%s", def.description.c_str());
-				ImGui::Spacing();
-				ImGui::Separator();
-
-				const auto& unit_prefs = orchestrator_.unit_preferences();
-				const double meters_per_l = orchestrator_.constants_engine().length_scale();
-				const double kg_per_m = orchestrator_.constants_engine().mass_scale();
-
-				ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Spacetime & Physical Constants:");
-				ImGui::Text("Metric Manifold:      %s", def.metric_type.c_str());
-				const std::string mass_str = Units::format_mass(def.central_mass * kg_per_m, unit_prefs.mass);
-				ImGui::Text("Central Mass (M):     %.4g (%s)", def.central_mass, mass_str.c_str());
-				ImGui::Text("Central Spin (a):     %.4g", def.central_spin);
-				const std::string charge_str = Units::format_charge(def.central_charge, unit_prefs.charge);
-				ImGui::Text("Central Charge (Q):   %.4g (%s)", def.central_charge, charge_str.c_str());
-				if (def.metric_type.find("de Sitter") != std::string::npos || def.cosmological_lambda != 0.0) {
-					ImGui::Text("Cosmological Lambda:  %.4e", def.cosmological_lambda);
-				}
-				if (def.metric_type.find("Wormhole") != std::string::npos || def.metric_type.find("Morris") != std::string::npos || def.wormhole_throat != 0.0) {
-					const std::string throat_str = Units::format_distance(def.wormhole_throat * meters_per_l, unit_prefs.distance);
-					ImGui::Text("Wormhole Throat (b0): %.4g (%s)", def.wormhole_throat, throat_str.c_str());
-				}
-				if (def.metric_type.find("Wormhole") != std::string::npos || def.metric_type.find("Morris") != std::string::npos || def.wormhole_tidal_potential != 0.0) {
-					ImGui::Text("Wormhole Redshift:    %.4g", def.wormhole_tidal_potential);
-				}
-				if (def.metric_type.find("Warp") != std::string::npos || def.metric_type.find("Alcubierre") != std::string::npos || def.warp_velocity != 0.0) {
-					const std::string vel_str = Units::format_velocity(def.warp_velocity * orchestrator_.constants_engine().sim_speed_of_light(), unit_prefs.velocity);
-					ImGui::Text("Warp Velocity (vs):   %.4g c (%s)", def.warp_velocity, vel_str.c_str());
-					ImGui::Text("Warp Bubble Radius:   %.4g | Wall Sharpness: %.4g", def.warp_bubble_radius, def.warp_wall_sharpness);
-				}
-				if (def.metric_type.find("TeVeS") != std::string::npos) {
-					ImGui::Text("TeVeS Critical a0:    %.4e", def.teves_critical_acceleration);
-				}
-				if (def.metric_type.find("Quantum") != std::string::npos || def.metric_type.find("Null-Cone") != std::string::npos || def.metric_type.find("NullCone") != std::string::npos) {
-					ImGui::Text("Quantum (gamma0, lP): %.4g, %.4g", def.quantum_gamma0, def.quantum_l_planck);
-					ImGui::Text("Quantum (alpha, chi): %.4g, %.4g", def.quantum_alpha_loop, def.quantum_chi_anom);
-				}
-				ImGui::Text("Speed of Light (c):   %.9g", def.speed_of_light);
-				ImGui::Text("Gravitational (G):    %.9g", def.gravitational_constant);
-				ImGui::Text("Clock State:          %s | Warp: %.4gx | Rate: %.0f Hz", def.time.is_paused ? "Paused" : "Running", def.time.warp_factor, def.time.tick_rate_hz);
-
-				ImGui::Spacing();
-				ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Integrator Configuration:");
-				ImGui::Text("Scheme:               %s", def.integrator.scheme.c_str());
-				ImGui::Text("Initial Step:         %.4g", def.integrator.initial_step);
-				ImGui::Text("Step Bounds:          [%.2e, %.2e]", def.integrator.min_step, def.integrator.max_step);
-				ImGui::Text("Tolerances (rel/abs): %.2e / %.2e", def.integrator.relative_tolerance, def.integrator.absolute_tolerance);
-
-				ImGui::Spacing();
-				ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Observers (%zu):", def.observers.size());
-				for (size_t oi = 0; oi < def.observers.size(); ++oi) {
-					const auto& obs = def.observers[oi];
-					const double ox = obs.position[1];
-					const double oy = obs.position[2];
-					const double oz = obs.position[3];
-					const double odist = std::sqrt(ox * ox + oy * oy + oz * oz);
-					const std::string dist_str = Units::format_distance(odist * meters_per_l, unit_prefs.distance);
-					ImGui::BulletText("%s:", obs.name.c_str());
-					ImGui::Text("  Position: (%.4g, %.4g, %.4g) [r = %s]", ox, oy, oz, dist_str.c_str());
-					if (obs.has_explicit_orientation) {
-						constexpr double deg_to_rad = std::numbers::pi / 180.0;
-						const double p_rad = obs.orientation[0] * deg_to_rad;
-						const double y_rad = obs.orientation[1] * deg_to_rad;
-						const double fwd_x = std::cos(p_rad) * std::cos(y_rad);
-						const double fwd_y = std::cos(p_rad) * std::sin(y_rad);
-						const double fwd_z = std::sin(p_rad);
-						ImGui::Text("  Orientation: Pitch=%.2f deg, Yaw=%.2f deg, Roll=%.2f deg", obs.orientation[0], obs.orientation[1], obs.orientation[2]);
-						ImGui::Text("  Gaze Vector: (%.3f, %.3f, %.3f)", fwd_x, fwd_y, fwd_z);
-					} else {
-						const double d_tot = std::max(odist, 1e-9);
-						const double auto_yaw = std::atan2(-oy, -ox) * (180.0 / std::numbers::pi);
-						const double auto_pitch = std::asin(std::clamp(-oz / d_tot, -0.9999, 0.9999)) * (180.0 / std::numbers::pi);
-						ImGui::Text("  Orientation: Auto-targeted to origin (Pitch=%.2f deg, Yaw=%.2f deg)", auto_pitch, auto_yaw);
-					}
-					ImGui::Text("  FOV: %.1f deg | Resolution: %u x %u", obs.field_of_view_deg, obs.resolution_x, obs.resolution_y);
-					ImGui::Text("  Four-Velocity: (%.3f, %.3f, %.3f, %.3f)", obs.four_velocity[0], obs.four_velocity[1], obs.four_velocity[2], obs.four_velocity[3]);
-				}
-
-				ImGui::Spacing();
-				ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Bodies & Sources (%zu):", def.bodies.size());
-				if (!def.bodies.empty() && ImGui::TreeNode("BodyCatalogDetail", "Detailed Body & Source Catalog")) {
-					for (const auto& b : def.bodies) {
-						const double bx = b.initial_position[1];
-						const double by = b.initial_position[2];
-						const double bz = b.initial_position[3];
-						const double bdist = std::sqrt(bx * bx + by * by + bz * bz);
-						const double bspeed = std::sqrt(b.initial_velocity[1] * b.initial_velocity[1] + b.initial_velocity[2] * b.initial_velocity[2] + b.initial_velocity[3] * b.initial_velocity[3]);
-						const std::string bmass_str = Units::format_mass(b.mass * kg_per_m, unit_prefs.mass);
-						const std::string brad_str = Units::format_distance(b.radius * meters_per_l, unit_prefs.distance);
-						const std::string bdist_str = Units::format_distance(bdist * meters_per_l, unit_prefs.distance);
-						const std::string bspd_str = Units::format_velocity(bspeed * orchestrator_.constants_engine().sim_speed_of_light(), unit_prefs.velocity);
-						const bool has_disk = b.disk_enabled || (b.has_disk_detail && b.disk_detail.enabled);
-						ImGui::BulletText("%s [%s #%u] - %s", b.name.c_str(), b.is_spacetime_source ? "Source" : "Body", b.body_id, b.enabled ? "Enabled" : "Disabled");
-						ImGui::Text("  Mass: %s (%.4g) | Radius: %s (%.4g)", bmass_str.c_str(), b.mass, brad_str.c_str(), b.radius);
-						ImGui::Text("  Position: (%.4g, %.4g, %.4g) [r = %s]", bx, by, bz, bdist_str.c_str());
-						ImGui::Text("  Velocity: (%.4g, %.4g, %.4g) [|v| = %s]", b.initial_velocity[1], b.initial_velocity[2], b.initial_velocity[3], bspd_str.c_str());
-						if (b.is_spacetime_source) {
-							ImGui::Text("  Kerr Spin (a/M): %.4f | Charge: %.4g | Disk: %s", b.spin, b.charge, has_disk ? "Enabled" : "Off");
-						} else if (has_disk || !b.surface_layers.empty() || b.has_emission_config || b.has_extended_physics) {
-							ImGui::Text("  Surface Layers: %zu | Emission Cfg: %s | Extended Physics: %s", b.surface_layers.size(), b.has_emission_config ? "Yes" : "No", b.has_extended_physics ? "Yes" : "No");
-						}
-						if (b.temperature > 0.0) {
-							const std::string btemp_str = Units::format_temperature(b.temperature, unit_prefs.temperature);
-							ImGui::Text("  Temperature: %s | Heat Cap: %.3e", btemp_str.c_str(), b.heat_capacity);
-						}
-						if (!b.composition.empty()) {
-							ImGui::Text("  Composition: %s", b.composition.c_str());
-						}
-					}
-					ImGui::TreePop();
-				}
-
-				if (!def.patterns.empty() && ImGui::TreeNode("PatternsPreview", "Procedural Patterns (%zu)", def.patterns.size())) {
-					for (const auto& pat : def.patterns) {
-						ImGui::BulletText("%s (%u objects, preset: %s, archetype: %s)", pat.pattern_type.c_str(), pat.object_count, pat.preset.c_str(), pat.archetype.c_str());
-					}
-					ImGui::TreePop();
-				}
-
-				if (def.has_primary_disk && ImGui::TreeNode("PrimaryDiskPreview", "Primary Accretion Disk")) {
-					ImGui::Text("Enabled: %s | Hydro Model: %u", def.primary_disk.enabled ? "Yes" : "No", def.primary_disk.hydro_model);
-					ImGui::Text("Extent: %.2f ISCO .. %.1f M | Peak Temp: %.0f K", static_cast<double>(def.primary_disk.inner_radius_scale), static_cast<double>(def.primary_disk.outer_radius_mass_units), static_cast<double>(def.primary_disk.peak_temperature_k));
-					ImGui::Text("Brightness: %.2f | Opacity: %.2f | Beaming: %.2f", static_cast<double>(def.primary_disk.brightness), static_cast<double>(def.primary_disk.opacity_scale), static_cast<double>(def.primary_disk.doppler_beaming_exponent));
-					ImGui::TreePop();
-				}
-
-				if (def.has_primary_jet && ImGui::TreeNode("PrimaryJetPreview", "Blandford-Znajek Jet Magnetosphere")) {
-					ImGui::Text("Enabled: %s | Geometry: %u | Emission Model: %u", def.primary_jet.enabled ? "Yes" : "No", def.primary_jet.geometry, def.primary_jet.emission_model);
-					ImGui::Text("Horizon Field: %.3e T | Magnetization: %.2f | Max Gamma: %.2f", static_cast<double>(def.primary_jet.horizon_field_tesla), static_cast<double>(def.primary_jet.magnetization), static_cast<double>(def.primary_jet.lorentz_factor_max));
-					ImGui::Text("Outer Radius: %.1f M | Footpoint Edge: %.1f deg | Brightness: %.2f", static_cast<double>(def.primary_jet.outer_radius_mass_units), static_cast<double>(def.primary_jet.footpoint_edge_deg), static_cast<double>(def.primary_jet.brightness));
-					ImGui::TreePop();
-				}
-
-				if (def.has_skybox && ImGui::TreeNode("SkyboxPreview", "Skybox & Environment")) {
-					ImGui::Text("Enabled: %s | Stars: %s (Density %.2f) | Nebulae: %s (%.2f)", def.skybox.enabled ? "Yes" : "No", def.skybox.stars_enabled ? "Yes" : "No", def.skybox.star_density, def.skybox.nebulae_enabled ? "Yes" : "No", def.skybox.nebula_intensity);
-					ImGui::Text("Galaxies: %s | Clusters: %s | Dust: %s | Grid: %s | Seed: %u", def.skybox.galaxies_enabled ? "Yes" : "No", def.skybox.clusters_enabled ? "Yes" : "No", def.skybox.dust_enabled ? "Yes" : "No", def.skybox.grid_enabled ? "Yes" : "No", def.skybox.seed);
-					ImGui::TreePop();
-				}
-
-				if (def.has_lighting && ImGui::TreeNode("LightingPreview", "Lighting System")) {
-					ImGui::Text("Source Mode: %u | Attenuation: %u | Intensity: %.2f", def.lighting.source_mode, def.lighting.attenuation_mode, def.lighting.intensity);
-					ImGui::Text("Body Emission Lighting: %s (Gain %.2f) | Shadows: %s | Disk Occlusion: %s", def.lighting.body_emission_lighting_enabled ? "Active" : "Off", def.lighting.body_emission_lighting_gain, def.lighting.body_shadows_enabled ? "On" : "Off", def.lighting.body_disk_occlusion_enabled ? "On" : "Off");
-					ImGui::TreePop();
-				}
-
-				if (def.has_dark_matter && ImGui::TreeNode("DarkMatterPreview", "Dark Matter Field (%zu Halos)", def.dark_matter.halos.size())) {
-					ImGui::Text("Enabled: %s | Lensing: %s (%.2fx) | Glow: %s | N-Body: %s", def.dark_matter.enabled ? "Yes" : "No", def.dark_matter.lensing_enabled ? "On" : "Off", def.dark_matter.lensing_strength, def.dark_matter.visualization_enabled ? "On" : "Off", def.dark_matter.affects_bodies ? "On" : "Off");
-					for (const auto& h : def.dark_matter.halos) {
-						ImGui::BulletText("%s (%s): M=%.4g, a=%.4g, Lensing=%s, Orbit=%s", h.name.c_str(), h.enabled ? "On" : "Off", h.mass, h.scale_radius, h.lensing_enabled ? "Yes" : "No", h.orbit_enabled ? "Yes" : "No");
-					}
-					ImGui::TreePop();
-				}
-
-				if (def.has_cosmology && ImGui::TreeNode("CosmologyPreview", "Cosmology & Hawking Evaporation")) {
-					ImGui::Text("LTB Void: H0=%.4g, R=%.1f, Width=%.1f, Omega=(%.2f, %.2f)", def.cosmology.ltb_hubble0, def.cosmology.ltb_void_radius, def.cosmology.ltb_void_width, def.cosmology.ltb_omega_inner, def.cosmology.ltb_omega_outer);
-					ImGui::Text("Dark Energy: Omega_m=%.3f, Potential=%u, Chaplygin=(%.2f, %.2f)", def.cosmology.de_omega_matter, def.cosmology.de_potential, def.cosmology.de_chaplygin_stiffness, def.cosmology.de_chaplygin_exponent);
-					ImGui::Text("Hawking Evaporation: %s (Time Accel: %.3e, Remnant: %.3e kg)", def.cosmology.evap_enabled ? "Active" : "Disabled", def.cosmology.evap_time_acceleration, def.cosmology.evap_minimum_mass_kg);
-					ImGui::TreePop();
-				}
-
-				ImGui::Spacing();
-				if (ImGui::TreeNode("InteractionsPreview", "Physical Interaction Models")) {
-					ImGui::Text("Electromagnetism: %s", (def.interactions.electricity_enabled || def.interactions.magnetism_enabled) ? "Active" : "Disabled");
-					ImGui::Text("Collisions:       %s (Model=%u, Restitution=%.2f)", def.interactions.collisions_enabled ? "Active" : "Disabled", def.interactions.collision_response_model, def.interactions.collision_restitution_multiplier);
-					ImGui::Text("Thermodynamics:   %s (Ambient=%.1f K)", def.interactions.thermodynamics_enabled ? "Active" : "Disabled", def.interactions.ambient_temperature_kelvin);
-					ImGui::Text("Fragmentation:    %s", def.interactions.fragmentation_enabled ? "Active" : "Disabled");
-					ImGui::Text("Annihilation:     %s", def.interactions.annihilation_enabled ? "Active" : "Disabled");
-					ImGui::TreePop();
-				}
-
-				ImGui::Spacing();
-				if (ImGui::Button("Load Scenario", ImVec2(240.0f, 32.0f))) {
-					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_load_scenario(item.filepath)));
-				}
-				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-					ImGui::SetTooltip("Load and activate this validated scenario from disk into the simulation core. Any unsaved changes to the current session will be lost.");
-				}
-				ImGui::BeginDisabled(detail_is_startup);
-				if (ImGui::Button(detail_is_startup ? "Already The Startup Scenario" : "Use As Startup Scenario", ImVec2(240.0f, 26.0f))) {
-					assign_startup_scenario(item.filepath);
-				}
-				ImGui::EndDisabled();
-				render_setting_tooltip("Saves this scenario as the one loaded automatically every time the application starts. The choice is saved immediately.");
+				render_scenario_detail_panel(item, def, detail_is_active, detail_is_startup);
 			} else {
 				ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Incompatible: %s", item.filename.c_str());
 				ImGui::Separator();
@@ -672,12 +486,81 @@ private:
 	}
 
 	void render_save_export_tab() noexcept {
-		ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.6f, 1.0f), "Save & Export Scenario");
-		ImGui::TextWrapped("Scenario files capture the active spacetime metric, central parameters, integrator settings, camera placement, and every current N-body. Rendering quality and performance settings are intentionally excluded and are never written to or read from scenario files.");
+		if (!save_fields_initialized_) {
+			suggest_metadata_from_live();
+			save_fields_initialized_ = true;
+		}
+		if (edit_target_index_ >= static_cast<int>(presets_.size())) {
+			edit_target_index_ = -1;
+		}
+
+		ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.6f, 1.0f), "Save, Edit & Export Scenario");
+		ImGui::TextWrapped("Scenario files capture the active spacetime metric, physical parameters, integrator settings, camera placement, and every N-body. Rendering quality and performance settings are excluded.");
 		ImGui::Separator();
 
+		ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Target Scenario");
+		std::string target_preview = "New Scenario (Create New File)";
+		if (edit_target_index_ >= 0 && edit_target_index_ < static_cast<int>(presets_.size())) {
+			const auto& tgt = presets_[static_cast<size_t>(edit_target_index_)];
+			const std::string tname = tgt.definition.scenario_name.empty() ? tgt.filename : tgt.definition.scenario_name;
+			target_preview = tname + " [" + tgt.filename + "]";
+		}
+
+		ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 190.0f, 160.0f));
+		if (ImGui::BeginCombo("##EditTargetCombo", target_preview.c_str())) {
+			if (ImGui::Selectable("New Scenario (Create New File)", edit_target_index_ < 0)) {
+				edit_target_index_ = -1;
+				confirm_overwrite_selected_preset_ = false;
+				suggest_metadata_from_live();
+			}
+			ImGui::Separator();
+			for (size_t i = 0; i < presets_.size(); ++i) {
+				const auto& candidate = presets_[i];
+				if (!candidate.is_compatible) continue;
+				const bool is_sel = (edit_target_index_ == static_cast<int>(i));
+				const std::string cname = candidate.definition.scenario_name.empty() ? candidate.filename : candidate.definition.scenario_name;
+				const std::string entry_label = cname + " [" + candidate.filename + "]##edit_target_" + std::to_string(i);
+				if (ImGui::Selectable(entry_label.c_str(), is_sel)) {
+					edit_target_index_ = static_cast<int>(i);
+					confirm_overwrite_selected_preset_ = false;
+					apply_definition_to_save_fields(candidate.definition);
+				}
+				if (is_sel) ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::SameLine();
+		ImGui::BeginDisabled(active_preset_index_ < 0);
+		if (ImGui::Button("Select Active", ImVec2(100.0f, 0.0f)) && active_preset_index_ >= 0) {
+			edit_target_index_ = active_preset_index_;
+			confirm_overwrite_selected_preset_ = false;
+			apply_definition_to_save_fields(presets_[static_cast<size_t>(active_preset_index_)].definition);
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button("New", ImVec2(70.0f, 0.0f))) {
+			edit_target_index_ = -1;
+			confirm_overwrite_selected_preset_ = false;
+			suggest_metadata_from_live();
+		}
+		render_setting_tooltip("Select an existing scenario to edit its metadata or overwrite it with the current simulation state, or choose New Scenario to create a separate file.");
+
+		if (edit_target_index_ >= 0) {
+			const auto& tgt = presets_[static_cast<size_t>(edit_target_index_)];
+			ImGui::TextDisabled("Editing File: %s", tgt.filepath.c_str());
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Reload Metadata From File")) {
+				apply_definition_to_save_fields(tgt.definition);
+			}
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Load Scenario Into Simulation")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_load_scenario(tgt.filepath)));
+			}
+		}
+
+		ImGui::Separator();
 		ImGui::InputText("Author", save_preset_author_, sizeof(save_preset_author_));
-		render_setting_tooltip("Attribution stored inside the scenario file. This name is remembered for the remainder of the session and pre-filled for subsequent saves.");
+		render_setting_tooltip("Attribution stored inside the scenario file.");
 
 		ImGui::SetNextItemWidth(140.0f);
 		ImGui::InputText("##VersionTagInput", save_version_tag_, sizeof(save_version_tag_));
@@ -700,51 +583,94 @@ private:
 			std::strncpy(save_version_tag_, bumped.c_str(), sizeof(save_version_tag_) - 1);
 			save_version_tag_[sizeof(save_version_tag_) - 1] = '\0';
 		}
-		render_setting_tooltip("Semantic version tag embedded in the saved scenario file, following major.minor.patch convention. Use the bump buttons to advance it automatically before saving a new revision.");
+		render_setting_tooltip("Semantic version tag embedded in the saved scenario file.");
 
-		ImGui::InputText("Preset Name", save_preset_name_, sizeof(save_preset_name_));
-		render_setting_tooltip("Display name stored inside the scenario file. The filename on disk is derived from this automatically when creating a new preset.");
+		ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 280.0f, 160.0f));
+		ImGui::InputText("##PresetNameInput", save_preset_name_, sizeof(save_preset_name_));
+		ImGui::SameLine();
+		ImGui::TextUnformatted("Preset Name");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Suggest Name & Description")) {
+			suggest_metadata_from_live();
+		}
+		render_setting_tooltip("Generates a clean, factual scenario name and description derived from the current physical configuration without repeating raw numeric values.");
 
 		ImGui::TextUnformatted("Description");
 		ImGui::InputTextMultiline("##DescriptionInput", save_description_, sizeof(save_description_), ImVec2(-1.0f, 70.0f), ImGuiInputTextFlags_CallbackAlways, &ScenarioSelectorWindow::description_wrap_callback);
-		render_setting_tooltip("Free-form notes describing this scenario, shown in the catalog detail pane when the preset is later selected. Text automatically soft-wraps to fit the box width as you type.");
+		render_setting_tooltip("Concise notes describing this scenario, shown in the catalog detail pane.");
 
-		ImGui::Separator();
-		ImGui::TextColored(ImVec4(0.3f, 0.85f, 0.95f, 1.0f), "Auxiliary Data Export Options");
-		ImGui::TextWrapped("Controls the output metadata block written inside the scenario file, consumed by the FITS/HDF5/VTK exporters when triggered from the File menu after loading this scenario.");
-		ImGui::Checkbox("Enable FITS Spectral Export", &save_output_fits_);
-		ImGui::SameLine();
-		ImGui::Checkbox("Enable HDF5 Trajectory Export", &save_output_hdf5_);
-		ImGui::Checkbox("Enable VTK Horizon Export", &save_output_vtk_);
-		ImGui::InputText("Export Directory", save_output_directory_, sizeof(save_output_directory_));
-		render_setting_tooltip("Filesystem directory the exporters will write to when the corresponding export format is enabled and triggered.");
+		if (ImGui::CollapsingHeader("Auxiliary Data Export Options")) {
+			ImGui::TextWrapped("Controls the output metadata block written inside the scenario file, consumed by the FITS/HDF5/VTK exporters when triggered from the File menu.");
+			ImGui::Checkbox("Enable FITS Spectral Export", &save_output_fits_);
+			ImGui::SameLine();
+			ImGui::Checkbox("Enable HDF5 Trajectory Export", &save_output_hdf5_);
+			ImGui::Checkbox("Enable VTK Horizon Export", &save_output_vtk_);
+			ImGui::InputText("Export Directory", save_output_directory_, sizeof(save_output_directory_));
+			render_setting_tooltip("Filesystem directory the exporters will write to when triggered.");
+		}
 
-		ImGui::Separator();
-		ImGui::TextColored(ImVec4(0.3f, 0.85f, 0.95f, 1.0f), "Scenario Content Summary");
-		ImGui::TextWrapped("Everything below reflects exactly what will be written into the scenario file, taken live from the running simulation.");
+		IO::ScenarioDefinition live_def = build_live_scenario_for_save();
 
-		{
-			const auto& live_params = orchestrator_.parameters();
-			const auto live_snap = orchestrator_.scheduler().snapshot();
-			const auto& live_ic = orchestrator_.interaction_config();
-			ImGui::BulletText("Metric: %s", orchestrator_.active_metric_name().c_str());
-			ImGui::BulletText("Mass: %.6g | Spin: %.6g | Charge: %.6g | Lambda: %.6g", live_params.mass, live_params.spin, live_params.charge, live_params.cosmological_lambda);
-			ImGui::BulletText("Wormhole Throat: %.4g | Warp Velocity: %.4g | Quantum (g0, lP): %.3g, %.3g", live_params.wormhole_throat, live_params.warp_velocity, live_params.quantum_gamma0, live_params.quantum_l_planck);
-			ImGui::BulletText("Clock: %s | Warp: %.4gx | Rate: %.0f Hz", live_snap.is_paused ? "Paused" : "Running", live_snap.warp_factor, live_snap.tick_rate_hz);
-			ImGui::BulletText("Primary Disk: %s (Hydro=%u, Peak=%.0f K) | BZ Jet: %s (B=%.2e T, Gamma=%.1f)", live_params.primary_disk.enabled ? "On" : "Off", static_cast<unsigned>(live_params.hydro_disk.model), static_cast<double>(live_params.primary_disk.peak_temperature_k), live_params.jet.enabled ? "On" : "Off", static_cast<double>(live_params.jet.horizon_field_tesla), static_cast<double>(live_params.jet.lorentz_factor_max));
-			ImGui::BulletText("Skybox: %s (Seed=%u) | Lighting Mode: %u (Body Emission: %s)", live_params.sky.enabled ? "On" : "Off", live_params.sky.seed, live_params.light_source_mode, live_params.body_emission_lighting_enabled ? "On" : "Off");
-			ImGui::BulletText("Dark Matter: %s (%u halos, M_tot=%.4g) | Hawking Evaporation: %s", live_params.dark_matter.enabled ? "On" : "Off", live_params.dark_matter.count, live_params.dark_matter.total_halo_mass(), live_params.cosmology.evaporation.enabled ? "On" : "Off");
-			ImGui::BulletText("Interactions: EM=%s, Collisions=%s, Thermo=%s, Frag=%s, Annih=%s", (live_ic.electromagnetic.electricity_enabled || live_ic.electromagnetic.magnetism_enabled) ? "On" : "Off", live_ic.collisions.enabled ? "On" : "Off", live_ic.thermodynamics.enabled ? "On" : "Off", live_ic.fragmentation.enabled ? "On" : "Off", live_ic.annihilation.enabled ? "On" : "Off");
-			ImGui::BulletText("Integrator: %s (rtol=%.2e, atol=%.2e)", orchestrator_.active_integrator_name().c_str(), live_params.integration_rtol, live_params.integration_atol);
-			const auto& live_cam = orchestrator_.camera();
-			ImGui::BulletText("Observer Position: (%.3f, %.3f, %.3f) | FOV: %.1f deg", live_cam.position[0], live_cam.position[1], live_cam.position[2], live_cam.fov_deg);
+		if (edit_target_index_ >= 0 && edit_target_index_ < static_cast<int>(presets_.size())) {
+			const auto& tgt = presets_[static_cast<size_t>(edit_target_index_)];
+			const IO::ScenarioDiffReport diff = IO::ScenarioDiffEngine::compare(tgt.definition, live_def, true);
 
+			ImGui::Separator();
+			if (ImGui::CollapsingHeader("Content Diff vs Selected File", ImGuiTreeNodeFlags_DefaultOpen)) {
+				render_diff_view(diff, "SaveEditDiff");
+			}
+
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.3f, 1.0f), "Update Existing Scenario: %s", tgt.filename.c_str());
+			const bool is_builtin = (tgt.filename == IO::ScenarioLocator::kBuiltInStartupFileName);
+			if (is_builtin) {
+				ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "Note: This is the built-in startup scenario.");
+			}
+			ImGui::Checkbox("Confirm overwriting this scenario file", &confirm_overwrite_selected_preset_);
+			ImGui::BeginDisabled(!confirm_overwrite_selected_preset_);
+			if (ImGui::Button("Overwrite With Live Simulation", ImVec2(230.0f, 30.0f))) {
+				save_updates_to_selected_preset(false);
+			}
+			render_setting_tooltip("Overwrites the selected scenario file with the complete live simulation state and the edited metadata above.");
+			ImGui::SameLine();
+			if (ImGui::Button("Update Metadata Only", ImVec2(190.0f, 30.0f))) {
+				save_updates_to_selected_preset(true);
+			}
+			render_setting_tooltip("Keeps the existing physics, bodies, and observer state from the file unchanged, and updates only name, author, version, description, and export options.");
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			if (ImGui::Button("Save As New Copy", ImVec2(160.0f, 30.0f))) {
+				save_current_as_new_preset();
+			}
+			render_setting_tooltip("Writes a new preset file instead of modifying the selected file.");
+		} else {
+			if (active_preset_index_ >= 0 && active_preset_index_ < static_cast<int>(presets_.size())) {
+				const auto& active_def = presets_[static_cast<size_t>(active_preset_index_)].definition;
+				const IO::ScenarioDiffReport active_diff = IO::ScenarioDiffEngine::compare(active_def, live_def, false);
+				if (ImGui::CollapsingHeader("Changes Since Active Scenario Loaded")) {
+					render_diff_view(active_diff, "NewFromActiveDiff");
+				}
+			}
+
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.3f, 1.0f), "Save As New Preset");
+			ImGui::TextDisabled("Writes a new file into the scenarios folder, automatically avoiding any filename or preset-name collision.");
+			if (ImGui::Button("Save As New Preset", ImVec2(220.0f, 30.0f))) {
+				save_current_as_new_preset();
+			}
+		}
+
+		if (!save_feedback_message_.empty()) {
+			ImGui::TextColored(save_feedback_is_error_ ? ImVec4(1.0f, 0.4f, 0.35f, 1.0f) : ImVec4(0.4f, 0.95f, 0.5f, 1.0f), "%s", save_feedback_message_.c_str());
+		}
+
+		if (ImGui::CollapsingHeader("Live Simulation Content & Custom Path")) {
 			auto& live_sys = orchestrator_.nbody_system();
 			const auto live_bodies_view = live_sys.bodies();
 			int duplicate_request_id = -1;
 			int delete_request_id = -1;
 			ImGui::Text("Bodies & Sources (%zu):", live_bodies_view.size());
-			ImGui::BeginChild("ScenarioBodySummary", ImVec2(0.0f, 150.0f), true);
+			ImGui::BeginChild("ScenarioBodySummary", ImVec2(0.0f, 130.0f), true);
 			for (const auto& body : live_bodies_view) {
 				ImGui::PushID(static_cast<int>(body.id));
 				const std::string body_label = body.has_name() ? std::string(body.name_view()) : ("Body #" + std::to_string(body.id));
@@ -790,43 +716,28 @@ private:
 				for (auto& b : survivors) live_sys.add_body(b);
 				live_sys.update_accelerations();
 			}
-		}
 
-		ImGui::Separator();
-		ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.3f, 1.0f), "Save As New Preset");
-		ImGui::TextDisabled("Writes a brand new file into the scenarios folder, automatically avoiding any filename or preset-name collision. This action never overwrites an existing file.");
-		if (ImGui::Button("Save As New Preset", ImVec2(220.0f, 30.0f))) {
-			save_current_as_new_preset();
-		}
-		if (!save_feedback_message_.empty()) {
-			ImGui::TextColored(save_feedback_is_error_ ? ImVec4(1.0f, 0.4f, 0.35f, 1.0f) : ImVec4(0.4f, 0.95f, 0.5f, 1.0f), "%s", save_feedback_message_.c_str());
-		}
-
-		ImGui::Separator();
-		ImGui::TextColored(ImVec4(0.9f, 0.6f, 0.3f, 1.0f), "Save To Specific Path");
-		ImGui::InputText("Scenario Path", custom_path_buffer_, sizeof(custom_path_buffer_));
-
-		const bool target_exists = std::filesystem::exists(custom_path_buffer_);
-		if (target_exists) {
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "A file already exists at this path.");
-			ImGui::Checkbox("I understand this will overwrite the existing file", &confirm_overwrite_custom_path_);
-		} else {
-			confirm_overwrite_custom_path_ = false;
-		}
-
-		ImGui::BeginDisabled(target_exists && !confirm_overwrite_custom_path_);
-		if (ImGui::Button("Save To This Path", ImVec2(180.0f, 28.0f))) {
-			save_to_custom_path();
-		}
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		if (ImGui::Button("Load From This Path", ImVec2(190.0f, 28.0f))) {
-			static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_load_scenario(custom_path_buffer_)));
-		}
-		render_setting_tooltip("Loading replaces every current physical parameter, camera placement, and N-body with the contents of the selected file. Any unsaved changes to the current session will be lost.");
-
-		if (!custom_save_feedback_.empty()) {
-			ImGui::TextColored(custom_save_feedback_is_error_ ? ImVec4(1.0f, 0.4f, 0.35f, 1.0f) : ImVec4(0.4f, 0.95f, 0.5f, 1.0f), "%s", custom_save_feedback_.c_str());
+			ImGui::Separator();
+			ImGui::InputText("Scenario Path", custom_path_buffer_, sizeof(custom_path_buffer_));
+			const bool target_exists = std::filesystem::exists(custom_path_buffer_);
+			if (target_exists) {
+				ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "A file already exists at this path.");
+				ImGui::Checkbox("I understand this will overwrite the existing file", &confirm_overwrite_custom_path_);
+			} else {
+				confirm_overwrite_custom_path_ = false;
+			}
+			ImGui::BeginDisabled(target_exists && !confirm_overwrite_custom_path_);
+			if (ImGui::Button("Save To This Path", ImVec2(180.0f, 26.0f))) {
+				save_to_custom_path();
+			}
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			if (ImGui::Button("Load From This Path", ImVec2(180.0f, 26.0f))) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_load_scenario(custom_path_buffer_)));
+			}
+			if (!custom_save_feedback_.empty()) {
+				ImGui::TextColored(custom_save_feedback_is_error_ ? ImVec4(1.0f, 0.4f, 0.35f, 1.0f) : ImVec4(0.4f, 0.95f, 0.5f, 1.0f), "%s", custom_save_feedback_.c_str());
+			}
 		}
 	}
 
@@ -1088,6 +999,496 @@ private:
 					break;
 				}
 			}
+		}
+	}
+
+	void apply_definition_to_save_fields(const IO::ScenarioDefinition& def) noexcept {
+		std::snprintf(save_preset_name_, sizeof(save_preset_name_), "%s", def.scenario_name.c_str());
+		std::snprintf(save_preset_author_, sizeof(save_preset_author_), "%s", def.author.empty() ? "Unknown" : def.author.c_str());
+		std::snprintf(save_version_tag_, sizeof(save_version_tag_), "%s", def.version_tag.empty() ? "1.0.0" : def.version_tag.c_str());
+		std::snprintf(save_description_, sizeof(save_description_), "%s", def.description.c_str());
+		save_output_fits_ = def.output.fits_enabled;
+		save_output_hdf5_ = def.output.hdf5_enabled;
+		save_output_vtk_ = def.output.vtk_enabled;
+		std::snprintf(save_output_directory_, sizeof(save_output_directory_), "%s", def.output.export_directory.empty() ? "./output" : def.output.export_directory.c_str());
+		save_fields_initialized_ = true;
+	}
+
+	void suggest_metadata_from_live() noexcept {
+		const IO::ScenarioDefinition live = orchestrator_.build_scenario_definition();
+		const auto suggested = IO::ScenarioMetadataSuggester::suggest(live);
+		std::snprintf(save_preset_name_, sizeof(save_preset_name_), "%s", suggested.name.c_str());
+		std::snprintf(save_description_, sizeof(save_description_), "%s", suggested.description.c_str());
+	}
+
+	[[nodiscard]] IO::ScenarioDefinition build_live_scenario_for_save() noexcept {
+		IO::ScenarioDefinition live = orchestrator_.build_scenario_definition(
+			save_preset_author_[0] != '\0' ? save_preset_author_ : "Unknown",
+			current_timestamp_string(),
+			save_version_tag_[0] != '\0' ? save_version_tag_ : "1.0.0",
+			save_description_,
+			save_output_fits_,
+			save_output_hdf5_,
+			save_output_vtk_,
+			save_output_directory_
+		);
+		if (save_preset_name_[0] != '\0') {
+			live.scenario_name = save_preset_name_;
+		}
+		return live;
+	}
+
+	void save_updates_to_selected_preset(bool metadata_only) noexcept {
+		if (edit_target_index_ < 0 || edit_target_index_ >= static_cast<int>(presets_.size())) {
+			return;
+		}
+		const std::string target_path = presets_[static_cast<size_t>(edit_target_index_)].filepath;
+		if (metadata_only) {
+			IO::ScenarioDefinition updated = presets_[static_cast<size_t>(edit_target_index_)].definition;
+			updated.scenario_name = (save_preset_name_[0] != '\0') ? std::string(save_preset_name_) : updated.scenario_name;
+			updated.author = (save_preset_author_[0] != '\0') ? std::string(save_preset_author_) : std::string("Unknown");
+			updated.version_tag = (save_version_tag_[0] != '\0') ? std::string(save_version_tag_) : std::string("1.0.0");
+			updated.description = save_description_;
+			updated.output.fits_enabled = save_output_fits_;
+			updated.output.hdf5_enabled = save_output_hdf5_;
+			updated.output.vtk_enabled = save_output_vtk_;
+			if (save_output_directory_[0] != '\0') {
+				updated.output.export_directory = save_output_directory_;
+			}
+			std::ofstream out(target_path);
+			if (!out.is_open()) {
+				save_feedback_is_error_ = true;
+				save_feedback_message_ = "Failed to write scenario file: " + target_path;
+				return;
+			}
+			out << IO::ScenarioSerializer::to_yaml(updated);
+			save_feedback_is_error_ = false;
+			save_feedback_message_ = "Updated metadata in " + target_path;
+			if (active_preset_index_ == edit_target_index_) {
+				orchestrator_.set_active_scenario_name(updated.scenario_name);
+			}
+		} else {
+			const std::string previous_name = orchestrator_.active_scenario_name();
+			const std::string new_name = (save_preset_name_[0] != '\0') ? std::string(save_preset_name_) : previous_name;
+			orchestrator_.set_active_scenario_name(new_name);
+			Orchestrator::CommandResult res{};
+			orchestrator_.save_scenario_file(
+				target_path.c_str(),
+				res,
+				save_preset_author_[0] != '\0' ? save_preset_author_ : "Unknown",
+				current_timestamp_string(),
+				save_version_tag_[0] != '\0' ? save_version_tag_ : "1.0.0",
+				save_description_,
+				save_output_fits_,
+				save_output_hdf5_,
+				save_output_vtk_,
+				save_output_directory_
+			);
+			if (res.success) {
+				orchestrator_.set_active_scenario_path(target_path);
+				save_feedback_is_error_ = false;
+				save_feedback_message_ = "Overwrote " + target_path + " with live simulation state.";
+			} else {
+				orchestrator_.set_active_scenario_name(previous_name);
+				save_feedback_is_error_ = true;
+				save_feedback_message_ = std::string(res.message);
+			}
+		}
+
+		confirm_overwrite_selected_preset_ = false;
+		if (!save_feedback_is_error_) {
+			scan_scenario_directory();
+			const int updated_idx = locate_preset_by_path(target_path);
+			if (updated_idx >= 0) {
+				edit_target_index_ = updated_idx;
+				selected_index_ = updated_idx;
+			}
+		}
+	}
+
+	void render_diff_view(const IO::ScenarioDiffReport& report, const char* id_prefix) noexcept {
+		ImGui::PushID(id_prefix);
+		if (report.empty()) {
+			ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.5f, 1.0f), "No differences (identical to file).");
+			ImGui::PopID();
+			return;
+		}
+
+		ImGui::TextColored(ImVec4(0.95f, 0.8f, 0.35f, 1.0f), "%zu changes", report.total_count());
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.5f, 1.0f), "(+%zu added", report.added_count);
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "-%zu removed", report.removed_count);
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "~%zu modified)", report.modified_count);
+
+		const char* cat_filters[] = {
+			"All Categories", "Metadata", "Units", "Spacetime", "Clock & Time", "Integrator",
+			"Accretion Disk", "Relativistic Jet", "Lighting", "Skybox", "Dark Matter",
+			"Cosmology", "Interactions", "Observers", "Bodies & Sources", "Patterns", "Export Options"
+		};
+		ImGui::SetNextItemWidth(175.0f);
+		ImGui::Combo("##DiffCatFilter", &diff_category_filter_, cat_filters, IM_ARRAYSIZE(cat_filters));
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x, 100.0f));
+		ImGui::InputTextWithHint("##DiffSearchFilter", "Filter diff properties...", diff_search_filter_, sizeof(diff_search_filter_));
+
+		const float table_h = std::min(240.0f, std::max(90.0f, static_cast<float>(report.entries.size()) * 22.0f + 32.0f));
+		if (ImGui::BeginTable("##ScenarioDiffTable", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp, ImVec2(0.0f, table_h))) {
+			ImGui::TableSetupScrollFreeze(0, 1);
+			ImGui::TableSetupColumn("Kind", ImGuiTableColumnFlags_WidthFixed, 68.0f);
+			ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 0.38f);
+			ImGui::TableSetupColumn("Before (File)", ImGuiTableColumnFlags_WidthStretch, 0.31f);
+			ImGui::TableSetupColumn("After (Current)", ImGuiTableColumnFlags_WidthStretch, 0.31f);
+			ImGui::TableHeadersRow();
+
+			for (const auto& entry : report.entries) {
+				if (diff_category_filter_ > 0 && static_cast<int>(entry.category) != (diff_category_filter_ - 1)) {
+					continue;
+				}
+				if (diff_search_filter_[0] != '\0') {
+					if (entry.label.find(diff_search_filter_) == std::string::npos &&
+					    entry.old_value.find(diff_search_filter_) == std::string::npos &&
+					    entry.new_value.find(diff_search_filter_) == std::string::npos) {
+						continue;
+					}
+				}
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(0);
+				if (entry.kind == IO::ScenarioDiffKind::Added) {
+					ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.5f, 1.0f), "+ Added");
+				} else if (entry.kind == IO::ScenarioDiffKind::Removed) {
+					ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "- Removed");
+				} else {
+					ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "~ Changed");
+				}
+				ImGui::TableSetColumnIndex(1);
+				ImGui::TextWrapped("[%s] %s", IO::scenario_diff_category_name(entry.category), entry.label.c_str());
+				ImGui::TableSetColumnIndex(2);
+				ImGui::TextColored(ImVec4(0.75f, 0.75f, 0.78f, 1.0f), "%s", entry.old_value.c_str());
+				ImGui::TableSetColumnIndex(3);
+				ImGui::TextColored(ImVec4(0.95f, 0.95f, 1.0f, 1.0f), "%s", entry.new_value.c_str());
+			}
+			ImGui::EndTable();
+		}
+		ImGui::PopID();
+	}
+
+	static void kv_row(const char* key, const std::string& val) noexcept {
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		ImGui::TextDisabled("%s", key);
+		ImGui::TableSetColumnIndex(1);
+		ImGui::TextWrapped("%s", val.c_str());
+	}
+
+	void render_scenario_detail_panel(const ScenarioFileItem& item, const IO::ScenarioDefinition& def, bool detail_is_active, bool detail_is_startup) noexcept {
+		const auto& unit_prefs = orchestrator_.unit_preferences();
+		const double meters_per_l = orchestrator_.constants_engine().length_scale();
+		const double kg_per_m = orchestrator_.constants_engine().mass_scale();
+		const double speed_scale = orchestrator_.constants_engine().speed_scale();
+
+		ImGui::TextColored(detail_is_active ? ImVec4(0.4f, 0.85f, 1.0f, 1.0f) : ImVec4(0.35f, 1.0f, 0.5f, 1.0f), "%s", def.scenario_name.c_str());
+		if (detail_is_active) {
+			ImGui::SameLine();
+			ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "[Active]");
+		}
+		if (detail_is_startup) {
+			ImGui::SameLine();
+			ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.35f, 1.0f), "[Startup]");
+		}
+
+		ImGui::TextDisabled("File: %s | Version: %s | Author: %s%s",
+			item.filename.c_str(),
+			def.version_tag.empty() ? "Unversioned" : def.version_tag.c_str(),
+			def.author.empty() ? "Unknown" : def.author.c_str(),
+			def.created_at.empty() ? "" : (" | Created: " + def.created_at).c_str());
+
+		if (!def.description.empty()) {
+			ImGui::Spacing();
+			ImGui::TextWrapped("%s", def.description.c_str());
+		}
+
+		ImGui::Spacing();
+		if (ImGui::Button("Load Scenario", ImVec2(140.0f, 28.0f))) {
+			static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_load_scenario(item.filepath)));
+		}
+		render_setting_tooltip("Load and activate this validated scenario from disk into the simulation core.");
+		ImGui::SameLine();
+		if (ImGui::Button("Edit in Save & Export", ImVec2(165.0f, 28.0f))) {
+			edit_target_index_ = selected_index_;
+			confirm_overwrite_selected_preset_ = false;
+			apply_definition_to_save_fields(def);
+			request_switch_to_save_tab_ = true;
+		}
+		render_setting_tooltip("Opens this scenario in the Save & Export tab to edit metadata, inspect changes, or overwrite it.");
+		ImGui::SameLine();
+		ImGui::BeginDisabled(detail_is_startup);
+		if (ImGui::Button(detail_is_startup ? "Startup Scenario" : "Set As Startup", ImVec2(145.0f, 28.0f))) {
+			assign_startup_scenario(item.filepath);
+		}
+		ImGui::EndDisabled();
+		render_setting_tooltip("Sets this scenario to load automatically on application startup.");
+
+		ImGui::Separator();
+
+		const std::string& m = def.metric_type;
+		const bool is_minkowski = (m.find("Minkowski") != std::string::npos);
+		const bool is_kerr_family = (m.find("Kerr") != std::string::npos);
+		const bool is_charged = (m.find("Reissner") != std::string::npos || m.find("Newman") != std::string::npos);
+		const bool is_desitter = (m.find("de Sitter") != std::string::npos || m.find("DeSitter") != std::string::npos || m.find("FLRW") != std::string::npos || m.find("Quintessence") != std::string::npos || m.find("Chaplygin") != std::string::npos);
+		const bool is_wormhole = (m.find("Morris") != std::string::npos || m.find("Wormhole") != std::string::npos);
+		const bool is_warp = (m.find("Alcubierre") != std::string::npos || m.find("Warp") != std::string::npos);
+		const bool is_teves = (m.find("TeVeS") != std::string::npos);
+		const bool is_quantum = (m.find("Null-Cone") != std::string::npos || m.find("Quantum") != std::string::npos);
+		const bool is_ltb = (m.find("Lemaitre") != std::string::npos);
+		const bool uses_central_mass = !is_minkowski && !is_wormhole && !is_warp && !is_ltb && (m.find("FLRW") == std::string::npos) && (m.find("Quintessence") == std::string::npos) && (m.find("Chaplygin") == std::string::npos);
+
+		if (ImGui::CollapsingHeader("Spacetime, Constants & Integrator", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (ImGui::BeginTable("##SpacetimeTable", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+				ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthFixed, 190.0f);
+				ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+
+				kv_row("Metric Manifold", def.metric_type);
+				if (uses_central_mass) {
+					if (def.central_mass > 0.0) {
+						char buf[128];
+						const std::string m_disp = Units::format_mass(def.central_mass * kg_per_m, unit_prefs.mass);
+						std::snprintf(buf, sizeof(buf), "%.4g (%s)", def.central_mass, m_disp.c_str());
+						kv_row("Central Mass (M)", buf);
+
+						const double a_clamped = is_kerr_family ? std::clamp(def.central_spin, -0.9999 * def.central_mass, 0.9999 * def.central_mass) : 0.0;
+						const double q_val = is_charged ? def.central_charge : 0.0;
+						const double rh = def.central_mass + std::sqrt(std::max(def.central_mass * def.central_mass - a_clamped * a_clamped - q_val * q_val, 0.0));
+						const std::string rh_disp = Units::format_distance(rh * meters_per_l, unit_prefs.distance);
+						std::snprintf(buf, sizeof(buf), "%.4g M (%s)", rh / def.central_mass, rh_disp.c_str());
+						kv_row("Event Horizon (r+)", buf);
+
+						const double isco = Optics::DiskThermalProfile::kerr_isco_radius(def.central_mass, a_clamped);
+						const std::string isco_disp = Units::format_distance(isco * meters_per_l, unit_prefs.distance);
+						std::snprintf(buf, sizeof(buf), "%.4g M (%s)", isco / def.central_mass, isco_disp.c_str());
+						kv_row("Prograde ISCO", buf);
+					} else {
+						kv_row("Central Black Hole", "Disabled (M = 0)");
+					}
+				}
+				if (is_kerr_family && def.central_mass > 0.0) {
+					char buf[96];
+					std::snprintf(buf, sizeof(buf), "%.4g (a/M = %.4f)", def.central_spin, def.central_spin / def.central_mass);
+					kv_row("Central Spin (a)", buf);
+				}
+				if (is_charged) {
+					char buf[96];
+					std::snprintf(buf, sizeof(buf), "%.4g (%s)", def.central_charge, Units::format_charge(def.central_charge, unit_prefs.charge).c_str());
+					kv_row("Central Charge (Q)", buf);
+				}
+				if (is_desitter) {
+					char buf[64];
+					std::snprintf(buf, sizeof(buf), "%.4e", def.cosmological_lambda);
+					kv_row("Cosmological Lambda", buf);
+				}
+				if (is_wormhole) {
+					char buf[128];
+					std::snprintf(buf, sizeof(buf), "%.4g (%s) | Tidal Phi0 = %.4g", def.wormhole_throat, Units::format_distance(def.wormhole_throat * meters_per_l, unit_prefs.distance).c_str(), def.wormhole_tidal_potential);
+					kv_row("Wormhole Throat (b0)", buf);
+				}
+				if (is_warp) {
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "%.4g c (%s) | R = %.4g, sigma = %.4g", def.warp_velocity, Units::format_velocity(def.warp_velocity * speed_scale, unit_prefs.velocity).c_str(), def.warp_bubble_radius, def.warp_wall_sharpness);
+					kv_row("Warp Bubble", buf);
+				}
+				if (is_teves) {
+					char buf[64];
+					std::snprintf(buf, sizeof(buf), "%.4e", def.teves_critical_acceleration);
+					kv_row("TeVeS Critical a0", buf);
+				}
+				if (is_quantum) {
+					char buf[128];
+					std::snprintf(buf, sizeof(buf), "gamma0=%.4g, l_P=%.4g, alpha=%.4g, chi=%.4g", def.quantum_gamma0, def.quantum_l_planck, def.quantum_alpha_loop, def.quantum_chi_anom);
+					kv_row("Quantum Parameters", buf);
+				}
+				{
+					char buf[128];
+					std::snprintf(buf, sizeof(buf), "c = %.9g, G = %.9g (Units: %s, %s, %s)", def.speed_of_light, def.gravitational_constant, def.units.distance_unit.c_str(), def.units.mass_unit.c_str(), def.units.time_unit.c_str());
+					kv_row("Constants & Units", buf);
+				}
+				{
+					char buf[128];
+					std::snprintf(buf, sizeof(buf), "%s | Warp: %.4gx | Rate: %.0f Hz", def.time.is_paused ? "Paused" : "Running", def.time.warp_factor, def.time.tick_rate_hz);
+					kv_row("Simulation Clock", buf);
+				}
+				{
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "%s | rtol=%.2e, atol=%.2e, step=[%.2e, %.2e]", def.integrator.scheme.c_str(), def.integrator.relative_tolerance, def.integrator.absolute_tolerance, def.integrator.min_step, def.integrator.max_step);
+					kv_row("ODE Integrator", buf);
+				}
+				ImGui::EndTable();
+			}
+		}
+
+		size_t body_count = 0;
+		size_t source_count = 0;
+		size_t disabled_count = 0;
+		for (const auto& b : def.bodies) {
+			if (!b.enabled) ++disabled_count;
+			if (b.is_spacetime_source) ++source_count;
+			else ++body_count;
+		}
+
+		if (ImGui::CollapsingHeader("Astrophysical Features & Subsystems", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (ImGui::BeginTable("##SubsystemsTable", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+				ImGui::TableSetupColumn("Subsystem", ImGuiTableColumnFlags_WidthFixed, 190.0f);
+				ImGui::TableSetupColumn("Configuration", ImGuiTableColumnFlags_WidthStretch);
+
+				if (def.has_primary_disk && def.primary_disk.enabled) {
+					const char* hydro = (def.primary_disk.hydro_model == 1U) ? "Novikov-Thorne" : ((def.primary_disk.hydro_model == 2U) ? "Fishbone-Moncrief Torus" : "Thin Radiative");
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "%s | %.2f ISCO .. %.1f M | Peak %.0f K | Bright %.2f", hydro, static_cast<double>(def.primary_disk.inner_radius_scale), static_cast<double>(def.primary_disk.outer_radius_mass_units), static_cast<double>(def.primary_disk.peak_temperature_k), static_cast<double>(def.primary_disk.brightness));
+					kv_row("Primary Accretion Disk", buf);
+				} else {
+					kv_row("Primary Accretion Disk", "Disabled");
+				}
+
+				if (def.has_primary_jet && def.primary_jet.enabled) {
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "B=%.2e T | sigma=%.2f | Gamma_max=%.1f | R_out=%.1f M", static_cast<double>(def.primary_jet.horizon_field_tesla), static_cast<double>(def.primary_jet.magnetization), static_cast<double>(def.primary_jet.lorentz_factor_max), static_cast<double>(def.primary_jet.outer_radius_mass_units));
+					kv_row("Blandford-Znajek Jet", buf);
+				} else {
+					kv_row("Blandford-Znajek Jet", "Disabled");
+				}
+
+				if (def.has_dark_matter && def.dark_matter.enabled) {
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "%zu halo(s) | Lensing %s (%.2fx) | Glow %s | N-Body %s", def.dark_matter.halos.size(), def.dark_matter.lensing_enabled ? "On" : "Off", def.dark_matter.lensing_strength, def.dark_matter.visualization_enabled ? "On" : "Off", def.dark_matter.affects_bodies ? "On" : "Off");
+					kv_row("Dark Matter Field", buf);
+				} else {
+					kv_row("Dark Matter Field", "Disabled");
+				}
+
+				if (def.has_cosmology && (def.cosmology.evap_enabled || is_ltb || m.find("Quintessence") != std::string::npos || m.find("Chaplygin") != std::string::npos)) {
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "Hawking Evap: %s | LTB H0=%.3g, R=%.1f | Omega_m=%.2f", def.cosmology.evap_enabled ? "Active" : "Off", def.cosmology.ltb_hubble0, def.cosmology.ltb_void_radius, def.cosmology.de_omega_matter);
+					kv_row("Cosmology & Evaporation", buf);
+				}
+
+				{
+					std::vector<std::string> active_inter;
+					if (def.interactions.electricity_enabled) active_inter.push_back("Electricity");
+					if (def.interactions.magnetism_enabled) active_inter.push_back("Magnetism");
+					if (def.interactions.collisions_enabled) active_inter.push_back("Collisions");
+					if (def.interactions.thermodynamics_enabled) active_inter.push_back("Thermodynamics");
+					if (def.interactions.fragmentation_enabled) active_inter.push_back("Fragmentation");
+					if (def.interactions.annihilation_enabled) active_inter.push_back("Annihilation");
+					std::string inter_str;
+					if (active_inter.empty()) {
+						inter_str = "None (pure gravitational N-body)";
+					} else {
+						for (size_t i = 0; i < active_inter.size(); ++i) {
+							if (i > 0) inter_str += ", ";
+							inter_str += active_inter[i];
+						}
+					}
+					kv_row("Physical Interactions", inter_str);
+				}
+
+				if (def.has_skybox) {
+					std::vector<std::string> sky_parts;
+					if (def.skybox.stars_enabled) sky_parts.push_back("Stars");
+					if (def.skybox.nebulae_enabled) sky_parts.push_back("Nebulae");
+					if (def.skybox.galaxies_enabled) sky_parts.push_back("Galaxies");
+					if (def.skybox.clusters_enabled) sky_parts.push_back("Clusters");
+					if (def.skybox.dust_enabled) sky_parts.push_back("Dust");
+					if (def.skybox.grid_enabled) sky_parts.push_back("Grid");
+					std::string sky_str = def.skybox.enabled ? "Enabled (" : "Disabled (";
+					for (size_t i = 0; i < sky_parts.size(); ++i) {
+						if (i > 0) sky_str += ", ";
+						sky_str += sky_parts[i];
+					}
+					sky_str += ")";
+					kv_row("Skybox & Environment", sky_str);
+				}
+
+				if (def.has_lighting) {
+					const char* light_modes[] = {"Central Source", "Fixed Direction", "Fixed Point", "Camera Headlight", "Nearest Emissive", "Specific Body", "Unlit"};
+					const uint32_t lm = std::min<uint32_t>(def.lighting.source_mode, 6U);
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "%s | Intensity %.2f | Shadows %s | Body Emission %s", light_modes[lm], def.lighting.intensity, def.lighting.body_shadows_enabled ? "On" : "Off", def.lighting.body_emission_lighting_enabled ? "On" : "Off");
+					kv_row("Lighting System", buf);
+				}
+				ImGui::EndTable();
+			}
+		}
+
+		char bodies_hdr[96];
+		std::snprintf(bodies_hdr, sizeof(bodies_hdr), "Bodies (%zu), Black Holes (%zu) & Patterns (%zu)###BodiesDetailHdr", body_count, source_count, def.patterns.size());
+		if (ImGui::CollapsingHeader(bodies_hdr)) {
+			if (def.bodies.empty() && def.patterns.empty()) {
+				ImGui::TextDisabled("No bodies, independent sources, or procedural patterns defined.");
+			}
+			if (!def.bodies.empty() && ImGui::BeginTable("##ScenarioBodiesTable", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+				ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.28f);
+				ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 68.0f);
+				ImGui::TableSetupColumn("Mass", ImGuiTableColumnFlags_WidthStretch, 0.22f);
+				ImGui::TableSetupColumn("Orbit r", ImGuiTableColumnFlags_WidthStretch, 0.22f);
+				ImGui::TableSetupColumn("Features", ImGuiTableColumnFlags_WidthStretch, 0.28f);
+				ImGui::TableHeadersRow();
+
+				for (const auto& b : def.bodies) {
+					const double bx = b.initial_position[1];
+					const double by = b.initial_position[2];
+					const double bz = b.initial_position[3];
+					const double bdist = std::sqrt(bx * bx + by * by + bz * bz);
+					const bool has_disk = b.disk_enabled || (b.has_disk_detail && b.disk_detail.enabled);
+					std::string feat;
+					if (!b.enabled) feat += "Disabled ";
+					if (has_disk) feat += "[Disk] ";
+					if (!b.surface_layers.empty()) feat += "[Layers:" + std::to_string(b.surface_layers.size()) + "] ";
+					if (b.has_emission_config && b.emission_config.illuminates_others) feat += "[Emissive] ";
+					if (b.has_extended_physics) feat += "[ExtPhys] ";
+					if (feat.empty()) feat = "Standard";
+
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::Text("%s (#%u)", b.name.c_str(), b.body_id);
+					ImGui::TableSetColumnIndex(1);
+					ImGui::TextColored(b.is_spacetime_source ? ImVec4(1.0f, 0.7f, 0.35f, 1.0f) : ImVec4(0.5f, 0.9f, 0.6f, 1.0f), "%s", b.is_spacetime_source ? "Source" : "Body");
+					ImGui::TableSetColumnIndex(2);
+					ImGui::Text("%s", Units::format_mass(b.mass * kg_per_m, unit_prefs.mass, 3).c_str());
+					ImGui::TableSetColumnIndex(3);
+					ImGui::Text("%s", Units::format_distance(bdist * meters_per_l, unit_prefs.distance, 3).c_str());
+					ImGui::TableSetColumnIndex(4);
+					ImGui::TextDisabled("%s", feat.c_str());
+				}
+				ImGui::EndTable();
+			}
+			if (!def.patterns.empty()) {
+				ImGui::Spacing();
+				for (const auto& pat : def.patterns) {
+					ImGui::BulletText("%s (%u objects, preset: %s, archetype: %s)", pat.pattern_type.c_str(), pat.object_count, pat.preset.c_str(), pat.archetype.c_str());
+				}
+			}
+			if (disabled_count > 0) {
+				ImGui::TextDisabled("%zu body(ies) are disabled by default in this scenario.", disabled_count);
+			}
+		}
+
+		if (!def.observers.empty() && ImGui::CollapsingHeader("Observers")) {
+			for (const auto& obs : def.observers) {
+				const double ox = obs.position[1];
+				const double oy = obs.position[2];
+				const double oz = obs.position[3];
+				const double odist = std::sqrt(ox * ox + oy * oy + oz * oz);
+				ImGui::BulletText("%s: r = %s | pos = (%.3g, %.3g, %.3g) | FOV = %.1f deg | %u x %u",
+					obs.name.c_str(),
+					Units::format_distance(odist * meters_per_l, unit_prefs.distance, 3).c_str(),
+					ox, oy, oz, obs.field_of_view_deg, obs.resolution_x, obs.resolution_y);
+			}
+		}
+
+		if (ImGui::CollapsingHeader("Comparison With Live Simulation")) {
+			const IO::ScenarioDefinition live = orchestrator_.build_scenario_definition();
+			const IO::ScenarioDiffReport diff = IO::ScenarioDiffEngine::compare(def, live, false);
+			render_diff_view(diff, "CatalogLiveDiff");
 		}
 	}
 };

@@ -7,8 +7,8 @@ Verifies the relativistic hydrodynamics stack: ideal gas and Synge equations of 
 | Status | PASSED |
 | Checks | 26 |
 | Failed checks | 0 |
-| Duration | 3.094 s |
-| Generated | 2026-11-07 18:19:30 UTC |
+| Duration | 1.491 s |
+| Generated | 2026-12-08 18:44:46 UTC |
 
 ## Equation of state
 

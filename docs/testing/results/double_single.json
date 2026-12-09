@@ -1,8 +1,8 @@
 {
   "suite": "double_single",
   "description": "Verifies the compensated double-single arithmetic that emulates extended precision with two single-precision floats: conversion round trip, the four arithmetic operations, square root and sine, each against native double precision.",
-  "generated": "2026-11-07 18:17:42 UTC",
-  "duration_seconds": 0.0009696,
+  "generated": "2026-12-08 18:19:08 UTC",
+  "duration_seconds": 0.0027266,
   "passed": true,
   "checks": [
     {"section": "Conversion", "label": "a double survives the split and recombination", "detail": "actual=1.23456789012 expected=1.23456789012 abs_error=2.22e-16 tolerance=1e-13", "passed": true},
@@ -12,11 +12,23 @@
     {"section": "Arithmetic", "label": "multiplication matches native double precision", "detail": "actual=12.1932631137 expected=12.1932631137 rel_error=4.371e-16 tolerance=1e-13", "passed": true},
     {"section": "Arithmetic", "label": "division matches native double precision", "detail": "actual=8.0000000729 expected=8.0000000729 rel_error=2.22e-16 tolerance=1e-13", "passed": true},
     {"section": "Functions", "label": "square root matches native double precision", "detail": "actual=11.7062376144 expected=11.7062376144 rel_error=7.587e-16 tolerance=1e-13", "passed": true},
-    {"section": "Functions", "label": "sine matches native double precision", "detail": "actual=0.944005725045 expected=0.944005725045 rel_error=1.176e-16 tolerance=1e-13", "passed": true},
-    {"section": "Functions", "label": "cosine matches native double precision", "detail": "actual=0.329929069774 expected=0.329929069774 rel_error=1.683e-15 tolerance=1e-13", "passed": true},
-    {"section": "Ordering", "label": "comparison operators order values consistently", "detail": "", "passed": true},
-    {"section": "Ordering", "label": "the absolute value removes the sign", "detail": "", "passed": true},
-    {"section": "Ordering", "label": "minimum and maximum select the expected operands", "detail": "", "passed": true}
+    {"section": "Functions", "label": "cube root matches native double precision", "detail": "actual=5.15558822927 expected=5.15558822927 rel_error=6.891e-16 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "sine matches native double precision", "detail": "actual=0.944005725045 expected=0.944005725045 rel_error=5.88e-16 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "cosine matches native double precision", "detail": "actual=0.329929069774 expected=0.329929069774 rel_error=7.067e-15 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "tangent matches native double precision", "detail": "actual=2.86123840404 expected=2.86123840404 rel_error=7.295e-15 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "exponential matches native double precision", "detail": "actual=3.43689308435 expected=3.43689308435 rel_error=2.843e-15 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "natural logarithm matches native double precision", "detail": "actual=4.92024365835 expected=4.92024365835 rel_error=0 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "power matches native double precision", "detail": "actual=1.69350874274 expected=1.69350874274 rel_error=3.671e-15 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "hyperbolic tangent matches native double precision", "detail": "actual=0.843899199112 expected=0.843899199112 rel_error=1.184e-15 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "two-argument arctangent matches native double precision", "detail": "actual=0.124354993425 expected=0.124354993425 rel_error=2.232e-16 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "arccosine matches native double precision", "detail": "actual=1.21322522315 expected=1.21322522315 rel_error=1.647e-15 tolerance=1e-13", "passed": true},
+    {"section": "Functions", "label": "arcsine matches native double precision", "detail": "actual=0.357571103646 expected=0.357571103646 rel_error=1.863e-15 tolerance=1e-13", "passed": true},
+    {"section": "Ordering and utilities", "label": "comparison operators order values consistently", "detail": "", "passed": true},
+    {"section": "Ordering and utilities", "label": "the absolute value removes the sign", "detail": "", "passed": true},
+    {"section": "Ordering and utilities", "label": "minimum and maximum select the expected operands", "detail": "", "passed": true},
+    {"section": "Ordering and utilities", "label": "clamp bounds values to the interval", "detail": "", "passed": true},
+    {"section": "Ordering and utilities", "label": "floor rounds negative values toward negative infinity", "detail": "", "passed": true},
+    {"section": "Ordering and utilities", "label": "finite values pass the finiteness predicate", "detail": "", "passed": true}
   ],
   "measurements": [
   ]

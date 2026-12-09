@@ -7,8 +7,8 @@ Verifies the structure-of-arrays ray bundles and their four-vector algebra: the 
 | Status | PASSED |
 | Checks | 6 |
 | Failed checks | 0 |
-| Duration | 0.05915 s |
-| Generated | 2026-11-08 00:02:46 UTC |
+| Duration | 0.008501 s |
+| Generated | 2026-12-08 18:19:13 UTC |
 
 ## Four-vector algebra
 

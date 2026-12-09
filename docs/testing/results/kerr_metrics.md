@@ -7,8 +7,8 @@ Verifies the Kerr metric in Boyer-Lindquist and Kerr-Schild forms: horizon and e
 | Status | PASSED |
 | Checks | 18 |
 | Failed checks | 0 |
-| Duration | 0.003579 s |
-| Generated | 2026-11-07 18:18:53 UTC |
+| Duration | 0.001487 s |
+| Generated | 2026-12-08 18:19:28 UTC |
 
 ## Boyer-Lindquist horizons and ergosphere
 

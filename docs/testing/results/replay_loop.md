@@ -7,8 +7,8 @@ Verifies deterministic record and replay: a geodesic bundle is evolved for ten t
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 1.571 s |
-| Generated | 2026-11-07 18:19:33 UTC |
+| Duration | 0.195 s |
+| Generated | 2026-12-08 18:44:47 UTC |
 
 ## Recording
 

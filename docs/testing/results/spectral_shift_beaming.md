@@ -7,8 +7,8 @@ Verifies the spectral shift and beaming relations: the longitudinal and transver
 | Status | PASSED |
 | Checks | 7 |
 | Failed checks | 0 |
-| Duration | 0.0009187 s |
-| Generated | 2026-11-07 18:12:24 UTC |
+| Duration | 0.001354 s |
+| Generated | 2026-12-08 18:17:36 UTC |
 
 ## Kinematic Doppler factor
 

@@ -7,8 +7,8 @@ Verifies the lock-free single-producer single-consumer ring buffer: capacity, or
 | Status | PASSED |
 | Checks | 12 |
 | Failed checks | 0 |
-| Duration | 0.1601 s |
-| Generated | 2026-11-07 18:19:45 UTC |
+| Duration | 0.02914 s |
+| Generated | 2026-12-08 19:09:56 UTC |
 
 ## Sequential behaviour
 

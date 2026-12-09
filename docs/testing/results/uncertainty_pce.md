@@ -7,8 +7,8 @@ Verifies the polynomial chaos propagation of a geodesic with an uncertain angula
 | Status | FAILED |
 | Checks | 7 |
 | Failed checks | 2 |
-| Duration | 43.68 s |
-| Generated | 2026-11-08 00:21:18 UTC |
+| Duration | 12.31 s |
+| Generated | 2026-12-08 19:10:13 UTC |
 
 ## Polynomial chaos propagation
 
@@ -35,7 +35,7 @@ Verifies the polynomial chaos propagation of a geodesic with an uncertain angula
 
 | Result | Check | Detail |
 | --- | --- | --- |
-| PASS | the order-four expansion is at least 400 times faster than the ten-million-sample ensemble | ratio=6992.26 |
+| PASS | the order-four expansion is at least 400 times faster than the ten-million-sample ensemble | ratio=2320.94 |
 
 ## Measurements
 
@@ -47,7 +47,7 @@ Verifies the polynomial chaos propagation of a geodesic with an uncertain angula
 | Statistical agreement | mc_variance | 0 | rad^2 |
 | Statistical agreement | pce_skewness | 0 | dimensionless |
 | Statistical agreement | mc_skewness | 0 | dimensionless |
-| Cost | pce_time | 6.0987 | ms |
-| Cost | monte_carlo_time | 42643.6744 | ms |
-| Cost | speedup_ratio | 6992.25645 | dimensionless |
+| Cost | pce_time | 5.094 | ms |
+| Cost | monte_carlo_time | 11822.8767 | ms |
+| Cost | speedup_ratio | 2320.94164 | dimensionless |
 

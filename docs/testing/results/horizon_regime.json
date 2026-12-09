@@ -1,8 +1,8 @@
 {
   "suite": "horizon_regime",
   "description": "Verifies the horizon regime analysis: constraint detection per metric, Kerr, Kerr-Newman and Nariai extremality classification, projection onto the sub-extremal domain, guaranteed parameter limits and zone layout geometry.",
-  "generated": "2026-11-07 18:17:54 UTC",
-  "duration_seconds": 0.0015448,
+  "generated": "2026-12-08 18:19:16 UTC",
+  "duration_seconds": 0.0012351,
   "passed": true,
   "checks": [
     {"section": "Constraint set parsing", "label": "Kerr constrains the spin only", "detail": "", "passed": true},

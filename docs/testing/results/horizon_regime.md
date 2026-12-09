@@ -7,8 +7,8 @@ Verifies the horizon regime analysis: constraint detection per metric, Kerr, Ker
 | Status | PASSED |
 | Checks | 30 |
 | Failed checks | 0 |
-| Duration | 0.001545 s |
-| Generated | 2026-11-07 18:17:54 UTC |
+| Duration | 0.001235 s |
+| Generated | 2026-12-08 18:19:16 UTC |
 
 ## Constraint set parsing
 

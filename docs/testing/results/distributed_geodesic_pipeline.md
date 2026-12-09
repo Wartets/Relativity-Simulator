@@ -7,8 +7,8 @@ Validates distributed geodesic compute pipeline execution, colorimetric and geom
 | Status | PASSED |
 | Checks | 19 |
 | Failed checks | 0 |
-| Duration | 0.6114 s |
-| Generated | 2026-11-08 12:53:38 UTC |
+| Duration | 0.6323 s |
+| Generated | 2026-12-08 18:19:07 UTC |
 
 ## Pipeline Frame Reassembly & Parity
 

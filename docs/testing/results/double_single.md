@@ -5,10 +5,10 @@ Verifies the compensated double-single arithmetic that emulates extended precisi
 | Property | Value |
 | --- | --- |
 | Status | PASSED |
-| Checks | 12 |
+| Checks | 24 |
 | Failed checks | 0 |
-| Duration | 0.0009696 s |
-| Generated | 2026-11-07 18:17:42 UTC |
+| Duration | 0.002727 s |
+| Generated | 2026-12-08 18:19:08 UTC |
 
 ## Conversion
 
@@ -31,14 +31,26 @@ Verifies the compensated double-single arithmetic that emulates extended precisi
 | Result | Check | Detail |
 | --- | --- | --- |
 | PASS | square root matches native double precision | actual=11.7062376144 expected=11.7062376144 rel_error=7.587e-16 tolerance=1e-13 |
-| PASS | sine matches native double precision | actual=0.944005725045 expected=0.944005725045 rel_error=1.176e-16 tolerance=1e-13 |
-| PASS | cosine matches native double precision | actual=0.329929069774 expected=0.329929069774 rel_error=1.683e-15 tolerance=1e-13 |
+| PASS | cube root matches native double precision | actual=5.15558822927 expected=5.15558822927 rel_error=6.891e-16 tolerance=1e-13 |
+| PASS | sine matches native double precision | actual=0.944005725045 expected=0.944005725045 rel_error=5.88e-16 tolerance=1e-13 |
+| PASS | cosine matches native double precision | actual=0.329929069774 expected=0.329929069774 rel_error=7.067e-15 tolerance=1e-13 |
+| PASS | tangent matches native double precision | actual=2.86123840404 expected=2.86123840404 rel_error=7.295e-15 tolerance=1e-13 |
+| PASS | exponential matches native double precision | actual=3.43689308435 expected=3.43689308435 rel_error=2.843e-15 tolerance=1e-13 |
+| PASS | natural logarithm matches native double precision | actual=4.92024365835 expected=4.92024365835 rel_error=0 tolerance=1e-13 |
+| PASS | power matches native double precision | actual=1.69350874274 expected=1.69350874274 rel_error=3.671e-15 tolerance=1e-13 |
+| PASS | hyperbolic tangent matches native double precision | actual=0.843899199112 expected=0.843899199112 rel_error=1.184e-15 tolerance=1e-13 |
+| PASS | two-argument arctangent matches native double precision | actual=0.124354993425 expected=0.124354993425 rel_error=2.232e-16 tolerance=1e-13 |
+| PASS | arccosine matches native double precision | actual=1.21322522315 expected=1.21322522315 rel_error=1.647e-15 tolerance=1e-13 |
+| PASS | arcsine matches native double precision | actual=0.357571103646 expected=0.357571103646 rel_error=1.863e-15 tolerance=1e-13 |
 
-## Ordering
+## Ordering and utilities
 
 | Result | Check | Detail |
 | --- | --- | --- |
 | PASS | comparison operators order values consistently |  |
 | PASS | the absolute value removes the sign |  |
 | PASS | minimum and maximum select the expected operands |  |
+| PASS | clamp bounds values to the interval |  |
+| PASS | floor rounds negative values toward negative infinity |  |
+| PASS | finite values pass the finiteness predicate |  |
 

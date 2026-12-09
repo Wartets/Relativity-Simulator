@@ -7,8 +7,8 @@ Verifies the relativistic rocket against the closed-form hyperbolic motion of co
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 53.37 s |
-| Generated | 2026-11-07 18:18:48 UTC |
+| Duration | 8.834 s |
+| Generated | 2026-12-08 18:19:26 UTC |
 
 ## Constant proper acceleration sweep
 

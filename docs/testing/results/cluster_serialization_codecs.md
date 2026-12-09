@@ -7,8 +7,8 @@ Validates lossless and near-lossless tile codecs (DirectRaw, QOI-HDR RLE, LZ4Blo
 | Status | PASSED |
 | Checks | 282 |
 | Failed checks | 0 |
-| Duration | 0.8952 s |
-| Generated | 2026-11-07 22:50:03 UTC |
+| Duration | 0.1639 s |
+| Generated | 2026-12-08 18:17:59 UTC |
 
 ## DirectRaw Mode Exact Identity
 
@@ -321,6 +321,6 @@ Validates lossless and near-lossless tile codecs (DirectRaw, QOI-HDR RLE, LZ4Blo
 
 | Section | Name | Value | Unit |
 | --- | --- | --- | --- |
-| LZ4Block Mode Compression & Throughput | lz4_decompress_throughput | 136.615635 | MB/s |
+| LZ4Block Mode Compression & Throughput | lz4_decompress_throughput | 403.998356 | MB/s |
 | QOI-HDR RLE Spectral Precision | qoi_max_relative_error | 0.000471789665 | relative |
 

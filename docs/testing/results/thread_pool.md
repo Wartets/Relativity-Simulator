@@ -7,8 +7,8 @@ Verifies the persistent worker pool: worker count, execution of every enqueued t
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 0.002328 s |
-| Generated | 2026-11-07 18:19:48 UTC |
+| Duration | 0.003378 s |
+| Generated | 2026-12-08 19:09:59 UTC |
 
 ## Task execution
 

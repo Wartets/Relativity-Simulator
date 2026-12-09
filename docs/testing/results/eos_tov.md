@@ -7,8 +7,8 @@ Verifies the equations of state and the stellar structure solver: ideal gas, Syn
 | Status | PASSED |
 | Checks | 32 |
 | Failed checks | 0 |
-| Duration | 3.677 s |
-| Generated | 2026-11-07 18:17:46 UTC |
+| Duration | 1.618 s |
+| Generated | 2026-12-08 18:19:10 UTC |
 
 ## Ideal gas
 

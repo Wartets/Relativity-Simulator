@@ -7,8 +7,8 @@ Verifies every camera projection mode of the observer: unit-length finite rays o
 | Status | PASSED |
 | Checks | 68 |
 | Failed checks | 0 |
-| Duration | 0.04283 s |
-| Generated | 2026-11-07 23:58:16 UTC |
+| Duration | 0.01183 s |
+| Generated | 2026-12-08 18:44:44 UTC |
 
 ## Mode catalogue
 

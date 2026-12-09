@@ -7,8 +7,8 @@ Verifies that the adaptive integrator preserves the four-velocity normalization:
 | Status | PASSED |
 | Checks | 5 |
 | Failed checks | 0 |
-| Duration | 3.604 s |
-| Generated | 2026-11-07 18:18:53 UTC |
+| Duration | 0.4966 s |
+| Generated | 2026-12-08 18:19:27 UTC |
 
 ## Circular timelike orbit
 

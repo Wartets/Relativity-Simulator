@@ -7,8 +7,8 @@ Verifies the one-dimensional polynomial chaos expansion: exact mean, variance an
 | Status | PASSED |
 | Checks | 5 |
 | Failed checks | 0 |
-| Duration | 0.01443 s |
-| Generated | 2026-11-07 18:19:26 UTC |
+| Duration | 0.004872 s |
+| Generated | 2026-12-08 18:44:44 UTC |
 
 ## Hermite basis with a Gaussian variable
 

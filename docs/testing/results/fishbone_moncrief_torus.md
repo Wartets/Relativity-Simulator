@@ -7,8 +7,8 @@ Verifies the Fishbone-Moncrief torus: the enthalpy and density at the pressure m
 | Status | PASSED |
 | Checks | 13 |
 | Failed checks | 0 |
-| Duration | 0.00101 s |
-| Generated | 2026-11-07 18:17:48 UTC |
+| Duration | 0.001161 s |
+| Generated | 2026-12-08 18:19:11 UTC |
 
 ## Equilibrium and cusp
 

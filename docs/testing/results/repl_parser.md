@@ -7,8 +7,8 @@ Verifies the terminal command parser: flow commands, argument validation, every 
 | Status | PASSED |
 | Checks | 52 |
 | Failed checks | 0 |
-| Duration | 0.003974 s |
-| Generated | 2026-11-07 18:19:31 UTC |
+| Duration | 0.002884 s |
+| Generated | 2026-12-08 18:44:46 UTC |
 
 ## Simulation flow commands
 

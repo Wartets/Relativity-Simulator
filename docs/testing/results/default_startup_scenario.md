@@ -7,8 +7,8 @@ Verifies the startup path: the initial camera pose, the resolution of the built-
 | Status | PASSED |
 | Checks | 24 |
 | Failed checks | 0 |
-| Duration | 0.01566 s |
-| Generated | 2026-11-08 00:16:36 UTC |
+| Duration | 0.04967 s |
+| Generated | 2026-12-08 18:19:06 UTC |
 
 ## Initial state
 

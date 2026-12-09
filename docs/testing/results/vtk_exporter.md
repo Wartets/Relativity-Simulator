@@ -7,8 +7,8 @@ Verifies the VTK PolyData exporter: the polyline document of a geodesic carries 
 | Status | PASSED |
 | Checks | 8 |
 | Failed checks | 0 |
-| Duration | 0.003369 s |
-| Generated | 2026-11-07 18:20:43 UTC |
+| Duration | 0.005288 s |
+| Generated | 2026-12-08 19:10:15 UTC |
 
 ## Geodesic polylines
 

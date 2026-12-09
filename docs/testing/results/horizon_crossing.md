@@ -7,8 +7,8 @@ Verifies horizon-regular spacetimes and horizon handling: Painleve-Gullstrand an
 | Status | PASSED |
 | Checks | 35 |
 | Failed checks | 0 |
-| Duration | 0.03316 s |
-| Generated | 2026-11-07 18:17:53 UTC |
+| Duration | 0.009623 s |
+| Generated | 2026-12-08 18:19:15 UTC |
 
 ## Painleve-Gullstrand regularity across the horizon
 

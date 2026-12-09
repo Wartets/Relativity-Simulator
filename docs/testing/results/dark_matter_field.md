@@ -7,8 +7,8 @@ Verifies the dark matter field of the renderer and the N-body coupling: enclosed
 | Status | PASSED |
 | Checks | 37 |
 | Failed checks | 0 |
-| Duration | 0.003477 s |
-| Generated | 2026-11-08 00:40:58 UTC |
+| Duration | 0.001103 s |
+| Generated | 2026-12-08 18:19:05 UTC |
 
 ## Profile mathematics
 

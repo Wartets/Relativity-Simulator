@@ -1,8 +1,8 @@
 {
   "suite": "cluster_serialization_codecs",
   "description": "Validates lossless and near-lossless tile codecs (DirectRaw, QOI-HDR RLE, LZ4Block), SIMD vector sanitization of corrupted radiances, and binary wire serialization contracts.",
-  "generated": "2026-11-07 22:50:03 UTC",
-  "duration_seconds": 0.8951712,
+  "generated": "2026-12-08 18:17:59 UTC",
+  "duration_seconds": 0.1639344,
   "passed": true,
   "checks": [
     {"section": "DirectRaw Mode Exact Identity", "label": "direct raw compression returns Ok", "detail": "", "passed": true},
@@ -289,7 +289,7 @@
     {"section": "Wire Envelope Encoding & Parsing", "label": "truncated buffer fails deserialization gracefully", "detail": "", "passed": true}
   ],
   "measurements": [
-    {"section": "LZ4Block Mode Compression & Throughput", "name": "lz4_decompress_throughput", "value": 136.61563508, "unit": "MB/s"},
+    {"section": "LZ4Block Mode Compression & Throughput", "name": "lz4_decompress_throughput", "value": 403.998355565, "unit": "MB/s"},
     {"section": "QOI-HDR RLE Spectral Precision", "name": "qoi_max_relative_error", "value": 0.000471789665073, "unit": "relative"}
   ]
 }

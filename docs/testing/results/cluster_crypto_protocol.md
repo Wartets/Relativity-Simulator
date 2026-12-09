@@ -7,8 +7,8 @@ Validates binary packet layout, X25519 key exchange, ChaCha20-Poly1305 AEAD seal
 | Status | PASSED |
 | Checks | 19 |
 | Failed checks | 0 |
-| Duration | 113.6 s |
-| Generated | 2026-11-07 23:26:21 UTC |
+| Duration | 19.19 s |
+| Generated | 2026-12-08 18:17:57 UTC |
 
 ## Packet Binary Envelopes
 
@@ -53,5 +53,5 @@ Validates binary packet layout, X25519 key exchange, ChaCha20-Poly1305 AEAD seal
 
 | Section | Name | Value | Unit |
 | --- | --- | --- | --- |
-| Throughput Performance Measurement | chacha20_throughput | 5.50929626 | MB/s |
+| Throughput Performance Measurement | chacha20_throughput | 32.6556407 | MB/s |
 

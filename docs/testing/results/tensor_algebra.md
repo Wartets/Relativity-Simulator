@@ -7,8 +7,8 @@ Verifies the static tensor algebra: closed-form 4x4 metric inversion for Minkows
 | Status | PASSED |
 | Checks | 13 |
 | Failed checks | 0 |
-| Duration | 0.001516 s |
-| Generated | 2026-11-08 00:20:33 UTC |
+| Duration | 0.001105 s |
+| Generated | 2026-12-08 19:09:57 UTC |
 
 ## Metric inversion
 

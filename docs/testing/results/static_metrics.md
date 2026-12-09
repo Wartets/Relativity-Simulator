@@ -7,8 +7,8 @@ Verifies the static and exotic spacetime metrics: metric inversion, symmetry, Lo
 | Status | FAILED |
 | Checks | 89 |
 | Failed checks | 2 |
-| Duration | 0.009578 s |
-| Generated | 2026-11-08 01:04:49 UTC |
+| Duration | 0.009862 s |
+| Generated | 2026-12-08 19:09:56 UTC |
 
 ## Static spherical metrics in geometric units
 

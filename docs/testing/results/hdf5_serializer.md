@@ -7,8 +7,8 @@ Verifies the binary container: a metric tensor series and a worldline survive se
 | Status | PASSED |
 | Checks | 9 |
 | Failed checks | 0 |
-| Duration | 0.004826 s |
-| Generated | 2026-11-07 18:17:52 UTC |
+| Duration | 0.001318 s |
+| Generated | 2026-12-08 18:19:14 UTC |
 
 ## Serialization
 

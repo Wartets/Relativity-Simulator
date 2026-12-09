@@ -7,8 +7,8 @@ Verifies the finite-difference connection solver at fourth, sixth and eighth ord
 | Status | PASSED |
 | Checks | 13 |
 | Failed checks | 0 |
-| Duration | 0.00318 s |
-| Generated | 2026-11-08 01:04:25 UTC |
+| Duration | 0.001414 s |
+| Generated | 2026-12-08 18:17:37 UTC |
 
 ## Flat spacetime
 

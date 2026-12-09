@@ -7,8 +7,8 @@ Verifies exact mathematical parity between worker and local tile integration, su
 | Status | PASSED |
 | Checks | 11 |
 | Failed checks | 0 |
-| Duration | 42.48 s |
-| Generated | 2026-11-07 18:15:16 UTC |
+| Duration | 30.08 s |
+| Generated | 2026-12-08 18:18:29 UTC |
 
 ## Geometry & Setup
 
@@ -38,7 +38,7 @@ Verifies exact mathematical parity between worker and local tile integration, su
 
 | Result | Check | Detail |
 | --- | --- | --- |
-| PASS | cancellation latency remains under 15 ms | value=2.5853 limit=15 |
+| PASS | cancellation latency remains under 15 ms | value=1.1397 limit=15 |
 
 ## Sustained Pipeline Stress & Stability
 
@@ -52,6 +52,6 @@ Verifies exact mathematical parity between worker and local tile integration, su
 | --- | --- | --- | --- |
 | Worker Tile Renderer Parity | max_radiance_relative_error | 0 | relative |
 | Worker Tile Renderer Parity | max_redshift_relative_error | 0 | relative |
-| Task Cancellation Latency | cancellation_latency | 2.5853 | ms |
-| Sustained Pipeline Stress & Stability | worker_throughput | 0.0121374424 | MPx/s |
+| Task Cancellation Latency | cancellation_latency | 1.1397 | ms |
+| Sustained Pipeline Stress & Stability | worker_throughput | 0.0170909833 | MPx/s |
 

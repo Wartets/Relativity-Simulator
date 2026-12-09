@@ -7,8 +7,8 @@ Verifies the deterministic simulation scheduler: initial paused state, tick rate
 | Status | PASSED |
 | Checks | 38 |
 | Failed checks | 0 |
-| Duration | 0.00203 s |
-| Generated | 2026-11-07 18:19:37 UTC |
+| Duration | 0.002815 s |
+| Generated | 2026-12-08 18:44:49 UTC |
 
 ## Initial state
 

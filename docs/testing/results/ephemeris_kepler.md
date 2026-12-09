@@ -7,8 +7,8 @@ Verifies the ephemeris primitives: calendar to Julian date conversion at J2000 a
 | Status | PASSED |
 | Checks | 7 |
 | Failed checks | 0 |
-| Duration | 0.00127 s |
-| Generated | 2026-11-07 18:17:47 UTC |
+| Duration | 0.001076 s |
+| Generated | 2026-12-08 18:19:10 UTC |
 
 ## Epoch conversion
 

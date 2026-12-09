@@ -7,8 +7,8 @@ Large-scale performance and capability benchmark of the rendering engine. It swe
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 16.5 s |
-| Generated | 2026-11-07 18:10:26 UTC |
+| Duration | 6.644 s |
+| Generated | 2026-12-08 18:16:31 UTC |
 
 ## Notes
 
@@ -31,7 +31,7 @@ Large-scale performance and capability benchmark of the rendering engine. It swe
 
 | Result | Check | Detail |
 | --- | --- | --- |
-| PASS | CPU and GPU renderings of the reference scene do not diverge grossly | value=0.00105612 limit=0.25 |
+| PASS | CPU and GPU renderings of the reference scene do not diverge grossly | value=0.000319765 limit=0.25 |
 
 ## Measurements
 
@@ -40,8 +40,8 @@ Large-scale performance and capability benchmark of the rendering engine. It swe
 | Environment | hardware_threads | 12 | threads |
 | Environment | gpu_available | 1 | boolean |
 | Environment | scenario_count | 16 | cases |
-| Environment | benchmark_wall_time | 15.3232157 | s |
-| CPU and GPU image parity | mean_absolute_rgb_difference_cpu_vs_gpu | 0.00105611965 | linear sRGB units |
-| CPU and GPU image parity | parity_frame_cpu_time | 62.699 | ms |
-| CPU and GPU image parity | parity_frame_gpu_time | 6.4975 | ms |
+| Environment | benchmark_wall_time | 3.2384722 | s |
+| CPU and GPU image parity | mean_absolute_rgb_difference_cpu_vs_gpu | 0.00031976496 | linear sRGB units |
+| CPU and GPU image parity | parity_frame_cpu_time | 54.8131 | ms |
+| CPU and GPU image parity | parity_frame_gpu_time | 3.6508 | ms |
 

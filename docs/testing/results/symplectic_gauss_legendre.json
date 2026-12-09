@@ -1,8 +1,8 @@
 {
   "suite": "symplectic_gauss_legendre",
   "description": "Verifies the implicit Gauss-Legendre integrators: exact straight-line propagation in flat spacetime with the fourth-order scheme, and conservation of the normalization, energy and angular momentum of a circular Schwarzschild orbit over 2000 steps with the sixth-order scheme.",
-  "generated": "2026-11-07 18:19:47 UTC",
-  "duration_seconds": 0.3139655,
+  "generated": "2026-12-08 19:09:57 UTC",
+  "duration_seconds": 0.0545374,
   "passed": true,
   "checks": [
     {"section": "Flat spacetime", "label": "all one hundred implicit steps converge", "detail": "", "passed": true},

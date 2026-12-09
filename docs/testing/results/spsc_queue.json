@@ -1,8 +1,8 @@
 {
   "suite": "spsc_queue",
   "description": "Verifies the lock-free single-producer single-consumer ring buffer: capacity, ordering, wrap-around and an integrity check over half a million elements transferred between two threads.",
-  "generated": "2026-11-07 18:19:45 UTC",
-  "duration_seconds": 0.1600916,
+  "generated": "2026-12-08 19:09:56 UTC",
+  "duration_seconds": 0.0291358,
   "passed": true,
   "checks": [
     {"section": "Sequential behaviour", "label": "a new queue is empty", "detail": "", "passed": true},

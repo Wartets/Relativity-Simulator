@@ -1,8 +1,8 @@
 {
   "suite": "cluster_scheduler_stealing",
   "description": "Validates capacity-weighted tile partitioning conservation, dynamic load balancing convergence, speculative work stealing on deadlines, and thread-safe scheduler node transitions.",
-  "generated": "2026-11-07 18:14:28 UTC",
-  "duration_seconds": 0.1164355,
+  "generated": "2026-12-08 18:17:58 UTC",
+  "duration_seconds": 0.0250982,
   "passed": true,
   "checks": [
     {"section": "Tile Partition Conservation Across Resolutions", "label": "scheduler begins frame successfully", "detail": "", "passed": true},

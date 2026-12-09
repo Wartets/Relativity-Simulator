@@ -7,8 +7,8 @@ Verifies polarized radiative transfer: Stokes vector invariants and frame rotati
 | Status | PASSED |
 | Checks | 30 |
 | Failed checks | 0 |
-| Duration | 0.05903 s |
-| Generated | 2026-11-07 18:19:26 UTC |
+| Duration | 0.01763 s |
+| Generated | 2026-12-08 18:44:43 UTC |
 
 ## Stokes vector
 

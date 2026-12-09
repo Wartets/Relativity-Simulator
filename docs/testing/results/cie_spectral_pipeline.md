@@ -7,8 +7,8 @@ Verifies the spectral colour pipeline: the CIE 1931 colour matching functions at
 | Status | PASSED |
 | Checks | 9 |
 | Failed checks | 0 |
-| Duration | 0.002242 s |
-| Generated | 2026-11-07 18:12:30 UTC |
+| Duration | 0.001321 s |
+| Generated | 2026-12-08 18:17:38 UTC |
 
 ## Colour matching functions
 

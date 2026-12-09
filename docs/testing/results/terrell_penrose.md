@@ -7,8 +7,8 @@ Verifies the Terrell-Penrose optics: the backward aberration inverts the forward
 | Status | PASSED |
 | Checks | 5 |
 | Failed checks | 0 |
-| Duration | 0.0009352 s |
-| Generated | 2026-11-07 18:19:47 UTC |
+| Duration | 0.0009741 s |
+| Generated | 2026-12-08 19:09:58 UTC |
 
 ## Aberration inversion
 

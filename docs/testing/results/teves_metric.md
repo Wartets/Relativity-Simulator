@@ -7,8 +7,8 @@ Verifies the TeVeS spacetime metric: satisfaction of the spacetime concept, geom
 | Status | PASSED |
 | Checks | 9 |
 | Failed checks | 0 |
-| Duration | 0.001303 s |
-| Generated | 2026-11-07 18:19:48 UTC |
+| Duration | 0.001906 s |
+| Generated | 2026-12-08 19:09:58 UTC |
 
 ## Geometrized units
 

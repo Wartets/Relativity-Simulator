@@ -7,8 +7,8 @@ Verifies the MOND framework: the Newtonian limit at high acceleration, the deep-
 | Status | PASSED |
 | Checks | 7 |
 | Failed checks | 0 |
-| Duration | 0.001426 s |
-| Generated | 2026-11-07 18:19:14 UTC |
+| Duration | 0.0009726 s |
+| Generated | 2026-12-08 18:19:33 UTC |
 
 ## Acceleration limits
 

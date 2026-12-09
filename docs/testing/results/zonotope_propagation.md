@@ -7,8 +7,8 @@ Verifies the zonotope enclosure: bounding box and exact hypervolume of a unit sq
 | Status | PASSED |
 | Checks | 7 |
 | Failed checks | 0 |
-| Duration | 0.01724 s |
-| Generated | 2026-11-07 18:20:46 UTC |
+| Duration | 0.004189 s |
+| Generated | 2026-12-08 19:35:20 UTC |
 
 ## Geometry of a square zonotope
 

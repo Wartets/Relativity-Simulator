@@ -7,8 +7,8 @@ Verifies the Hulse-Taylor binary pulsar: the Peters-Mathews orbital period deriv
 | Status | FAILED |
 | Checks | 5 |
 | Failed checks | 1 |
-| Duration | 0.1129 s |
-| Generated | 2026-11-08 01:04:56 UTC |
+| Duration | 0.01443 s |
+| Generated | 2026-12-08 18:19:16 UTC |
 
 ## Peters-Mathews period derivative
 

@@ -7,8 +7,8 @@ Verifies the perihelion advance of a Mercury-like orbit (a = 1000 r_s, e = 0.205
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 16.8 s |
-| Generated | 2026-11-07 18:19:13 UTC |
+| Duration | 3.152 s |
+| Generated | 2026-12-08 18:19:33 UTC |
 
 ## Exact precession
 

@@ -71,37 +71,71 @@ inline void render_single_hud_element(HudElementId id, HudLayoutConfig& hud_layo
 			elem.anchor = static_cast<HudAnchor>(anchor_idx);
 		}
 
-		if (hud_layout.auto_arrange_enabled) {
+		if (hud_layout.auto_arrange_enabled && meta.supports_draw_priority) {
 			ImGui::DragFloat("Fine Nudge X", &elem.nudge_x, 1.0f, -400.0f, 400.0f, "%.0f px");
 			ImGui::DragFloat("Fine Nudge Y", &elem.nudge_y, 1.0f, -400.0f, 400.0f, "%.0f px");
 		} else {
 			ImGui::DragFloat("Offset X", &elem.offset_x, 1.0f, 0.0f, 2400.0f, "%.0f px");
 			ImGui::DragFloat("Offset Y", &elem.offset_y, 1.0f, 0.0f, 2400.0f, "%.0f px");
 		}
+
+		ImGui::BeginDisabled(!meta.supports_scale);
 		ImGui::SliderFloat("Text Scale", &elem.scale, 0.5f, 3.0f, "%.2fx");
-		ImGui::ColorEdit4("Text Color", elem.text_color.data());
-		ImGui::Checkbox("Show Background Panel", &elem.show_background);
-		if (elem.show_background) {
-			ImGui::SliderFloat("Background Opacity", &elem.background_opacity, 0.0f, 1.0f, "%.2f");
+		ImGui::EndDisabled();
+		if (!meta.supports_scale) {
+			render_setting_tooltip("Not applicable to this element.");
 		}
 
+		ImGui::BeginDisabled(!meta.supports_text_color);
+		ImGui::ColorEdit4("Text Color", elem.text_color.data());
+		ImGui::EndDisabled();
+		if (!meta.supports_text_color) {
+			render_setting_tooltip("Not applicable to this element.");
+		}
+
+		ImGui::BeginDisabled(!meta.supports_background);
+		ImGui::Checkbox("Show Background Panel", &elem.show_background);
+		if (elem.show_background && meta.supports_background) {
+			ImGui::SliderFloat("Background Opacity", &elem.background_opacity, 0.0f, 1.0f, "%.2f");
+		}
+		ImGui::EndDisabled();
+		if (!meta.supports_background) {
+			render_setting_tooltip("Not applicable to this element.");
+		}
+
+		ImGui::BeginDisabled(!meta.supports_display_mode);
 		int display_mode_idx = static_cast<int>(elem.display_mode);
 		if (ImGui::Combo("Display Format", &display_mode_idx, kDisplayModeNames, IM_ARRAYSIZE(kDisplayModeNames))) {
 			elem.display_mode = static_cast<HudDisplayMode>(display_mode_idx);
 		}
-		render_setting_tooltip("Compact shows the minimal essential value, Standard shows the default readout, Extended shows the full breakdown with additional derived figures.");
+		ImGui::EndDisabled();
+		render_setting_tooltip(meta.supports_display_mode
+			? "Compact shows the minimal essential value, Standard shows the default readout, Extended shows the full breakdown with additional derived figures."
+			: "This element has a fixed layout and does not use display format modes.");
 
+		ImGui::BeginDisabled(!meta.supports_decimal_precision);
 		ImGui::SliderInt("Decimal Precision", &elem.decimal_precision, 0, 6);
-		render_setting_tooltip("Number of decimal digits shown for numeric readouts belonging to this element.");
+		ImGui::EndDisabled();
+		render_setting_tooltip(meta.supports_decimal_precision
+			? "Number of decimal digits shown for numeric readouts belonging to this element."
+			: "This element does not display floating-point numbers.");
 
+		ImGui::BeginDisabled(!meta.supports_show_label);
 		ImGui::Checkbox("Show Descriptive Label", &elem.show_label);
-		if (meta.supports_horizontal_layout) {
-			ImGui::Checkbox("Lay Out Lines Horizontally", &elem.horizontal_layout);
-			render_setting_tooltip("Arranges entries side by side instead of stacked vertically.");
+		ImGui::EndDisabled();
+		if (!meta.supports_show_label) {
+			render_setting_tooltip("Not applicable to this element.");
 		}
 
+		ImGui::BeginDisabled(!meta.supports_horizontal_layout);
+		ImGui::Checkbox("Lay Out Lines Horizontally", &elem.horizontal_layout);
+		ImGui::EndDisabled();
+		render_setting_tooltip(meta.supports_horizontal_layout
+			? "Arranges entries side by side instead of stacked vertically."
+			: "Only available for multi-line HUD elements.");
+
+		ImGui::BeginDisabled(!meta.supports_draw_priority);
 		ImGui::InputInt("Draw Priority", &elem.draw_priority);
-		render_setting_tooltip("Elements with a higher priority are placed first in the automatic stacked layout.");
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Move Earlier")) {
 			elem.draw_priority += 1;
@@ -110,14 +144,40 @@ inline void render_single_hud_element(HudElementId id, HudLayoutConfig& hud_layo
 		if (ImGui::SmallButton("Move Later")) {
 			elem.draw_priority -= 1;
 		}
+		ImGui::EndDisabled();
+		render_setting_tooltip(meta.supports_draw_priority
+			? "Elements with a higher priority are placed first in the automatic stacked layout."
+			: "This element is positioned independently and does not participate in stacked auto-layout.");
 
+		ImGui::BeginDisabled(!meta.supports_refresh_interval);
 		ImGui::SliderFloat("Refresh Interval", &elem.refresh_interval_seconds, 0.0f, 5.0f, "%.2f s");
-		render_setting_tooltip("Minimum time between visual updates for this element. Zero updates every frame.");
+		ImGui::EndDisabled();
+		render_setting_tooltip(meta.supports_refresh_interval
+			? "Minimum time between visual updates for this element. Zero updates every frame."
+			: "This element updates continuously in real time.");
 
 		if (meta.supports_dynamic_color) {
 			render_color_rule_editor("Dynamic Warning Color Rule", elem.warning_rule);
 			render_color_rule_editor("Dynamic Critical Color Rule", elem.critical_rule);
 			render_setting_tooltip("Critical takes precedence over Warning when both trigger.");
+		}
+
+		if (id == HudElementId::LoadingIndicator) {
+			auto& li = hud_layout.loading_indicator;
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "LOADING INDICATOR & PROGRESS BAR:");
+			ImGui::Checkbox("Show Spinner Arc", &li.show_spinner);
+			ImGui::Checkbox("Show Render Progress Bar", &li.show_progress_bar);
+			ImGui::Checkbox("Show Percentage", &li.show_percentage);
+			ImGui::Checkbox("Show Elapsed Time", &li.show_elapsed_time);
+			if (li.show_spinner) {
+				ImGui::SliderFloat("Spinner Radius", &li.spinner_radius, 6.0f, 32.0f, "%.0f px");
+			}
+			if (li.show_progress_bar) {
+				ImGui::SliderFloat("Progress Bar Height", &li.bar_height, 2.0f, 12.0f, "%.0f px");
+				ImGui::ColorEdit4("Progress Accent Color", li.accent_color.data());
+				ImGui::ColorEdit4("Progress Bar Background", li.bar_background_color.data());
+			}
 		}
 	}
 	ImGui::PopID();
@@ -210,6 +270,9 @@ inline void render_elements_tab(HudLayoutConfig& hud_layout) noexcept {
 	static int hud_sort_mode = 0;
 	static bool hud_show_disabled_only = false;
 	static int bulk_anchor_idx = 0;
+	static int bulk_display_mode_idx = 1;
+	static int bulk_precision = 2;
+	static float bulk_scale = 1.0f;
 
 	ImGui::SetNextItemWidth(200.0f);
 	ImGui::InputTextWithHint("##HudSearch", "Search HUD elements...", hud_search, sizeof(hud_search));
@@ -259,21 +322,78 @@ inline void render_elements_tab(HudLayoutConfig& hud_layout) noexcept {
 	}
 
 	ImGui::Separator();
-	ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.4f, 1.0f), "Bulk Actions On Visible Elements (%zu):", visible_elements.size());
-	if (ImGui::Button("Enable All", ImVec2(105.0f, 24.0f))) {
+	ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.4f, 1.0f), "BULK ACTIONS ON VISIBLE ELEMENTS (%zu):", visible_elements.size());
+	if (ImGui::Button("Enable All", ImVec2(100.0f, 24.0f))) {
 		for (const auto id : visible_elements) hud_layout.element(id).enabled = true;
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Disable All", ImVec2(105.0f, 24.0f))) {
+	if (ImGui::Button("Disable All", ImVec2(100.0f, 24.0f))) {
 		for (const auto id : visible_elements) hud_layout.element(id).enabled = false;
 	}
 	ImGui::SameLine();
+	if (ImGui::Button("Show Labels", ImVec2(100.0f, 24.0f))) {
+		for (const auto id : visible_elements) {
+			if (hud_element_metadata(id).supports_show_label) hud_layout.element(id).show_label = true;
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Hide Labels", ImVec2(100.0f, 24.0f))) {
+		for (const auto id : visible_elements) {
+			if (hud_element_metadata(id).supports_show_label) hud_layout.element(id).show_label = false;
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Show BGs", ImVec2(90.0f, 24.0f))) {
+		for (const auto id : visible_elements) {
+			if (hud_element_metadata(id).supports_background) hud_layout.element(id).show_background = true;
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Hide BGs", ImVec2(90.0f, 24.0f))) {
+		for (const auto id : visible_elements) {
+			if (hud_element_metadata(id).supports_background) hud_layout.element(id).show_background = false;
+		}
+	}
+
 	const char* bulk_anchor_names[] = {"Top Left", "Top Right", "Bottom Left", "Bottom Right", "Top Center", "Bottom Center"};
-	ImGui::SetNextItemWidth(130.0f);
+	ImGui::SetNextItemWidth(120.0f);
 	ImGui::Combo("##BulkAnchor", &bulk_anchor_idx, bulk_anchor_names, IM_ARRAYSIZE(bulk_anchor_names));
 	ImGui::SameLine();
-	if (ImGui::Button("Apply Anchor", ImVec2(115.0f, 24.0f))) {
+	if (ImGui::Button("Apply Anchor", ImVec2(105.0f, 24.0f))) {
 		for (const auto id : visible_elements) hud_layout.element(id).anchor = static_cast<HudAnchor>(bulk_anchor_idx);
+	}
+	ImGui::SameLine();
+	const char* bulk_mode_names[] = {"Compact", "Standard", "Extended"};
+	ImGui::SetNextItemWidth(105.0f);
+	ImGui::Combo("##BulkDisplayMode", &bulk_display_mode_idx, bulk_mode_names, IM_ARRAYSIZE(bulk_mode_names));
+	ImGui::SameLine();
+	if (ImGui::Button("Apply Format", ImVec2(105.0f, 24.0f))) {
+		for (const auto id : visible_elements) {
+			if (hud_element_metadata(id).supports_display_mode) hud_layout.element(id).display_mode = static_cast<HudDisplayMode>(bulk_display_mode_idx);
+		}
+	}
+
+	ImGui::SetNextItemWidth(110.0f);
+	ImGui::SliderInt("##BulkPrecision", &bulk_precision, 0, 6, "Prec: %d");
+	ImGui::SameLine();
+	if (ImGui::Button("Apply Precision", ImVec2(115.0f, 24.0f))) {
+		for (const auto id : visible_elements) {
+			if (hud_element_metadata(id).supports_decimal_precision) hud_layout.element(id).decimal_precision = bulk_precision;
+		}
+	}
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(110.0f);
+	ImGui::SliderFloat("##BulkScale", &bulk_scale, 0.5f, 3.0f, "Scale: %.2fx");
+	ImGui::SameLine();
+	if (ImGui::Button("Apply Scale", ImVec2(95.0f, 24.0f))) {
+		for (const auto id : visible_elements) {
+			if (hud_element_metadata(id).supports_scale) hud_layout.element(id).scale = bulk_scale;
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Reset Visible", ImVec2(105.0f, 24.0f))) {
+		const HudLayoutConfig defaults{};
+		for (const auto id : visible_elements) hud_layout.element(id) = defaults.element(id);
 	}
 
 	ImGui::Separator();
@@ -291,10 +411,17 @@ inline void render_elements_tab(HudLayoutConfig& hud_layout) noexcept {
 			}
 			if (group.empty()) continue;
 			ImGui::PushID(static_cast<int>(cat_idx) + 1000);
-			if (ImGui::CollapsingHeader(hud_element_category_name(category), ImGuiTreeNodeFlags_DefaultOpen)) {
+			ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.18f, 0.28f, 0.42f, 0.85f));
+			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.24f, 0.36f, 0.54f, 0.95f));
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.94f, 1.0f, 1.0f));
+			const bool cat_open = ImGui::CollapsingHeader(hud_element_category_name(category), ImGuiTreeNodeFlags_DefaultOpen);
+			ImGui::PopStyleColor(3);
+			if (cat_open) {
+				ImGui::Indent(8.0f);
 				for (const auto id : group) {
 					render_single_hud_element(id, hud_layout);
 				}
+				ImGui::Unindent(8.0f);
 			}
 			ImGui::PopID();
 		}

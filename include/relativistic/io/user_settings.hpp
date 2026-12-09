@@ -723,19 +723,33 @@ struct UserSettings {
 
 		hud_layout.master_enabled = get_bool(kv, "hud_master_enabled", hud_layout.master_enabled);
 		for (size_t i = 0; i < static_cast<size_t>(UI::HudElementId::Count); ++i) {
-			const std::string prefix = "hud_el_" + std::to_string(i) + "_";
-			auto& style = hud_layout.element(static_cast<UI::HudElementId>(i));
-			style.enabled = get_bool(kv, (prefix + "enabled").c_str(), style.enabled);
-			style.anchor = static_cast<UI::HudAnchor>(get_u32(kv, (prefix + "anchor").c_str(), static_cast<uint32_t>(style.anchor)));
-			style.offset_x = static_cast<float>(get_dbl(kv, (prefix + "offset_x").c_str(), style.offset_x));
-			style.offset_y = static_cast<float>(get_dbl(kv, (prefix + "offset_y").c_str(), style.offset_y));
-			style.scale = static_cast<float>(get_dbl(kv, (prefix + "scale").c_str(), style.scale));
-			style.text_color[0] = static_cast<float>(get_dbl(kv, (prefix + "color_r").c_str(), style.text_color[0]));
-			style.text_color[1] = static_cast<float>(get_dbl(kv, (prefix + "color_g").c_str(), style.text_color[1]));
-			style.text_color[2] = static_cast<float>(get_dbl(kv, (prefix + "color_b").c_str(), style.text_color[2]));
-			style.text_color[3] = static_cast<float>(get_dbl(kv, (prefix + "color_a").c_str(), style.text_color[3]));
-			style.show_background = get_bool(kv, (prefix + "show_background").c_str(), style.show_background);
-			style.background_opacity = static_cast<float>(get_dbl(kv, (prefix + "background_opacity").c_str(), style.background_opacity));
+			const auto id = static_cast<UI::HudElementId>(i);
+			const std::string named_prefix = std::string("hud_element.") + UI::hud_element_storage_key(id) + ".";
+			const std::string legacy_prefix = "hud_el_" + std::to_string(i) + "_";
+			auto& style = hud_layout.element(id);
+			const auto read_bool_pref = [&](const char* field, bool fallback) {
+				if (kv.contains(named_prefix + field)) return get_bool(kv, (named_prefix + field).c_str(), fallback);
+				return get_bool(kv, (legacy_prefix + field).c_str(), fallback);
+			};
+			const auto read_u32_pref = [&](const char* field, uint32_t fallback) {
+				if (kv.contains(named_prefix + field)) return get_u32(kv, (named_prefix + field).c_str(), fallback);
+				return get_u32(kv, (legacy_prefix + field).c_str(), fallback);
+			};
+			const auto read_dbl_pref = [&](const char* field, double fallback) {
+				if (kv.contains(named_prefix + field)) return get_dbl(kv, (named_prefix + field).c_str(), fallback);
+				return get_dbl(kv, (legacy_prefix + field).c_str(), fallback);
+			};
+			style.enabled = read_bool_pref("enabled", style.enabled);
+			style.anchor = static_cast<UI::HudAnchor>(read_u32_pref("anchor", static_cast<uint32_t>(style.anchor)));
+			style.offset_x = static_cast<float>(read_dbl_pref("offset_x", style.offset_x));
+			style.offset_y = static_cast<float>(read_dbl_pref("offset_y", style.offset_y));
+			style.scale = static_cast<float>(read_dbl_pref("scale", style.scale));
+			style.text_color[0] = static_cast<float>(read_dbl_pref("color_r", style.text_color[0]));
+			style.text_color[1] = static_cast<float>(read_dbl_pref("color_g", style.text_color[1]));
+			style.text_color[2] = static_cast<float>(read_dbl_pref("color_b", style.text_color[2]));
+			style.text_color[3] = static_cast<float>(read_dbl_pref("color_a", style.text_color[3]));
+			style.show_background = read_bool_pref("show_background", style.show_background);
+			style.background_opacity = static_cast<float>(read_dbl_pref("background_opacity", style.background_opacity));
 		}
 
 		window_chrome.read(kv);
@@ -1281,8 +1295,9 @@ struct UserSettings {
 		out << "window_capture_studio_open=" << (window_capture_studio_open ? 1 : 0) << "\n";
 		out << "hud_master_enabled=" << (hud_layout.master_enabled ? 1 : 0) << "\n";
 		for (size_t i = 0; i < static_cast<size_t>(UI::HudElementId::Count); ++i) {
-			const auto& style = hud_layout.element(static_cast<UI::HudElementId>(i));
-			const std::string prefix = "hud_el_" + std::to_string(i) + "_";
+			const auto id = static_cast<UI::HudElementId>(i);
+			const auto& style = hud_layout.element(id);
+			const std::string prefix = std::string("hud_element.") + UI::hud_element_storage_key(id) + ".";
 			out << prefix << "enabled=" << (style.enabled ? 1 : 0) << "\n";
 			out << prefix << "anchor=" << static_cast<uint32_t>(style.anchor) << "\n";
 			out << prefix << "offset_x=" << style.offset_x << "\n";

@@ -20,12 +20,12 @@ enum class HudElementCategory : uint32_t {
 
 [[nodiscard]] constexpr const char* hud_element_category_name(HudElementCategory category) noexcept {
 	switch (category) {
-		case HudElementCategory::PerformanceAndFrame: return "Performance & Profiler";
-		case HudElementCategory::CameraAndCoordinates: return "Camera & Coordinates";
-		case HudElementCategory::SpacetimeAndPhysics: return "Spacetime & Physics";
-		case HudElementCategory::RayProbeAndAnalysis: return "Ray Probe & Analysis";
-		case HudElementCategory::InterfaceAndControls: return "Interface & Controls";
-		default: return "Other";
+		case HudElementCategory::PerformanceAndFrame: return "PERFORMANCE & PROFILER";
+		case HudElementCategory::CameraAndCoordinates: return "CAMERA & COORDINATES";
+		case HudElementCategory::SpacetimeAndPhysics: return "SPACETIME & PHYSICS";
+		case HudElementCategory::RayProbeAndAnalysis: return "RAY PROBE & ANALYSIS";
+		case HudElementCategory::InterfaceAndControls: return "INTERFACE & CONTROLS";
+		default: return "OTHER";
 	}
 }
 
@@ -35,43 +35,51 @@ struct HudElementMetadata {
 	const char* description;
 	bool supports_dynamic_color;
 	bool supports_horizontal_layout;
+	bool supports_display_mode;
+	bool supports_decimal_precision;
+	bool supports_show_label;
+	bool supports_text_color;
+	bool supports_background;
+	bool supports_scale;
+	bool supports_draw_priority;
+	bool supports_refresh_interval;
 };
 
 inline constexpr std::array<HudElementMetadata, static_cast<size_t>(HudElementId::Count)> kHudElementMetadata{{
-	{HudElementId::FrameTimeReadout, HudElementCategory::PerformanceAndFrame, "Instant and rolling-average frame time and FPS.", true, false},
-	{HudElementId::CameraDistanceReadout, HudElementCategory::CameraAndCoordinates, "Radial distance from the coordinate origin.", false, false},
-	{HudElementId::CameraAnglesReadout, HudElementCategory::CameraAndCoordinates, "Spherical colatitude (theta) and azimuth (phi).", false, false},
-	{HudElementId::CameraOrientationReadout, HudElementCategory::CameraAndCoordinates, "Camera pitch, yaw, and roll angles.", false, false},
-	{HudElementId::MetricSummaryReadout, HudElementCategory::SpacetimeAndPhysics, "Active spacetime metric, mass, spin, and charge.", false, false},
-	{HudElementId::RayStatisticsReadout, HudElementCategory::PerformanceAndFrame, "Counts of absorbed horizon rays and escaped celestial rays.", false, false},
-	{HudElementId::NavigationControlsPanel, HudElementCategory::InterfaceAndControls, "Floating summary of active keyboard and controller bindings.", false, true},
-	{HudElementId::ViewportToolbar, HudElementCategory::InterfaceAndControls, "Quick-access toolbar at the top of the primary viewport.", false, false},
-	{HudElementId::LoadingIndicator, HudElementCategory::InterfaceAndControls, "Animated indicator shown while geodesics are being computed.", false, false},
-	{HudElementId::SimulationClockReadout, HudElementCategory::SpacetimeAndPhysics, "Logical simulation time and scheduler tick index.", false, false},
-	{HudElementId::WarpFactorReadout, HudElementCategory::SpacetimeAndPhysics, "Current time-warp multiplier and pause status.", false, false},
-	{HudElementId::PerformancePresetReadout, HudElementCategory::PerformanceAndFrame, "Active quality and performance preset profile.", false, false},
-	{HudElementId::TelemetryQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Observer lapse (alpha), time dilation, and ZAMO angular velocity.", false, false},
-	{HudElementId::SpectrographQuickReadout, HudElementCategory::RayProbeAndAnalysis, "Circular-orbit Doppler shift factor and exposure compensation.", false, false},
-	{HudElementId::DiagnosticsQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Active spacetime metric and ODE integrator pair.", false, false},
-	{HudElementId::ProfilerFrameTimeReadout, HudElementCategory::PerformanceAndFrame, "Detailed frame, dispatch, texture upload, and HUD stage timings.", true, false},
-	{HudElementId::ProfilerBottleneckReadout, HudElementCategory::PerformanceAndFrame, "Dominant pipeline stage and step-saturation diagnostic.", true, false},
-	{HudElementId::ProfilerStageBreakdownReadout, HudElementCategory::PerformanceAndFrame, "Per-stage CPU and GPU timing breakdown.", false, false},
-	{HudElementId::ProfilerRayClassificationReadout, HudElementCategory::PerformanceAndFrame, "Pixel distribution across horizon, celestial sky, and accretion disk.", false, false},
-	{HudElementId::ProfilerIterationRangeReadout, HudElementCategory::PerformanceAndFrame, "Minimum, maximum, and average geodesic integration steps.", false, false},
-	{HudElementId::ProfilerGpuCpuSplitReadout, HudElementCategory::PerformanceAndFrame, "Percentage of recent frames rendered on GPU vs CPU.", false, false},
-	{HudElementId::BodyCountReadout, HudElementCategory::SpacetimeAndPhysics, "Number of celestial bodies currently in the N-Body system.", false, false},
-	{HudElementId::GpuComputeStatusReadout, HudElementCategory::PerformanceAndFrame, "Vulkan GPU compute and distributed cluster status.", false, false},
-	{HudElementId::IntegratorStatsReadout, HudElementCategory::SpacetimeAndPhysics, "Active ODE integrator and error tolerances.", false, false},
-	{HudElementId::ConstantsQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Active physical constants preset and reference scales.", false, false},
-	{HudElementId::RayProbeReadout, HudElementCategory::RayProbeAndAnalysis, "Ray termination, spectral shift g, and impact parameter.", true, false},
-	{HudElementId::RayProbeEmissionReadout, HudElementCategory::RayProbeAndAnalysis, "Emission coordinates in the selected coordinate systems.", false, false},
-	{HudElementId::PolarizationQuickReadout, HudElementCategory::RayProbeAndAnalysis, "Degree of linear/circular polarization and EVPA.", true, false},
-	{HudElementId::InterferometryQuickReadout, HudElementCategory::RayProbeAndAnalysis, "VLBI visibility count, baseline, resolution, and mean SNR.", true, false},
-	{HudElementId::RayProbeGeometryReadout, HudElementCategory::RayProbeAndAnalysis, "Deflection angle, disk image order, and closest approach.", false, false},
-	{HudElementId::DarkMatterQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Active dark matter halo count, total mass, and lensing mode.", false, false},
-	{HudElementId::CameraPositionReadout, HudElementCategory::CameraAndCoordinates, "Camera position in primary and secondary coordinate systems.", false, false},
-	{HudElementId::CursorReadout, HudElementCategory::CameraAndCoordinates, "Mouse pixel coordinates, UV, and traced ray emission under cursor.", false, false},
-	{HudElementId::ArrowKeysModeReadout, HudElementCategory::InterfaceAndControls, "Current function assigned to the arrow keys.", false, false}
+	{HudElementId::FrameTimeReadout, HudElementCategory::PerformanceAndFrame, "Instant and rolling-average frame time and FPS.", true, false, true, true, true, true, true, true, true, true},
+	{HudElementId::CameraDistanceReadout, HudElementCategory::CameraAndCoordinates, "Radial distance from the coordinate origin.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::CameraAnglesReadout, HudElementCategory::CameraAndCoordinates, "Spherical colatitude (theta) and azimuth (phi).", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::CameraOrientationReadout, HudElementCategory::CameraAndCoordinates, "Camera pitch, yaw, and roll angles.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::MetricSummaryReadout, HudElementCategory::SpacetimeAndPhysics, "Active spacetime metric, mass, spin, and charge.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::RayStatisticsReadout, HudElementCategory::PerformanceAndFrame, "Counts of absorbed horizon rays and escaped celestial rays.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::NavigationControlsPanel, HudElementCategory::InterfaceAndControls, "Floating summary of active keyboard and controller bindings.", false, true, true, false, true, true, true, true, true, true},
+	{HudElementId::ViewportToolbar, HudElementCategory::InterfaceAndControls, "Quick-access toolbar at the top of the primary viewport.", false, false, false, false, false, false, false, false, false, false},
+	{HudElementId::LoadingIndicator, HudElementCategory::InterfaceAndControls, "Animated indicator and progress bar shown while geodesics are being computed.", false, false, true, true, true, true, true, true, false, false},
+	{HudElementId::SimulationClockReadout, HudElementCategory::SpacetimeAndPhysics, "Logical simulation time and scheduler tick index.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::WarpFactorReadout, HudElementCategory::SpacetimeAndPhysics, "Current time-warp multiplier and pause status.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::PerformancePresetReadout, HudElementCategory::PerformanceAndFrame, "Active quality and performance preset profile.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::TelemetryQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Observer lapse (alpha), time dilation, and ZAMO angular velocity.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::SpectrographQuickReadout, HudElementCategory::RayProbeAndAnalysis, "Circular-orbit Doppler shift factor and exposure compensation.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::DiagnosticsQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Active spacetime metric and ODE integrator pair.", false, false, true, false, true, true, true, true, true, true},
+	{HudElementId::ProfilerFrameTimeReadout, HudElementCategory::PerformanceAndFrame, "Detailed frame, dispatch, texture upload, and HUD stage timings.", true, false, true, true, true, true, true, true, true, true},
+	{HudElementId::ProfilerBottleneckReadout, HudElementCategory::PerformanceAndFrame, "Dominant pipeline stage and step-saturation diagnostic.", true, false, true, true, true, true, true, true, true, true},
+	{HudElementId::ProfilerStageBreakdownReadout, HudElementCategory::PerformanceAndFrame, "Per-stage CPU and GPU timing breakdown.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::ProfilerRayClassificationReadout, HudElementCategory::PerformanceAndFrame, "Pixel distribution across horizon, celestial sky, and accretion disk.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::ProfilerIterationRangeReadout, HudElementCategory::PerformanceAndFrame, "Minimum, maximum, and average geodesic integration steps.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::ProfilerGpuCpuSplitReadout, HudElementCategory::PerformanceAndFrame, "Percentage of recent frames rendered on GPU vs CPU.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::BodyCountReadout, HudElementCategory::SpacetimeAndPhysics, "Number of celestial bodies currently in the N-Body system.", false, false, true, false, true, true, true, true, true, true},
+	{HudElementId::GpuComputeStatusReadout, HudElementCategory::PerformanceAndFrame, "Vulkan GPU compute and distributed cluster status.", false, true, true, true, true, true, true, true, true, true},
+	{HudElementId::IntegratorStatsReadout, HudElementCategory::SpacetimeAndPhysics, "Active ODE integrator and error tolerances.", false, false, true, false, true, true, true, true, true, true},
+	{HudElementId::ConstantsQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Active physical constants preset and reference scales.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::RayProbeReadout, HudElementCategory::RayProbeAndAnalysis, "Ray termination, spectral shift g, and impact parameter.", true, false, true, true, true, true, true, true, true, true},
+	{HudElementId::RayProbeEmissionReadout, HudElementCategory::RayProbeAndAnalysis, "Emission coordinates in the selected coordinate systems.", false, true, true, true, true, true, true, true, true, true},
+	{HudElementId::PolarizationQuickReadout, HudElementCategory::RayProbeAndAnalysis, "Degree of linear/circular polarization and EVPA.", true, false, true, true, true, true, true, true, true, true},
+	{HudElementId::InterferometryQuickReadout, HudElementCategory::RayProbeAndAnalysis, "VLBI visibility count, baseline, resolution, and mean SNR.", true, false, true, true, true, true, true, true, true, true},
+	{HudElementId::RayProbeGeometryReadout, HudElementCategory::RayProbeAndAnalysis, "Deflection angle, disk image order, and closest approach.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::DarkMatterQuickReadout, HudElementCategory::SpacetimeAndPhysics, "Active dark matter halo count, total mass, and lensing mode.", false, false, true, true, true, true, true, true, true, true},
+	{HudElementId::CameraPositionReadout, HudElementCategory::CameraAndCoordinates, "Camera position in primary and secondary coordinate systems.", false, true, true, true, true, true, true, true, true, true},
+	{HudElementId::CursorReadout, HudElementCategory::CameraAndCoordinates, "Mouse pixel coordinates, UV, and traced ray emission under cursor.", false, true, true, true, true, true, true, true, true, true},
+	{HudElementId::ArrowKeysModeReadout, HudElementCategory::InterfaceAndControls, "Current function assigned to the arrow keys.", false, false, true, false, true, true, true, true, true, true}
 }};
 
 [[nodiscard]] constexpr const HudElementMetadata& hud_element_metadata(HudElementId id) noexcept {

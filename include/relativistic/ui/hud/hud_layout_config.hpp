@@ -102,6 +102,46 @@ enum class HudElementId : uint32_t {
 	}
 }
 
+[[nodiscard]] constexpr const char* hud_element_storage_key(HudElementId id) noexcept {
+	switch (id) {
+		case HudElementId::FrameTimeReadout: return "frame_time_readout";
+		case HudElementId::CameraDistanceReadout: return "camera_distance_readout";
+		case HudElementId::CameraAnglesReadout: return "camera_angles_readout";
+		case HudElementId::CameraOrientationReadout: return "camera_orientation_readout";
+		case HudElementId::MetricSummaryReadout: return "metric_summary_readout";
+		case HudElementId::RayStatisticsReadout: return "ray_statistics_readout";
+		case HudElementId::NavigationControlsPanel: return "navigation_controls_panel";
+		case HudElementId::ViewportToolbar: return "viewport_toolbar";
+		case HudElementId::LoadingIndicator: return "loading_indicator";
+		case HudElementId::SimulationClockReadout: return "simulation_clock_readout";
+		case HudElementId::WarpFactorReadout: return "warp_factor_readout";
+		case HudElementId::PerformancePresetReadout: return "performance_preset_readout";
+		case HudElementId::TelemetryQuickReadout: return "telemetry_quick_readout";
+		case HudElementId::SpectrographQuickReadout: return "spectrograph_quick_readout";
+		case HudElementId::DiagnosticsQuickReadout: return "diagnostics_quick_readout";
+		case HudElementId::ProfilerFrameTimeReadout: return "profiler_frame_time_readout";
+		case HudElementId::ProfilerBottleneckReadout: return "profiler_bottleneck_readout";
+		case HudElementId::ProfilerStageBreakdownReadout: return "profiler_stage_breakdown_readout";
+		case HudElementId::ProfilerRayClassificationReadout: return "profiler_ray_classification_readout";
+		case HudElementId::ProfilerIterationRangeReadout: return "profiler_iteration_range_readout";
+		case HudElementId::ProfilerGpuCpuSplitReadout: return "profiler_gpu_cpu_split_readout";
+		case HudElementId::BodyCountReadout: return "body_count_readout";
+		case HudElementId::GpuComputeStatusReadout: return "gpu_compute_status_readout";
+		case HudElementId::IntegratorStatsReadout: return "integrator_stats_readout";
+		case HudElementId::ConstantsQuickReadout: return "constants_quick_readout";
+		case HudElementId::RayProbeReadout: return "ray_probe_readout";
+		case HudElementId::RayProbeEmissionReadout: return "ray_probe_emission_readout";
+		case HudElementId::PolarizationQuickReadout: return "polarization_quick_readout";
+		case HudElementId::InterferometryQuickReadout: return "interferometry_quick_readout";
+		case HudElementId::RayProbeGeometryReadout: return "ray_probe_geometry_readout";
+		case HudElementId::DarkMatterQuickReadout: return "dark_matter_quick_readout";
+		case HudElementId::CameraPositionReadout: return "camera_position_readout";
+		case HudElementId::CursorReadout: return "cursor_readout";
+		case HudElementId::ArrowKeysModeReadout: return "arrow_keys_mode_readout";
+		default: return "unknown_element";
+	}
+}
+
 enum class HudColorRuleComparison : uint32_t {
 	GreaterThan = 0,
 	LessThan = 1
@@ -171,14 +211,26 @@ struct HudCoordinateDisplay {
 	bool show_axis_labels{true};
 };
 
+struct HudLoadingIndicatorConfig {
+	bool show_spinner{true};
+	bool show_progress_bar{true};
+	bool show_percentage{true};
+	bool show_elapsed_time{false};
+	float spinner_radius{12.0f};
+	float bar_height{4.0f};
+	std::array<float, 4> accent_color{0.24f, 0.67f, 1.0f, 0.95f};
+	std::array<float, 4> bar_background_color{0.12f, 0.14f, 0.22f, 0.85f};
+};
+
 struct HudLayoutConfig {
 	bool master_enabled{true};
-	bool auto_arrange_enabled{false};
+	bool auto_arrange_enabled{true};
 	float auto_arrange_spacing{6.0f};
 	float toolbar_padding_scale{1.0f};
 	std::array<HudElementStyle, static_cast<size_t>(HudElementId::Count)> elements{};
 	ToolbarButtonVisibility toolbar_buttons{};
 	HudCoordinateDisplay coordinates{};
+	HudLoadingIndicatorConfig loading_indicator{};
 	bool show_gamepad_in_summary{false};
 	std::array<bool, static_cast<size_t>(InputAction::Count)> keybind_summary_visible{};
 	std::array<bool, static_cast<size_t>(InputAction::Count)> gamepad_summary_visible{};
@@ -209,18 +261,18 @@ struct HudLayoutConfig {
 		static constexpr std::array<float, 4> kDefaultText{0.9f, 0.9f, 0.9f, 1.0f};
 		static constexpr std::array<float, 4> kProbeGold{1.0f, 0.85f, 0.45f, 1.0f};
 		static constexpr HudElementDefault kDefaults[] = {
-			{HudElementId::FrameTimeReadout, true, HudAnchor::TopLeft, 48.0f, {0.2f, 1.0f, 0.4f, 1.0f}, 0},
-			{HudElementId::CameraDistanceReadout, true, HudAnchor::TopLeft, 70.0f, kDefaultText, 0},
-			{HudElementId::CameraAnglesReadout, true, HudAnchor::TopLeft, 92.0f, kDefaultText, 0},
-			{HudElementId::CameraOrientationReadout, true, HudAnchor::TopLeft, 114.0f, kDefaultText, 0},
-			{HudElementId::MetricSummaryReadout, true, HudAnchor::TopLeft, 136.0f, kDefaultText, 0},
-			{HudElementId::RayStatisticsReadout, true, HudAnchor::TopLeft, 158.0f, {0.7f, 0.7f, 1.0f, 0.9f}, 0},
-			{HudElementId::CameraPositionReadout, true, HudAnchor::TopLeft, 180.0f, {0.7f, 1.0f, 0.8f, 1.0f}, 0},
-			{HudElementId::NavigationControlsPanel, true, HudAnchor::TopRight, 16.0f, kDefaultText, 0},
-			{HudElementId::ViewportToolbar, true, HudAnchor::TopLeft, 16.0f, kDefaultText, 0},
-			{HudElementId::LoadingIndicator, true, HudAnchor::BottomRight, 16.0f, kDefaultText, 0},
-			{HudElementId::SimulationClockReadout, false, HudAnchor::BottomLeft, 16.0f, kDefaultText, 0},
-			{HudElementId::WarpFactorReadout, false, HudAnchor::BottomLeft, 38.0f, kDefaultText, 0},
+			{HudElementId::FrameTimeReadout, true, HudAnchor::TopLeft, 56.0f, {0.2f, 1.0f, 0.4f, 1.0f}, 90},
+			{HudElementId::CameraDistanceReadout, false, HudAnchor::TopLeft, 78.0f, kDefaultText, 50},
+			{HudElementId::CameraAnglesReadout, false, HudAnchor::TopLeft, 100.0f, kDefaultText, 40},
+			{HudElementId::CameraOrientationReadout, true, HudAnchor::TopLeft, 122.0f, kDefaultText, 60},
+			{HudElementId::MetricSummaryReadout, true, HudAnchor::TopLeft, 144.0f, kDefaultText, 80},
+			{HudElementId::RayStatisticsReadout, false, HudAnchor::BottomLeft, 60.0f, {0.7f, 0.7f, 1.0f, 0.9f}, 60},
+			{HudElementId::CameraPositionReadout, true, HudAnchor::TopLeft, 166.0f, {0.7f, 1.0f, 0.8f, 1.0f}, 70},
+			{HudElementId::NavigationControlsPanel, true, HudAnchor::TopRight, 16.0f, kDefaultText, 50},
+			{HudElementId::ViewportToolbar, true, HudAnchor::TopLeft, 16.0f, kDefaultText, 100},
+			{HudElementId::LoadingIndicator, true, HudAnchor::BottomRight, 16.0f, {0.78f, 0.88f, 1.0f, 0.95f}, 10},
+			{HudElementId::SimulationClockReadout, true, HudAnchor::BottomLeft, 16.0f, kDefaultText, 80},
+			{HudElementId::WarpFactorReadout, true, HudAnchor::BottomLeft, 38.0f, kDefaultText, 70},
 			{HudElementId::PerformancePresetReadout, false, HudAnchor::BottomLeft, 60.0f, kDefaultText, 0},
 			{HudElementId::TelemetryQuickReadout, false, HudAnchor::BottomLeft, 82.0f, kDefaultText, 0},
 			{HudElementId::SpectrographQuickReadout, false, HudAnchor::BottomLeft, 104.0f, kDefaultText, 0},
@@ -254,6 +306,8 @@ struct HudLayoutConfig {
 			el.text_color = def.color;
 			el.draw_priority = def.priority;
 		}
+		element(HudElementId::LoadingIndicator).show_background = true;
+		element(HudElementId::LoadingIndicator).background_opacity = 0.78f;
 	}
 
 	[[nodiscard]] HudElementStyle& element(HudElementId id) noexcept {

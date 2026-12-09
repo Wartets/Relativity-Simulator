@@ -83,7 +83,6 @@ public:
 			ingest(entries, "hud_loading_indicator." + name, field);
 		});
 		hud.loading_indicator.spinner_radius = std::clamp(hud.loading_indicator.spinner_radius, 4.0f, 40.0f);
-		hud.loading_indicator.bar_height = std::clamp(hud.loading_indicator.bar_height, 2.0f, 16.0f);
 		ingest_with_fallback(entries, "hud_summary.show_gamepad", "hud_show_gamepad_in_summary", hud.show_gamepad_in_summary);
 		for (size_t i = 0; i < static_cast<size_t>(InputAction::Count); ++i) {
 			const std::string action_key = action_storage_key(static_cast<InputAction>(i));
@@ -164,19 +163,11 @@ private:
 	template <typename LoadingConfig, typename Visitor>
 	static void visit_loading_indicator(LoadingConfig& li, Visitor&& visitor) {
 		visitor("show_spinner", li.show_spinner);
-		visitor("show_progress_bar", li.show_progress_bar);
-		visitor("show_percentage", li.show_percentage);
-		visitor("show_elapsed_time", li.show_elapsed_time);
 		visitor("spinner_radius", li.spinner_radius);
-		visitor("bar_height", li.bar_height);
 		visitor("accent_r", li.accent_color[0]);
 		visitor("accent_g", li.accent_color[1]);
 		visitor("accent_b", li.accent_color[2]);
 		visitor("accent_a", li.accent_color[3]);
-		visitor("bar_bg_r", li.bar_background_color[0]);
-		visitor("bar_bg_g", li.bar_background_color[1]);
-		visitor("bar_bg_b", li.bar_background_color[2]);
-		visitor("bar_bg_a", li.bar_background_color[3]);
 	}
 
 	template <typename Rule, typename Visitor>

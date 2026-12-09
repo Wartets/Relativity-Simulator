@@ -213,13 +213,8 @@ struct HudCoordinateDisplay {
 
 struct HudLoadingIndicatorConfig {
 	bool show_spinner{true};
-	bool show_progress_bar{true};
-	bool show_percentage{true};
-	bool show_elapsed_time{false};
 	float spinner_radius{12.0f};
-	float bar_height{4.0f};
 	std::array<float, 4> accent_color{0.24f, 0.67f, 1.0f, 0.95f};
-	std::array<float, 4> bar_background_color{0.12f, 0.14f, 0.22f, 0.85f};
 };
 
 struct HudLayoutConfig {

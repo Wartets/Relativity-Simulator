@@ -165,18 +165,11 @@ inline void render_single_hud_element(HudElementId id, HudLayoutConfig& hud_layo
 		if (id == HudElementId::LoadingIndicator) {
 			auto& li = hud_layout.loading_indicator;
 			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "LOADING INDICATOR & PROGRESS BAR:");
+			ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "LOADING SPINNER:");
 			ImGui::Checkbox("Show Spinner Arc", &li.show_spinner);
-			ImGui::Checkbox("Show Render Progress Bar", &li.show_progress_bar);
-			ImGui::Checkbox("Show Percentage", &li.show_percentage);
-			ImGui::Checkbox("Show Elapsed Time", &li.show_elapsed_time);
 			if (li.show_spinner) {
 				ImGui::SliderFloat("Spinner Radius", &li.spinner_radius, 6.0f, 32.0f, "%.0f px");
-			}
-			if (li.show_progress_bar) {
-				ImGui::SliderFloat("Progress Bar Height", &li.bar_height, 2.0f, 12.0f, "%.0f px");
-				ImGui::ColorEdit4("Progress Accent Color", li.accent_color.data());
-				ImGui::ColorEdit4("Progress Bar Background", li.bar_background_color.data());
+				ImGui::ColorEdit4("Spinner Accent Color", li.accent_color.data());
 			}
 		}
 	}

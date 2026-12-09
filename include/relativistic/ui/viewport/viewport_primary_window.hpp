@@ -99,8 +99,6 @@ private:
 	bool has_received_frame_{false};
 	uint32_t interlace_phase_{0};
 	double last_dispatch_clock_{0.0};
-	double render_dispatch_start_time_{-1.0};
-	double last_render_progress_{0.0};
 	float dynamic_resolution_multiplier_{1.0f};
 	std::vector<double> frame_times_history_{};
 	double current_frame_time_ms_{0.0};
@@ -1212,8 +1210,6 @@ public:
 				}
 				last_camera_constants_ = cam_consts;
 				last_dispatch_clock_ = dispatch_clock;
-				render_dispatch_start_time_ = dispatch_clock;
-				last_render_progress_ = 0.0;
 				capture_constants_valid_ = true;
 				last_logical_time_ = snap.logical_time;
 				last_precision_selector_ = precision_selector;
@@ -1462,10 +1458,10 @@ public:
 				);
 				schematic_renderer_.render_path_preview_only(ImGui::GetWindowDrawList());
 			}
-			render_loading_indicator(avail);
 			{
 				const auto hud_overlay_stage_timer = orchestrator_.profiler().scoped_stage(Orchestrator::ProfilerTaskStage::HudOverlay);
 				render_hud_overlay(avail, window);
+				render_loading_indicator(avail);
 			}
 
 			{
@@ -2047,69 +2043,23 @@ public:
 		if (capture_coordinator_ && capture_coordinator_->is_busy()) return;
 
 		const bool is_loading = pipeline_.is_rendering() || !has_received_frame_;
-		if (!is_loading) {
-			last_render_progress_ = 1.0;
-			return;
-		}
+		if (!is_loading) return;
 
 		const auto& li = hud_layout_.loading_indicator;
-		const double now = ImGui::GetTime();
-		double elapsed_ms = 0.0;
-		double progress = 0.0;
-		const double estimated_ms = (rolling_average_time_ms_ > 1.0)
-			? rolling_average_time_ms_
-			: ((pipeline_.telemetry().execution_time_ms > 1.0) ? pipeline_.telemetry().execution_time_ms : 250.0);
-		if (render_dispatch_start_time_ >= 0.0) {
-			elapsed_ms = std::max(0.0, (now - render_dispatch_start_time_) * 1000.0);
-			const double ratio = elapsed_ms / std::max(estimated_ms, 1.0);
-			progress = (ratio <= 0.90) ? ratio : (0.90 + 0.09 * (1.0 - std::exp(-(ratio - 0.90) * 1.5)));
-		}
-		progress = std::clamp(std::max(progress, last_render_progress_), 0.0, 0.99);
-		last_render_progress_ = progress;
-
-		const int prec = std::clamp(style.decimal_precision, 0, 2);
-		char label[160]{};
-		if (style.show_label) {
-			if (style.display_mode == HudDisplayMode::Compact) {
-				std::snprintf(label, sizeof(label), "Rendering");
-			} else if (style.display_mode == HudDisplayMode::Extended) {
-				const char* backend = (pipeline_.gpu_compute_available() && orchestrator_.parameters().use_gpu_compute) ? "GPU" : "CPU";
-				std::snprintf(label, sizeof(label), "Calculating Geodesics (%ux%u %s)", current_width_, current_height_, backend);
-			} else {
-				std::snprintf(label, sizeof(label), "Calculating Geodesics...");
-			}
-		}
-
-		std::string full_text = label;
-		if (li.show_percentage) {
-			char pct_buf[32];
-			std::snprintf(pct_buf, sizeof(pct_buf), "%s%.*f%%", full_text.empty() ? "" : " ", prec, progress * 100.0);
-			full_text += pct_buf;
-		}
-		if (li.show_elapsed_time) {
-			char time_buf[32];
-			if (elapsed_ms >= 1000.0) {
-				std::snprintf(time_buf, sizeof(time_buf), "%s%.*f s", full_text.empty() ? "" : " | ", std::max(prec, 1), elapsed_ms * 0.001);
-			} else {
-				std::snprintf(time_buf, sizeof(time_buf), "%s%.0f ms", full_text.empty() ? "" : " | ", elapsed_ms);
-			}
-			full_text += time_buf;
-		}
+		if (!li.show_spinner && !style.show_label) return;
 
 		const float scale = std::clamp(style.scale, 0.5f, 3.0f);
-		const float font_size = ImGui::GetFontSize() * scale;
-		const ImVec2 raw_text_size = full_text.empty() ? ImVec2(0.0f, 0.0f) : ImGui::CalcTextSize(full_text.c_str());
-		const ImVec2 text_size(raw_text_size.x * scale, raw_text_size.y * scale);
 		const float radius = li.show_spinner ? (li.spinner_radius * scale) : 0.0f;
 		const float spinner_diameter = radius * 2.0f;
-		const float gap = (li.show_spinner && !full_text.empty()) ? (10.0f * scale) : 0.0f;
+		const char* label = style.show_label ? "Calculating Geodesics..." : "";
+		const float font_size = ImGui::GetFontSize() * scale;
+		const ImVec2 raw_text_size = style.show_label ? ImGui::CalcTextSize(label) : ImVec2(0.0f, 0.0f);
+		const ImVec2 text_size(raw_text_size.x * scale, raw_text_size.y * scale);
+		const float gap = (li.show_spinner && style.show_label) ? (10.0f * scale) : 0.0f;
 		const float padding = 10.0f * scale;
-		const float bar_h = li.show_progress_bar ? (li.bar_height * scale) : 0.0f;
-		const float bar_gap = li.show_progress_bar ? (6.0f * scale) : 0.0f;
 		const float content_h = std::max(spinner_diameter, text_size.y);
-		const float min_bar_w = li.show_progress_bar ? (140.0f * scale) : 0.0f;
-		const float panel_w = std::max(spinner_diameter + gap + text_size.x, min_bar_w) + padding * 2.0f;
-		const float panel_h = content_h + bar_gap + bar_h + padding * 2.0f;
+		const float panel_w = spinner_diameter + gap + text_size.x + padding * 2.0f;
+		const float panel_h = content_h + padding * 2.0f;
 
 		const ImVec2 panel_top_left = hud_anchor_resolve(style.anchor, avail, ImVec2(panel_w, panel_h), style.offset_x + style.nudge_x, style.offset_y + style.nudge_y);
 		const ImVec2 window_pos = ImGui::GetWindowPos();
@@ -2130,47 +2080,20 @@ public:
 				draw_top_left.x + padding + radius,
 				draw_top_left.y + padding + content_h * 0.5f
 			);
-			const int num_segments = 24;
-			const float start_angle = static_cast<float>(now * 8.0);
+			const float start_angle = static_cast<float>(ImGui::GetTime() * 8.0);
 			const float arc_len = static_cast<float>(std::numbers::pi * 1.3);
-			for (int i = 0; i < num_segments; ++i) {
-				const float a1 = start_angle + (static_cast<float>(i) / static_cast<float>(num_segments)) * arc_len;
-				const float a2 = start_angle + (static_cast<float>(i + 1) / static_cast<float>(num_segments)) * arc_len;
-				const float alpha = static_cast<float>(i + 1) / static_cast<float>(num_segments);
-				const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(
-					li.accent_color[0],
-					li.accent_color[1],
-					li.accent_color[2],
-					li.accent_color[3] * alpha
-				));
-				draw_list->AddLine(
-					ImVec2(spinner_center.x + std::cos(a1) * radius, spinner_center.y + std::sin(a1) * radius),
-					ImVec2(spinner_center.x + std::cos(a2) * radius, spinner_center.y + std::sin(a2) * radius),
-					col,
-					std::max(2.0f * scale, 1.5f)
-				);
-			}
+			const ImU32 accent_col = ImGui::ColorConvertFloat4ToU32(ImVec4(li.accent_color[0], li.accent_color[1], li.accent_color[2], li.accent_color[3]));
+			draw_list->PathArcTo(spinner_center, radius, start_angle, start_angle + arc_len, 16);
+			draw_list->PathStroke(accent_col, 0, std::max(2.0f * scale, 1.5f));
 		}
 
-		if (!full_text.empty()) {
+		if (style.show_label) {
 			const ImVec2 text_pos(
 				draw_top_left.x + padding + spinner_diameter + gap,
 				draw_top_left.y + padding + (content_h - text_size.y) * 0.5f
 			);
 			const ImU32 text_col = ImGui::ColorConvertFloat4ToU32(ImVec4(style.text_color[0], style.text_color[1], style.text_color[2], style.text_color[3]));
-			draw_list->AddText(nullptr, font_size, text_pos, text_col, full_text.c_str());
-		}
-
-		if (li.show_progress_bar) {
-			const ImVec2 bar_min(draw_top_left.x + padding, draw_top_left.y + padding + content_h + bar_gap);
-			const ImVec2 bar_max(draw_top_left.x + panel_w - padding, bar_min.y + bar_h);
-			const ImU32 bg_col = ImGui::ColorConvertFloat4ToU32(ImVec4(li.bar_background_color[0], li.bar_background_color[1], li.bar_background_color[2], li.bar_background_color[3]));
-			const ImU32 fill_col = ImGui::ColorConvertFloat4ToU32(ImVec4(li.accent_color[0], li.accent_color[1], li.accent_color[2], li.accent_color[3]));
-			const float fill_w = (bar_max.x - bar_min.x) * static_cast<float>(progress);
-			draw_list->AddRectFilled(bar_min, bar_max, bg_col, bar_h * 0.5f);
-			if (fill_w > 1.0f) {
-				draw_list->AddRectFilled(bar_min, ImVec2(bar_min.x + fill_w, bar_max.y), fill_col, bar_h * 0.5f);
-			}
+			draw_list->AddText(nullptr, font_size, text_pos, text_col, label);
 		}
 	}
 

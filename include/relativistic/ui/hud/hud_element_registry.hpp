@@ -54,7 +54,7 @@ inline constexpr std::array<HudElementMetadata, static_cast<size_t>(HudElementId
 	{HudElementId::RayStatisticsReadout, HudElementCategory::PerformanceAndFrame, "Counts of absorbed horizon rays and escaped celestial rays.", false, false, true, true, true, true, true, true, true, true},
 	{HudElementId::NavigationControlsPanel, HudElementCategory::InterfaceAndControls, "Floating summary of active keyboard and controller bindings.", false, true, true, false, true, true, true, true, true, true},
 	{HudElementId::ViewportToolbar, HudElementCategory::InterfaceAndControls, "Quick-access toolbar at the top of the primary viewport.", false, false, false, false, false, false, false, false, false, false},
-	{HudElementId::LoadingIndicator, HudElementCategory::InterfaceAndControls, "Animated indicator and progress bar shown while geodesics are being computed.", false, false, true, true, true, true, true, true, false, false},
+	{HudElementId::LoadingIndicator, HudElementCategory::InterfaceAndControls, "Animated spinner shown while geodesics are being computed.", false, false, false, false, true, true, true, true, false, false},
 	{HudElementId::SimulationClockReadout, HudElementCategory::SpacetimeAndPhysics, "Logical simulation time and scheduler tick index.", false, false, true, true, true, true, true, true, true, true},
 	{HudElementId::WarpFactorReadout, HudElementCategory::SpacetimeAndPhysics, "Current time-warp multiplier and pause status.", false, false, true, true, true, true, true, true, true, true},
 	{HudElementId::PerformancePresetReadout, HudElementCategory::PerformanceAndFrame, "Active quality and performance preset profile.", false, false, true, true, true, true, true, true, true, true},

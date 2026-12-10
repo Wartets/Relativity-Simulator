@@ -89,7 +89,7 @@ struct PhysicalParameters {
 	double camera_collision_clearance{0.05};
 	bool camera_motion_live_refresh{true};
 	uint32_t surface_walk_body_id{0};
-	uint32_t visual_overlays_flags{Relativistic::Render::RenderFlags::SKYBOX_STARS | Relativistic::Render::RenderFlags::USE_TILED_DISTRIBUTION | Relativistic::Render::RenderFlags::ENABLE_BODY_DOPPLER_BEAMING | Relativistic::Render::RenderFlags::ENABLE_BODY_GRAV_REDSHIFT | Relativistic::Render::RenderFlags::ENABLE_ATMOSPHERE_SCATTERING | Relativistic::Render::RenderFlags::ENABLE_3D_BODY_RAYTRACING};
+	uint32_t visual_overlays_flags{Relativistic::Render::RenderFlags::SKYBOX_STARS | Relativistic::Render::RenderFlags::USE_TILED_DISTRIBUTION | Relativistic::Render::RenderFlags::ENABLE_BODY_DOPPLER_BEAMING | Relativistic::Render::RenderFlags::ENABLE_BODY_GRAV_REDSHIFT | Relativistic::Render::RenderFlags::ENABLE_ATMOSPHERE_SCATTERING | Relativistic::Render::RenderFlags::ENABLE_3D_BODY_RAYTRACING | Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING};
 	double sky_star_density{91.064};
 	double sky_star_brightness{1.81};
 	double sky_nebula_intensity{0.23};
@@ -157,6 +157,8 @@ struct PhysicalParameters {
 
 	uint32_t work_distribution_mode{1};
 	bool force_texture_reallocation{false};
+	bool async_pbo_streaming_enabled{true};
+	uint32_t async_pbo_ring_depth{2};
 	uint32_t rolling_average_frame_count{10};
 	double render_distance_scale{470.0};
 	bool lod_enabled{false};
@@ -1189,6 +1191,13 @@ public:
 			params_.visual_overlays_flags |= Render::RenderFlags::USE_TILED_DISTRIBUTION;
 			params_.work_distribution_mode = 1U;
 			params_.force_texture_reallocation = defaults.force_texture_reallocation;
+			params_.async_pbo_streaming_enabled = defaults.async_pbo_streaming_enabled;
+			params_.async_pbo_ring_depth = defaults.async_pbo_ring_depth;
+			if (defaults.async_pbo_streaming_enabled) {
+				params_.visual_overlays_flags |= Render::RenderFlags::ASYNC_PBO_STREAMING;
+			} else {
+				params_.visual_overlays_flags &= ~Render::RenderFlags::ASYNC_PBO_STREAMING;
+			}
 			params_.render_distance_scale = defaults.render_distance_scale;
 			params_.lod_enabled = defaults.lod_enabled;
 			params_.lod_distance_scale = defaults.lod_distance_scale;
@@ -3463,6 +3472,15 @@ public:
 						params_.sky_cache_enabled = (val > 0.5);
 					} else if (std::strncmp(custom_name, "sky_cache_resolution", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.sky_cache_resolution = static_cast<uint32_t>(std::clamp(val, 0.0, 3.0));
+					} else if (std::strncmp(custom_name, "async_pbo_streaming_enabled", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.async_pbo_streaming_enabled = (val > 0.5);
+						if (params_.async_pbo_streaming_enabled) {
+							params_.visual_overlays_flags |= Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
+						} else {
+							params_.visual_overlays_flags &= ~Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
+						}
+					} else if (std::strncmp(custom_name, "async_pbo_ring_depth", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.async_pbo_ring_depth = static_cast<uint32_t>(std::clamp(val, 2.0, 3.0));
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4193,6 +4211,11 @@ public:
 		if (params_.bodies_only_render_mode) flags |= Relativistic::Render::RenderFlags::BODIES_ONLY_MODE;
 		if (params_.body_disk_occlusion_enabled) flags |= Relativistic::Render::RenderFlags::ENABLE_BODY_DISK_OCCLUSION;
 		if (sky.enabled && sky.grid_enabled && sky.grid_opacity > 0.0) flags |= Relativistic::Render::RenderFlags::USE_GRID_SKYBOX;
+		if (params_.async_pbo_streaming_enabled && !params_.force_texture_reallocation) {
+			flags |= Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
+		} else {
+			flags &= ~Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
+		}
 		push.render_flags = flags;
 
 		push.projection_mode = params_.projection_mode;

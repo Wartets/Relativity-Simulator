@@ -679,6 +679,7 @@ Relativity-Simulator/
 │       │   ├── embedded_shaders.hpp
 │       │   ├── geodesic_compute_pipeline.hpp
 │       │   ├── gpu_types.hpp
+│       │   ├── opengl_async_pbo_uploader.hpp
 │       │   ├── render_diagnostics.hpp
 │       │   ├── software_compute_engine.hpp
 │       │   └── viewport_display_config.hpp

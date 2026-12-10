@@ -42,6 +42,8 @@ private:
 	float far_field_step_scale_{1.0f};
 	bool interlace_enabled_{false};
 	bool adaptive_tile_prepass_enabled_{false};
+	bool async_pbo_streaming_enabled_{true};
+	int async_pbo_ring_depth_{2};
 	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
@@ -91,6 +93,8 @@ public:
 		enable_dynamic_resolution_ = p.dynamic_resolution_enabled;
 		target_framerate_ = static_cast<float>(p.dynamic_resolution_target_fps);
 		adaptive_tile_prepass_enabled_ = p.adaptive_tile_prepass_enabled;
+		async_pbo_streaming_enabled_ = p.async_pbo_streaming_enabled;
+		async_pbo_ring_depth_ = std::clamp(static_cast<int>(p.async_pbo_ring_depth), 2, 3);
 	}
 
 	void render() {
@@ -352,6 +356,35 @@ public:
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ForceTextureReallocation, force_tex_realloc ? 1.0 : 0.0)));
 			}
 			render_setting_tooltip("Force full OpenGL texture memory reallocation each frame instead of in-place sub-image updates.");
+
+			if (force_tex_realloc) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Async OpenGL PBO Streaming", &async_pbo_streaming_enabled_)) {
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, async_pbo_streaming_enabled_ ? 1.0 : 0.0);
+				std::copy_n("async_pbo_streaming_enabled", sizeof("async_pbo_streaming_enabled"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			if (force_tex_realloc) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Streams viewport texture uploads asynchronously through an OpenGL Pixel Buffer Object ring. Unavailable while Force GPU Texture Storage Reallocation (glTexImage2D) is active.");
+			} else {
+				render_setting_tooltip("Streams viewport texture uploads asynchronously through an OpenGL Pixel Buffer Object ring using non-blocking buffer mapping, eliminating driver synchronization stalls during continuous high-resolution refreshes.");
+			}
+			if (!force_tex_realloc && async_pbo_streaming_enabled_) {
+				const char* ring_depths[] = {
+					"2 Buffers (Double Buffering)",
+					"3 Buffers (Triple Buffering)"
+				};
+				int depth_idx = (async_pbo_ring_depth_ == 3) ? 1 : 0;
+				if (ImGui::Combo("PBO Ring Depth", &depth_idx, ring_depths, IM_ARRAYSIZE(ring_depths))) {
+					async_pbo_ring_depth_ = (depth_idx == 1) ? 3 : 2;
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(async_pbo_ring_depth_));
+					std::copy_n("async_pbo_ring_depth", sizeof("async_pbo_ring_depth"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+				}
+				render_setting_tooltip("Number of Pixel Buffer Objects in the asynchronous DMA upload ring. Double buffering minimizes memory footprint; triple buffering provides extra headroom against driver pipeline stalls.");
+			}
 
 			if (ImGui::Checkbox("Enable Dynamic Resolution Throttling", &enable_dynamic_resolution_)) {
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DynamicResolutionEnabled, enable_dynamic_resolution_ ? 1.0 : 0.0)));

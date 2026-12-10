@@ -206,6 +206,8 @@ struct UserSettings {
 	std::string auto_tuner_preset_summary{};
 	std::string auto_tuner_preset_timestamp{};
 	Orchestrator::OptimizationWeights auto_tuner_weights{};
+	bool async_pbo_streaming_enabled{true};
+	uint32_t async_pbo_ring_depth{2};
 	bool reload_performance_on_next_session{false};
 	Orchestrator::PerformanceProfileSettings session_performance_profile{};
 
@@ -1603,6 +1605,8 @@ struct UserSettings {
 		session_performance_profile.body_lighting_detail = get_u32(kv, "sess_perf_body_light_detail", session_performance_profile.body_lighting_detail);
 		session_performance_profile.body_shadow_caster_limit = get_u32(kv, "sess_perf_body_shadow_lim", session_performance_profile.body_shadow_caster_limit);
 		session_performance_profile.body_emission_source_limit = get_u32(kv, "sess_perf_body_emiss_lim", session_performance_profile.body_emission_source_limit);
+		async_pbo_streaming_enabled = get_bool(kv, "async_pbo_streaming_enabled", async_pbo_streaming_enabled);
+		async_pbo_ring_depth = std::clamp(get_u32(kv, "async_pbo_ring_depth", async_pbo_ring_depth), 2U, 3U);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1703,6 +1707,8 @@ struct UserSettings {
 		out << "sess_perf_body_light_detail=" << session_performance_profile.body_lighting_detail << "\n";
 		out << "sess_perf_body_shadow_lim=" << session_performance_profile.body_shadow_caster_limit << "\n";
 		out << "sess_perf_body_emiss_lim=" << session_performance_profile.body_emission_source_limit << "\n";
+		out << "async_pbo_streaming_enabled=" << (async_pbo_streaming_enabled ? 1 : 0) << "\n";
+		out << "async_pbo_ring_depth=" << std::clamp(async_pbo_ring_depth, 2U, 3U) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

@@ -823,6 +823,10 @@ struct RaytraceCommon {
 				const double v_raw = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
 				const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
 				for (size_t x = x_start; x < x_end; ++x) {
+					if ((params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
+						const size_t cb_phase = (params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U ? 1U : 0U;
+						if (((x + y + cb_phase) & size_t{1}) != 0U) continue;
+					}
 					const double u_base = (static_cast<double>(x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
 					const double u_norm = is_allsky
 						? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)

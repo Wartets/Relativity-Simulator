@@ -208,6 +208,8 @@ struct UserSettings {
 	Orchestrator::OptimizationWeights auto_tuner_weights{};
 	bool async_pbo_streaming_enabled{true};
 	uint32_t async_pbo_ring_depth{2};
+	uint32_t reconstruction_mode{0};
+	double discontinuity_blend_threshold{0.25};
 	bool reload_performance_on_next_session{false};
 	Orchestrator::PerformanceProfileSettings session_performance_profile{};
 
@@ -1607,6 +1609,8 @@ struct UserSettings {
 		session_performance_profile.body_emission_source_limit = get_u32(kv, "sess_perf_body_emiss_lim", session_performance_profile.body_emission_source_limit);
 		async_pbo_streaming_enabled = get_bool(kv, "async_pbo_streaming_enabled", async_pbo_streaming_enabled);
 		async_pbo_ring_depth = std::clamp(get_u32(kv, "async_pbo_ring_depth", async_pbo_ring_depth), 2U, 3U);
+		reconstruction_mode = std::min(get_u32(kv, "reconstruction_mode", reconstruction_mode), 2U);
+		discontinuity_blend_threshold = std::clamp(get_dbl(kv, "discontinuity_blend_threshold", discontinuity_blend_threshold), 0.01, 2.0);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1709,6 +1713,8 @@ struct UserSettings {
 		out << "sess_perf_body_emiss_lim=" << session_performance_profile.body_emission_source_limit << "\n";
 		out << "async_pbo_streaming_enabled=" << (async_pbo_streaming_enabled ? 1 : 0) << "\n";
 		out << "async_pbo_ring_depth=" << std::clamp(async_pbo_ring_depth, 2U, 3U) << "\n";
+		out << "reconstruction_mode=" << std::min(reconstruction_mode, 2U) << "\n";
+		out << "discontinuity_blend_threshold=" << std::clamp(discontinuity_blend_threshold, 0.01, 2.0) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

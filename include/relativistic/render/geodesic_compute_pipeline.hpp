@@ -2,6 +2,7 @@
 
 #include "relativistic/core/engine_log.hpp"
 #include "relativistic/core/thread_pool.hpp"
+#include "relativistic/observer/direction_projection.hpp"
 #include "relativistic/render/bodies/body_render_guard.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/skybox/skybox_cache.hpp"
@@ -372,6 +373,14 @@ private:
 	VulkanContext context_;
 	std::vector<GpuPixelOutput> front_buffer_;
 	std::vector<GpuPixelOutput> back_buffer_;
+	std::vector<GpuPixelOutput> history_buffer_;
+	uint32_t history_width_{0};
+	uint32_t history_height_{0};
+	GpuCameraPushConstants history_constants_{};
+	bool history_valid_{false};
+	uint32_t checkerboard_phase_{0};
+	std::atomic<uint32_t> reconstruction_mode_{0};
+	std::atomic<double> discontinuity_blend_threshold_{0.25};
 	PipelineExecutionTelemetry telemetry_{};
 
 	mutable std::mutex mutex_;
@@ -831,6 +840,9 @@ private:
 		const PrecisionMode requested_mode = resolve_precision_mode(params);
 		GpuCameraPushConstants gpu_params = params;
 		gpu_params.precision_mode = static_cast<uint32_t>(requested_mode);
+		if ((gpu_params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
+			gpu_params.interlace_phase = ((gpu_params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U) ? 1U : 0U;
+		}
 		if (!gpu_path_supported(gpu_params, bodies, context_.supports_fp64(), false)) {
 			return false;
 		}
@@ -908,6 +920,207 @@ private:
 		}
 	}
 
+	void reconstruct_checkerboard(
+		const GpuCameraPushConstants& constants,
+		std::vector<GpuPixelOutput>& output,
+		Core::ThreadPool* pool
+	) noexcept {
+		const size_t width = constants.screen_width;
+		const size_t height = constants.screen_height;
+		if (width < 2 || height < 2 || output.size() < width * height) {
+			return;
+		}
+
+		const size_t phase = (constants.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U ? 1U : 0U;
+		const bool use_temporal = ((constants.render_flags & RenderFlags::TEMPORAL_REPROJECTION) != 0U)
+			&& history_valid_
+			&& history_width_ == constants.screen_width
+			&& history_height_ == constants.screen_height
+			&& history_constants_.projection_mode == constants.projection_mode
+			&& history_buffer_.size() == width * height;
+		const float disc_threshold = static_cast<float>(std::clamp(discontinuity_blend_threshold_.load(std::memory_order_relaxed), 0.01, 2.0));
+
+		const double aspect = static_cast<double>(width) / static_cast<double>(height);
+		const auto proj_mode = static_cast<Observer::ProjectionMode>(constants.projection_mode);
+		const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+		const bool preserve_allsky = is_allsky && ((constants.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+		const double fov_rad = constants.field_of_view_rad;
+		const double prev_fov_rad = history_constants_.field_of_view_rad;
+
+		const double fwd_x = constants.tetrad_e1[1], fwd_y = constants.tetrad_e1[2], fwd_z = constants.tetrad_e1[3];
+		const double rgt_x = constants.tetrad_e2[1], rgt_y = constants.tetrad_e2[2], rgt_z = constants.tetrad_e2[3];
+		const double up_x  = constants.tetrad_e3[1], up_y  = constants.tetrad_e3[2], up_z  = constants.tetrad_e3[3];
+
+		const double prev_fwd_x = history_constants_.tetrad_e1[1], prev_fwd_y = history_constants_.tetrad_e1[2], prev_fwd_z = history_constants_.tetrad_e1[3];
+		const double prev_rgt_x = history_constants_.tetrad_e2[1], prev_rgt_y = history_constants_.tetrad_e2[2], prev_rgt_z = history_constants_.tetrad_e2[3];
+		const double prev_up_x  = history_constants_.tetrad_e3[1], prev_up_y  = history_constants_.tetrad_e3[2], prev_up_z  = history_constants_.tetrad_e3[3];
+
+		const double r_curr = constants.observer_position[1];
+		const double th_curr = constants.observer_position[2];
+		const double ph_curr = constants.observer_position[3];
+		const double r_prev = history_constants_.observer_position[1];
+		const double th_prev = history_constants_.observer_position[2];
+		const double ph_prev = history_constants_.observer_position[3];
+		const double obs_dx = r_curr * std::sin(th_curr) * std::cos(ph_curr) - r_prev * std::sin(th_prev) * std::cos(ph_prev);
+		const double obs_dy = r_curr * std::sin(th_curr) * std::sin(ph_curr) - r_prev * std::sin(th_prev) * std::sin(ph_prev);
+		const double obs_dz = r_curr * std::cos(th_curr) - r_prev * std::cos(th_prev);
+		const double parallax_scale = 1.0 / std::max(r_curr, 1.0);
+
+		constexpr uint32_t kFlagMask = PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT | PixelFlags::ACCRETION_DISK_HIT | PixelFlags::BODY_SURFACE_HIT | PixelFlags::JET_EMISSION_HIT;
+		const auto luma_of = [](const GpuPixelOutput& p) noexcept -> float {
+			return 0.2126f * p.r + 0.7152f * p.g + 0.0722f * p.b;
+		};
+
+		auto process_rows = [&](size_t y_start, size_t y_end) noexcept {
+			for (size_t y = y_start; y < y_end; ++y) {
+				const size_t y_up = (y > 0) ? (y - 1) : 0;
+				const size_t y_dn = (y + 1 < height) ? (y + 1) : (height - 1);
+				const size_t start_x = (y + phase) & size_t{1} ? 0U : 1U;
+				for (size_t x = start_x; x < width; x += 2) {
+					const size_t x_lt = (x > 0) ? (x - 1) : 0;
+					const size_t x_rt = (x + 1 < width) ? (x + 1) : (width - 1);
+
+					const GpuPixelOutput& p_lt = output[y * width + x_lt];
+					const GpuPixelOutput& p_rt = output[y * width + x_rt];
+					const GpuPixelOutput& p_up = output[y_up * width + x];
+					const GpuPixelOutput& p_dn = output[y_dn * width + x];
+
+					const uint32_t f_lt = p_lt.status_flags & kFlagMask;
+					const uint32_t f_rt = p_rt.status_flags & kFlagMask;
+					const uint32_t f_up = p_up.status_flags & kFlagMask;
+					const uint32_t f_dn = p_dn.status_flags & kFlagMask;
+					const bool flag_discontinuity = (f_lt != f_rt) || (f_lt != f_up) || (f_lt != f_dn);
+
+					const float l_lt = luma_of(p_lt);
+					const float l_rt = luma_of(p_rt);
+					const float l_up = luma_of(p_up);
+					const float l_dn = luma_of(p_dn);
+					const float max_l = std::max({l_lt, l_rt, l_up, l_dn});
+					const float min_l = std::min({l_lt, l_rt, l_up, l_dn});
+					const float luma_diff = max_l - min_l;
+
+					const float grad_h = std::abs(l_lt - l_rt);
+					const float grad_v = std::abs(l_up - l_dn);
+
+					GpuPixelOutput spatial{};
+					if (flag_discontinuity || luma_diff > disc_threshold) {
+						if (grad_h < grad_v) {
+							spatial.r = 0.5f * (p_lt.r + p_rt.r);
+							spatial.g = 0.5f * (p_lt.g + p_rt.g);
+							spatial.b = 0.5f * (p_lt.b + p_rt.b);
+							spatial.redshift = 0.5f * (p_lt.redshift + p_rt.redshift);
+							spatial.affine_parameter = 0.5f * (p_lt.affine_parameter + p_rt.affine_parameter);
+							spatial.status_flags = p_lt.status_flags;
+							spatial.iterations_used = (p_lt.iterations_used + p_rt.iterations_used) >> 1U;
+						} else {
+							spatial.r = 0.5f * (p_up.r + p_dn.r);
+							spatial.g = 0.5f * (p_up.g + p_dn.g);
+							spatial.b = 0.5f * (p_up.b + p_dn.b);
+							spatial.redshift = 0.5f * (p_up.redshift + p_dn.redshift);
+							spatial.affine_parameter = 0.5f * (p_up.affine_parameter + p_dn.affine_parameter);
+							spatial.status_flags = p_up.status_flags;
+							spatial.iterations_used = (p_up.iterations_used + p_dn.iterations_used) >> 1U;
+						}
+					} else {
+						spatial.r = 0.25f * (p_lt.r + p_rt.r + p_up.r + p_dn.r);
+						spatial.g = 0.25f * (p_lt.g + p_rt.g + p_up.g + p_dn.g);
+						spatial.b = 0.25f * (p_lt.b + p_rt.b + p_up.b + p_dn.b);
+						spatial.redshift = 0.25f * (p_lt.redshift + p_rt.redshift + p_up.redshift + p_dn.redshift);
+						spatial.affine_parameter = 0.25f * (p_lt.affine_parameter + p_rt.affine_parameter + p_up.affine_parameter + p_dn.affine_parameter);
+						spatial.status_flags = p_lt.status_flags;
+						spatial.iterations_used = (p_lt.iterations_used + p_rt.iterations_used + p_up.iterations_used + p_dn.iterations_used) >> 2U;
+					}
+					spatial.a = 1.0f;
+
+					if (use_temporal && !flag_discontinuity) {
+						const double v_raw = 1.0 - (static_cast<double>(y) + 0.5) / static_cast<double>(height) * 2.0;
+						const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
+						const double u_base = (static_cast<double>(x) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
+						const double u_norm = is_allsky
+							? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+							: (u_base * aspect);
+
+						const auto n_local = Observer::apply_observer_boost(Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, fov_rad), constants.observer_boost);
+						const double dir_x = n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x + obs_dx * parallax_scale;
+						const double dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y + obs_dy * parallax_scale;
+						const double dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z + obs_dz * parallax_scale;
+
+						const double prev_fwd = dir_x * prev_fwd_x + dir_y * prev_fwd_y + dir_z * prev_fwd_z;
+						const double prev_rgt = dir_x * prev_rgt_x + dir_y * prev_rgt_y + dir_z * prev_rgt_z;
+						const double prev_up  = dir_x * prev_up_x  + dir_y * prev_up_y  + dir_z * prev_up_z;
+
+						if (const auto uv = Observer::direction_to_screen_uv(proj_mode, prev_fwd, prev_rgt, prev_up, prev_fov_rad)) {
+							double u_screen = uv->first;
+							double v_screen = uv->second;
+							if (is_allsky) {
+								if (preserve_allsky) {
+									if (aspect < 2.0) u_screen /= std::max(aspect * 0.5, 1e-9);
+									else if (aspect > 2.0) v_screen /= std::max(2.0 / aspect, 1e-9);
+								}
+							} else {
+								u_screen /= std::max(aspect, 1e-9);
+							}
+							const double px = (u_screen * 0.5 + 0.5) * static_cast<double>(width) - 0.5;
+							const double py = (1.0 - v_screen) * 0.5 * static_cast<double>(height) - 0.5;
+
+							if (px >= 0.0 && px <= static_cast<double>(width - 1) && py >= 0.0 && py <= static_cast<double>(height - 1)) {
+								const size_t x0 = static_cast<size_t>(px);
+								const size_t y0 = static_cast<size_t>(py);
+								const size_t x1 = std::min(x0 + 1, width - 1);
+								const size_t y1 = std::min(y0 + 1, height - 1);
+								const float fx = static_cast<float>(px - static_cast<double>(x0));
+								const float fy = static_cast<float>(py - static_cast<double>(y0));
+
+								const GpuPixelOutput& h00 = history_buffer_[y0 * width + x0];
+								const GpuPixelOutput& h10 = history_buffer_[y0 * width + x1];
+								const GpuPixelOutput& h01 = history_buffer_[y1 * width + x0];
+								const GpuPixelOutput& h11 = history_buffer_[y1 * width + x1];
+
+								if ((h00.status_flags & kFlagMask) == f_lt && (h10.status_flags & kFlagMask) == f_lt
+									&& (h01.status_flags & kFlagMask) == f_lt && (h11.status_flags & kFlagMask) == f_lt) {
+									const float w00 = (1.0f - fx) * (1.0f - fy);
+									const float w10 = fx * (1.0f - fy);
+									const float w01 = (1.0f - fx) * fy;
+									const float w11 = fx * fy;
+
+									float hr = h00.r * w00 + h10.r * w10 + h01.r * w01 + h11.r * w11;
+									float hg = h00.g * w00 + h10.g * w10 + h01.g * w01 + h11.g * w11;
+									float hb = h00.b * w00 + h10.b * w10 + h01.b * w01 + h11.b * w11;
+
+									const float min_r = std::min({p_lt.r, p_rt.r, p_up.r, p_dn.r});
+									const float max_r = std::max({p_lt.r, p_rt.r, p_up.r, p_dn.r});
+									const float min_g = std::min({p_lt.g, p_rt.g, p_up.g, p_dn.g});
+									const float max_g = std::max({p_lt.g, p_rt.g, p_up.g, p_dn.g});
+									const float min_b = std::min({p_lt.b, p_rt.b, p_up.b, p_dn.b});
+									const float max_b = std::max({p_lt.b, p_rt.b, p_up.b, p_dn.b});
+
+									hr = std::clamp(hr, min_r, max_r);
+									hg = std::clamp(hg, min_g, max_g);
+									hb = std::clamp(hb, min_b, max_b);
+
+									const float t_weight = (luma_diff > disc_threshold) ? 0.25f : 0.75f;
+									spatial.r = hr * t_weight + spatial.r * (1.0f - t_weight);
+									spatial.g = hg * t_weight + spatial.g * (1.0f - t_weight);
+									spatial.b = hb * t_weight + spatial.b * (1.0f - t_weight);
+								}
+							}
+						}
+					}
+
+					output[y * width + x] = spatial;
+				}
+			}
+		};
+
+		if (pool != nullptr) {
+			pool->parallel_for(height, [&](size_t y_s, size_t y_e) noexcept {
+				process_rows(y_s, y_e);
+			});
+		} else {
+			process_rows(0, height);
+		}
+	}
+
 	[[nodiscard]] FrameExecutionResult execute_frame(
 		const GpuCameraPushConstants& base_constants,
 		std::vector<GpuPixelOutput>& output,
@@ -923,6 +1136,31 @@ private:
 		const PrecisionMode active_precision = resolve_precision_mode(effective_constants);
 		effective_constants.precision_mode = static_cast<uint32_t>(active_precision);
 
+		uint32_t mode = reconstruction_mode_.load(std::memory_order_relaxed);
+		if (offline_capture || effective_constants.interlace_mode != 0U) {
+			mode = 0U;
+			effective_constants.render_flags &= ~(RenderFlags::CHECKERBOARD_2X | RenderFlags::TEMPORAL_REPROJECTION | RenderFlags::CHECKERBOARD_PHASE);
+		} else if (mode > 0U) {
+			effective_constants.render_flags |= RenderFlags::CHECKERBOARD_2X;
+			if (mode == 2U) {
+				effective_constants.render_flags |= RenderFlags::TEMPORAL_REPROJECTION;
+			} else {
+				effective_constants.render_flags &= ~RenderFlags::TEMPORAL_REPROJECTION;
+			}
+			if ((checkerboard_phase_ & 1U) != 0U) {
+				effective_constants.render_flags |= RenderFlags::CHECKERBOARD_PHASE;
+			} else {
+				effective_constants.render_flags &= ~RenderFlags::CHECKERBOARD_PHASE;
+			}
+		} else if ((effective_constants.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
+			mode = ((effective_constants.render_flags & RenderFlags::TEMPORAL_REPROJECTION) != 0U) ? 2U : 1U;
+			if ((checkerboard_phase_ & 1U) != 0U) {
+				effective_constants.render_flags |= RenderFlags::CHECKERBOARD_PHASE;
+			} else {
+				effective_constants.render_flags &= ~RenderFlags::CHECKERBOARD_PHASE;
+			}
+		}
+
 		FrameExecutionResult result{ExecutionRoute::Software, active_precision, false};
 		if (cluster_extension_.is_cluster_active() && cluster_extension_.workers_active() > 0U) {
 			const bool cluster_ok = offline_capture
@@ -931,20 +1169,18 @@ private:
 			if (cluster_ok) {
 				result.route = ExecutionRoute::DistributedCluster;
 				result.completed = true;
-				return result;
 			}
 		}
 
-		if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+		if (!result.completed && cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
 			return result;
 		}
 
-		if (use_gpu_compute_.load(std::memory_order_relaxed)) {
+		if (!result.completed && use_gpu_compute_.load(std::memory_order_relaxed)) {
 			if (try_gpu_dispatch(effective_constants, output, bodies, cancel)) {
 				if (output.size() == static_cast<size_t>(effective_constants.screen_width) * static_cast<size_t>(offline_capture ? row_count : effective_constants.screen_height)) {
 					result.route = ExecutionRoute::VulkanGpu;
 					result.completed = true;
-					return result;
 				}
 			} else if (!offline_capture
 				&& !cpu_fallback_during_compile_.load(std::memory_order_acquire)
@@ -958,13 +1194,32 @@ private:
 			}
 		}
 
-		if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
-			return result;
+		if (!result.completed) {
+			if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+				return result;
+			}
+			dispatch_software(effective_constants, output, bodies, pool, cancel, stage_stats);
+			result.route = ExecutionRoute::Software;
+			result.completed = (cancel == nullptr) || !cancel->load(std::memory_order_relaxed);
 		}
 
-		dispatch_software(effective_constants, output, bodies, pool, cancel, stage_stats);
-		result.route = ExecutionRoute::Software;
-		result.completed = (cancel == nullptr) || !cancel->load(std::memory_order_relaxed);
+		if (result.completed && !offline_capture) {
+			if (mode > 0U && effective_constants.interlace_mode == 0U) {
+				reconstruct_checkerboard(effective_constants, output, pool);
+				if (mode == 2U) {
+					history_buffer_ = output;
+					history_width_ = effective_constants.screen_width;
+					history_height_ = effective_constants.screen_height;
+					history_constants_ = effective_constants;
+					history_valid_ = true;
+				} else {
+					history_valid_ = false;
+				}
+				checkerboard_phase_ ^= 1U;
+			} else {
+				history_valid_ = false;
+			}
+		}
 		return result;
 	}
 
@@ -1300,6 +1555,16 @@ public:
 		config_.projection_mode = mode;
 	}
 
+	void set_reconstruction_config(uint32_t mode, double discontinuity_threshold) noexcept {
+		const uint32_t clamped = std::min(mode, 2U);
+		reconstruction_mode_.store(clamped, std::memory_order_relaxed);
+		discontinuity_blend_threshold_.store(std::clamp(discontinuity_threshold, 0.01, 2.0), std::memory_order_relaxed);
+		if (clamped != 2U) {
+			std::lock_guard<std::mutex> lock(mutex_);
+			history_valid_ = false;
+		}
+	}
+
 	private:
 #if defined(RELATIVISTIC_DISTRIBUTED_COMPUTE) && RELATIVISTIC_DISTRIBUTED_COMPUTE
 	static constexpr size_t kMinimumGpuTileRun = 3;
@@ -1320,6 +1585,7 @@ public:
 			GpuCameraPushConstants params = constants;
 			params.interlace_mode = 0U;
 			params.interlace_phase = 0U;
+			params.render_flags &= ~(RenderFlags::CHECKERBOARD_2X | RenderFlags::TEMPORAL_REPROJECTION | RenderFlags::CHECKERBOARD_PHASE);
 			params.dispatch_row_offset = 0U;
 			params.dispatch_row_count = 0U;
 			params.tile_origin_x = (run.front() % columns) * edge;
@@ -1510,6 +1776,7 @@ public:
 		const std::span<const GpuBodyData> bodies(guarded_storage);
 		GpuCameraPushConstants effective_constants = camera_constants;
 		effective_constants.precision_mode = static_cast<uint32_t>(resolve_precision_mode(effective_constants));
+		effective_constants.render_flags &= ~(RenderFlags::CHECKERBOARD_2X | RenderFlags::TEMPORAL_REPROJECTION | RenderFlags::CHECKERBOARD_PHASE);
 		if (use_gpu_compute_.load(std::memory_order_relaxed) && gpu_path_supported(effective_constants, bodies, true)) {
 			GpuCameraPushConstants tile_params = effective_constants;
 			tile_params.interlace_mode = 0U;

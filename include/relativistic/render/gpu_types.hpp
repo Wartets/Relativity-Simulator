@@ -1164,6 +1164,9 @@ namespace RenderFlags {
 	static constexpr uint32_t ENABLE_BODY_DISK_OCCLUSION = 1U << 18;
 	static constexpr uint32_t ALLSKY_PRESERVE_ASPECT = 1U << 19;
 	static constexpr uint32_t ASYNC_PBO_STREAMING = 1U << 20;
+	static constexpr uint32_t CHECKERBOARD_2X = 1U << 21;
+	static constexpr uint32_t TEMPORAL_REPROJECTION = 1U << 22;
+	static constexpr uint32_t CHECKERBOARD_PHASE = 1U << 23;
 }
 
 inline constexpr size_t kMaxSurfaceLayers = 16;

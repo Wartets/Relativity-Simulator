@@ -41,6 +41,8 @@ private:
 	float pole_guard_precision_{0.7f};
 	float far_field_step_scale_{1.0f};
 	bool interlace_enabled_{false};
+	int reconstruction_mode_{0};
+	float discontinuity_blend_threshold_{0.25f};
 	bool adaptive_tile_prepass_enabled_{false};
 	bool async_pbo_streaming_enabled_{true};
 	int async_pbo_ring_depth_{2};
@@ -90,6 +92,11 @@ public:
 		pole_guard_precision_ = static_cast<float>(p.pole_guard_precision_scale);
 		far_field_step_scale_ = static_cast<float>(p.far_field_step_scale);
 		interlace_enabled_ = p.interlace_rendering_enabled;
+		reconstruction_mode_ = std::clamp(static_cast<int>(p.reconstruction_mode), 0, 2);
+		discontinuity_blend_threshold_ = std::clamp(static_cast<float>(p.discontinuity_blend_threshold), 0.01f, 2.0f);
+		if (render_pipeline_ != nullptr) {
+			render_pipeline_->set_reconstruction_config(static_cast<uint32_t>(reconstruction_mode_), static_cast<double>(discontinuity_blend_threshold_));
+		}
 		enable_dynamic_resolution_ = p.dynamic_resolution_enabled;
 		target_framerate_ = static_cast<float>(p.dynamic_resolution_target_fps);
 		adaptive_tile_prepass_enabled_ = p.adaptive_tile_prepass_enabled;
@@ -448,11 +455,61 @@ public:
 
 			ImGui::Spacing();
 			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.5f, 0.95f, 0.85f, 1.0f), "Interlaced Ray Tracing");
+			ImGui::TextColored(ImVec4(0.5f, 0.95f, 0.85f, 1.0f), "Interlaced Ray Tracing & Temporal Checkerboard");
+			const bool disable_interlace = (reconstruction_mode_ != 0);
+			if (disable_interlace) {
+				ImGui::BeginDisabled(true);
+			}
 			if (ImGui::Checkbox("Enable Interlaced Rendering (Alternating Scanlines)", &interlace_enabled_)) {
+				if (interlace_enabled_) {
+					reconstruction_mode_ = 0;
+					if (render_pipeline_ != nullptr) {
+						render_pipeline_->set_reconstruction_config(0U, static_cast<double>(discontinuity_blend_threshold_));
+					}
+				}
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InterlaceRenderingEnabled, interlace_enabled_ ? 1.0 : 0.0)));
 			}
-			render_setting_tooltip("Traces only every other scanline each frame and keeps the previous frame's data for the untraced rows, roughly halving per-frame geodesic integration cost. Introduces a brief one-frame lag on half the image during fast camera motion. Falls back to the CPU render path automatically since the Vulkan compute shader does not implement scanline interlacing.");
+			if (disable_interlace) {
+				ImGui::EndDisabled();
+			}
+			render_setting_tooltip("Traces only every other scanline each frame and keeps the previous frame's data for the untraced rows, roughly halving per-frame geodesic integration cost. Mutually exclusive with Checkerboard Reconstruction.");
+
+			const bool disable_reconstruction = interlace_enabled_;
+			if (disable_reconstruction) {
+				ImGui::BeginDisabled(true);
+			}
+			const char* reconstruction_modes[] = {
+				"Off (Native 1:1)",
+				"Checkerboard 2x (Alternating)",
+				"Temporal Reprojection + Checkerboard"
+			};
+			if (ImGui::Combo("Reconstruction Mode", &reconstruction_mode_, reconstruction_modes, IM_ARRAYSIZE(reconstruction_modes))) {
+				if (reconstruction_mode_ != 0) {
+					interlace_enabled_ = false;
+				}
+				auto mode_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(reconstruction_mode_));
+				std::copy_n("reconstruction_mode", sizeof("reconstruction_mode"), mode_cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(mode_cmd));
+				if (render_pipeline_ != nullptr) {
+					render_pipeline_->set_reconstruction_config(static_cast<uint32_t>(reconstruction_mode_), static_cast<double>(discontinuity_blend_threshold_));
+				}
+			}
+			if (disable_reconstruction) {
+				ImGui::EndDisabled();
+			}
+			render_setting_tooltip("Renders a 2x alternating checkerboard pattern and reconstructs missing pixels via edge-aware spatial interpolation or temporal camera reprojection across CPU and GPU pipelines. Automatically disabled during offline captures. Mutually exclusive with Interlaced Rendering.");
+
+			if (reconstruction_mode_ != 0) {
+				if (ImGui::SliderFloat("Discontinuity Blend Threshold", &discontinuity_blend_threshold_, 0.01f, 2.0f, "%.2f")) {
+					auto thresh_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(discontinuity_blend_threshold_));
+					std::copy_n("discontinuity_blend_threshold", sizeof("discontinuity_blend_threshold"), thresh_cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(thresh_cmd));
+					if (render_pipeline_ != nullptr) {
+						render_pipeline_->set_reconstruction_config(static_cast<uint32_t>(reconstruction_mode_), static_cast<double>(discontinuity_blend_threshold_));
+					}
+				}
+				render_setting_tooltip("Luminance difference threshold above which checkerboard reconstruction favors edge-directed spatial interpolation over temporal blending to suppress ghosting at high-contrast boundaries.");
+			}
 
 			ImGui::Spacing();
 			ImGui::Separator();

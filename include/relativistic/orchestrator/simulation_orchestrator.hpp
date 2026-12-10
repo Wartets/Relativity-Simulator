@@ -183,6 +183,8 @@ struct PhysicalParameters {
 	double post_highlights{0.0};
 	double post_shadows{0.0};
 	bool interlace_rendering_enabled{false};
+	uint32_t reconstruction_mode{0};
+	double discontinuity_blend_threshold{0.25};
 	bool dynamic_resolution_enabled{false};
 	double dynamic_resolution_target_fps{20.0};
 	bool adaptive_tile_prepass_enabled{false};
@@ -1210,6 +1212,8 @@ public:
 			params_.dynamic_resolution_target_fps = defaults.dynamic_resolution_target_fps;
 			params_.adaptive_tile_prepass_enabled = defaults.adaptive_tile_prepass_enabled;
 			params_.interlace_rendering_enabled = defaults.interlace_rendering_enabled;
+			params_.reconstruction_mode = defaults.reconstruction_mode;
+			params_.discontinuity_blend_threshold = defaults.discontinuity_blend_threshold;
 			params_.use_gpu_compute = defaults.use_gpu_compute;
 			params_.motion_quality_mode = defaults.motion_quality_mode;
 			params_.motion_quality_scale = defaults.motion_quality_scale;
@@ -3103,6 +3107,9 @@ public:
 				break;
 			case ParameterType::InterlaceRenderingEnabled:
 				params_.interlace_rendering_enabled = (val > 0.5);
+				if (params_.interlace_rendering_enabled) {
+					params_.reconstruction_mode = 0U;
+				}
 				break;
 			case ParameterType::DynamicResolutionEnabled:
 				params_.dynamic_resolution_enabled = (val > 0.5);
@@ -3481,6 +3488,13 @@ public:
 						}
 					} else if (std::strncmp(custom_name, "async_pbo_ring_depth", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.async_pbo_ring_depth = static_cast<uint32_t>(std::clamp(val, 2.0, 3.0));
+					} else if (std::strncmp(custom_name, "reconstruction_mode", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.reconstruction_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
+						if (params_.reconstruction_mode != 0U) {
+							params_.interlace_rendering_enabled = false;
+						}
+					} else if (std::strncmp(custom_name, "discontinuity_blend_threshold", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.discontinuity_blend_threshold = std::clamp(val, 0.01, 2.0);
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4215,6 +4229,12 @@ public:
 			flags |= Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
 		} else {
 			flags &= ~Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
+		}
+		if (params_.reconstruction_mode != 0U && !params_.interlace_rendering_enabled) {
+			flags |= Relativistic::Render::RenderFlags::CHECKERBOARD_2X;
+			if (params_.reconstruction_mode == 2U) {
+				flags |= Relativistic::Render::RenderFlags::TEMPORAL_REPROJECTION;
+			}
 		}
 		push.render_flags = flags;
 

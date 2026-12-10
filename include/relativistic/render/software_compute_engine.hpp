@@ -280,6 +280,10 @@ public:
 				const Scalar v_raw = one_s - ((static_cast<Scalar>(static_cast<double>(y)) + half_s) / height_s) * two_s;
 				const Scalar v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (two_s / aspect_s)) : v_raw;
 				for (size_t x = x_start; x < x_end; ++x) {
+					if ((params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
+						const size_t cb_phase = (params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U ? 1U : 0U;
+						if (((x + y + cb_phase) & size_t{1}) != 0U) continue;
+					}
 					const size_t pixel_idx = (y - rows.first) * width + x;
 					if (pixel_idx >= output_framebuffer.size()) continue;
 					if (!body_tile_mask.empty()) {
@@ -790,6 +794,9 @@ public:
 				const Scalar v_raw = one_s - (static_cast<Scalar>(y) + half_s) / static_cast<Scalar>(height) * two_s;
 				const Scalar v_norm = (preserve_allsky && aspect > two_s) ? (v_raw * (two_s / aspect)) : v_raw;
 
+				const bool checkerboard_active = (params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U;
+				const size_t cb_phase = (params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U ? 1U : 0U;
+
 				for (size_t x = x_start; x < x_end; x += BundleWidth) {
 					Bundle bundle;
 					const size_t lanes = std::min(BundleWidth, x_end - x);
@@ -797,6 +804,9 @@ public:
 					if (is_flat) {
 						for (size_t l = 0; l < lanes; ++l) {
 							const size_t cur_x = x + l;
+							if (checkerboard_active && (((cur_x + y + cb_phase) & size_t{1}) != 0U)) {
+								continue;
+							}
 							const Scalar u_base = (static_cast<Scalar>(cur_x) + half_s) / static_cast<Scalar>(width) * two_s - one_s;
 							const Scalar u_norm = is_allsky
 								? ((preserve_allsky && aspect < two_s) ? (u_base * aspect * half_s) : u_base)
@@ -843,10 +853,24 @@ public:
 					redshift_rec.fill(one_s);
 					std::array<uint32_t, BundleWidth> status{};
 					std::array<uint32_t, BundleWidth> iters{};
+					std::array<bool, BundleWidth> lane_skip{};
 
 					for (size_t l = 0; l < BundleWidth; ++l) {
 						if (l < lanes) {
 							const size_t cur_x = x + l;
+							if (checkerboard_active && (((cur_x + y + cb_phase) & size_t{1}) != 0U)) {
+								lane_skip[l] = true;
+								bundle.x0[l] = zero_s;
+								bundle.x1[l] = r_obs;
+								bundle.x2[l] = theta_obs;
+								bundle.x3[l] = phi_obs;
+								bundle.p0[l] = one_s;
+								bundle.p1[l] = zero_s;
+								bundle.p2[l] = zero_s;
+								bundle.p3[l] = zero_s;
+								bundle.active_mask[l] = false;
+								continue;
+							}
 							const Scalar u_base = (static_cast<Scalar>(cur_x) + half_s) / static_cast<Scalar>(width) * two_s - one_s;
 							const Scalar u_norm = is_allsky
 								? ((preserve_allsky && aspect < two_s) ? (u_base * aspect * half_s) : u_base)
@@ -995,6 +1019,9 @@ public:
 					}
 
 					for (size_t l = 0; l < lanes; ++l) {
+						if (lane_skip[l]) {
+							continue;
+						}
 						if (has_event_horizon && (status[l] & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U && bundle.x1[l] < static_cast<Scalar>(3) * rs) {
 							throughput[l] = zero_s;
 						}

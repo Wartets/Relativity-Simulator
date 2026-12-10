@@ -1455,6 +1455,9 @@ private:
 		}
 
 		GpuCameraPushConstants actual_params = params;
+		if ((actual_params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
+			actual_params.interlace_phase = ((actual_params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U) ? 1U : 0U;
+		}
 		actual_params.body_count = static_cast<uint32_t>(bodies.size());
 		actual_params.sky_panorama_width = 0U;
 		actual_params.sky_panorama_height = 0U;

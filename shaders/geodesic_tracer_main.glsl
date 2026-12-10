@@ -400,6 +400,12 @@ void main() {
 	if (px < pc.screen_width && local_row < pc.dispatch_row_count && py < pc.screen_height) {
 		uint pixel_index = local_row * pc.screen_width + px;
 #endif
+		if ((pc.render_flags & (1u << 21)) != 0u) {
+			uint cb_phase = ((pc.render_flags & (1u << 23)) != 0u) ? 1u : 0u;
+			if (((px + py + cb_phase) & 1u) != 0u) {
+				return;
+			}
+		}
 		RT_SCALAR w_s = RT_FROM_F(float(pc.screen_width));
 		RT_SCALAR h_s = RT_FROM_F(float(pc.screen_height));
 		RT_SCALAR aspect = RT_DIV(w_s, h_s);

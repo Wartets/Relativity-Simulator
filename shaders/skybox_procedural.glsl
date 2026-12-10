@@ -909,6 +909,9 @@ vec3 compute_sky_radiance_f(vec3 dir_in) {
 	if (pc.sky_background_source != 0u && pc.sky_panorama_width > 0u && pc.sky_panorama_height > 0u) {
 		vec3 panorama_rgb = apply_hue_saturation(sample_panorama(dir), hue_rad, sat);
 		result = max((panorama_rgb + bg) * master, vec3(0.0));
+	} else if (pc.sky_cache_enabled != 0u && pc.sky.dynamic_motion == 0u && pc.sky_panorama_width > 0u && pc.sky_panorama_height > 0u) {
+		vec3 cached_rgb = max(sample_panorama(dir) * master, vec3(0.0));
+		result = apply_hue_saturation(cached_rgb, hue_rad, sat);
 	} else {
 		float fov_deg = fov_rad * (180.0 / PI_F);
 		float zoom_factor = clamp(SKY_F(pc.sky.adaptive_fov_reference) / max(fov_deg, 0.05), 1.0, 128.0);

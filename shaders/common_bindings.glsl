@@ -614,6 +614,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint sky_panorama_quality;
 	uint sky_panorama_width;
 	uint sky_panorama_height;
+	uint sky_cache_enabled;
+	uint sky_cache_resolution;
 
 	uint body_render_lod_pixel_threshold;
 	uint body_render_low_power_mode;
@@ -1261,6 +1263,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint sky_panorama_quality;
 	uint sky_panorama_width;
 	uint sky_panorama_height;
+	uint sky_cache_enabled;
+	uint sky_cache_resolution;
 
 	uint body_render_lod_pixel_threshold;
 	uint body_render_low_power_mode;

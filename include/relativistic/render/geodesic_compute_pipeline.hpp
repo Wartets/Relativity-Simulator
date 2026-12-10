@@ -4,6 +4,7 @@
 #include "relativistic/core/thread_pool.hpp"
 #include "relativistic/render/bodies/body_render_guard.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/render/render_diagnostics.hpp"
 #include "relativistic/render/software_compute_engine.hpp"
 #include "relativistic/render/vulkan/vulkan_compute_executor.hpp"
@@ -1663,6 +1664,9 @@ public:
 
 		try {
 			await_earth_textures(bodies);
+			if (camera_constants.sky.enabled != 0U && camera_constants.sky_background_source == 0U && camera_constants.sky_cache_enabled != 0U && camera_constants.sky.dynamic_motion == 0U) {
+				static_cast<void>(ProceduralSkyCache::instance().await(camera_constants.sky.to_settings(), camera_constants.sky_cache_resolution, std::chrono::seconds(30)));
+			}
 			return execute_frame(camera_constants, output, bodies, true, 0U, camera_constants.screen_height, nullptr, nullptr, nullptr).completed;
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("Capture render failed: ") + ex.what());
@@ -1703,6 +1707,9 @@ public:
 
 		try {
 			await_earth_textures(bodies);
+			if (band_constants.sky.enabled != 0U && band_constants.sky_background_source == 0U && band_constants.sky_cache_enabled != 0U && band_constants.sky.dynamic_motion == 0U) {
+				static_cast<void>(ProceduralSkyCache::instance().await(band_constants.sky.to_settings(), band_constants.sky_cache_resolution, std::chrono::seconds(30)));
+			}
 			return execute_frame(band_constants, output, bodies, true, first_row, rows, nullptr, cancel, nullptr).completed;
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("Capture band render failed: ") + ex.what());

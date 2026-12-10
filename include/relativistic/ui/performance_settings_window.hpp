@@ -5,6 +5,7 @@
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/ui/performance_tuner_ui.hpp"
 #include "relativistic/ui/utils/compatibility_notes.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
@@ -367,6 +368,50 @@ public:
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AdaptiveTilePrepassEnabled, adaptive_tile_prepass_enabled_ ? 1.0 : 0.0)));
 			}
 			render_setting_tooltip("Tests only the four corner rays of every 32x32 CPU render tile; when the whole tile is confirmed to be untouched empty sky far from the black hole, it is filled from a single analytic sky sample instead of fully integrating every one of its pixels. Only affects the CPU fallback path. Disabled by default.");
+
+			{
+				const auto& sky_p = orchestrator_.parameters();
+				const bool sky_cache_disabled = !sky_p.sky.enabled || sky_p.sky_background_source != 0U || sky_p.sky.dynamic_motion;
+				if (sky_cache_disabled) {
+					ImGui::BeginDisabled(true);
+				}
+				bool sky_cache_enabled_ui = sky_p.sky_cache_enabled;
+				if (ImGui::Checkbox("Enable Procedural Sky Cache", &sky_cache_enabled_ui)) {
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, sky_cache_enabled_ui ? 1.0 : 0.0);
+					std::copy_n("sky_cache_enabled", sizeof("sky_cache_enabled"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+				}
+				if (sky_cache_disabled) {
+					ImGui::EndDisabled();
+				}
+				if (!sky_p.sky.enabled) {
+					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR equirectangular texture. Unavailable while skybox rendering is disabled.");
+				} else if (sky_p.sky_background_source != 0U) {
+					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR equirectangular texture. Unavailable while an external sky panorama is selected.");
+				} else if (sky_p.sky.dynamic_motion) {
+					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR equirectangular texture. Unavailable while Dynamic Stellar & Nebular Micro-Motion is active.");
+				} else {
+					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR RGBA16F equirectangular texture whenever sky parameters or seed change, replacing per-ray procedural evaluation with bilinear sampling across CPU and GPU. Optimal when there are few camera movements or FOV changes and in video capture.");
+				}
+				if (!sky_cache_disabled && sky_cache_enabled_ui) {
+					const char* sky_cache_resolutions[] = {
+						"1K (1024x512, 4 MiB)",
+						"2K (2048x1024, 16 MiB)",
+						"4K (4096x2048, 64 MiB)",
+						"8K (8192x4096, 256 MiB)"
+					};
+					int sky_cache_res_idx = static_cast<int>(std::min(sky_p.sky_cache_resolution, 3U));
+					if (ImGui::Combo("Sky Cache Resolution", &sky_cache_res_idx, sky_cache_resolutions, IM_ARRAYSIZE(sky_cache_resolutions))) {
+						auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(sky_cache_res_idx));
+						std::copy_n("sky_cache_resolution", sizeof("sky_cache_resolution"), cmd.custom_param_name);
+						static_cast<void>(orchestrator_.enqueue_command(cmd));
+					}
+					render_setting_tooltip("Resolution of the pre-baked HDR equirectangular sky texture.");
+					if (Render::ProceduralSkyCache::instance().is_baking()) {
+						ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Baking procedural sky cache...");
+					}
+				}
+			}
 
 			ImGui::Spacing();
 			ImGui::Separator();

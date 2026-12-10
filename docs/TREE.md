@@ -658,6 +658,7 @@ Relativity-Simulator/
 │       │   │   └── jet_settings.hpp
 │       │   │
 │       │   ├── skybox/
+│       │   │   ├── skybox_cache.hpp
 │       │   │   ├── skybox_renderer.hpp
 │       │   │   └── skybox_settings.hpp
 │       │   │

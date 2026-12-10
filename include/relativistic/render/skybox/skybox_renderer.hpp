@@ -1395,6 +1395,47 @@ public:
 		return final_rgb;
 	}
 
+	template <typename CacheImage>
+	[[nodiscard]] static std::array<float, 3> sample_cached_sky(
+		double dir_x, double dir_y, double dir_z,
+		const ProceduralSkySettings& sky,
+		double fov_rad,
+		double time_seconds,
+		const CacheImage& cache_image
+	) noexcept {
+		if (!sky.enabled) {
+			return {0.0f, 0.0f, 0.0f};
+		}
+		const double len_sq = dir_x * dir_x + dir_y * dir_y + dir_z * dir_z;
+		if (len_sq < 1.0e-18) return {0.0f, 0.0f, 0.0f};
+		const double inv_len = 1.0 / std::sqrt(len_sq);
+		const std::array<double, 3> unit_dir{dir_x * inv_len, dir_y * inv_len, dir_z * inv_len};
+
+		double rot_yaw = sky.orientation_yaw_deg;
+		if (sky.dynamic_rotation) {
+			rot_yaw = std::remainder(rot_yaw + sky.rotation_rate_deg_s * time_seconds, 360.0);
+		}
+		const std::array<double, 3> oriented_dir = rotate_vector(unit_dir, rot_yaw, sky.orientation_pitch_deg, sky.orientation_roll_deg);
+		const double intensity_scale = std::max(sky.master_intensity, 0.0);
+
+		auto rgb = cache_image.sample_direction(oriented_dir[0], oriented_dir[1], oriented_dir[2]);
+		rgb[0] = static_cast<float>(std::max(0.0, static_cast<double>(rgb[0]) * intensity_scale));
+		rgb[1] = static_cast<float>(std::max(0.0, static_cast<double>(rgb[1]) * intensity_scale));
+		rgb[2] = static_cast<float>(std::max(0.0, static_cast<double>(rgb[2]) * intensity_scale));
+		rgb = apply_hue_saturation(rgb, sky.hue_shift_deg * (std::numbers::pi_v<double> / 180.0), sky.saturation);
+
+		if (sky.grid_enabled) {
+			const std::array<double, 3> grid_oriented_dir = rotate_vector(unit_dir, sky.grid_orientation_yaw_deg, sky.grid_orientation_pitch_deg, sky.grid_orientation_roll_deg);
+			const auto grid_res = sample_celestial_grid(grid_oriented_dir, sky, fov_rad);
+			if (grid_res.alpha > 0.0) {
+				rgb[0] = static_cast<float>(static_cast<double>(rgb[0]) * (1.0 - grid_res.alpha) + grid_res.rgb[0] * grid_res.alpha);
+				rgb[1] = static_cast<float>(static_cast<double>(rgb[1]) * (1.0 - grid_res.alpha) + grid_res.rgb[1] * grid_res.alpha);
+				rgb[2] = static_cast<float>(static_cast<double>(rgb[2]) * (1.0 - grid_res.alpha) + grid_res.rgb[2] * grid_res.alpha);
+			}
+		}
+		return rgb;
+	}
+
 	[[nodiscard]] static std::array<float, 3> sample_sky(
 		double dir_x, double dir_y, double dir_z,
 		const ProceduralSkySettings& sky,

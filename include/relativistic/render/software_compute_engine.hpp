@@ -1253,6 +1253,9 @@ public:
 		RenderStageStats* stage_stats = nullptr
 	) noexcept {
 		Optics::EarthTextureLoader::instance().trim_when_idle(EarthTextureRequirements::gather(bodies).any());
+		if (params.sky.enabled != 0U && params.sky_background_source == 0U && params.sky_cache_enabled != 0U && params.sky.dynamic_motion == 0U) {
+			static_cast<void>(ProceduralSkyCache::instance().try_acquire(params.sky.to_settings(), params.sky_cache_resolution));
+		}
 		const bool requires_exact_kerr = requires_exact_metric_path(params);
 		bool has_spacetime_sources = false;
 		for (const auto& b : bodies) {
@@ -1306,6 +1309,9 @@ public:
 		RenderStageStats* stage_stats = nullptr
 	) noexcept {
 		Optics::EarthTextureLoader::instance().trim_when_idle(EarthTextureRequirements::gather(bodies).any());
+		if (params.sky.enabled != 0U && params.sky_background_source == 0U && params.sky_cache_enabled != 0U && params.sky.dynamic_motion == 0U) {
+			static_cast<void>(ProceduralSkyCache::instance().try_acquire(params.sky.to_settings(), params.sky_cache_resolution));
+		}
 		if (bodies.empty()) {
 			dispatch_scalar_impl<DoubleSingle>(params, output_framebuffer, bodies, pool, cancel_flag);
 			return;

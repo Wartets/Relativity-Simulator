@@ -1060,6 +1060,8 @@ struct alignas(16) GpuCameraPushConstants {
 	uint32_t sky_panorama_quality{1};
 	uint32_t sky_panorama_width{0};
 	uint32_t sky_panorama_height{0};
+	uint32_t sky_cache_enabled{0};
+	uint32_t sky_cache_resolution{1};
 
 	uint32_t body_render_lod_pixel_threshold{10};
 	uint32_t body_render_low_power_mode{0};

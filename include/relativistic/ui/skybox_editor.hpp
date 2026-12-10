@@ -3,6 +3,7 @@
 #include <imgui.h>
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/io/user_settings.hpp"
+#include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/render/skybox/skybox_renderer.hpp"
 #include "relativistic/optics/textures/sky_panorama_catalog.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
@@ -110,6 +111,42 @@ inline void render_skybox_editor(Orchestrator::SimulationOrchestrator<1024>& orc
 
 	changed = slider_double_with_input("Master Sky Intensity", &sky.master_intensity, 0.0, 10.0, "%.3f") || changed;
 	render_setting_tooltip("Global scalar multiplier for all background celestial radiance.");
+
+	{
+		const bool sky_cache_disabled = !sky.enabled || params.sky_background_source != 0U || sky.dynamic_motion;
+		if (sky_cache_disabled) {
+			ImGui::BeginDisabled(true);
+		}
+		bool sky_cache_enabled_ui = params.sky_cache_enabled;
+		if (ImGui::Checkbox("Enable Procedural Sky Cache", &sky_cache_enabled_ui)) {
+			auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, sky_cache_enabled_ui ? 1.0 : 0.0);
+			std::copy_n("sky_cache_enabled", sizeof("sky_cache_enabled"), cmd.custom_param_name);
+			static_cast<void>(orchestrator.enqueue_command(cmd));
+		}
+		if (sky_cache_disabled) {
+			ImGui::EndDisabled();
+		}
+		if (sky.dynamic_motion) {
+			render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR equirectangular texture. Unavailable while Dynamic Stellar & Nebular Micro-Motion is active.");
+		} else {
+			render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR RGBA16F equirectangular texture whenever sky parameters or seed change, replacing per-ray procedural evaluation with bilinear sampling across CPU and GPU.");
+		}
+		if (!sky_cache_disabled && sky_cache_enabled_ui) {
+			const char* sky_cache_resolutions[] = {
+				"1K (1024x512, 4 MiB)",
+				"2K (2048x1024, 16 MiB)",
+				"4K (4096x2048, 64 MiB)",
+				"8K (8192x4096, 256 MiB)"
+			};
+			int sky_cache_res_idx = static_cast<int>(std::min(params.sky_cache_resolution, 3U));
+			if (ImGui::Combo("Sky Cache Resolution", &sky_cache_res_idx, sky_cache_resolutions, IM_ARRAYSIZE(sky_cache_resolutions))) {
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(sky_cache_res_idx));
+				std::copy_n("sky_cache_resolution", sizeof("sky_cache_resolution"), cmd.custom_param_name);
+				static_cast<void>(orchestrator.enqueue_command(cmd));
+			}
+			render_setting_tooltip("Resolution of the pre-baked HDR equirectangular sky texture.");
+		}
+	}
 
 	ImGui::Spacing();
 	if (ImGui::CollapsingHeader("Sky Quality & Continuous Multi-Scale LOD", ImGuiTreeNodeFlags_DefaultOpen)) {

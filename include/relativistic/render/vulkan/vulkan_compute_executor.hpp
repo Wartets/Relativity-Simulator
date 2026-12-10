@@ -3,6 +3,7 @@
 #include "relativistic/render/vulkan/vulkan_context.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/optics/textures/sky_panorama_image.hpp"
+#include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/optics/textures/earth_texture_image.hpp"
 #include "relativistic/render/bodies/earth_texture_requirements.hpp"
 #include "relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
@@ -71,6 +72,7 @@ private:
 	VkDeviceSize panorama_image_capacity_bytes_{0};
 	bool panorama_supported_{false};
 	Optics::SkyPanoramaLoader::ImageHandle panorama_image_{};
+	ProceduralSkyCache::ImageHandle baked_sky_image_{};
 	uint32_t panorama_width_{0};
 	uint32_t panorama_height_{0};
 	uint32_t last_panorama_key_{0xFFFFFFFFU};
@@ -269,11 +271,11 @@ private:
 		return true;
 	}
 
-	[[nodiscard]] bool create_panorama_image(uint32_t width, uint32_t height, VkImage& out_image, VkDeviceMemory& out_memory, uint32_t mip_levels = 1U) const noexcept {
+	[[nodiscard]] bool create_panorama_image(uint32_t width, uint32_t height, VkImage& out_image, VkDeviceMemory& out_memory, uint32_t mip_levels = 1U, VkFormat format = VK_FORMAT_R8G8B8A8_SRGB) const noexcept {
 		VkImageCreateInfo image_info{};
 		image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 		image_info.imageType = VK_IMAGE_TYPE_2D;
-		image_info.format = VK_FORMAT_R8G8B8A8_SRGB;
+		image_info.format = format;
 		image_info.extent = VkExtent3D{width, height, 1};
 		image_info.mipLevels = mip_levels;
 		image_info.arrayLayers = 1;
@@ -436,12 +438,12 @@ private:
 		return true;
 	}
 
-	[[nodiscard]] bool upload_panorama_pixels(uint32_t width, uint32_t height, const uint32_t* pixels) {
-		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(width) * static_cast<VkDeviceSize>(height) * sizeof(uint32_t);
+	[[nodiscard]] bool upload_panorama_pixels_format(uint32_t width, uint32_t height, VkFormat format, VkDeviceSize bytes_per_pixel, const void* pixels) {
+		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(width) * static_cast<VkDeviceSize>(height) * bytes_per_pixel;
 
 		VkImage new_image{VK_NULL_HANDLE};
 		VkDeviceMemory new_memory{VK_NULL_HANDLE};
-		if (!create_panorama_image(width, height, new_image, new_memory)) {
+		if (!create_panorama_image(width, height, new_image, new_memory, 1U, format)) {
 			return false;
 		}
 
@@ -449,7 +451,7 @@ private:
 		view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 		view_info.image = new_image;
 		view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-		view_info.format = VK_FORMAT_R8G8B8A8_SRGB;
+		view_info.format = format;
 		view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 		view_info.subresourceRange.levelCount = 1;
 		view_info.subresourceRange.layerCount = 1;
@@ -511,6 +513,10 @@ private:
 		return true;
 	}
 
+	[[nodiscard]] bool upload_panorama_pixels(uint32_t width, uint32_t height, const uint32_t* pixels) {
+		return upload_panorama_pixels_format(width, height, VK_FORMAT_R8G8B8A8_SRGB, sizeof(uint32_t), pixels);
+	}
+
 	[[nodiscard]] bool ensure_panorama_placeholder() {
 		const std::array<uint32_t, 1> placeholder_pixel{0xFF000000U};
 		return upload_panorama_pixels(1, 1, placeholder_pixel.data());
@@ -531,7 +537,33 @@ private:
 			return false;
 		}
 
+		baked_sky_image_.reset();
 		panorama_image_ = image;
+		panorama_width_ = image->width;
+		panorama_height_ = image->height;
+		return true;
+	}
+
+	[[nodiscard]] bool upload_baked_sky(const ProceduralSkyCache::ImageHandle& image) {
+		if (image == nullptr || !image->is_valid()) {
+			return false;
+		}
+		if (image == baked_sky_image_) {
+			return true;
+		}
+
+		VkPhysicalDeviceProperties device_properties{};
+		vkGetPhysicalDeviceProperties(physical_device_, &device_properties);
+		if (image->width > device_properties.limits.maxImageDimension2D || image->height > device_properties.limits.maxImageDimension2D) {
+			return false;
+		}
+
+		if (!upload_panorama_pixels_format(image->width, image->height, VK_FORMAT_R16G16B16A16_SFLOAT, sizeof(uint16_t) * 4U, image->texels.data())) {
+			return false;
+		}
+
+		panorama_image_.reset();
+		baked_sky_image_ = image;
 		panorama_width_ = image->width;
 		panorama_height_ = image->height;
 		return true;
@@ -1234,6 +1266,7 @@ public:
 			panorama_sampler_ = VK_NULL_HANDLE;
 		}
 		panorama_image_.reset();
+		baked_sky_image_.reset();
 		panorama_width_ = 0;
 		panorama_height_ = 0;
 		last_panorama_key_ = 0xFFFFFFFFU;
@@ -1439,7 +1472,7 @@ private:
 		}
 		if (params.sky_background_source != 0U && panorama_supported_) {
 			const uint32_t requested_panorama_key = (static_cast<uint32_t>(params.sky_panorama_id) << 4) | static_cast<uint32_t>(params.sky_panorama_quality);
-			if (requested_panorama_key == last_panorama_key_ && panorama_width_ > 0U && panorama_height_ > 0U) {
+			if (requested_panorama_key == last_panorama_key_ && panorama_image_ != nullptr && panorama_width_ > 0U && panorama_height_ > 0U) {
 				actual_params.sky_panorama_width = panorama_width_;
 				actual_params.sky_panorama_height = panorama_height_;
 			} else {
@@ -1452,6 +1485,15 @@ private:
 					actual_params.sky_panorama_width = panorama_width_;
 					actual_params.sky_panorama_height = panorama_height_;
 				}
+			}
+		} else if (params.sky.enabled != 0U && params.sky_cache_enabled != 0U && params.sky.dynamic_motion == 0U && panorama_supported_) {
+			const auto baked = ProceduralSkyCache::instance().try_acquire(params.sky.to_settings(), params.sky_cache_resolution);
+			if (baked != nullptr && upload_baked_sky(baked)) {
+				last_panorama_key_ = 0xFFFFFFFEU;
+				actual_params.sky_panorama_width = panorama_width_;
+				actual_params.sky_panorama_height = panorama_height_;
+			} else {
+				last_panorama_key_ = 0xFFFFFFFFU;
 			}
 		} else {
 			last_panorama_key_ = 0xFFFFFFFFU;

@@ -108,6 +108,8 @@ struct PhysicalParameters {
 	uint32_t sky_background_source{0};
 	uint32_t sky_panorama_id{0};
 	uint32_t sky_panorama_quality{1};
+	bool sky_cache_enabled{false};
+	uint32_t sky_cache_resolution{1};
 	double sky_galaxy_density{0.5};
 	double sky_galaxy_brightness{0.07};
 	double sky_galaxy_size_scale{1.0};
@@ -3457,6 +3459,11 @@ public:
 				break;
 			case ParameterType::Custom:
 				if (custom_name != nullptr && custom_name[0] != '\0') {
+					if (std::strncmp(custom_name, "sky_cache_enabled", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.sky_cache_enabled = (val > 0.5);
+					} else if (std::strncmp(custom_name, "sky_cache_resolution", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.sky_cache_resolution = static_cast<uint32_t>(std::clamp(val, 0.0, 3.0));
+					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
 							entry.value = val;
@@ -4198,6 +4205,8 @@ public:
 		push.sky_background_source = params_.sky_background_source;
 		push.sky_panorama_id = params_.sky_panorama_id;
 		push.sky_panorama_quality = params_.sky_panorama_quality;
+		push.sky_cache_enabled = params_.sky_cache_enabled ? 1U : 0U;
+		push.sky_cache_resolution = params_.sky_cache_resolution;
 
 		push.body_render_lod_pixel_threshold = params_.body_render_lod_pixel_threshold;
 		push.body_render_low_power_mode = params_.body_render_low_power_mode ? 1U : 0U;
@@ -4272,6 +4281,8 @@ public:
 		params_.sky_background_source = push.sky_background_source;
 		params_.sky_panorama_id = push.sky_panorama_id;
 		params_.sky_panorama_quality = push.sky_panorama_quality;
+		params_.sky_cache_enabled = (push.sky_cache_enabled != 0U);
+		params_.sky_cache_resolution = std::min(push.sky_cache_resolution, 3U);
 		params_.sky_galaxy_density = push.sky_galaxy_density;
 		params_.sky_galaxy_brightness = push.sky_galaxy_brightness;
 		params_.sky_galaxy_size_scale = push.sky_galaxy_size_scale;

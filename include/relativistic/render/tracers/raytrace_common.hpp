@@ -10,6 +10,7 @@
 #include "relativistic/render/color_tonemapping.hpp"
 #include "relativistic/render/double_single.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/render/skybox/skybox_renderer.hpp"
 #include <algorithm>
 #include <array>
@@ -772,9 +773,22 @@ struct RaytraceCommon {
 		if (params.sky.enabled == 0U) {
 			return {0.0f, 0.0f, 0.0f};
 		}
+		const auto sky_settings = params.sky.to_settings();
+		if (params.sky_background_source == 0U && params.sky_cache_enabled != 0U && !sky_settings.dynamic_motion) {
+			const auto cached = ProceduralSkyCache::instance().current_if_matching(sky_settings, params.sky_cache_resolution);
+			if (cached != nullptr) {
+				return SkyboxRenderer::sample_cached_sky(
+					dir_x, dir_y, dir_z,
+					sky_settings,
+					params.field_of_view_rad,
+					params.time,
+					*cached
+				);
+			}
+		}
 		return SkyboxRenderer::sample_sky(
 			dir_x, dir_y, dir_z,
-			params.sky.to_settings(),
+			sky_settings,
 			params.field_of_view_rad,
 			params.time,
 			params.sky_background_source,

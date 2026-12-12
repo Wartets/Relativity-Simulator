@@ -219,6 +219,8 @@ struct UserSettings {
 	double prepass_distance_threshold_rh{160.0};
 	double prepass_impact_margin_rh{150.0};
 	bool reload_performance_on_next_session{false};
+	bool previous_session_crashed_at_load{false};
+	bool has_saved_session_performance_profile{false};
 	Orchestrator::PerformanceProfileSettings session_performance_profile{};
 	bool async_ui_diagnostics{true};
 	double diagnostics_update_rate_hz{10.0};
@@ -226,6 +228,10 @@ struct UserSettings {
 	uint32_t body_bvh_min_bodies{8};
 	bool cpu_analytic_christoffel{true};
 	bool gpu_post_processing_enabled{true};
+	bool cpu_fallback_during_gpu_compile{true};
+	bool sky_cache_enabled{false};
+	uint32_t sky_cache_resolution{1};
+	uint32_t rolling_average_frame_count{10};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1584,6 +1590,7 @@ struct UserSettings {
 		auto_tuner_preset.body_emission_source_limit = get_u32(kv, "tuned_body_emiss_lim", auto_tuner_preset.body_emission_source_limit);
 
 		reload_performance_on_next_session = get_bool(kv, "reload_perf_next_session", reload_performance_on_next_session);
+		has_saved_session_performance_profile = kv.contains("sess_perf_res_scale");
 		session_performance_profile.resolution_scale = get_dbl(kv, "sess_perf_res_scale", session_performance_profile.resolution_scale);
 		session_performance_profile.max_ray_steps = get_u32(kv, "sess_perf_max_ray_steps", session_performance_profile.max_ray_steps);
 		session_performance_profile.precision_mode = get_u32(kv, "sess_perf_precision_mode", session_performance_profile.precision_mode);
@@ -1638,6 +1645,10 @@ struct UserSettings {
 		body_bvh_min_bodies = std::clamp(get_u32(kv, "body_bvh_min_bodies", body_bvh_min_bodies), 2U, 64U);
 		cpu_analytic_christoffel = get_bool(kv, "cpu_analytic_christoffel", cpu_analytic_christoffel);
 		gpu_post_processing_enabled = get_bool(kv, "gpu_post_processing_enabled", gpu_post_processing_enabled);
+		cpu_fallback_during_gpu_compile = get_bool(kv, "cpu_fallback_during_gpu_compile", cpu_fallback_during_gpu_compile);
+		sky_cache_enabled = get_bool(kv, "sky_cache_enabled", sky_cache_enabled);
+		sky_cache_resolution = std::min(get_u32(kv, "sky_cache_resolution", sky_cache_resolution), 3U);
+		rolling_average_frame_count = std::clamp(get_u32(kv, "rolling_average_frame_count", rolling_average_frame_count), 2U, 120U);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1755,6 +1766,10 @@ struct UserSettings {
 		out << "body_bvh_min_bodies=" << std::clamp(body_bvh_min_bodies, 2U, 64U) << "\n";
 		out << "cpu_analytic_christoffel=" << (cpu_analytic_christoffel ? 1 : 0) << "\n";
 		out << "gpu_post_processing_enabled=" << (gpu_post_processing_enabled ? 1 : 0) << "\n";
+		out << "cpu_fallback_during_gpu_compile=" << (cpu_fallback_during_gpu_compile ? 1 : 0) << "\n";
+		out << "sky_cache_enabled=" << (sky_cache_enabled ? 1 : 0) << "\n";
+		out << "sky_cache_resolution=" << std::min(sky_cache_resolution, 3U) << "\n";
+		out << "rolling_average_frame_count=" << std::clamp(rolling_average_frame_count, 2U, 120U) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {
@@ -1861,6 +1876,7 @@ struct UserSettings {
 			result.read_performance(parse_kv_file(performance_settings_path()));
 		}
 		if (previous_session_crashed()) {
+			result.previous_session_crashed_at_load = true;
 			result.reload_performance_on_next_session = false;
 		}
 		return result;

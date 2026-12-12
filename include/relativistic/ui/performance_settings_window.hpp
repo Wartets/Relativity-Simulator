@@ -1,6 +1,7 @@
 #pragma once
 
 #include <imgui.h>
+#include "relativistic/io/user_settings.hpp"
 #include "relativistic/orchestrator/command.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
@@ -8,14 +9,19 @@
 #include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/ui/performance_tuner_ui.hpp"
 #include "relativistic/ui/utils/compatibility_notes.hpp"
+#include "relativistic/ui/utils/multi_row_tab_bar.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/panel_text_helpers.hpp"
 #include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/ui/viewport/viewport_display_editor.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace Relativistic::UI {
 
@@ -25,9 +31,17 @@ private:
 	Orchestrator::SimulationOrchestrator<1024>& orchestrator_;
 	Render::GeodesicComputePipeline* render_pipeline_{nullptr};
 	bool* performance_analysis_open_state_{nullptr};
+	IO::UserSettings* user_settings_{nullptr};
+
+	MultiRowTabBar tab_bar_{};
+	int active_tab_{0};
+	int pending_scroll_restore_tab_{-1};
+	int scroll_restore_frames_{0};
+	std::array<float, 6> tab_scroll_y_{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
 	int preset_idx_{2};
 	float res_scale_{1.0f};
+	bool res_scale_log_mode_{false};
 	int ray_steps_{2048};
 	bool ray_steps_log_mode_{false};
 	int precision_mode_{0};
@@ -40,6 +54,9 @@ private:
 	int step_controller_mode_{1};
 	float pole_guard_precision_{0.7f};
 	float far_field_step_scale_{1.0f};
+	bool space_skip_radius_log_mode_{false};
+	bool render_distance_log_mode_{false};
+	bool lod_distance_log_mode_{false};
 	bool interlace_enabled_{false};
 	int reconstruction_mode_{0};
 	float discontinuity_blend_threshold_{0.25f};
@@ -60,13 +77,136 @@ private:
 	int body_bvh_min_bodies_{8};
 	bool cpu_analytic_christoffel_{true};
 	bool gpu_post_processing_enabled_{true};
+	int rolling_average_frame_count_{10};
 	bool* reload_performance_on_next_session_{nullptr};
+	bool crash_profile_restored_this_session_{false};
 	std::function<void()> settings_persist_callback_{};
+
+	void initialize_tab_bar() noexcept {
+		tab_bar_.clear();
+		auto& cfg = tab_bar_.config();
+		cfg.layout_mode = MultiRowLayoutMode::FixedRows;
+		cfg.fit_mode = MultiRowLabelFitMode::SmartAdaptive;
+		cfg.justify_rows = true;
+		cfg.allow_reorder = true;
+		cfg.swap_active_row_to_bottom = false;
+		cfg.row_spacing = 3.0f;
+		cfg.active_elevation = 2.0f;
+
+		tab_bar_.add_tab(0, "Overview & Presets", "Preset profiles, active render backend summary, compatibility overview, and session recovery.")
+			.set_medium("Overview & Presets")
+			.set_short("Overview")
+			.set_compact("OVR")
+			.set_row(0);
+
+		tab_bar_.add_tab(1, "Resolution & Rays", "Internal render scale, dynamic resolution, geodesic step budgets, arithmetic precision, and LOD.")
+			.set_medium("Resolution & Rays")
+			.set_short("Resolution")
+			.set_compact("RES")
+			.set_row(0);
+
+		tab_bar_.add_tab(2, "GPU & Multi-GPU", "Vulkan compute offload, band pipeline depth, multi-GPU split rendering, and device status.")
+			.set_medium("GPU & Multi-GPU")
+			.set_short("GPU")
+			.set_compact("GPU")
+			.set_row(0);
+
+		tab_bar_.add_tab(3, "Traversal & Acceleration", "Geodesic step controllers, space-skipping, tile prepass, spectral LUT, sky cache, and BVH.")
+			.set_medium("Traversal & Accel.")
+			.set_short("Traversal")
+			.set_compact("TRV")
+			.set_row(0);
+
+		tab_bar_.add_tab(4, "Display & CPU", "Interlacing, checkerboard reconstruction, pixel filtering, PBO streaming, and CPU threading.")
+			.set_medium("Display & CPU")
+			.set_short("Display")
+			.set_compact("DSP")
+			.set_row(0);
+
+		tab_bar_.add_tab(5, "Diagnostics & Auto-Tuner", "Async ray probe rates, rolling frame window, scheduler telemetry, and hardware auto-tuner.")
+			.set_medium("Diag. & Auto-Tuner")
+			.set_short("Diagnostics")
+			.set_compact("TUN")
+			.set_row(0);
+	}
+
+	void persist_ui_state() noexcept {
+		if (user_settings_ == nullptr) {
+			return;
+		}
+		auto& sv = user_settings_->session_values;
+		sv["ui_perf_active_tab"] = std::to_string(active_tab_);
+		std::string order_str;
+		const auto& order = tab_bar_.tab_order();
+		for (size_t i = 0; i < order.size(); ++i) {
+			if (i > 0) order_str.push_back(',');
+			order_str += std::to_string(order[i]);
+		}
+		sv["ui_perf_tab_order"] = std::move(order_str);
+		sv["ui_perf_log_res_scale"] = res_scale_log_mode_ ? "1" : "0";
+		sv["ui_perf_log_ray_steps"] = ray_steps_log_mode_ ? "1" : "0";
+		sv["ui_perf_log_space_skip"] = space_skip_radius_log_mode_ ? "1" : "0";
+		sv["ui_perf_log_render_dist"] = render_distance_log_mode_ ? "1" : "0";
+		sv["ui_perf_log_lod_dist"] = lod_distance_log_mode_ ? "1" : "0";
+		for (size_t i = 0; i < tab_scroll_y_.size(); ++i) {
+			sv["ui_perf_scroll_tab_" + std::to_string(i)] = std::to_string(tab_scroll_y_[i]);
+		}
+	}
+
+	void restore_ui_state() noexcept {
+		if (user_settings_ == nullptr) {
+			return;
+		}
+		const auto& sv = user_settings_->session_values;
+		if (const auto it = sv.find("ui_perf_active_tab"); it != sv.end()) {
+			active_tab_ = std::clamp(static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)), 0, 5);
+		}
+		if (const auto it = sv.find("ui_perf_tab_order"); it != sv.end() && !it->second.empty()) {
+			std::vector<int> order;
+			size_t pos = 0;
+			while (pos < it->second.size()) {
+				const size_t comma = it->second.find(',', pos);
+				const std::string token = (comma == std::string::npos) ? it->second.substr(pos) : it->second.substr(pos, comma - pos);
+				if (!token.empty()) {
+					order.push_back(static_cast<int>(std::strtol(token.c_str(), nullptr, 10)));
+				}
+				if (comma == std::string::npos) break;
+				pos = comma + 1;
+			}
+			if (!order.empty()) {
+				tab_bar_.set_tab_order(order);
+			}
+		}
+		const auto read_flag = [&](const char* key, bool fallback) noexcept -> bool {
+			if (const auto it = sv.find(key); it != sv.end()) {
+				return it->second == "1" || it->second == "true";
+			}
+			return fallback;
+		};
+		res_scale_log_mode_ = read_flag("ui_perf_log_res_scale", false);
+		ray_steps_log_mode_ = read_flag("ui_perf_log_ray_steps", false);
+		space_skip_radius_log_mode_ = read_flag("ui_perf_log_space_skip", false);
+		render_distance_log_mode_ = read_flag("ui_perf_log_render_dist", false);
+		lod_distance_log_mode_ = read_flag("ui_perf_log_lod_dist", false);
+		for (size_t i = 0; i < tab_scroll_y_.size(); ++i) {
+			if (const auto it = sv.find("ui_perf_scroll_tab_" + std::to_string(i)); it != sv.end()) {
+				tab_scroll_y_[i] = std::max(0.0f, static_cast<float>(std::strtod(it->second.c_str(), nullptr)));
+			}
+		}
+		pending_scroll_restore_tab_ = active_tab_;
+		scroll_restore_frames_ = 3;
+	}
 
 public:
 	explicit PerformanceSettingsWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator)
 		: orchestrator_(orchestrator) {
+		initialize_tab_bar();
 		sync_from_orchestrator();
+	}
+
+	void attach_user_settings(IO::UserSettings& user_settings) noexcept {
+		user_settings_ = &user_settings;
+		restore_ui_state();
 	}
 
 	[[nodiscard]] bool& open_state() noexcept {
@@ -134,6 +274,7 @@ public:
 		body_bvh_min_bodies_ = std::clamp(static_cast<int>(p.body_bvh_min_bodies), 2, 64);
 		cpu_analytic_christoffel_ = p.cpu_analytic_christoffel;
 		gpu_post_processing_enabled_ = p.gpu_post_processing_enabled;
+		rolling_average_frame_count_ = std::clamp(static_cast<int>(p.rolling_average_frame_count), 2, 120);
 	}
 
 	void render() {
@@ -158,69 +299,258 @@ public:
 		ImGui::SetNextWindowSize(ImVec2(init_w, init_h), ImGuiCond_FirstUseEver);
 
 		if (ImGui::Begin("Performance & Engine Optimization", &is_open_)) {
-			ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "Hardware & Computation Profiles");
-			ImGui::Separator();
-
-			const bool has_tuned_preset = orchestrator_.auto_tuner().has_saved_preset();
-			const char* presets[] = {
-				"Potato (0.25x scale, 768 steps)",
-				"Performance (0.5x scale, 2048 steps)",
-				"Balanced (1.0x scale, 6144 steps)",
-				"Quality High (1.25x scale, 10240 steps)",
-				"Ultra Fidelity (1.5x scale, 16384 steps)",
-				"Scientific Extreme (2.0x scale, 24576 steps)",
-				"Custom (User Defined)",
-				"Auto-Tuned (Hardware Optimal)"
-			};
-			const int visible_preset_count = has_tuned_preset ? 8 : 7;
-			if (preset_idx_ >= visible_preset_count) {
-				preset_idx_ = 6;
+			if (tab_bar_.render(active_tab_)) {
+				pending_scroll_restore_tab_ = active_tab_;
+				scroll_restore_frames_ = 2;
+				persist_ui_state();
 			}
 
-			if (ImGui::Combo("Preset Profile", &preset_idx_, presets, visible_preset_count)) {
-				if (preset_idx_ < 6 || (preset_idx_ == 7 && has_tuned_preset)) {
-					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_performance_preset(static_cast<uint32_t>(preset_idx_))));
-					if (preset_idx_ < 6 && render_pipeline_ != nullptr) {
-						render_pipeline_->set_precision_mode(Render::PrecisionMode::NativeFloat64);
+			char child_id[32];
+			std::snprintf(child_id, sizeof(child_id), "##PerfTabBody_%d", active_tab_);
+			if (ImGui::BeginChild(child_id, ImVec2(0.0f, 0.0f), false)) {
+				if (pending_scroll_restore_tab_ == active_tab_ && scroll_restore_frames_ > 0) {
+					const float target_y = tab_scroll_y_[static_cast<size_t>(active_tab_)];
+					if (target_y > 0.0f) {
+						ImGui::SetScrollY(std::min(target_y, ImGui::GetScrollMaxY()));
 					}
-					sync_from_orchestrator();
+					--scroll_restore_frames_;
+					if (scroll_restore_frames_ == 0) {
+						pending_scroll_restore_tab_ = -1;
+					}
+				}
+
+				switch (active_tab_) {
+					case 0: render_overview_tab(); break;
+					case 1: render_resolution_rays_tab(); break;
+					case 2: render_gpu_tab(); break;
+					case 3: render_traversal_tab(); break;
+					case 4: render_display_cpu_tab(); break;
+					case 5: render_diagnostics_tuner_tab(); break;
+					default: break;
+				}
+
+				if (scroll_restore_frames_ == 0) {
+					const float current_scroll = ImGui::GetScrollY();
+					const size_t tab_idx = static_cast<size_t>(std::clamp(active_tab_, 0, 5));
+					if (std::abs(current_scroll - tab_scroll_y_[tab_idx]) > 0.5f) {
+						tab_scroll_y_[tab_idx] = current_scroll;
+						persist_ui_state();
+					}
 				}
 			}
-			render_setting_tooltip("Quick preset configuring internal render scale, maximum geodesic integration steps, and tolerances.");
+			ImGui::EndChild();
+		}
+		ImGui::End();
+	}
 
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Rasterization & Ray Budget Configuration");
+private:
+	[[nodiscard]] bool is_gpu_platform_supported() const noexcept {
+		return (render_pipeline_ != nullptr) && render_pipeline_->context().has_compute_device();
+	}
 
-			if (slider_float_with_input("Internal Render Scale", &res_scale_, 0.10f, 2.00f, "%.2f")) {
+	[[nodiscard]] bool is_startup_gpu_skipped() const noexcept {
+		return (render_pipeline_ != nullptr) && render_pipeline_->was_startup_gpu_skipped();
+	}
+
+	[[nodiscard]] Render::PrecisionMode active_precision_enum() const noexcept {
+		return (precision_mode_ == 1)
+			? Render::PrecisionMode::DoubleSingleEmulation
+			: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
+	}
+
+	void render_overview_tab() noexcept {
+		const auto& p = orchestrator_.parameters();
+		const bool has_tuned_preset = orchestrator_.auto_tuner().has_saved_preset();
+		const char* presets[] = {
+			"Potato (0.25x scale, 768 steps)",
+			"Performance (0.5x scale, 2048 steps)",
+			"Balanced (1.0x scale, 6144 steps)",
+			"Quality High (1.25x scale, 10240 steps)",
+			"Ultra Fidelity (1.5x scale, 16384 steps)",
+			"Scientific Extreme (2.0x scale, 24576 steps)",
+			"Custom (User Defined)",
+			"Auto-Tuned (Hardware Optimal)"
+		};
+		const int visible_preset_count = has_tuned_preset ? 8 : 7;
+		if (preset_idx_ >= visible_preset_count) {
+			preset_idx_ = 6;
+		}
+
+		ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "Quality Profile & Live Execution Summary");
+		if (ImGui::Combo("Preset Profile", &preset_idx_, presets, visible_preset_count)) {
+			if (preset_idx_ < 6 || (preset_idx_ == 7 && has_tuned_preset)) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_performance_preset(static_cast<uint32_t>(preset_idx_))));
+				if (preset_idx_ < 6 && render_pipeline_ != nullptr) {
+					render_pipeline_->set_precision_mode(Render::PrecisionMode::NativeFloat64);
+				}
+				sync_from_orchestrator();
+			}
+		}
+		render_setting_tooltip("Applies a coordinated baseline for render scale, geodesic step budget, integration tolerances, and body shading detail.");
+		render_hint_text(
+			"Potato / Performance prioritize high interactivity and low load. Balanced (1.0x scale, 6144 steps) suits most scenes.\n"
+			"Quality High, Ultra, and Scientific Extreme enable supersampling (>1.0x) and deep step budgets for photon-ring zoom or captures.\n"
+			"Auto-Tuned applies the Hardware Auto-Tuner profile. Editing individual render settings switches the profile to Custom."
+		);
+
+		const bool gpu_platform_supported = is_gpu_platform_supported();
+		const bool startup_gpu_skipped = is_startup_gpu_skipped();
+		const bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped;
+
+		if (render_pipeline_ != nullptr) {
+			const auto last_tel = render_pipeline_->telemetry();
+			const char* route_text = last_tel.paused_for_gpu_compile
+				? "Paused (Compiling GPU Shader)"
+				: (last_tel.used_cluster_path
+					? "Distributed Cluster"
+					: (last_tel.used_multi_gpu_path
+						? "Multi-GPU Vulkan Split"
+						: (last_tel.used_gpu_path ? "GPU Vulkan Compute" : "CPU SIMD / Scalar")));
+			const char* prec_short = (precision_mode_ == 1) ? "Double-Single" : ((precision_mode_ == 2) ? "FP32" : "FP64");
+			ImGui::TextColored(ImVec4(0.75f, 0.90f, 1.0f, 1.0f), "Active Path: %s | Precision: %s | Last Frame: %.2f ms (%.1f FPS)", route_text, prec_short, last_tel.execution_time_ms, last_tel.frame_rate_fps);
+			ImGui::TextDisabled("Effective Frame: %u px avg iterations: %.1f (min %u / max %u) | Saturated Rays: %llu",
+				static_cast<unsigned>(last_tel.total_pixels_processed),
+				last_tel.average_iterations_used,
+				last_tel.min_iterations_used,
+				last_tel.max_iterations_used,
+				static_cast<unsigned long long>(last_tel.saturated_ray_pixels));
+		}
+
+		ImGui::Spacing();
+		ImGui::Separator();
+		ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "Active Compatibility & Route Advisories");
+		bool any_advisory = false;
+		if (!gpu_platform_supported) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1.0f), "- No Vulkan compute device detected: rendering runs exclusively on CPU.");
+		} else if (startup_gpu_skipped && !use_gpu) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "- GPU shader initialization was skipped at startup; enable Vulkan Compute in the GPU tab to compile and activate it.");
+		} else if (use_gpu && interlace_enabled_) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "- Interlaced Rendering is active: Vulkan GPU compute is bypassed in favor of CPU scanline interlacing.");
+		}
+		if (const auto lod_warn = render_distance_lod_incompatibility(p.render_distance_scale, p.lod_enabled, p.lod_distance_scale); !lod_warn.empty()) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "- %.*s", static_cast<int>(lod_warn.size()), lod_warn.data());
+		}
+		if (orchestrator_.has_primary_black_hole() && p.primary_disk.enabled && p.adaptive_tile_prepass_enabled) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.55f, 1.0f), "- Adaptive Tile Sky Prepass is temporarily inactive because the primary accretion disk is enabled.");
+		}
+		if (!any_advisory) {
+			ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.45f, 1.0f), "No active configuration conflicts detected.");
+		}
+
+		ImGui::Spacing();
+		ImGui::Separator();
+		ImGui::TextColored(ImVec4(0.85f, 0.75f, 1.0f, 1.0f), "Session Persistence & Crash Recovery");
+		if (reload_performance_on_next_session_ != nullptr) {
+			if (ImGui::Checkbox("Reload performance & render settings on next session", reload_performance_on_next_session_)) {
+				if (settings_persist_callback_) {
+					settings_persist_callback_();
+				}
+			}
+			render_setting_tooltip(
+				"When enabled, the current session performance profile is saved and automatically restored on the next launch.\n"
+				"If the application crashes or exits abnormally, this option is automatically unchecked on the following startup to prevent crash loops."
+			);
+
+			const bool crashed_prev = (user_settings_ != nullptr) && user_settings_->previous_session_crashed_at_load;
+			const bool has_saved_prof = (user_settings_ != nullptr) && user_settings_->has_saved_session_performance_profile;
+			if (crashed_prev) {
+				ImGui::Spacing();
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "Warning: The previous session ended unexpectedly. Automatic performance profile reload was disabled to avoid a repeat crash.");
+				if (!has_saved_prof) {
+					ImGui::BeginDisabled(true);
+				}
+				if (ImGui::Button("Restore Previous Session Performance Profile", ImVec2(320.0f, 26.0f)) && user_settings_ != nullptr) {
+					orchestrator_.apply_performance_profile(user_settings_->session_performance_profile);
+					orchestrator_.parameters().performance_preset = Orchestrator::SimulationOrchestrator<1024>::CUSTOM_PERFORMANCE_PRESET;
+					sync_from_orchestrator();
+					crash_profile_restored_this_session_ = true;
+				}
+				if (!has_saved_prof) {
+					ImGui::EndDisabled();
+					render_setting_tooltip("No saved session performance profile was found in config/preferences/performance.cfg.");
+				} else {
+					render_setting_tooltip_warning(
+						"Applies the performance profile recorded before the previous session ended.",
+						"Warning: If the previous crash was caused by an aggressive GPU dispatch, extreme resolution scale, or high ray step budget, restoring those exact settings may trigger another crash or driver timeout."
+					);
+				}
+				if (crash_profile_restored_this_session_) {
+					ImGui::SameLine();
+					ImGui::TextColored(ImVec4(0.4f, 0.95f, 0.5f, 1.0f), "Restored.");
+				}
+			}
+		}
+	}
+
+	void render_resolution_rays_tab() noexcept {
+		const auto& p = orchestrator_.parameters();
+		const bool gpu_platform_supported = is_gpu_platform_supported();
+		const bool startup_gpu_skipped = is_startup_gpu_skipped();
+		const bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped;
+		const auto active_precision = active_precision_enum();
+
+		if (ImGui::CollapsingHeader("Resolution & Dynamic Scaling", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (slider_float_with_input("Internal Render Scale", &res_scale_, 0.01f, 2.00f, "%.3f", &res_scale_log_mode_, 0.01f, 2.00f)) {
 				preset_idx_ = 6;
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_resolution_scale(static_cast<double>(res_scale_))));
+				persist_ui_state();
+			} else if (ImGui::IsItemDeactivatedAfterEdit()) {
+				persist_ui_state();
 			}
-			render_setting_tooltip("Resolution scaling factor relative to the viewport window size. Lower values improve rendering framerates.");
+			render_setting_tooltip("Multiplier relative to viewport pixel dimensions [0.01 .. 2.00]. Enable Log for fine control at ultra-low scales.");
+			render_hint_text("Total ray count scales quadratically (scale^2): 0.50x traces 25% of native rays, 0.10x traces 1%, and 2.00x traces 400% (supersampled). Use 0.50-1.00 for exploration and 1.25-2.00 for sharp photon rings.");
 
-			if (slider_int_with_input("Max Geodesic Steps", &ray_steps_, 64, 65536, &ray_steps_log_mode_)) {
+			if (ImGui::Checkbox("Enable Dynamic Resolution Throttling", &enable_dynamic_resolution_)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DynamicResolutionEnabled, enable_dynamic_resolution_ ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip(
+				"Automatically scales render resolution between 0.25x and 1.00x of Internal Render Scale each frame to maintain the target frame rate.\n"
+				"Disable when consistent pixel resolution is required (for example, during visual comparisons)."
+			);
+
+			if (!enable_dynamic_resolution_) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::SliderFloat("Target Frame Rate", &target_framerate_, 15.0f, 240.0f, "%.0f FPS")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DynamicResolutionTargetFps, static_cast<double>(target_framerate_))));
+			}
+			if (!enable_dynamic_resolution_) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because 'Enable Dynamic Resolution Throttling' is off. Enable dynamic resolution above to set the target frame rate.");
+			} else {
+				render_setting_tooltip("Target frame rate for dynamic resolution scaling. Resolution drops when frame time exceeds 108% of budget and recovers below 82%.");
+			}
+		}
+
+		if (ImGui::CollapsingHeader("Geodesic Step Budget & Arithmetic Precision", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (slider_int_with_input("Max Geodesic Steps", &ray_steps_, 16, 65536, &ray_steps_log_mode_, 16, 65536)) {
 				preset_idx_ = 6;
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_render_steps(static_cast<uint64_t>(ray_steps_))));
+				persist_ui_state();
+			} else if (ImGui::IsItemDeactivatedAfterEdit()) {
+				persist_ui_state();
 			}
-			render_setting_tooltip("Maximum numerical integration steps allowed per ray before terminating trajectory evaluation. Enable Log to move precisely between low and very high step budgets.");
+			render_setting_tooltip("Upper limit on integration steps per ray [16 .. 65536]. Rays near the photon sphere consume the most steps; escaping rays exit early.");
+			render_hint_text("Near-horizon frame time scales with this limit. Values below 128 can truncate curved rays; 2048-6144 suits interactive viewing, and 10240+ targets deep zoom on photon rings.");
 
 			const char* precisions[] = {
 				"IEEE 754 Float64 (Hardware Native)",
 				"Double-Single Emulation (fp32/fp32 Pair)",
 				"IEEE 754 Float32 (Fast Single Precision)"
 			};
-
-			const bool gpu_active_for_fp64 = (render_pipeline_ != nullptr)
-				&& render_pipeline_->context().has_compute_device()
-				&& orchestrator_.parameters().use_gpu_compute
-				&& !render_pipeline_->was_startup_gpu_skipped();
+			const bool gpu_active_for_fp64 = gpu_platform_supported && use_gpu;
 			const bool fp64_supported = !gpu_active_for_fp64 || render_pipeline_->context().supports_fp64();
 
 			if (!fp64_supported && precision_mode_ == 0) {
 				precision_mode_ = 1;
-				auto precision_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, 1.0);
-				std::copy_n("precision_mode", sizeof("precision_mode"), precision_cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(precision_cmd));
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PrecisionMode, 1.0)));
 				render_pipeline_->set_precision_mode(Render::PrecisionMode::DoubleSingleEmulation);
 			}
 
@@ -234,14 +564,9 @@ public:
 					if (ImGui::Selectable(precisions[i], is_selected) && !item_disabled) {
 						preset_idx_ = 6;
 						precision_mode_ = i;
-						auto precision_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(precision_mode_));
-						std::copy_n("precision_mode", sizeof("precision_mode"), precision_cmd.custom_param_name);
-						static_cast<void>(orchestrator_.enqueue_command(precision_cmd));
+						static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PrecisionMode, static_cast<double>(precision_mode_))));
 						if (render_pipeline_ != nullptr) {
-							const auto mode = (precision_mode_ == 1)
-								? Render::PrecisionMode::DoubleSingleEmulation
-								: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
-							render_pipeline_->set_precision_mode(mode);
+							render_pipeline_->set_precision_mode(active_precision_enum());
 						}
 					}
 					if (is_selected && !item_disabled) {
@@ -253,365 +578,131 @@ public:
 				}
 				ImGui::EndCombo();
 			}
-			render_setting_tooltip("Select native 64-bit IEEE 754 floating point arithmetic, compensated double-single emulation, or fast 32-bit single-precision arithmetic across both the Vulkan compute shaders and the CPU renderer.");
-			if (render_pipeline_ != nullptr && render_pipeline_->context().has_compute_device() && orchestrator_.parameters().use_gpu_compute && !render_pipeline_->was_startup_gpu_skipped()) {
-				const auto active_mode = (precision_mode_ == 1)
-					? Render::PrecisionMode::DoubleSingleEmulation
-					: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
-				if (render_pipeline_->is_compiling_precision(active_mode)) {
-					const auto comp_status = render_pipeline_->precision_compilation_status(active_mode);
-					const auto format_compile_duration = [](double seconds, char* buf, size_t buf_size) {
-						if (seconds >= 60.0) {
-							const int mins = static_cast<int>(seconds / 60.0);
-							const double rem = seconds - 60.0 * static_cast<double>(mins);
-							std::snprintf(buf, buf_size, "%d m %04.1f s", mins, rem);
-						} else {
-							std::snprintf(buf, buf_size, "%.1f s", seconds);
-						}
-					};
-					char elapsed_buf[32];
-					char cpu_buf[32];
-					format_compile_duration(comp_status.elapsed_seconds, elapsed_buf, sizeof(elapsed_buf));
-					format_compile_duration(comp_status.cpu_seconds, cpu_buf, sizeof(cpu_buf));
-					const char* stage_str = comp_status.stage.empty() ? "Compiling GPU compute shader" : comp_status.stage.c_str();
-					const char* mode_note = cpu_fallback_during_compile_ ? "CPU fallback active" : "rendering paused";
-					if (comp_status.indeterminate) {
-						ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %s · CPU %s", stage_str, mode_note, elapsed_buf, cpu_buf);
-						const float pulse = static_cast<float>(std::fmod(ImGui::GetTime() * 0.75, 2.0));
-						const float pos = (pulse <= 1.0f) ? pulse : (2.0f - pulse);
-						const float avail_w = ImGui::GetContentRegionAvail().x;
-						const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
-						const float bar_h = 4.0f;
-						ImDrawList* draw_list = ImGui::GetWindowDrawList();
-						draw_list->AddRectFilled(bar_pos, ImVec2(bar_pos.x + avail_w, bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_FrameBg), 2.0f);
-						const float seg_w = std::max(avail_w * 0.25f, 16.0f);
-						const float seg_x = bar_pos.x + pos * std::max(avail_w - seg_w, 0.0f);
-						draw_list->AddRectFilled(ImVec2(seg_x, bar_pos.y), ImVec2(std::min(bar_pos.x + avail_w, seg_x + seg_w), bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_PlotHistogram), 2.0f);
-						ImGui::Dummy(ImVec2(avail_w, bar_h));
+			render_setting_tooltip("Selects floating-point arithmetic precision across GPU compute shaders and CPU renderers.");
+			render_hint_text("Float64 gives ~53-bit precision for close-horizon accuracy (slower on consumer GPUs). Double-Single emulates ~48-bit precision via paired Float32 ops when native FP64 is unavailable. Float32 maximizes throughput with minor loss near the photon sphere.");
+			if (!fp64_supported) {
+				ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "Native Float64 is disabled because the active Vulkan GPU does not support shaderFloat64.");
+			}
+
+			const bool compile_controls_disabled = !gpu_platform_supported || !use_gpu;
+			if (!compile_controls_disabled && render_pipeline_->is_compiling_precision(active_precision)) {
+				const auto comp_status = render_pipeline_->precision_compilation_status(active_precision);
+				const auto format_compile_duration = [](double seconds, char* buf, size_t buf_size) {
+					if (seconds >= 60.0) {
+						const int mins = static_cast<int>(seconds / 60.0);
+						const double rem = seconds - 60.0 * static_cast<double>(mins);
+						std::snprintf(buf, buf_size, "%d m %04.1f s", mins, rem);
 					} else {
-						ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %.0f%% · %s · CPU %s", stage_str, mode_note, static_cast<double>(comp_status.progress * 100.0f), elapsed_buf, cpu_buf);
-						ImGui::ProgressBar(comp_status.progress, ImVec2(-1.0f, 4.0f), "");
+						std::snprintf(buf, buf_size, "%.1f s", seconds);
 					}
-				} else if (render_pipeline_->is_precision_failed(active_mode)) {
-					ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "GPU compute shader unavailable for selected precision; using CPU fallback.");
+				};
+				char elapsed_buf[32];
+				char cpu_buf[32];
+				format_compile_duration(comp_status.elapsed_seconds, elapsed_buf, sizeof(elapsed_buf));
+				format_compile_duration(comp_status.cpu_seconds, cpu_buf, sizeof(cpu_buf));
+				const char* stage_str = comp_status.stage.empty() ? "Compiling GPU compute shader" : comp_status.stage.c_str();
+				const char* mode_note = cpu_fallback_during_compile_ ? "CPU fallback active" : "rendering paused";
+				if (comp_status.indeterminate) {
+					ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %s · CPU %s", stage_str, mode_note, elapsed_buf, cpu_buf);
+					const float pulse = static_cast<float>(std::fmod(ImGui::GetTime() * 0.75, 2.0));
+					const float pos = (pulse <= 1.0f) ? pulse : (2.0f - pulse);
+					const float avail_w = ImGui::GetContentRegionAvail().x;
+					const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
+					const float bar_h = 4.0f;
+					ImDrawList* draw_list = ImGui::GetWindowDrawList();
+					draw_list->AddRectFilled(bar_pos, ImVec2(bar_pos.x + avail_w, bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_FrameBg), 2.0f);
+					const float seg_w = std::max(avail_w * 0.25f, 16.0f);
+					const float seg_x = bar_pos.x + pos * std::max(avail_w - seg_w, 0.0f);
+					draw_list->AddRectFilled(ImVec2(seg_x, bar_pos.y), ImVec2(std::min(bar_pos.x + avail_w, seg_x + seg_w), bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_PlotHistogram), 2.0f);
+					ImGui::Dummy(ImVec2(avail_w, bar_h));
+				} else {
+					ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %.0f%% · %s · CPU %s", stage_str, mode_note, static_cast<double>(comp_status.progress * 100.0f), elapsed_buf, cpu_buf);
+					ImGui::ProgressBar(comp_status.progress, ImVec2(-1.0f, 4.0f), "");
 				}
-				if (ImGui::Checkbox("Fallback to CPU Rendering During Shader Compilation", &cpu_fallback_during_compile_)) {
-					auto fallback_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, cpu_fallback_during_compile_ ? 1.0 : 0.0);
-					std::copy_n("cpu_fallback_during_gpu_compile", sizeof("cpu_fallback_during_gpu_compile"), fallback_cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(fallback_cmd));
+			} else if (!compile_controls_disabled && render_pipeline_->is_precision_failed(active_precision)) {
+				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "GPU compute shader unavailable for selected precision; using CPU fallback.");
+			}
+
+			if (compile_controls_disabled) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Fallback to CPU Rendering During Shader Compilation", &cpu_fallback_during_compile_)) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::CpuFallbackDuringGpuCompile, cpu_fallback_during_compile_ ? 1.0 : 0.0)));
+				if (render_pipeline_ != nullptr) {
 					render_pipeline_->set_cpu_fallback_during_compile(cpu_fallback_during_compile_);
 				}
-				render_setting_tooltip("When enabled, the CPU software renderer renders frames while a GPU shader is compiling. Disable to pause rendering (black viewport) during shader compilation and avoid CPU load.");
 			}
-
-			render_pixel_filter_editor(orchestrator_);
-
-			if (ImGui::Checkbox("GPU Presentation Color Grading", &gpu_post_processing_enabled_)) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::GpuPostProcessingEnabled, gpu_post_processing_enabled_ ? 1.0 : 0.0)));
+			if (compile_controls_disabled) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because Vulkan GPU compute is unavailable or turned off. Only applies while a GPU shader pipeline is compiling.");
+			} else {
+				render_setting_tooltip("When enabled, the CPU renderer keeps the viewport interactive while a GPU shader compiles. Disable to pause viewport rendering during compilation and avoid CPU contention.");
 			}
-			render_setting_tooltip("Executes post-processing color grading (contrast, saturation, lift, gamma, gain, highlights, shadows, vignette) in the OpenGL presentation shader instead of on the CPU UI thread. Offline captures always use the deterministic CPU path.");
+		}
 
-			bool use_simd = !(orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::USE_SCALAR_PIPELINE);
-			if (ImGui::Checkbox("SIMD Vector Geodesic Bundles (4x Lanes)", &use_simd)) {
+		if (ImGui::CollapsingHeader("Render Distance & Level of Detail", ImGuiTreeNodeFlags_DefaultOpen)) {
+			float render_distance = static_cast<float>(p.render_distance_scale);
+			if (slider_float_with_input("Render Distance (M units, 0 = unbounded)", &render_distance, 0.0f, 50000.0f, "%.0f", &render_distance_log_mode_, 10.0f, 50000.0f)) {
 				preset_idx_ = 6;
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_visual_overlay(Render::RenderFlags::USE_SCALAR_PIPELINE, !use_simd)));
-			}
-			render_setting_tooltip("Executes null-geodesic RK4 integration across 4 parallel SIMD lanes per CPU thread.");
-
-			bool use_pool = !(orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::USE_PER_FRAME_THREADS);
-			if (ImGui::Checkbox("Persistent Thread Pool Work Distribution", &use_pool)) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_visual_overlay(Render::RenderFlags::USE_PER_FRAME_THREADS, !use_pool)));
-			}
-			render_setting_tooltip("Dispatches render tiles through a persistent thread pool to eliminate thread creation latency.");
-
-			bool use_tiling = (orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::USE_TILED_DISTRIBUTION) != 0U;
-			if (ImGui::Checkbox("Tiled Work Distribution (32x32 Tiles)", &use_tiling)) {
-				preset_idx_ = 6;
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::WorkDistributionMode, use_tiling ? 1.0 : 0.0)));
-			}
-			render_setting_tooltip("Partitions screen into 32x32 pixel tiles for superior L1/L2 cache locality and load balancing.");
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.9f, 0.6f, 0.9f, 1.0f), "Render Distance & Level of Detail");
-
-			float render_distance = static_cast<float>(orchestrator_.parameters().render_distance_scale);
-			if (ImGui::SliderFloat("Render Distance (M units, 0 = unbounded)", &render_distance, 0.0f, 5000.0f, "%.0f")) {
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::RenderDistanceScale, static_cast<double>(render_distance))));
+				persist_ui_state();
+			} else if (ImGui::IsItemDeactivatedAfterEdit()) {
+				persist_ui_state();
 			}
-			render_setting_tooltip("Maximum radial distance from the origin, in units of central mass M, beyond which geodesics are treated as escaped to the sky. Set to 0 to disable the cutoff entirely and render arbitrarily distant structures.");
+			render_setting_tooltip("Maximum radial escape distance in central mass units M [0 .. 50000]. Set to 0 for unbounded escape distance; enable Log for [10 .. 50000].");
+			render_hint_text("Smaller finite cutoffs terminate distant rays sooner and cull far bodies, which reduces iterations but can clip distant orbits or wide accretion structures.");
 
-			bool lod_enabled = orchestrator_.parameters().lod_enabled;
+			bool lod_enabled = p.lod_enabled;
 			if (ImGui::Checkbox("Enable Distance-Based Level of Detail", &lod_enabled)) {
+				preset_idx_ = 6;
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::LodEnabled, lod_enabled ? 1.0 : 0.0)));
 			}
-			render_setting_tooltip("Reduce geodesic integration step budget beyond the LOD threshold distance to save performance when observing very distant structures. Disabled by default.");
+			render_setting_tooltip("Switches to a reduced geodesic step budget when the observer is farther than the LOD Threshold Distance. Saves integration work in far-field camera views.");
 
-			if (lod_enabled) {
-				float lod_threshold = static_cast<float>(orchestrator_.parameters().lod_distance_scale);
-				if (ImGui::SliderFloat("LOD Threshold Distance (M units)", &lod_threshold, 1.0f, 5000.0f, "%.0f")) {
-					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::LodDistanceThreshold, static_cast<double>(lod_threshold))));
-				}
-				render_setting_tooltip("Observer radial distance beyond which the reduced ray step budget is enforced.");
-
-				int lod_steps = static_cast<int>(orchestrator_.parameters().lod_reduced_ray_steps);
-				if (ImGui::SliderInt("LOD Reduced Step Budget", &lod_steps, 16, 4096)) {
-					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::LodReducedSteps, static_cast<double>(lod_steps))));
-				}
-				render_setting_tooltip("Maximum integration steps allotted per ray when the observer is beyond the LOD threshold.");
-			}
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.5f, 1.0f, 0.7f, 1.0f), "Adaptive Space-Skipping (Asymptotic Leap)");
-
-			bool space_skip_enabled_ui = orchestrator_.parameters().space_skipping_enabled;
-			if (ImGui::Checkbox("Enable Adaptive Space-Skipping", &space_skip_enabled_ui)) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SpaceSkippingEnabled, space_skip_enabled_ui ? 1.0 : 0.0)));
-			}
-			render_setting_tooltip("Analytically leaps rays across the weak-field region using straight-line ray-sphere geometry instead of stepping the geodesic integrator, skipping tens to hundreds of numerical steps for distant or escaping rays with no visible accuracy loss.");
-
-			if (space_skip_enabled_ui) {
-				float space_skip_radius_ui = static_cast<float>(orchestrator_.parameters().space_skip_radius_scale);
-				if (ImGui::SliderFloat("Space Skip Radius (M units)", &space_skip_radius_ui, 40.0f, 300.0f, "%.0f M")) {
-					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SpaceSkipRadiusScale, static_cast<double>(space_skip_radius_ui))));
-				}
-				render_setting_tooltip("Radius, in units of central mass M, beyond which spacetime curvature is treated as negligible and rays are advanced analytically. Automatically clamped above the accretion disk outer edge to avoid skipping over visible structures. The leap direction is corrected for the first-order gravitational deflection expected over the skipped distance, so enabling or disabling this option no longer shifts the apparent position of the black hole.");
-			}
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.9f, 0.55f, 0.85f, 1.0f), "Polar Region Integration Precision");
-			if (slider_float_with_input("Polar Step Damping Strength", &pole_guard_precision_, 0.15f, 8.0f, "%.2f")) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PoleGuardPrecisionScale, static_cast<double>(pole_guard_precision_))));
-			}
-			render_setting_tooltip("Strengthens the automatic step-size reduction applied near the coordinate poles (theta near 0 or pi) for rotating and charged metrics on both the CPU solver and the Vulkan GPU compute shader. The spherically symmetric tracer is integrated without a polar coordinate singularity and does not need this reduction.");
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.7f, 1.0f), "Far-Field Step Acceleration");
-			if (slider_float_with_input("Far-Field Step Multiplier", &far_field_step_scale_, 1.0f, 8.0f, "%.2fx")) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::FarFieldStepScale, static_cast<double>(far_field_step_scale_))));
-			}
-			render_setting_tooltip("Progressively enlarges the geodesic integration step size for rays whose current radius exceeds roughly 20 Schwarzschild radii, where spacetime curvature is weak and large steps introduce negligible error. Values above 1x reduce the iteration count spent on rays escaping to the sky, cutting render cost with no visible impact near the black hole itself. Set to 1x to disable.");
-
-			bool force_tex_realloc = (orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::FORCE_TEXTURE_REALLOCATION) != 0U;
-			if (ImGui::Checkbox("Force GPU Texture Storage Reallocation (glTexImage2D)", &force_tex_realloc)) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ForceTextureReallocation, force_tex_realloc ? 1.0 : 0.0)));
-			}
-			render_setting_tooltip("Force full OpenGL texture memory reallocation each frame instead of in-place sub-image updates.");
-
-			if (force_tex_realloc) {
+			if (!lod_enabled) {
 				ImGui::BeginDisabled(true);
 			}
-			if (ImGui::Checkbox("Async OpenGL PBO Streaming", &async_pbo_streaming_enabled_)) {
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, async_pbo_streaming_enabled_ ? 1.0 : 0.0);
-				std::copy_n("async_pbo_streaming_enabled", sizeof("async_pbo_streaming_enabled"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			float lod_threshold = static_cast<float>(p.lod_distance_scale);
+			if (slider_float_with_input("LOD Threshold Distance (M units)", &lod_threshold, 1.0f, 50000.0f, "%.0f", &lod_distance_log_mode_, 1.0f, 50000.0f)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::LodDistanceThreshold, static_cast<double>(lod_threshold))));
+				persist_ui_state();
+			} else if (ImGui::IsItemDeactivatedAfterEdit()) {
+				persist_ui_state();
 			}
-			if (force_tex_realloc) {
-				ImGui::EndDisabled();
-				render_setting_tooltip("Streams viewport texture uploads asynchronously through an OpenGL Pixel Buffer Object ring. Unavailable while Force GPU Texture Storage Reallocation (glTexImage2D) is active.");
-			} else {
-				render_setting_tooltip("Streams viewport texture uploads asynchronously through an OpenGL Pixel Buffer Object ring using non-blocking buffer mapping, eliminating driver synchronization stalls during continuous high-resolution refreshes.");
-			}
-			if (!force_tex_realloc && async_pbo_streaming_enabled_) {
-				const char* ring_depths[] = {
-					"2 Buffers (Double Buffering)",
-					"3 Buffers (Triple Buffering)"
-				};
-				int depth_idx = (async_pbo_ring_depth_ == 3) ? 1 : 0;
-				if (ImGui::Combo("PBO Ring Depth", &depth_idx, ring_depths, IM_ARRAYSIZE(ring_depths))) {
-					async_pbo_ring_depth_ = (depth_idx == 1) ? 3 : 2;
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(async_pbo_ring_depth_));
-					std::copy_n("async_pbo_ring_depth", sizeof("async_pbo_ring_depth"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-				}
-				render_setting_tooltip("Number of Pixel Buffer Objects in the asynchronous DMA upload ring. Double buffering minimizes memory footprint; triple buffering provides extra headroom against driver pipeline stalls.");
-			}
-
-			if (ImGui::Checkbox("Enable Dynamic Resolution Throttling", &enable_dynamic_resolution_)) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DynamicResolutionEnabled, enable_dynamic_resolution_ ? 1.0 : 0.0)));
-			}
-			render_setting_tooltip("Dynamically scales the render resolution every frame to hold a target framerate. The Internal Render Scale above acts as the upper bound it will never exceed.");
-			if (enable_dynamic_resolution_) {
-				if (ImGui::SliderFloat("Target Frame Rate", &target_framerate_, 30.0f, 144.0f, "%.0f FPS")) {
-					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DynamicResolutionTargetFps, static_cast<double>(target_framerate_))));
-				}
-				render_setting_tooltip("Reduces resolution when the framerate drops below the target and increases it when the framerate exceeds the target.");
-			}
-
-			const bool prepass_disk_active = orchestrator_.has_primary_black_hole() && orchestrator_.parameters().primary_disk.enabled;
-			if (prepass_disk_active) {
-				ImGui::BeginDisabled(true);
-			}
-			if (ImGui::Checkbox("Adaptive Tile Sky Prepass", &adaptive_tile_prepass_enabled_)) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AdaptiveTilePrepassEnabled, adaptive_tile_prepass_enabled_ ? 1.0 : 0.0)));
-			}
-			if (prepass_disk_active) {
-				ImGui::EndDisabled();
-				render_setting_tooltip("Classifies 32x32 tiles via corner and center rays across CPU (FP64, FP32, Double-Single) and Vulkan GPU pipelines, filling pure far-field sky tiles with first-order analytic weak-field deflection. Automatically inactive while the primary accretion disk is enabled.");
-			} else {
-				render_setting_tooltip("Classifies 32x32 tiles via corner and center rays across CPU (FP64, FP32, Double-Single) and Vulkan GPU pipelines, filling pure far-field sky tiles with first-order analytic weak-field deflection instead of running full geodesic integration.");
-			}
-			if (adaptive_tile_prepass_enabled_ && !prepass_disk_active) {
-				if (ImGui::SliderFloat("Prepass Distance Threshold (r_h)", &prepass_distance_threshold_rh_, 20.0f, 2000.0f, "%.0f r_h")) {
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(prepass_distance_threshold_rh_));
-					std::copy_n("prepass_distance_threshold_rh", sizeof("prepass_distance_threshold_rh"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-				}
-				render_setting_tooltip("Minimum observer radial distance (in horizon radii r_h) required before the tile prepass activates.");
-				if (ImGui::SliderFloat("Prepass Impact Margin (r_h)", &prepass_impact_margin_rh_, 20.0f, 2000.0f, "%.0f r_h")) {
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(prepass_impact_margin_rh_));
-					std::copy_n("prepass_impact_margin_rh", sizeof("prepass_impact_margin_rh"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-				}
-				render_setting_tooltip("Minimum ray impact parameter (in horizon radii r_h) across all four tile corners and center required to classify a tile as pure far-field sky.");
-			}
-
-			if (ImGui::Checkbox("Enable Blackbody Spectral LUT", &spectral_lut_enabled_)) {
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, spectral_lut_enabled_ ? 1.0 : 0.0);
-				std::copy_n("spectral_lut_enabled", sizeof("spectral_lut_enabled"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
-			}
-			render_setting_tooltip("Precomputes a logarithmically indexed CIE 1931 blackbody RGB lookup table over [300 K, 400000 K], replacing 33-wavelength Planck integration with 2-point linear interpolation on CPU and Vulkan GPU pipelines.");
-			if (spectral_lut_enabled_) {
-				const char* lut_sizes[] = {
-					"128 Entries (2 KiB)",
-					"256 Entries (4 KiB)",
-					"512 Entries (8 KiB)",
-					"1024 Entries (16 KiB)",
-					"2048 Entries (32 KiB)",
-					"4096 Entries (64 KiB)"
-				};
-				int lut_idx = 3;
-				for (size_t i = 0; i < Render::AccretionDiskModel::kSpectralLutSizes.size(); ++i) {
-					if (static_cast<int>(Render::AccretionDiskModel::kSpectralLutSizes[i]) == spectral_lut_size_) {
-						lut_idx = static_cast<int>(i);
-						break;
-					}
-				}
-				if (ImGui::Combo("Spectral LUT Resolution", &lut_idx, lut_sizes, IM_ARRAYSIZE(lut_sizes))) {
-					spectral_lut_size_ = static_cast<int>(Render::AccretionDiskModel::kSpectralLutSizes[static_cast<size_t>(std::clamp(lut_idx, 0, 5))]);
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(spectral_lut_size_));
-					std::copy_n("spectral_lut_size", sizeof("spectral_lut_size"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-				}
-				render_setting_tooltip("Number of logarithmically spaced temperature entries in the precomputed CIE 1931 blackbody lookup table.");
-			}
-
 			{
-				const auto& sky_p = orchestrator_.parameters();
-				const bool sky_cache_disabled = !sky_p.sky.enabled || sky_p.sky_background_source != 0U || sky_p.sky.dynamic_motion;
-				if (sky_cache_disabled) {
-					ImGui::BeginDisabled(true);
-				}
-				bool sky_cache_enabled_ui = sky_p.sky_cache_enabled;
-				if (ImGui::Checkbox("Enable Procedural Sky Cache", &sky_cache_enabled_ui)) {
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, sky_cache_enabled_ui ? 1.0 : 0.0);
-					std::copy_n("sky_cache_enabled", sizeof("sky_cache_enabled"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-				}
-				if (sky_cache_disabled) {
-					ImGui::EndDisabled();
-				}
-				if (!sky_p.sky.enabled) {
-					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR equirectangular texture. Unavailable while skybox rendering is disabled.");
-				} else if (sky_p.sky_background_source != 0U) {
-					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR equirectangular texture. Unavailable while an external sky panorama is selected.");
-				} else if (sky_p.sky.dynamic_motion) {
-					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR equirectangular texture. Unavailable while Dynamic Stellar & Nebular Micro-Motion is active.");
+				const auto lod_warn = render_distance_lod_incompatibility(p.render_distance_scale, lod_enabled, static_cast<double>(lod_threshold));
+				if (!lod_enabled) {
+					render_setting_tooltip("Disabled because 'Enable Distance-Based Level of Detail' is off.");
+				} else if (!lod_warn.empty()) {
+					render_setting_tooltip_warning("Observer radial distance (in M units) beyond which the reduced step budget activates.", std::string(lod_warn).c_str());
 				} else {
-					render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR RGBA16F equirectangular texture whenever sky parameters or seed change, replacing per-ray procedural evaluation with bilinear sampling across CPU and GPU. Optimal when there are few camera movements or FOV changes and in video capture.");
-				}
-				if (!sky_cache_disabled && sky_cache_enabled_ui) {
-					const char* sky_cache_resolutions[] = {
-						"1K (1024x512, 4 MiB)",
-						"2K (2048x1024, 16 MiB)",
-						"4K (4096x2048, 64 MiB)",
-						"8K (8192x4096, 256 MiB)"
-					};
-					int sky_cache_res_idx = static_cast<int>(std::min(sky_p.sky_cache_resolution, 3U));
-					if (ImGui::Combo("Sky Cache Resolution", &sky_cache_res_idx, sky_cache_resolutions, IM_ARRAYSIZE(sky_cache_resolutions))) {
-						auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(sky_cache_res_idx));
-						std::copy_n("sky_cache_resolution", sizeof("sky_cache_resolution"), cmd.custom_param_name);
-						static_cast<void>(orchestrator_.enqueue_command(cmd));
-					}
-					render_setting_tooltip("Resolution of the pre-baked HDR equirectangular sky texture.");
-					if (Render::ProceduralSkyCache::instance().is_baking()) {
-						ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Baking procedural sky cache...");
-					}
+					render_setting_tooltip("Observer radial distance (in M units) beyond which the reduced step budget activates.");
 				}
 			}
 
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.5f, 0.95f, 0.85f, 1.0f), "Interlaced Ray Tracing & Temporal Checkerboard");
-			const bool disable_interlace = (reconstruction_mode_ != 0);
-			if (disable_interlace) {
-				ImGui::BeginDisabled(true);
+			int lod_steps = static_cast<int>(p.lod_reduced_ray_steps);
+			if (slider_int_with_input("LOD Reduced Step Budget", &lod_steps, 16, 4096)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::LodReducedSteps, static_cast<double>(lod_steps))));
 			}
-			if (ImGui::Checkbox("Enable Interlaced Rendering (Alternating Scanlines)", &interlace_enabled_)) {
-				if (interlace_enabled_) {
-					reconstruction_mode_ = 0;
-					if (render_pipeline_ != nullptr) {
-						render_pipeline_->set_reconstruction_config(0U, static_cast<double>(discontinuity_blend_threshold_));
-					}
-				}
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InterlaceRenderingEnabled, interlace_enabled_ ? 1.0 : 0.0)));
-			}
-			if (disable_interlace) {
+			if (!lod_enabled) {
 				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because 'Enable Distance-Based Level of Detail' is off.");
+			} else {
+				render_setting_tooltip("Maximum integration steps per ray when the observer is beyond the LOD threshold distance.");
 			}
-			render_setting_tooltip("Traces only every other scanline each frame and keeps the previous frame's data for the untraced rows, roughly halving per-frame geodesic integration cost. Mutually exclusive with Checkerboard Reconstruction.");
+		}
+	}
 
-			const bool disable_reconstruction = interlace_enabled_;
-			if (disable_reconstruction) {
-				ImGui::BeginDisabled(true);
-			}
-			const char* reconstruction_modes[] = {
-				"Off (Native 1:1)",
-				"Checkerboard 2x (Alternating)",
-				"Temporal Reprojection + Checkerboard"
-			};
-			if (ImGui::Combo("Reconstruction Mode", &reconstruction_mode_, reconstruction_modes, IM_ARRAYSIZE(reconstruction_modes))) {
-				if (reconstruction_mode_ != 0) {
-					interlace_enabled_ = false;
-				}
-				auto mode_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(reconstruction_mode_));
-				std::copy_n("reconstruction_mode", sizeof("reconstruction_mode"), mode_cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(mode_cmd));
-				if (render_pipeline_ != nullptr) {
-					render_pipeline_->set_reconstruction_config(static_cast<uint32_t>(reconstruction_mode_), static_cast<double>(discontinuity_blend_threshold_));
-				}
-			}
-			if (disable_reconstruction) {
-				ImGui::EndDisabled();
-			}
-			render_setting_tooltip("Renders a 2x alternating checkerboard pattern and reconstructs missing pixels via edge-aware spatial interpolation or temporal camera reprojection across CPU and GPU pipelines. Automatically disabled during offline captures. Mutually exclusive with Interlaced Rendering.");
+	void render_gpu_tab() noexcept {
+		const auto& p = orchestrator_.parameters();
+		const bool gpu_platform_supported = is_gpu_platform_supported();
+		const bool startup_gpu_skipped = is_startup_gpu_skipped();
+		bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped;
+		const auto active_precision = active_precision_enum();
 
-			if (reconstruction_mode_ != 0) {
-				if (ImGui::SliderFloat("Discontinuity Blend Threshold", &discontinuity_blend_threshold_, 0.01f, 2.0f, "%.2f")) {
-					auto thresh_cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(discontinuity_blend_threshold_));
-					std::copy_n("discontinuity_blend_threshold", sizeof("discontinuity_blend_threshold"), thresh_cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(thresh_cmd));
-					if (render_pipeline_ != nullptr) {
-						render_pipeline_->set_reconstruction_config(static_cast<uint32_t>(reconstruction_mode_), static_cast<double>(discontinuity_blend_threshold_));
-					}
-				}
-				render_setting_tooltip("Luminance difference threshold above which checkerboard reconstruction favors edge-directed spatial interpolation over temporal blending to suppress ghosting at high-contrast boundaries.");
-			}
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "GPU Compute Offload (Vulkan)");
-
-			const bool gpu_platform_supported = (render_pipeline_ != nullptr) && render_pipeline_->context().has_compute_device();
-			if (render_pipeline_ != nullptr && render_pipeline_->was_startup_gpu_skipped() && orchestrator_.parameters().use_gpu_compute) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::UseGpuCompute, 0.0)));
-			}
-			bool use_gpu = orchestrator_.parameters().use_gpu_compute && !(render_pipeline_ != nullptr && render_pipeline_->was_startup_gpu_skipped());
-
+		if (ImGui::CollapsingHeader("Vulkan Compute Offload", ImGuiTreeNodeFlags_DefaultOpen)) {
 			if (!gpu_platform_supported) {
 				ImGui::BeginDisabled(true);
 			}
@@ -629,11 +720,23 @@ public:
 			}
 			{
 				const auto gpu_warning = precision_gpu_incompatibility(use_gpu, precision_mode_);
-				if (!gpu_warning.empty()) {
-					render_setting_tooltip_warning("Dispatches the null-geodesic integration directly on a Vulkan compute-capable GPU (FP64 or double-single compute shader) instead of the CPU solver. Automatically falls back to the CPU path for exact charged/Kerr-Newman geodesics combined with bodies, de Sitter metrics with a non-zero cosmological constant, non-thermal jets, and interlaced rendering.", std::string(gpu_warning).c_str());
+				if (!gpu_platform_supported) {
+					render_setting_tooltip("Unavailable because no Vulkan device with a compute queue and scalar block layout was detected.");
+				} else if (!gpu_warning.empty()) {
+					render_setting_tooltip_warning("Dispatches null-geodesic integration on a Vulkan compute GPU. Automatically falls back to CPU for interlaced rendering, >512 bodies, non-thermal jets, or unsupported metric/body combinations.", std::string(gpu_warning).c_str());
 				} else {
-					render_setting_tooltip("Dispatches the null-geodesic integration directly on a Vulkan compute-capable GPU (FP64 or double-single compute shader) instead of the CPU solver. Automatically falls back to the CPU path for exact charged/Kerr-Newman geodesics combined with bodies, de Sitter metrics with a non-zero cosmological constant, non-thermal jets, and interlaced rendering.");
+					render_setting_tooltip("Dispatches null-geodesic integration on a Vulkan compute GPU. Automatically falls back to CPU for interlaced rendering, >512 bodies, non-thermal jets, or unsupported metric/body combinations.");
 				}
+			}
+
+			if (!gpu_platform_supported) {
+				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "GPU compute unavailable: no Vulkan device with compute queue and scalar block layout detected.");
+			} else if (startup_gpu_skipped && !use_gpu) {
+				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "GPU shader initialization was skipped at startup; enable the checkbox above to compile and use Vulkan compute.");
+			} else if (!use_gpu) {
+				ImGui::TextDisabled("GPU compute offload is disabled; all frames are routed to the CPU renderer.");
+			} else if (interlace_enabled_) {
+				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Interlaced Rendering is active; GPU compute is bypassed in favor of CPU scanline interlacing.");
 			}
 
 			const bool disable_band_depth = !gpu_platform_supported || !use_gpu;
@@ -647,160 +750,84 @@ public:
 			};
 			int band_depth_idx = std::clamp(gpu_band_pipeline_depth_ - 1, 0, 2);
 			if (ImGui::Combo("GPU Band Pipeline Depth", &band_depth_idx, band_depths, IM_ARRAYSIZE(band_depths))) {
+				preset_idx_ = 6;
 				gpu_band_pipeline_depth_ = band_depth_idx + 1;
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(gpu_band_pipeline_depth_));
-				std::copy_n("gpu_band_pipeline_depth", sizeof("gpu_band_pipeline_depth"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::GpuBandPipelineDepth, static_cast<double>(gpu_band_pipeline_depth_))));
 			}
 			if (disable_band_depth) {
 				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because Vulkan GPU compute is unavailable or turned off.");
+			} else {
+				render_setting_tooltip("Number of rotating Vulkan command/buffer slots overlapping GPU band execution with host staging readback.");
 			}
-			render_setting_tooltip("Number of rotating Vulkan command/buffer slots used to overlap GPU band execution with host staging readback and next-band submission.");
+			render_hint_text("Depth 1 minimizes VRAM usage and input latency; depth 2-3 hides PCIe staging copy stalls on high-resolution frames.");
+		}
 
-			const auto active_gpu_precision = (precision_mode_ == 1)
-				? Render::PrecisionMode::DoubleSingleEmulation
-				: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
-			const uint32_t compat_gpus = (render_pipeline_ != nullptr) ? render_pipeline_->compatible_gpu_count(active_gpu_precision) : 0U;
+		if (ImGui::CollapsingHeader("Multi-GPU Split Rendering", ImGuiTreeNodeFlags_DefaultOpen)) {
+			const uint32_t compat_gpus = (render_pipeline_ != nullptr) ? render_pipeline_->compatible_gpu_count(active_precision) : 0U;
 			const bool disable_multi_gpu = !use_gpu || (compat_gpus < 2U);
 			if (disable_multi_gpu) {
 				ImGui::BeginDisabled(true);
 			}
 			if (ImGui::Checkbox("Multi-GPU Split Rendering", &multi_gpu_enabled_)) {
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, multi_gpu_enabled_ ? 1.0 : 0.0);
-				std::copy_n("multi_gpu_enabled", sizeof("multi_gpu_enabled"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MultiGpuEnabled, multi_gpu_enabled_ ? 1.0 : 0.0)));
 				if (render_pipeline_ != nullptr) {
 					render_pipeline_->set_multi_gpu_enabled(multi_gpu_enabled_);
 				}
 			}
 			if (disable_multi_gpu) {
 				ImGui::EndDisabled();
-			}
-			if (!use_gpu) {
-				render_setting_tooltip("Distributes horizontal frame bands across two Vulkan GPUs in parallel. Unavailable while GPU compute offload is disabled.");
-			} else if (compat_gpus < 2U) {
-				render_setting_tooltip("Distributes horizontal frame bands across two Vulkan GPUs in parallel. Requires at least two Vulkan compute devices supporting the active arithmetic precision.");
+				if (!use_gpu) {
+					render_setting_tooltip("Disabled because GPU compute offload is turned off. Requires two compatible Vulkan compute GPUs.");
+				} else {
+					render_setting_tooltip("Disabled because fewer than 2 Vulkan compute devices supporting the active arithmetic precision were detected.");
+				}
 			} else {
 				render_setting_tooltip("Distributes horizontal frame bands across two Vulkan GPUs in parallel and dynamically balances the row split based on measured per-band execution times.");
 			}
 
-			if (!disable_multi_gpu && multi_gpu_enabled_) {
-				if (ImGui::SliderFloat("Load Balance Smoothing", &multi_gpu_load_balance_smoothing_, 0.0f, 0.95f, "%.2f")) {
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(multi_gpu_load_balance_smoothing_));
-					std::copy_n("multi_gpu_load_balance_smoothing", sizeof("multi_gpu_load_balance_smoothing"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-					if (render_pipeline_ != nullptr) {
-						render_pipeline_->set_multi_gpu_load_balance_smoothing(static_cast<double>(multi_gpu_load_balance_smoothing_));
-					}
-				}
-				render_setting_tooltip("Exponential moving average smoothing applied to the dynamic row split ratio between primary and secondary GPUs. Higher values reduce frame-to-frame split oscillation.");
+			const bool disable_smoothing = disable_multi_gpu || !multi_gpu_enabled_;
+			if (disable_smoothing) {
+				ImGui::BeginDisabled(true);
 			}
-
-			if (!gpu_platform_supported) {
-				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "No Vulkan compute-capable device with double-precision shader and scalar block layout support was detected on this system.");
-			} else if (render_pipeline_ != nullptr) {
-				const bool gpu_ready = render_pipeline_->gpu_compute_available();
-				const auto last_tel = render_pipeline_->telemetry();
-				const char* route_text = last_tel.paused_for_gpu_compile
-					? "Paused (Compiling GPU Shader)"
-					: (last_tel.used_cluster_path
-						? "Distributed Cluster"
-						: (last_tel.used_multi_gpu_path
-							? "Multi-GPU Vulkan Split"
-							: (last_tel.used_gpu_path ? "GPU Vulkan Compute" : "CPU SIMD / Scalar")));
-				ImGui::TextColored(gpu_ready ? ImVec4(0.3f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "Compute Device Status: %s", gpu_ready ? "Ready" : "Unavailable");
-				ImGui::TextColored(ImVec4(0.8f, 0.85f, 0.9f, 0.9f), "Active Render Path (Last Frame): %s", route_text);
-				if (last_tel.used_multi_gpu_path) {
-					ImGui::TextColored(ImVec4(0.6f, 0.9f, 1.0f, 0.95f), "Multi-GPU Split: %.0f%% / %.0f%% (%.1f ms / %.1f ms)", last_tel.multi_gpu_primary_ratio * 100.0, (1.0 - last_tel.multi_gpu_primary_ratio) * 100.0, last_tel.multi_gpu_primary_ms, last_tel.multi_gpu_secondary_ms);
+			if (ImGui::SliderFloat("Load Balance Smoothing", &multi_gpu_load_balance_smoothing_, 0.0f, 0.95f, "%.2f")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MultiGpuLoadBalanceSmoothing, static_cast<double>(multi_gpu_load_balance_smoothing_))));
+				if (render_pipeline_ != nullptr) {
+					render_pipeline_->set_multi_gpu_load_balance_smoothing(static_cast<double>(multi_gpu_load_balance_smoothing_));
 				}
+			}
+			if (disable_smoothing) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because Multi-GPU Split Rendering is inactive or unavailable.");
+			} else {
+				render_setting_tooltip("Exponential moving average factor for the primary/secondary GPU row split. Lower values react faster to camera changes; 0.75-0.85 avoids frame-to-frame split oscillation.");
 			}
 
 			if (render_pipeline_ != nullptr) {
-				const auto& body_tel = render_pipeline_->telemetry();
-				if (body_tel.body_tile_total_count > 0) {
-					const double coverage_pct = 100.0 * static_cast<double>(body_tel.body_tile_count) / static_cast<double>(body_tel.body_tile_total_count);
-					ImGui::TextColored(ImVec4(0.7f, 0.9f, 1.0f, 1.0f), "Body-Covered Screen Tiles: %llu / %llu (%.1f%%)", static_cast<unsigned long long>(body_tel.body_tile_count), static_cast<unsigned long long>(body_tel.body_tile_total_count), coverage_pct);
+				const bool gpu_ready = render_pipeline_->gpu_compute_available();
+				const auto last_tel = render_pipeline_->telemetry();
+				ImGui::Separator();
+				ImGui::TextColored(gpu_ready ? ImVec4(0.3f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "Primary Compute Device: %s (%u compatible for active precision)", gpu_ready ? "Ready" : "Unavailable", compat_gpus);
+				if (last_tel.used_multi_gpu_path) {
+					ImGui::TextColored(ImVec4(0.6f, 0.9f, 1.0f, 0.95f), "Multi-GPU Split: %.0f%% / %.0f%% (%.1f ms / %.1f ms)", last_tel.multi_gpu_primary_ratio * 100.0, (1.0 - last_tel.multi_gpu_primary_ratio) * 100.0, last_tel.multi_gpu_primary_ms, last_tel.multi_gpu_secondary_ms);
+				}
+				if (last_tel.body_tile_total_count > 0) {
+					const double coverage_pct = 100.0 * static_cast<double>(last_tel.body_tile_count) / static_cast<double>(last_tel.body_tile_total_count);
+					ImGui::TextColored(ImVec4(0.7f, 0.9f, 1.0f, 1.0f), "Body-Covered Screen Tiles: %llu / %llu (%.1f%%)", static_cast<unsigned long long>(last_tel.body_tile_count), static_cast<unsigned long long>(last_tel.body_tile_total_count), coverage_pct);
 				}
 			}
+		}
+	}
 
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.95f, 1.0f), "3D Body Spatial Acceleration");
-			const bool body_raytracing_active = ((orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U)
-				&& (orchestrator_.nbody_system().body_count() > 0U);
-			if (!body_raytracing_active) {
-				ImGui::BeginDisabled(true);
-			}
-			if (ImGui::Checkbox("Enable 3D Body Spatial BVH", &body_bvh_enabled_)) {
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, body_bvh_enabled_ ? 1.0 : 0.0);
-				std::copy_n("body_bvh_enabled", sizeof("body_bvh_enabled"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
-			}
-			if (body_bvh_enabled_) {
-				if (ImGui::SliderInt("BVH Minimum Body Count", &body_bvh_min_bodies_, 4, 64)) {
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(body_bvh_min_bodies_));
-					std::copy_n("body_bvh_min_bodies", sizeof("body_bvh_min_bodies"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-				}
-			}
-			if (!body_raytracing_active) {
-				ImGui::EndDisabled();
-				render_setting_tooltip("Constructs a flat binary AABB BVH and radial shell bounds for 3D body intersections and shadow rays across CPU and Vulkan GPU pipelines. Unavailable while 3D body raytracing is disabled or the catalog is empty.");
-			} else {
-				render_setting_tooltip("Constructs a flat binary AABB BVH and radial shell bounds for 3D body intersections and shadow rays across CPU and Vulkan GPU pipelines.");
-			}
+	void render_traversal_tab() noexcept {
+		const auto& p = orchestrator_.parameters();
+		const bool gpu_platform_supported = is_gpu_platform_supported();
+		const bool startup_gpu_skipped = is_startup_gpu_skipped();
+		const bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped;
 
-			const bool gpu_analytic_active = (render_pipeline_ != nullptr)
-				&& orchestrator_.parameters().use_gpu_compute
-				&& !render_pipeline_->was_startup_gpu_skipped()
-				&& render_pipeline_->gpu_compute_available()
-				&& render_pipeline_->gpu_path_supported(orchestrator_.build_gpu_push_constants(), orchestrator_.nbody_system().body_count());
-			if (gpu_analytic_active) {
-				ImGui::BeginDisabled(true);
-			}
-			if (ImGui::Checkbox("Analytic Christoffel Solvers (CPU)", &cpu_analytic_christoffel_)) {
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, cpu_analytic_christoffel_ ? 1.0 : 0.0);
-				std::copy_n("cpu_analytic_christoffel", sizeof("cpu_analytic_christoffel"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
-			}
-			if (gpu_analytic_active) {
-				ImGui::EndDisabled();
-				render_setting_tooltip("Uses closed-form analytic Christoffel connections on CPU for Kerr-Newman and spherical spacetimes (LTB, Vaidya, Eddington-Finkelstein, Painleve-Gullstrand, TeVeS) instead of 8th-order finite differences. Unavailable while GPU compute is active because the GPU shaders always use analytic derivatives.");
-			} else {
-				render_setting_tooltip("Uses closed-form analytic Christoffel connections on CPU for Kerr-Newman and spherical spacetimes (LTB, Vaidya, Eddington-Finkelstein, Painleve-Gullstrand, TeVeS) instead of 8th-order finite differences.");
-			}
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.9f, 0.8f, 0.3f, 1.0f), "Motion-Adaptive Render Quality");
-
-			const char* motion_modes[] = {
-				"Disabled (Always Full Quality)",
-				"Automatic (Scaled Relative to Base Quality)",
-				"Fixed Value"
-			};
-			if (ImGui::Combo("Camera Motion Quality Mode", &motion_quality_mode_, motion_modes, IM_ARRAYSIZE(motion_modes))) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MotionQualityMode, static_cast<double>(motion_quality_mode_))));
-			}
-			render_setting_tooltip("Controls the render scale used while actively navigating the camera. Automatic reduces quality proportionally to the base render scale and never exceeds it; Fixed lets you set an explicit render scale used only during motion.");
-
-			if (motion_quality_mode_ == static_cast<int>(Orchestrator::MotionQualityMode::Fixed)) {
-				if (ImGui::SliderFloat("Motion Render Scale", &motion_quality_scale_, 0.05f, 2.0f, "%.2fx")) {
-					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MotionQualityScale, static_cast<double>(motion_quality_scale_))));
-				}
-				render_setting_tooltip("Fixed internal resolution scale multiplier used strictly during active camera translation.");
-			}
-
-			bool motion_live_refresh = orchestrator_.parameters().camera_motion_live_refresh;
-			if (ImGui::Checkbox("Live Refresh While Camera Moves", &motion_live_refresh)) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::CameraMotionLiveRefresh, motion_live_refresh ? 1.0 : 0.0)));
-			}
-			render_setting_tooltip("Keeps the frame being rendered instead of cancelling it whenever the camera moves or turns, so the image keeps updating during translation and rotation in every navigation mode. Only the newest pending camera pose is rendered after the current frame completes. Disable to restore the cancel-on-every-change behavior.");
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "Adaptive Step-Size Controller");
-
+		if (ImGui::CollapsingHeader("Geodesic Step Control & Space-Skipping", ImGuiTreeNodeFlags_DefaultOpen)) {
 			const char* step_controllers[] = {
 				"Standard (Classic Integral Controller)",
 				"PI-30 (Proportional-Integral, Stabilized)",
@@ -809,63 +836,456 @@ public:
 			if (ImGui::Combo("Geodesic Step Controller", &step_controller_mode_, step_controllers, IM_ARRAYSIZE(step_controllers))) {
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::StepControllerMode, static_cast<double>(step_controller_mode_))));
 			}
-			render_setting_tooltip("Selects the adaptive step-size regulation strategy for RK45, Cash-Karp, and Vernier 9(8) geodesic integrators. PI and PID controllers use recent error history to damp step-size oscillations near strong gravitational gradients, reducing rejected steps.");
+			render_setting_tooltip("Adaptive step-size regulation strategy for RK45, Cash-Karp, and Vernier 9(8) integrators. PI-30 and PID-42 damp step oscillations near steep curvature gradients, reducing rejected steps.");
 
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "UI Ray Probe & Diagnostics");
-
-			if (ImGui::Checkbox("Async Background Ray Probe & Diagnostics", &async_ui_diagnostics_)) {
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, async_ui_diagnostics_ ? 1.0 : 0.0);
-				std::copy_n("async_ui_diagnostics", sizeof("async_ui_diagnostics"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			if (slider_float_with_input("Far-Field Step Multiplier", &far_field_step_scale_, 1.0f, 15.0f, "%.2fx")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::FarFieldStepScale, static_cast<double>(far_field_step_scale_))));
 			}
-			render_setting_tooltip("Offloads UI geodesic ray probing and heavy curvature invariant evaluations to a background worker thread so hovering the viewport or inspecting telemetry never stalls the ImGui thread.");
+			render_setting_tooltip("Progressively enlarges integration steps beyond ~20 Schwarzschild radii where curvature is weak [1.0x .. 15.0x].");
+			render_hint_text("1.00x disables far-field acceleration. Higher multipliers (4x-15x) substantially reduce iteration counts on escaping rays with negligible weak-field error.");
+
+			if (slider_float_with_input("Polar Step Damping Strength", &pole_guard_precision_, 0.01f, 10.0f, "%.2f")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PoleGuardPrecisionScale, static_cast<double>(pole_guard_precision_))));
+			}
+			render_setting_tooltip(
+				"Adjusts step-size damping near coordinate poles (theta near 0 or pi) for rotating and charged metrics [0.01 .. 10.0].\n"
+				"Lower values tighten steps near the polar axis to eliminate pole-crossing artifacts; higher values relax damping for speed when the camera is not looking along the spin axis."
+			);
+
+			bool space_skip_enabled_ui = p.space_skipping_enabled;
+			if (ImGui::Checkbox("Enable Adaptive Space-Skipping", &space_skip_enabled_ui)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SpaceSkippingEnabled, space_skip_enabled_ui ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip(
+				"Analytically leaps rays across the weak-field outer zone using ray-sphere geometry plus first-order gravitational deflection instead of stepping the ODE integrator.\n"
+				"Automatically bypassed when subsidiary black holes or dark matter lensing are active."
+			);
+
+			const double m = std::max(p.mass, 1e-4);
+			const bool has_disk = orchestrator_.has_primary_black_hole() && p.primary_disk.enabled;
+			const double disk_outer_m = has_disk ? std::max(static_cast<double>(p.primary_disk.outer_radius_mass_units), 1.05) : 0.0;
+			const double effective_floor_m = has_disk ? (disk_outer_m * 1.05) : 4.0;
+			float space_skip_radius_ui = static_cast<float>(p.space_skip_radius_scale);
+
+			if (!space_skip_enabled_ui) {
+				ImGui::BeginDisabled(true);
+			}
+			if (slider_float_with_input("Space Skip Radius (M units)", &space_skip_radius_ui, 5.0f, 1000.0f, "%.1f M", &space_skip_radius_log_mode_, 5.0f, 1000.0f)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SpaceSkipRadiusScale, static_cast<double>(space_skip_radius_ui))));
+				persist_ui_state();
+			} else if (ImGui::IsItemDeactivatedAfterEdit()) {
+				persist_ui_state();
+			}
+			if (!space_skip_enabled_ui) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because 'Enable Adaptive Space-Skipping' is off. Enable space-skipping above to configure the boundary radius.");
+			} else {
+				render_setting_tooltip("Outer boundary radius in central mass units M beyond which rays leap analytically [5.0 .. 1000.0 M].");
+			}
+			const double effective_radius_m = std::max(static_cast<double>(space_skip_radius_ui), effective_floor_m);
+			ImGui::TextDisabled("Effective Skip Boundary: %.1f M (%.2f sim units; %s floor: %.1f M)", effective_radius_m, effective_radius_m * m, has_disk ? "disk" : "horizon", effective_floor_m);
+			render_hint_text("The engine clamps the active boundary above 1.05x the accretion disk outer edge or 2x the horizon radius so visible structures are never skipped. Values around 80-200 M balance strong-field accuracy and outer-zone speedup.");
+		}
+
+		if (ImGui::CollapsingHeader("Tile & Spectral Precomputation", ImGuiTreeNodeFlags_DefaultOpen)) {
+			const bool prepass_disk_active = orchestrator_.has_primary_black_hole() && p.primary_disk.enabled;
+			if (prepass_disk_active) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Adaptive Tile Sky Prepass", &adaptive_tile_prepass_enabled_)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AdaptiveTilePrepassEnabled, adaptive_tile_prepass_enabled_ ? 1.0 : 0.0)));
+			}
+			if (prepass_disk_active) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled while the primary accretion disk is active. Classifies 32x32 tiles via corner and center rays, filling pure far-field sky tiles with analytic weak-field deflection.");
+			} else {
+				render_setting_tooltip("Classifies 32x32 tiles via corner and center rays across CPU and Vulkan GPU pipelines, filling pure far-field sky tiles with first-order analytic weak-field deflection instead of running full geodesic integration.");
+			}
+
+			const bool disable_prepass_params = prepass_disk_active || !adaptive_tile_prepass_enabled_;
+			if (disable_prepass_params) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::SliderFloat("Prepass Distance Threshold (r_h)", &prepass_distance_threshold_rh_, 20.0f, 2000.0f, "%.0f r_h")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PrepassDistanceThresholdRh, static_cast<double>(prepass_distance_threshold_rh_))));
+			}
+			if (disable_prepass_params) {
+				render_setting_tooltip(prepass_disk_active ? "Disabled while the primary accretion disk is active." : "Disabled because 'Adaptive Tile Sky Prepass' is off.");
+			} else {
+				render_setting_tooltip("Minimum observer radial distance (in horizon radii r_h) required before tile prepass skipping activates.");
+			}
+
+			if (ImGui::SliderFloat("Prepass Impact Margin (r_h)", &prepass_impact_margin_rh_, 20.0f, 2000.0f, "%.0f r_h")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PrepassImpactMarginRh, static_cast<double>(prepass_impact_margin_rh_))));
+			}
+			if (disable_prepass_params) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(prepass_disk_active ? "Disabled while the primary accretion disk is active." : "Disabled because 'Adaptive Tile Sky Prepass' is off.");
+			} else {
+				render_setting_tooltip("Minimum impact parameter (in r_h) across all four tile corners and center required to classify a tile as pure far-field sky. Higher values keep more tiles around the shadow on full integration.");
+			}
+
+			if (ImGui::Checkbox("Enable Blackbody Spectral LUT", &spectral_lut_enabled_)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SpectralLutEnabled, spectral_lut_enabled_ ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Precomputes a logarithmically indexed CIE 1931 blackbody RGB lookup table over [300 K, 400000 K], replacing 33-wavelength Planck integration with 2-point linear interpolation on CPU and GPU.");
+
+			if (!spectral_lut_enabled_) {
+				ImGui::BeginDisabled(true);
+			}
+			const char* lut_sizes[] = {
+				"128 Entries (2 KiB)",
+				"256 Entries (4 KiB)",
+				"512 Entries (8 KiB)",
+				"1024 Entries (16 KiB)",
+				"2048 Entries (32 KiB)",
+				"4096 Entries (64 KiB)"
+			};
+			int lut_idx = 3;
+			for (size_t i = 0; i < Render::AccretionDiskModel::kSpectralLutSizes.size(); ++i) {
+				if (static_cast<int>(Render::AccretionDiskModel::kSpectralLutSizes[i]) == spectral_lut_size_) {
+					lut_idx = static_cast<int>(i);
+					break;
+				}
+			}
+			if (ImGui::Combo("Spectral LUT Resolution", &lut_idx, lut_sizes, IM_ARRAYSIZE(lut_sizes))) {
+				preset_idx_ = 6;
+				spectral_lut_size_ = static_cast<int>(Render::AccretionDiskModel::kSpectralLutSizes[static_cast<size_t>(std::clamp(lut_idx, 0, 5))]);
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SpectralLutSize, static_cast<double>(spectral_lut_size_))));
+			}
+			if (!spectral_lut_enabled_) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because 'Enable Blackbody Spectral LUT' is off.");
+			} else {
+				render_setting_tooltip("Number of logarithmically spaced temperature entries in the blackbody lookup table. 1024 entries (16 KiB) balances spectral accuracy and L1 cache footprint.");
+			}
+
+			const bool sky_cache_disabled = !p.sky.enabled || p.sky_background_source != 0U || p.sky.dynamic_motion;
+			if (sky_cache_disabled) {
+				ImGui::BeginDisabled(true);
+			}
+			bool sky_cache_enabled_ui = p.sky_cache_enabled;
+			if (ImGui::Checkbox("Enable Procedural Sky Cache", &sky_cache_enabled_ui)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SkyCacheEnabled, sky_cache_enabled_ui ? 1.0 : 0.0)));
+			}
+			if (sky_cache_disabled) {
+				ImGui::EndDisabled();
+			}
+			if (!p.sky.enabled) {
+				render_setting_tooltip("Disabled because skybox rendering is turned off.");
+			} else if (p.sky_background_source != 0U) {
+				render_setting_tooltip("Disabled because an external sky panorama is active instead of the procedural sky.");
+			} else if (p.sky.dynamic_motion) {
+				render_setting_tooltip("Disabled because Dynamic Stellar & Nebular Micro-Motion is enabled, which changes the sky every frame.");
+			} else {
+				render_setting_tooltip("Pre-bakes static procedural sky layers into an HDR RGBA16F equirectangular texture whenever sky parameters or seed change, replacing per-ray procedural evaluation with bilinear sampling across CPU and GPU.");
+			}
+
+			const bool disable_sky_cache_res = sky_cache_disabled || !sky_cache_enabled_ui;
+			if (disable_sky_cache_res) {
+				ImGui::BeginDisabled(true);
+			}
+			const char* sky_cache_resolutions[] = {
+				"1K (1024x512, 4 MiB)",
+				"2K (2048x1024, 16 MiB)",
+				"4K (4096x2048, 64 MiB)",
+				"8K (8192x4096, 256 MiB)"
+			};
+			int sky_cache_res_idx = static_cast<int>(std::min(p.sky_cache_resolution, 3U));
+			if (ImGui::Combo("Sky Cache Resolution", &sky_cache_res_idx, sky_cache_resolutions, IM_ARRAYSIZE(sky_cache_resolutions))) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SkyCacheResolution, static_cast<double>(sky_cache_res_idx))));
+			}
+			if (disable_sky_cache_res) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(sky_cache_disabled ? "Disabled because the Procedural Sky Cache is unavailable for the current sky configuration." : "Disabled because 'Enable Procedural Sky Cache' is off.");
+			} else {
+				render_setting_tooltip("Resolution of the pre-baked HDR equirectangular sky texture. Higher resolutions keep stars sharper at narrow FOV at the cost of bake time and VRAM/RAM.");
+			}
+			if (!sky_cache_disabled && sky_cache_enabled_ui && Render::ProceduralSkyCache::instance().is_baking()) {
+				ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Baking procedural sky cache...");
+			}
+		}
+
+		if (ImGui::CollapsingHeader("3D Body & Metric Solvers", ImGuiTreeNodeFlags_DefaultOpen)) {
+			const bool body_raytracing_active = ((p.visual_overlays_flags & Render::RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U)
+				&& (orchestrator_.nbody_system().body_count() > 0U);
+			if (!body_raytracing_active) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Enable 3D Body Spatial BVH", &body_bvh_enabled_)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::BodyBvhEnabled, body_bvh_enabled_ ? 1.0 : 0.0)));
+			}
+			if (!body_raytracing_active) {
+				render_setting_tooltip("Disabled because 3D body raytracing is turned off or the body catalog is empty.");
+			} else {
+				render_setting_tooltip("Constructs a flat binary AABB BVH and radial shell bounds for 3D body intersections and shadow rays across CPU and Vulkan GPU pipelines.");
+			}
+
+			const bool disable_bvh_min = !body_raytracing_active || !body_bvh_enabled_;
+			if (disable_bvh_min && body_raytracing_active) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::SliderInt("BVH Minimum Body Count", &body_bvh_min_bodies_, 4, 64)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::BodyBvhMinBodies, static_cast<double>(body_bvh_min_bodies_))));
+			}
+			if (!body_raytracing_active || disable_bvh_min) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(!body_raytracing_active ? "Disabled because 3D body raytracing is turned off or the body catalog is empty." : "Disabled because 'Enable 3D Body Spatial BVH' is off.");
+			} else {
+				render_setting_tooltip("Body count threshold above which a flat binary AABB BVH is built. Below this count, direct linear iteration is faster than BVH traversal.");
+			}
+
+			const bool gpu_analytic_active = (render_pipeline_ != nullptr)
+				&& use_gpu
+				&& gpu_platform_supported
+				&& render_pipeline_->gpu_compute_available()
+				&& render_pipeline_->gpu_path_supported(orchestrator_.build_gpu_push_constants(), orchestrator_.nbody_system().body_count());
+			if (gpu_analytic_active) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Analytic Christoffel Solvers (CPU)", &cpu_analytic_christoffel_)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::CpuAnalyticChristoffel, cpu_analytic_christoffel_ ? 1.0 : 0.0)));
+			}
+			if (gpu_analytic_active) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because Vulkan GPU compute is currently handling the scene (GPU shaders always use analytic derivatives).");
+			} else {
+				render_setting_tooltip("Uses closed-form analytic Christoffel connections on CPU for Kerr-Newman and spherical spacetimes (LTB, Vaidya, Eddington-Finkelstein, Painleve-Gullstrand, TeVeS) instead of 8th-order finite differences.");
+			}
+		}
+	}
+
+	void render_display_cpu_tab() noexcept {
+		const auto& p = orchestrator_.parameters();
+
+		if (ImGui::CollapsingHeader("Sub-Sampled Rendering (Mutually Exclusive)", ImGuiTreeNodeFlags_DefaultOpen)) {
+			const bool disable_interlace = (reconstruction_mode_ != 0);
+			if (disable_interlace) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Enable Interlaced Rendering (Alternating Scanlines)", &interlace_enabled_)) {
+				preset_idx_ = 6;
+				if (interlace_enabled_) {
+					reconstruction_mode_ = 0;
+					if (render_pipeline_ != nullptr) {
+						render_pipeline_->set_reconstruction_config(0U, static_cast<double>(discontinuity_blend_threshold_));
+					}
+				}
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InterlaceRenderingEnabled, interlace_enabled_ ? 1.0 : 0.0)));
+			}
+			if (disable_interlace) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because Checkerboard Reconstruction is active. Disable Reconstruction Mode (set to Off) to use Interlaced Rendering.");
+			} else {
+				render_setting_tooltip("Traces only alternating scanlines per frame on CPU, roughly halving geodesic integration cost. Forces the CPU path because Vulkan GPU compute requires full-frame scanlines.");
+			}
+
+			const bool disable_reconstruction = interlace_enabled_;
+			if (disable_reconstruction) {
+				ImGui::BeginDisabled(true);
+			}
+			const char* reconstruction_modes[] = {
+				"Off (Native 1:1)",
+				"Checkerboard 2x (Alternating)",
+				"Temporal Reprojection + Checkerboard"
+			};
+			if (ImGui::Combo("Reconstruction Mode", &reconstruction_mode_, reconstruction_modes, IM_ARRAYSIZE(reconstruction_modes))) {
+				preset_idx_ = 6;
+				if (reconstruction_mode_ != 0) {
+					interlace_enabled_ = false;
+				}
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ReconstructionMode, static_cast<double>(reconstruction_mode_))));
+				if (render_pipeline_ != nullptr) {
+					render_pipeline_->set_reconstruction_config(static_cast<uint32_t>(reconstruction_mode_), static_cast<double>(discontinuity_blend_threshold_));
+				}
+			}
+			if (disable_reconstruction) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because Interlaced Rendering is active. Disable Interlaced Rendering above to use Checkerboard Reconstruction.");
+			} else {
+				render_setting_tooltip("Renders a 2x alternating checkerboard pattern and reconstructs missing pixels via edge-aware spatial interpolation or temporal camera reprojection across CPU and GPU pipelines. Automatically disabled during offline captures.");
+			}
+
+			const bool disable_threshold = disable_reconstruction || (reconstruction_mode_ == 0);
+			if (disable_threshold) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::SliderFloat("Discontinuity Blend Threshold", &discontinuity_blend_threshold_, 0.01f, 2.0f, "%.2f")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DiscontinuityBlendThreshold, static_cast<double>(discontinuity_blend_threshold_))));
+				if (render_pipeline_ != nullptr) {
+					render_pipeline_->set_reconstruction_config(static_cast<uint32_t>(reconstruction_mode_), static_cast<double>(discontinuity_blend_threshold_));
+				}
+			}
+			if (disable_threshold) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(disable_reconstruction ? "Disabled while Interlaced Rendering is active." : "Disabled because Reconstruction Mode is set to Off (Native 1:1).");
+			} else {
+				render_setting_tooltip("Luminance difference threshold above which reconstruction favors edge-directed spatial interpolation over temporal blending. Lower values (0.05-0.15) suppress ghosting at sharp edges; higher values blend more smoothly.");
+			}
+		}
+
+		if (ImGui::CollapsingHeader("Presentation, Filtering & Texture Upload", ImGuiTreeNodeFlags_DefaultOpen)) {
+			render_pixel_filter_editor(orchestrator_);
+
+			if (ImGui::Checkbox("GPU Presentation Color Grading", &gpu_post_processing_enabled_)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::GpuPostProcessingEnabled, gpu_post_processing_enabled_ ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Executes post-processing color grading (contrast, saturation, lift, gamma, gain, highlights, shadows, vignette) in the OpenGL presentation shader instead of on the CPU UI thread. Offline captures always use the deterministic CPU path.");
+
+			bool force_tex_realloc = (p.visual_overlays_flags & Render::RenderFlags::FORCE_TEXTURE_REALLOCATION) != 0U;
+			if (ImGui::Checkbox("Force GPU Texture Storage Reallocation (glTexImage2D)", &force_tex_realloc)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ForceTextureReallocation, force_tex_realloc ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Reallocates OpenGL texture storage each frame via glTexImage2D instead of in-place glTexSubImage2D updates. Useful only for diagnosing driver synchronization issues.");
+
+			if (force_tex_realloc) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Async OpenGL PBO Streaming", &async_pbo_streaming_enabled_)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AsyncPboStreamingEnabled, async_pbo_streaming_enabled_ ? 1.0 : 0.0)));
+			}
+			if (force_tex_realloc) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because 'Force GPU Texture Storage Reallocation' is enabled.");
+			} else {
+				render_setting_tooltip("Streams viewport texture uploads asynchronously through an OpenGL Pixel Buffer Object ring using non-blocking buffer mapping, reducing driver stalls during high-resolution refreshes.");
+			}
+
+			const bool disable_pbo_depth = force_tex_realloc || !async_pbo_streaming_enabled_;
+			if (disable_pbo_depth) {
+				ImGui::BeginDisabled(true);
+			}
+			const char* ring_depths[] = {
+				"2 Buffers (Double Buffering)",
+				"3 Buffers (Triple Buffering)"
+			};
+			int depth_idx = (async_pbo_ring_depth_ == 3) ? 1 : 0;
+			if (ImGui::Combo("PBO Ring Depth", &depth_idx, ring_depths, IM_ARRAYSIZE(ring_depths))) {
+				preset_idx_ = 6;
+				async_pbo_ring_depth_ = (depth_idx == 1) ? 3 : 2;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AsyncPboRingDepth, static_cast<double>(async_pbo_ring_depth_))));
+			}
+			if (disable_pbo_depth) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(force_tex_realloc ? "Disabled because 'Force GPU Texture Storage Reallocation' is enabled." : "Disabled because 'Async OpenGL PBO Streaming' is off.");
+			} else {
+				render_setting_tooltip("Number of Pixel Buffer Objects in the DMA upload ring. Double buffering minimizes memory; triple buffering adds headroom against driver pipeline stalls.");
+			}
+		}
+
+		if (ImGui::CollapsingHeader("CPU Execution & Motion Adaptation", ImGuiTreeNodeFlags_DefaultOpen)) {
+			bool use_simd = !(p.visual_overlays_flags & Render::RenderFlags::USE_SCALAR_PIPELINE);
+			if (ImGui::Checkbox("SIMD Vector Geodesic Bundles (4x Lanes)", &use_simd)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SimdPipelineEnabled, use_simd ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Executes null-geodesic RK4 integration across 4 parallel SIMD lanes per CPU thread for standard Schwarzschild and flat rays. Exact Kerr/charged metrics, subsidiary sources, dark matter lensing, jets, and HydroDisk automatically use the scalar pipeline.");
+
+			bool use_pool = !(p.visual_overlays_flags & Render::RenderFlags::USE_PER_FRAME_THREADS);
+			if (ImGui::Checkbox("Persistent Thread Pool Work Distribution", &use_pool)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PersistentThreadPoolEnabled, use_pool ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Reuses a persistent worker thread pool across frames to eliminate per-frame OS thread creation overhead.");
+
+			bool use_tiling = (p.visual_overlays_flags & Render::RenderFlags::USE_TILED_DISTRIBUTION) != 0U;
+			if (ImGui::Checkbox("Tiled Work Distribution (32x32 Tiles)", &use_tiling)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::WorkDistributionMode, use_tiling ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Partitions the CPU render into 32x32 pixel tiles for better cache locality and work-stealing load balance compared to horizontal scanline slices.");
+
+			ImGui::Separator();
+			const char* motion_modes[] = {
+				"Disabled (Always Full Quality)",
+				"Automatic (Scaled Relative to Base Quality)",
+				"Fixed Value"
+			};
+			if (ImGui::Combo("Camera Motion Quality Mode", &motion_quality_mode_, motion_modes, IM_ARRAYSIZE(motion_modes))) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MotionQualityMode, static_cast<double>(motion_quality_mode_))));
+			}
+			render_setting_tooltip("Controls render scale while actively navigating the camera. Automatic scales down proportionally relative to Internal Render Scale; Fixed uses the explicit Motion Render Scale below.");
+
+			const bool disable_motion_scale = (motion_quality_mode_ != static_cast<int>(Orchestrator::MotionQualityMode::Fixed));
+			if (disable_motion_scale) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::SliderFloat("Motion Render Scale", &motion_quality_scale_, 0.05f, 2.0f, "%.2fx")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MotionQualityScale, static_cast<double>(motion_quality_scale_))));
+			}
+			if (disable_motion_scale) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled unless Camera Motion Quality Mode is set to 'Fixed Value'.");
+			} else {
+				render_setting_tooltip("Fixed internal resolution scale multiplier used strictly during active camera movement.");
+			}
+
+			bool motion_live_refresh = p.camera_motion_live_refresh;
+			if (ImGui::Checkbox("Live Refresh While Camera Moves", &motion_live_refresh)) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::CameraMotionLiveRefresh, motion_live_refresh ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Allows the active render frame to finish before starting the latest camera pose instead of cancelling on every pose change, keeping motion visually continuous.");
+		}
+	}
+
+	void render_diagnostics_tuner_tab() noexcept {
+		if (ImGui::CollapsingHeader("UI Ray Probe & Diagnostics", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (ImGui::Checkbox("Async Background Ray Probe & Diagnostics", &async_ui_diagnostics_)) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AsyncUiDiagnostics, async_ui_diagnostics_ ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Offloads UI geodesic ray probing and curvature invariant evaluations to a background worker thread so hovering the viewport never stalls the UI thread.");
 
 			if (ImGui::Checkbox("Unlimited Diagnostics Update Rate", &diagnostics_unlimited_rate_)) {
 				const double rate = diagnostics_unlimited_rate_ ? 0.0 : static_cast<double>(std::clamp(diagnostics_update_rate_hz_, 1.0f, 60.0f));
-				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, rate);
-				std::copy_n("diagnostics_update_rate_hz", sizeof("diagnostics_update_rate_hz"), cmd.custom_param_name);
-				static_cast<void>(orchestrator_.enqueue_command(cmd));
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DiagnosticsUpdateRateHz, rate)));
 			}
 			render_setting_tooltip("Updates telemetry and curvature diagnostics on every UI frame without rate limiting.");
 
-			if (!diagnostics_unlimited_rate_) {
-				if (ImGui::SliderFloat("Diagnostics Update Rate (Hz)", &diagnostics_update_rate_hz_, 1.0f, 60.0f, "%.0f Hz")) {
-					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(diagnostics_update_rate_hz_));
-					std::copy_n("diagnostics_update_rate_hz", sizeof("diagnostics_update_rate_hz"), cmd.custom_param_name);
-					static_cast<void>(orchestrator_.enqueue_command(cmd));
-				}
+			if (diagnostics_unlimited_rate_) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::SliderFloat("Diagnostics Update Rate (Hz)", &diagnostics_update_rate_hz_, 1.0f, 60.0f, "%.0f Hz")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::DiagnosticsUpdateRateHz, static_cast<double>(diagnostics_update_rate_hz_))));
+			}
+			if (diagnostics_unlimited_rate_) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Disabled because 'Unlimited Diagnostics Update Rate' is enabled.");
+			} else {
 				render_setting_tooltip("Maximum frequency at which Telemetry and Curvature Diagnostics recompute spacetime invariants and radial profiles.");
 			}
 
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.4f, 1.0f), "Memory & Task Scheduler Telemetry");
+			if (ImGui::SliderInt("Rolling Average Frame Window", &rolling_average_frame_count_, 2, 120, "%d frames")) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::RollingAverageFrameCount, static_cast<double>(rolling_average_frame_count_))));
+			}
+			render_setting_tooltip("Number of recent frame times averaged for the HUD Frame Time / FPS readout.");
 
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.4f, 1.0f), "Memory & Task Scheduler Telemetry:");
 			ImGui::Text("Master Task Queue Capacity: 1024 commands");
 			ImGui::Text("Commands Processed:         %llu", static_cast<unsigned long long>(orchestrator_.total_commands_processed()));
 			ImGui::Text("Cache Line Alignment:       64 / 128 Bytes");
 			ImGui::Text("Deterministic Seed Source:  PCG64 Explicit Engine");
-
-			ImGui::Spacing();
-			ImGui::Separator();
-			if (ImGui::CollapsingHeader("Auto-Tuning")) {
-				render_auto_tuner_settings_section(orchestrator_, render_pipeline_, performance_analysis_open_state_, settings_persist_callback_);
-			}
-
-			if (reload_performance_on_next_session_ != nullptr) {
-				ImGui::Spacing();
-				ImGui::Separator();
-				if (ImGui::Checkbox("Reload performance & render settings on next session", reload_performance_on_next_session_)) {
-					if (settings_persist_callback_) {
-						settings_persist_callback_();
-					}
-				}
-				render_setting_tooltip("When enabled, the current performance and rendering quality settings are restored at the start of the next session. Automatically unchecked if the application crashes.");
-			}
 		}
-		ImGui::End();
+
+		if (ImGui::CollapsingHeader("Hardware Optimal Auto-Tuner", ImGuiTreeNodeFlags_DefaultOpen)) {
+			render_auto_tuner_settings_section(orchestrator_, render_pipeline_, performance_analysis_open_state_, settings_persist_callback_);
+		}
 	}
 };
 

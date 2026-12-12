@@ -201,6 +201,7 @@ struct PhysicalParameters {
 	bool body_bvh_enabled{true};
 	uint32_t body_bvh_min_bodies{8};
 	bool cpu_analytic_christoffel{true};
+	bool cpu_fallback_during_gpu_compile{true};
 	uint32_t body_render_lod_pixel_threshold{10};
 	bool body_shadows_enabled{true};
 	double body_atmosphere_global_intensity{1.0};
@@ -930,11 +931,11 @@ public:
 				std::strncpy(res.message, "Status reported", sizeof(res.message) - 1);
 				break;
 			case CommandType::SetResolutionScale:
-				params_.resolution_scale = std::clamp(cmd.numeric_value, 0.1, 2.0);
+				params_.resolution_scale = std::clamp(cmd.numeric_value, 0.01, 2.0);
 				std::strncpy(res.message, "Resolution scale updated", sizeof(res.message) - 1);
 				break;
 			case CommandType::SetRenderSteps:
-				params_.max_ray_steps = static_cast<uint32_t>(std::clamp(cmd.step_count, uint64_t{64}, uint64_t{65536}));
+				params_.max_ray_steps = static_cast<uint32_t>(std::clamp(cmd.step_count, uint64_t{16}, uint64_t{65536}));
 				std::strncpy(res.message, "Max ray steps limit updated", sizeof(res.message) - 1);
 				break;
 			case CommandType::SetPerformancePreset:
@@ -1189,6 +1190,29 @@ public:
 			case ParameterType::BodyDiskOcclusionEnabled:
 			case ParameterType::BodyAtmosphereGlobalIntensity:
 			case ParameterType::BodyRenderLowPowerMode:
+			case ParameterType::PrecisionMode:
+			case ParameterType::AsyncPboStreamingEnabled:
+			case ParameterType::AsyncPboRingDepth:
+			case ParameterType::GpuBandPipelineDepth:
+			case ParameterType::MultiGpuEnabled:
+			case ParameterType::MultiGpuLoadBalanceSmoothing:
+			case ParameterType::ReconstructionMode:
+			case ParameterType::DiscontinuityBlendThreshold:
+			case ParameterType::SpectralLutEnabled:
+			case ParameterType::SpectralLutSize:
+			case ParameterType::SkyCacheEnabled:
+			case ParameterType::SkyCacheResolution:
+			case ParameterType::PrepassDistanceThresholdRh:
+			case ParameterType::PrepassImpactMarginRh:
+			case ParameterType::BodyBvhEnabled:
+			case ParameterType::BodyBvhMinBodies:
+			case ParameterType::CpuAnalyticChristoffel:
+			case ParameterType::SimdPipelineEnabled:
+			case ParameterType::PersistentThreadPoolEnabled:
+			case ParameterType::DynamicResolutionEnabled:
+			case ParameterType::DynamicResolutionTargetFps:
+			case ParameterType::InterlaceRenderingEnabled:
+			case ParameterType::GpuPostProcessingEnabled:
 			case ParameterType::Custom:
 				return true;
 			default:
@@ -2918,10 +2942,10 @@ public:
 				params_.integration_step_factor = std::clamp(val, 0.002, 0.5);
 				break;
 			case ParameterType::ResolutionScale:
-				params_.resolution_scale = std::clamp(val, 0.1, 2.0);
+				params_.resolution_scale = std::clamp(val, 0.01, 2.0);
 				break;
 			case ParameterType::MaxRaySteps:
-				params_.max_ray_steps = static_cast<uint32_t>(std::clamp(val, 64.0, 65536.0));
+				params_.max_ray_steps = static_cast<uint32_t>(std::clamp(val, 16.0, 65536.0));
 				break;
 			case ParameterType::PerformancePreset:
 				apply_performance_preset(static_cast<uint32_t>(val));
@@ -3083,13 +3107,13 @@ public:
 				params_.space_skipping_enabled = (val > 0.5);
 				break;
 			case ParameterType::SpaceSkipRadiusScale:
-				params_.space_skip_radius_scale = std::clamp(val, 5.0, 500.0);
+				params_.space_skip_radius_scale = std::clamp(val, 5.0, 1000.0);
 				break;
 			case ParameterType::PoleGuardPrecisionScale:
-				params_.pole_guard_precision_scale = std::clamp(val, 0.05, 8.0);
+				params_.pole_guard_precision_scale = std::clamp(val, 0.01, 10.0);
 				break;
 			case ParameterType::FarFieldStepScale:
-				params_.far_field_step_scale = std::clamp(val, 1.0, 8.0);
+				params_.far_field_step_scale = std::clamp(val, 1.0, 15.0);
 				break;
 			case ParameterType::SchematicModeEnabled:
 				params_.schematic_mode_enabled = (val > 0.5);
@@ -3492,6 +3516,89 @@ public:
 			case ParameterType::CoordDefaultSelect:
 				coordinate_preferences_.widget_default = Observer::coordinate_system_from_index(static_cast<uint32_t>(val));
 				break;
+			case ParameterType::PrecisionMode:
+				set_physical_param(ParameterType::Custom, static_cast<double>(std::clamp(static_cast<int>(val + 0.5), 0, 2)), "precision_mode");
+				break;
+			case ParameterType::CpuFallbackDuringGpuCompile:
+				params_.cpu_fallback_during_gpu_compile = (val > 0.5);
+				set_physical_param(ParameterType::Custom, params_.cpu_fallback_during_gpu_compile ? 1.0 : 0.0, "cpu_fallback_during_gpu_compile");
+				break;
+			case ParameterType::AsyncPboStreamingEnabled:
+				params_.async_pbo_streaming_enabled = (val > 0.5);
+				if (params_.async_pbo_streaming_enabled) {
+					params_.visual_overlays_flags |= Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
+				} else {
+					params_.visual_overlays_flags &= ~Relativistic::Render::RenderFlags::ASYNC_PBO_STREAMING;
+				}
+				break;
+			case ParameterType::AsyncPboRingDepth:
+				params_.async_pbo_ring_depth = static_cast<uint32_t>(std::clamp(val, 2.0, 3.0));
+				break;
+			case ParameterType::GpuBandPipelineDepth:
+				params_.gpu_band_pipeline_depth = static_cast<uint32_t>(std::clamp(val, 1.0, 3.0));
+				break;
+			case ParameterType::MultiGpuEnabled:
+				params_.multi_gpu_enabled = (val > 0.5);
+				break;
+			case ParameterType::MultiGpuLoadBalanceSmoothing:
+				params_.multi_gpu_load_balance_smoothing = std::clamp(val, 0.0, 0.95);
+				break;
+			case ParameterType::ReconstructionMode:
+				params_.reconstruction_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
+				if (params_.reconstruction_mode != 0U) {
+					params_.interlace_rendering_enabled = false;
+				}
+				break;
+			case ParameterType::DiscontinuityBlendThreshold:
+				params_.discontinuity_blend_threshold = std::clamp(val, 0.01, 2.0);
+				break;
+			case ParameterType::SpectralLutEnabled:
+				params_.spectral_lut_enabled = (val > 0.5);
+				break;
+			case ParameterType::SpectralLutSize:
+				params_.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(static_cast<uint32_t>(std::max(val, 0.0) + 0.5));
+				break;
+			case ParameterType::SkyCacheEnabled:
+				params_.sky_cache_enabled = (val > 0.5);
+				break;
+			case ParameterType::SkyCacheResolution:
+				params_.sky_cache_resolution = static_cast<uint32_t>(std::clamp(val, 0.0, 3.0));
+				break;
+			case ParameterType::PrepassDistanceThresholdRh:
+				params_.prepass_distance_threshold_rh = std::clamp(val, 20.0, 2000.0);
+				break;
+			case ParameterType::PrepassImpactMarginRh:
+				params_.prepass_impact_margin_rh = std::clamp(val, 20.0, 2000.0);
+				break;
+			case ParameterType::AsyncUiDiagnostics:
+				params_.async_ui_diagnostics = (val > 0.5);
+				break;
+			case ParameterType::DiagnosticsUpdateRateHz:
+				params_.diagnostics_update_rate_hz = (val <= 0.0) ? 0.0 : std::clamp(val, 1.0, 60.0);
+				break;
+			case ParameterType::BodyBvhEnabled:
+				params_.body_bvh_enabled = (val > 0.5);
+				break;
+			case ParameterType::BodyBvhMinBodies:
+				params_.body_bvh_min_bodies = static_cast<uint32_t>(std::clamp(val, 2.0, 64.0));
+				break;
+			case ParameterType::CpuAnalyticChristoffel:
+				params_.cpu_analytic_christoffel = (val > 0.5);
+				break;
+			case ParameterType::SimdPipelineEnabled:
+				if (val > 0.5) {
+					params_.visual_overlays_flags &= ~Relativistic::Render::RenderFlags::USE_SCALAR_PIPELINE;
+				} else {
+					params_.visual_overlays_flags |= Relativistic::Render::RenderFlags::USE_SCALAR_PIPELINE;
+				}
+				break;
+			case ParameterType::PersistentThreadPoolEnabled:
+				if (val > 0.5) {
+					params_.visual_overlays_flags &= ~Relativistic::Render::RenderFlags::USE_PER_FRAME_THREADS;
+				} else {
+					params_.visual_overlays_flags |= Relativistic::Render::RenderFlags::USE_PER_FRAME_THREADS;
+				}
+				break;
 			case ParameterType::Custom:
 				if (custom_name != nullptr && custom_name[0] != '\0') {
 					if (std::strncmp(custom_name, "sky_cache_enabled", sizeof(CustomParameterEntry::name)) == 0) {
@@ -3763,8 +3870,8 @@ public:
 	}
 
 	void apply_performance_profile(const PerformanceProfileSettings& s) noexcept {
-		params_.resolution_scale = std::clamp(s.resolution_scale, 0.10, 2.00);
-		params_.max_ray_steps = std::clamp(s.max_ray_steps, 64U, 65536U);
+		params_.resolution_scale = std::clamp(s.resolution_scale, 0.01, 2.00);
+		params_.max_ray_steps = std::clamp(s.max_ray_steps, 16U, 65536U);
 		set_physical_param(ParameterType::Custom, static_cast<double>(std::min<uint32_t>(s.precision_mode, 2U)), "precision_mode");
 		params_.viewport_display.pixel_filter = s.pixel_filter;
 		params_.viewport_display.sanitize();
@@ -3795,9 +3902,9 @@ public:
 		params_.lod_distance_scale = std::max(s.lod_distance_scale, 1.0);
 		params_.lod_reduced_ray_steps = std::clamp(s.lod_reduced_ray_steps, 16U, 4096U);
 		params_.space_skipping_enabled = s.space_skipping_enabled;
-		params_.space_skip_radius_scale = std::clamp(s.space_skip_radius_scale, 5.0, 500.0);
-		params_.pole_guard_precision_scale = std::clamp(s.pole_guard_precision_scale, 0.05, 8.0);
-		params_.far_field_step_scale = std::clamp(s.far_field_step_scale, 1.0, 8.0);
+		params_.space_skip_radius_scale = std::clamp(s.space_skip_radius_scale, 5.0, 1000.0);
+		params_.pole_guard_precision_scale = std::clamp(s.pole_guard_precision_scale, 0.01, 10.0);
+		params_.far_field_step_scale = std::clamp(s.far_field_step_scale, 1.0, 15.0);
 		params_.dynamic_resolution_enabled = s.dynamic_resolution_enabled;
 		params_.dynamic_resolution_target_fps = std::clamp(s.dynamic_resolution_target_fps, 15.0, 240.0);
 		params_.adaptive_tile_prepass_enabled = s.adaptive_tile_prepass_enabled;

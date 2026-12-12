@@ -5,7 +5,7 @@
 namespace Relativistic::UI {
 
 inline void render_setting_tooltip(const char* text) noexcept {
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
 		ImGui::BeginTooltip();
 		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
 		ImGui::TextUnformatted(text);
@@ -23,7 +23,7 @@ inline void render_wrapped_colored_text(const ImVec4& color, const char* text) n
 }
 
 inline void render_setting_tooltip_warning(const char* text, const char* warning) noexcept {
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
 		ImGui::BeginTooltip();
 		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
 		ImGui::TextUnformatted(text);

@@ -1276,13 +1276,13 @@ private:
 		render_setting_tooltip("Upper bound of the ray step in the weak-field region, before the far-field multiplier.");
 
 		float far_field = static_cast<float>(orchestrator_.parameters().far_field_step_scale);
-		if (slider_float_with_input("Far-Field Step Multiplier", &far_field, 1.0f, 8.0f, "%.2fx")) {
+		if (slider_float_with_input("Far-Field Step Multiplier", &far_field, 1.0f, 15.0f, "%.2fx")) {
 			static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::FarFieldStepScale, static_cast<double>(far_field))));
 		}
 		render_setting_tooltip("Enlarges the step for rays far from the black hole where curvature is weak.");
 
 		float pole_damping = static_cast<float>(orchestrator_.parameters().pole_guard_precision_scale);
-		if (slider_float_with_input("Polar Step Damping (Rotating Metrics)", &pole_damping, 0.05f, 8.0f, "%.2f")) {
+		if (slider_float_with_input("Polar Step Damping (Rotating Metrics)", &pole_damping, 0.01f, 10.0f, "%.2f")) {
 			static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PoleGuardPrecisionScale, static_cast<double>(pole_damping))));
 		}
 		render_setting_tooltip("Step reduction near the coordinate axis. Only used by rotating and charged metrics, since the spherically symmetric tracer is integrated without a polar singularity.");

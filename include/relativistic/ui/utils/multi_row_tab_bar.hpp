@@ -716,7 +716,7 @@ private:
 		if (n == 0) return;
 
 		if (config_.layout_mode == MultiRowLayoutMode::FixedRows) {
-			size_t max_row = 1;
+			size_t max_row = 0;
 			for (int id : tab_order_) {
 				const auto* t = find_tab(id);
 				if (t != nullptr && t->preferred_row > max_row) max_row = t->preferred_row;

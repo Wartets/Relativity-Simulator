@@ -129,6 +129,7 @@ public:
 		  constants_window_(orchestrator),
 		  secondary_viewport_manager_(std::make_unique<SecondaryViewportManager>(orchestrator)) {
 		body_manager_window_.attach_persisted_settings(user_settings_);
+		performance_window_.attach_user_settings(user_settings_);
 	}
 
 	~UiManager() {
@@ -408,9 +409,48 @@ public:
 				orchestrator_.apply_performance_preset(Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET);
 			}
 		}
+		orchestrator_.parameters().use_gpu_compute = user_settings_.default_use_gpu_compute;
 		if (user_settings_.reload_performance_on_next_session && !IO::UserSettings::previous_session_crashed()) {
 			orchestrator_.apply_performance_profile(user_settings_.session_performance_profile);
 			orchestrator_.parameters().performance_preset = Orchestrator::SimulationOrchestrator<1024>::CUSTOM_PERFORMANCE_PRESET;
+		}
+		{
+			auto& p = orchestrator_.parameters();
+			p.async_pbo_streaming_enabled = user_settings_.async_pbo_streaming_enabled;
+			if (p.async_pbo_streaming_enabled) {
+				p.visual_overlays_flags |= Render::RenderFlags::ASYNC_PBO_STREAMING;
+			} else {
+				p.visual_overlays_flags &= ~Render::RenderFlags::ASYNC_PBO_STREAMING;
+			}
+			p.async_pbo_ring_depth = std::clamp(user_settings_.async_pbo_ring_depth, 2U, 3U);
+			p.gpu_band_pipeline_depth = std::clamp(user_settings_.gpu_band_pipeline_depth, 1U, 3U);
+			p.multi_gpu_enabled = user_settings_.multi_gpu_enabled;
+			p.multi_gpu_load_balance_smoothing = std::clamp(user_settings_.multi_gpu_load_balance_smoothing, 0.0, 0.95);
+			p.reconstruction_mode = std::min(user_settings_.reconstruction_mode, 2U);
+			if (p.reconstruction_mode != 0U) {
+				p.interlace_rendering_enabled = false;
+			}
+			p.discontinuity_blend_threshold = std::clamp(user_settings_.discontinuity_blend_threshold, 0.01, 2.0);
+			p.spectral_lut_enabled = user_settings_.spectral_lut_enabled;
+			p.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(user_settings_.spectral_lut_size);
+			p.prepass_distance_threshold_rh = std::clamp(user_settings_.prepass_distance_threshold_rh, 20.0, 2000.0);
+			p.prepass_impact_margin_rh = std::clamp(user_settings_.prepass_impact_margin_rh, 20.0, 2000.0);
+			p.async_ui_diagnostics = user_settings_.async_ui_diagnostics;
+			p.diagnostics_update_rate_hz = std::clamp(user_settings_.diagnostics_update_rate_hz, 0.0, 60.0);
+			p.body_bvh_enabled = user_settings_.body_bvh_enabled;
+			p.body_bvh_min_bodies = std::clamp(user_settings_.body_bvh_min_bodies, 2U, 64U);
+			p.cpu_analytic_christoffel = user_settings_.cpu_analytic_christoffel;
+			p.gpu_post_processing_enabled = user_settings_.gpu_post_processing_enabled;
+			p.sky_cache_enabled = user_settings_.sky_cache_enabled;
+			p.sky_cache_resolution = std::min(user_settings_.sky_cache_resolution, 3U);
+			p.rolling_average_frame_count = std::clamp(user_settings_.rolling_average_frame_count, 2U, 120U);
+			orchestrator_.set_physical_param(Orchestrator::ParameterType::CpuFallbackDuringGpuCompile, user_settings_.cpu_fallback_during_gpu_compile ? 1.0 : 0.0);
+			if (viewport_window_) {
+				viewport_window_->pipeline_ref().set_multi_gpu_enabled(p.multi_gpu_enabled);
+				viewport_window_->pipeline_ref().set_multi_gpu_load_balance_smoothing(p.multi_gpu_load_balance_smoothing);
+				viewport_window_->pipeline_ref().set_reconstruction_config(p.reconstruction_mode, p.discontinuity_blend_threshold);
+				viewport_window_->pipeline_ref().set_cpu_fallback_during_compile(p.cpu_fallback_during_gpu_compile);
+			}
 		}
 
 		report_startup(
@@ -627,6 +667,33 @@ public:
 			user_settings_.last_active_window = last_active_window_;
 		}
 		user_settings_.session_performance_profile = orchestrator_.capture_performance_profile();
+		{
+			const auto& p = orchestrator_.parameters();
+			if (viewport_window_ == nullptr || !viewport_window_->pipeline_ref().was_startup_gpu_skipped()) {
+				user_settings_.default_use_gpu_compute = p.use_gpu_compute;
+			}
+			user_settings_.async_pbo_streaming_enabled = p.async_pbo_streaming_enabled;
+			user_settings_.async_pbo_ring_depth = std::clamp(p.async_pbo_ring_depth, 2U, 3U);
+			user_settings_.gpu_band_pipeline_depth = std::clamp(p.gpu_band_pipeline_depth, 1U, 3U);
+			user_settings_.multi_gpu_enabled = p.multi_gpu_enabled;
+			user_settings_.multi_gpu_load_balance_smoothing = std::clamp(p.multi_gpu_load_balance_smoothing, 0.0, 0.95);
+			user_settings_.reconstruction_mode = std::min(p.reconstruction_mode, 2U);
+			user_settings_.discontinuity_blend_threshold = std::clamp(p.discontinuity_blend_threshold, 0.01, 2.0);
+			user_settings_.spectral_lut_enabled = p.spectral_lut_enabled;
+			user_settings_.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(p.spectral_lut_size);
+			user_settings_.prepass_distance_threshold_rh = std::clamp(p.prepass_distance_threshold_rh, 20.0, 2000.0);
+			user_settings_.prepass_impact_margin_rh = std::clamp(p.prepass_impact_margin_rh, 20.0, 2000.0);
+			user_settings_.async_ui_diagnostics = p.async_ui_diagnostics;
+			user_settings_.diagnostics_update_rate_hz = std::clamp(p.diagnostics_update_rate_hz, 0.0, 60.0);
+			user_settings_.body_bvh_enabled = p.body_bvh_enabled;
+			user_settings_.body_bvh_min_bodies = std::clamp(p.body_bvh_min_bodies, 2U, 64U);
+			user_settings_.cpu_analytic_christoffel = p.cpu_analytic_christoffel;
+			user_settings_.gpu_post_processing_enabled = p.gpu_post_processing_enabled;
+			user_settings_.cpu_fallback_during_gpu_compile = p.cpu_fallback_during_gpu_compile;
+			user_settings_.sky_cache_enabled = p.sky_cache_enabled;
+			user_settings_.sky_cache_resolution = std::min(p.sky_cache_resolution, 3U);
+			user_settings_.rolling_average_frame_count = std::clamp(p.rolling_average_frame_count, 2U, 120U);
+		}
 		window_chrome_.capture_geometries();
 		Orchestrator::SessionStateStore::capture(orchestrator_, user_settings_.session_values);
 		if (user_settings_.load_policy == IO::SettingsLoadPolicy::RestorePreviousSession) {

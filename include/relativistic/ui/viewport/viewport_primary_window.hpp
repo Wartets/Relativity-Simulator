@@ -815,7 +815,7 @@ public:
 						active_scale = std::clamp(resolution_scale_ * 0.65f, 0.1f, resolution_scale_);
 						break;
 				}
-				active_scale = std::clamp(active_scale, 0.1f, 2.0f);
+				active_scale = std::clamp(active_scale, 0.01f, 2.0f);
 			}
 
 			if (params.dynamic_resolution_enabled) {
@@ -829,9 +829,9 @@ public:
 			} else {
 				dynamic_resolution_multiplier_ = 1.0f;
 			}
-			active_scale = std::clamp(active_scale * dynamic_resolution_multiplier_, 0.1f, 2.0f);
+			active_scale = std::clamp(active_scale * dynamic_resolution_multiplier_, 0.01f, 2.0f);
 			if (capture_coordinator_->locks_live_resolution()) {
-				active_scale = std::clamp(resolution_scale_ * capture_coordinator_->live_resolution_multiplier(), 0.1f, 4.0f);
+				active_scale = std::clamp(resolution_scale_ * capture_coordinator_->live_resolution_multiplier(), 0.01f, 4.0f);
 			}
 
 			const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -1202,7 +1202,10 @@ public:
 			const bool is_dirty = (!walk_refresh_suppressed && (force_rerender_ || params_changed)) || precision_changed || time_refresh_due;
 
 			if (is_dirty && !capture_coordinator_->suppresses_live_render()) {
-				pipeline_.set_precision_mode(precision_selector > 0.5 ? Render::PrecisionMode::DoubleSingleEmulation : Render::PrecisionMode::NativeFloat64);
+				const auto selected_precision = (precision_selector > 1.5)
+					? Render::PrecisionMode::NativeFloat32
+					: ((precision_selector > 0.5) ? Render::PrecisionMode::DoubleSingleEmulation : Render::PrecisionMode::NativeFloat64);
+				pipeline_.set_precision_mode(selected_precision);
 				pipeline_.set_projection_mode(static_cast<Observer::ProjectionMode>(params.projection_mode));
 				pipeline_.dispatch(cam_consts, gpu_bodies, total_enabled_bodies_this_frame, preserve_in_flight_render);
 				if (orchestrator_.auto_tuner().is_awaiting_frame()) {

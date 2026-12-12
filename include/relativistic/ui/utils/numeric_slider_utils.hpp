@@ -82,12 +82,24 @@ namespace Detail {
 	return {std::max(lower, kMinPositive), std::min(upper, kMaxPositive)};
 }
 
-[[nodiscard]] inline bool use_log_slider(const bool* log_mode, float min_val, float max_val) noexcept {
-	return log_mode != nullptr && *log_mode && min_val > 0.0f && max_val > min_val;
+[[nodiscard]] inline bool use_log_slider(const bool* log_mode, float min_val, float max_val, float log_min_override = std::numeric_limits<float>::quiet_NaN(), float log_max_override = std::numeric_limits<float>::quiet_NaN()) noexcept {
+	if (log_mode == nullptr || !*log_mode) {
+		return false;
+	}
+	if (std::isfinite(log_min_override) && std::isfinite(log_max_override) && log_min_override > 0.0f && log_max_override > log_min_override) {
+		return true;
+	}
+	return min_val > 0.0f && max_val > min_val;
 }
 
-[[nodiscard]] inline bool use_log_slider_double(const bool* log_mode, double min_val, double max_val) noexcept {
-	return log_mode != nullptr && *log_mode && min_val > 0.0 && max_val > min_val;
+[[nodiscard]] inline bool use_log_slider_double(const bool* log_mode, double min_val, double max_val, double log_min_override = std::numeric_limits<double>::quiet_NaN(), double log_max_override = std::numeric_limits<double>::quiet_NaN()) noexcept {
+	if (log_mode == nullptr || !*log_mode) {
+		return false;
+	}
+	if (std::isfinite(log_min_override) && std::isfinite(log_max_override) && log_min_override > 0.0 && log_max_override > log_min_override) {
+		return true;
+	}
+	return min_val > 0.0 && max_val > min_val;
 }
 
 [[nodiscard]] inline bool format_has_exponent(const char* format) noexcept {
@@ -126,7 +138,7 @@ inline bool slider_float_with_input(
 	const float avail = ImGui::CalcItemWidth();
 	ImGui::SetNextItemWidth(std::max(avail - input_width - 8.0f, 60.0f));
 
-	const bool log_slider_enabled = Detail::use_log_slider(log_mode, min_val, max_val);
+	const bool log_slider_enabled = Detail::use_log_slider(log_mode, min_val, max_val, log_min_override, log_max_override);
 	const char* normal_display_format = Detail::format_has_exponent(format) ? "%.6f" : format;
 	float visible_min = min_val;
 	float visible_max = max_val;
@@ -200,7 +212,7 @@ inline bool slider_double_with_input(
 	const float avail = ImGui::CalcItemWidth();
 	ImGui::SetNextItemWidth(std::max(avail - input_width - 8.0f, 60.0f));
 
-	const bool log_slider_enabled = Detail::use_log_slider_double(log_mode, min_val, max_val);
+	const bool log_slider_enabled = Detail::use_log_slider_double(log_mode, min_val, max_val, log_min_override, log_max_override);
 	const char* normal_display_format = Detail::format_has_exponent(format) ? "%.6g" : format;
 	double visible_min = min_val;
 	double visible_max = max_val;

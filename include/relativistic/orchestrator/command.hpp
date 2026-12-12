@@ -290,7 +290,29 @@ enum class ParameterType : uint32_t {
 	QuantumAlphaLoop = 193,
 	QuantumChiAnom = 194,
 	QuantumLPlanck = 195,
-	GpuPostProcessingEnabled = 196
+	GpuPostProcessingEnabled = 196,
+	PrecisionMode = 197,
+	CpuFallbackDuringGpuCompile = 198,
+	AsyncPboStreamingEnabled = 199,
+	AsyncPboRingDepth = 200,
+	GpuBandPipelineDepth = 201,
+	MultiGpuEnabled = 202,
+	MultiGpuLoadBalanceSmoothing = 203,
+	ReconstructionMode = 204,
+	DiscontinuityBlendThreshold = 205,
+	SpectralLutEnabled = 206,
+	SpectralLutSize = 207,
+	SkyCacheEnabled = 208,
+	SkyCacheResolution = 209,
+	PrepassDistanceThresholdRh = 210,
+	PrepassImpactMarginRh = 211,
+	AsyncUiDiagnostics = 212,
+	DiagnosticsUpdateRateHz = 213,
+	BodyBvhEnabled = 214,
+	BodyBvhMinBodies = 215,
+	CpuAnalyticChristoffel = 216,
+	SimdPipelineEnabled = 217,
+	PersistentThreadPoolEnabled = 218
 };
 
 struct Command {
@@ -1446,14 +1468,14 @@ public:
 		if (iequals_sv(token1, "scale") || iequals_sv(token1, "resolution")) {
 			const auto vtok = extract_token(remaining);
 			double v = 0.0;
-			if (!parse_dbl(vtok, v) || v < 0.1 || v > 4.0) { set_msg(result_out, false, "Invalid resolution scale"); return std::nullopt; }
+			if (!parse_dbl(vtok, v) || v < 0.01 || v > 4.0) { set_msg(result_out, false, "Invalid resolution scale"); return std::nullopt; }
 			set_msg(result_out, true, "Resolution scale set");
 			return Command::make_set_resolution_scale(v);
 		}
 		if (iequals_sv(token1, "steps")) {
 			const auto vtok = extract_token(remaining);
 			uint64_t v = 0;
-			if (!parse_u64(vtok, v) || v < 64 || v > 65536) { set_msg(result_out, false, "Invalid steps limit"); return std::nullopt; }
+			if (!parse_u64(vtok, v) || v < 16 || v > 65536) { set_msg(result_out, false, "Invalid steps limit"); return std::nullopt; }
 			set_msg(result_out, true, "Ray steps limit set");
 			return Command::make_set_render_steps(v);
 		}
@@ -1656,6 +1678,32 @@ public:
 			else if (iequals_sv(token2, "hubble") || iequals_sv(token2, "hubble0")) ptype = ParameterType::CosmologyHubble0;
 			else if (iequals_sv(token2, "evaporation") || iequals_sv(token2, "hawking")) ptype = ParameterType::CosmologyEvaporationEnabled;
 			else if (iequals_sv(token2, "gpu_post_processing") || iequals_sv(token2, "gpu_color_grading") || iequals_sv(token2, "gpu_post")) ptype = ParameterType::GpuPostProcessingEnabled;
+			else if (iequals_sv(token2, "rolling_avg_frames") || iequals_sv(token2, "rolling_average_frame_count")) ptype = ParameterType::RollingAverageFrameCount;
+			else if (iequals_sv(token2, "motion_quality_mode") || iequals_sv(token2, "motion_mode")) ptype = ParameterType::MotionQualityMode;
+			else if (iequals_sv(token2, "motion_quality_scale") || iequals_sv(token2, "motion_scale")) ptype = ParameterType::MotionQualityScale;
+			else if (iequals_sv(token2, "step_controller") || iequals_sv(token2, "step_controller_mode")) ptype = ParameterType::StepControllerMode;
+			else if (iequals_sv(token2, "precision_mode") || iequals_sv(token2, "precision")) ptype = ParameterType::PrecisionMode;
+			else if (iequals_sv(token2, "cpu_fallback_during_gpu_compile") || iequals_sv(token2, "cpu_fallback_compile")) ptype = ParameterType::CpuFallbackDuringGpuCompile;
+			else if (iequals_sv(token2, "async_pbo_streaming_enabled") || iequals_sv(token2, "async_pbo")) ptype = ParameterType::AsyncPboStreamingEnabled;
+			else if (iequals_sv(token2, "async_pbo_ring_depth") || iequals_sv(token2, "pbo_ring_depth")) ptype = ParameterType::AsyncPboRingDepth;
+			else if (iequals_sv(token2, "gpu_band_pipeline_depth") || iequals_sv(token2, "band_pipeline_depth")) ptype = ParameterType::GpuBandPipelineDepth;
+			else if (iequals_sv(token2, "multi_gpu_enabled") || iequals_sv(token2, "multi_gpu")) ptype = ParameterType::MultiGpuEnabled;
+			else if (iequals_sv(token2, "multi_gpu_load_balance_smoothing") || iequals_sv(token2, "multi_gpu_smoothing")) ptype = ParameterType::MultiGpuLoadBalanceSmoothing;
+			else if (iequals_sv(token2, "reconstruction_mode") || iequals_sv(token2, "checkerboard_mode")) ptype = ParameterType::ReconstructionMode;
+			else if (iequals_sv(token2, "discontinuity_blend_threshold") || iequals_sv(token2, "reconstruction_threshold")) ptype = ParameterType::DiscontinuityBlendThreshold;
+			else if (iequals_sv(token2, "spectral_lut_enabled") || iequals_sv(token2, "spectral_lut")) ptype = ParameterType::SpectralLutEnabled;
+			else if (iequals_sv(token2, "spectral_lut_size")) ptype = ParameterType::SpectralLutSize;
+			else if (iequals_sv(token2, "sky_cache_enabled") || iequals_sv(token2, "sky_cache")) ptype = ParameterType::SkyCacheEnabled;
+			else if (iequals_sv(token2, "sky_cache_resolution") || iequals_sv(token2, "sky_cache_res")) ptype = ParameterType::SkyCacheResolution;
+			else if (iequals_sv(token2, "prepass_distance_threshold_rh") || iequals_sv(token2, "prepass_distance")) ptype = ParameterType::PrepassDistanceThresholdRh;
+			else if (iequals_sv(token2, "prepass_impact_margin_rh") || iequals_sv(token2, "prepass_margin")) ptype = ParameterType::PrepassImpactMarginRh;
+			else if (iequals_sv(token2, "async_ui_diagnostics") || iequals_sv(token2, "async_diagnostics")) ptype = ParameterType::AsyncUiDiagnostics;
+			else if (iequals_sv(token2, "diagnostics_update_rate_hz") || iequals_sv(token2, "diagnostics_rate")) ptype = ParameterType::DiagnosticsUpdateRateHz;
+			else if (iequals_sv(token2, "body_bvh_enabled") || iequals_sv(token2, "body_bvh")) ptype = ParameterType::BodyBvhEnabled;
+			else if (iequals_sv(token2, "body_bvh_min_bodies") || iequals_sv(token2, "bvh_min_bodies")) ptype = ParameterType::BodyBvhMinBodies;
+			else if (iequals_sv(token2, "cpu_analytic_christoffel") || iequals_sv(token2, "analytic_christoffel")) ptype = ParameterType::CpuAnalyticChristoffel;
+			else if (iequals_sv(token2, "simd_pipeline") || iequals_sv(token2, "simd")) ptype = ParameterType::SimdPipelineEnabled;
+			else if (iequals_sv(token2, "persistent_thread_pool") || iequals_sv(token2, "thread_pool")) ptype = ParameterType::PersistentThreadPoolEnabled;
 			else if (iequals_sv(token2, "tickrate")) {
 				if (val < 10.0 || val > 1000.0) {
 					set_msg(result_out, false, "Invalid tickrate (must be between 10.0 and 1000.0 Hz)");

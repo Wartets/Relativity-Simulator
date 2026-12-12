@@ -1331,39 +1331,47 @@ private:
 			double iteration_sum = 0.0;
 			uint32_t iter_min = std::numeric_limits<uint32_t>::max();
 			uint32_t iter_max = 0;
+			
+			// Compute frame telemetry classification directly on the render worker thread without dispatching to the render thread pool.
+			// Single-threaded telemetry classification avoids calling `ThreadPool::parallel_for` at the end of every Vulkan frame, preventing
+			// `render-pool` worker threads from racing on stack-allocated synchronization primitives (`pthread_mutex_lock`) after `render-worker`
+			// unwinds and starts the next frame. It also eliminates per-frame heap allocation (`partials`) and thread-pool wakeup overhead for a
+			// trivial linear pass.
+			// Trade-off: pixel classification runs on a single thread (`render-worker`), increasing its CPU cost on very large framebuffers
+			// (e.g., ~2–4 ms at 4K instead of ~0.3–0.5 ms parallelized).
 
-			const size_t total_px = back_buffer_.size();
-			if (thread_pool_ && total_px >= 32768) {
-				const size_t num_workers = thread_pool_->thread_count();
-				std::vector<TelemetryAccumulator> partials(num_workers);
-				thread_pool_->parallel_for(num_workers, [&](size_t w_start, size_t w_end) noexcept {
-					for (size_t w = w_start; w < w_end; ++w) {
-						const size_t chunk_size = (total_px + num_workers - 1) / num_workers;
-						const size_t start = w * chunk_size;
-						const size_t end = std::min(start + chunk_size, total_px);
-						auto& local = partials[w];
-						for (size_t i = start; i < end; ++i) {
-							const auto& px = back_buffer_[i];
-							if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++local.absorbed;
-							else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++local.celestial;
-							if ((px.status_flags & PixelFlags::ACCRETION_DISK_HIT) != 0U) ++local.disk_hits;
-							if ((px.status_flags & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U) ++local.saturated;
-							local.iteration_sum += static_cast<double>(px.iterations_used);
-							local.iter_min = std::min(local.iter_min, px.iterations_used);
-							local.iter_max = std::max(local.iter_max, px.iterations_used);
-						}
-					}
-				}, 1);
-				for (const auto& part : partials) {
-					absorbed += part.absorbed;
-					celestial += part.celestial;
-					disk_hits += part.disk_hits;
-					saturated += part.saturated;
-					iteration_sum += part.iteration_sum;
-					iter_min = std::min(iter_min, part.iter_min);
-					iter_max = std::max(iter_max, part.iter_max);
-				}
-			} else {
+			// const size_t total_px = back_buffer_.size();
+			// if (thread_pool_ && total_px >= 32768) {
+			// 	const size_t num_workers = thread_pool_->thread_count();
+			// 	std::vector<TelemetryAccumulator> partials(num_workers);
+			// 	thread_pool_->parallel_for(num_workers, [&](size_t w_start, size_t w_end) noexcept {
+			// 		for (size_t w = w_start; w < w_end; ++w) {
+			// 			const size_t chunk_size = (total_px + num_workers - 1) / num_workers;
+			// 			const size_t start = w * chunk_size;
+			// 			const size_t end = std::min(start + chunk_size, total_px);
+			// 			auto& local = partials[w];
+			// 			for (size_t i = start; i < end; ++i) {
+			// 				const auto& px = back_buffer_[i];
+			// 				if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++local.absorbed;
+			// 				else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++local.celestial;
+			// 				if ((px.status_flags & PixelFlags::ACCRETION_DISK_HIT) != 0U) ++local.disk_hits;
+			// 				if ((px.status_flags & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U) ++local.saturated;
+			// 				local.iteration_sum += static_cast<double>(px.iterations_used);
+			// 				local.iter_min = std::min(local.iter_min, px.iterations_used);
+			// 				local.iter_max = std::max(local.iter_max, px.iterations_used);
+			// 			}
+			// 		}
+			// 	}, 1);
+			// 	for (const auto& part : partials) {
+			// 		absorbed += part.absorbed;
+			// 		celestial += part.celestial;
+			// 		disk_hits += part.disk_hits;
+			// 		saturated += part.saturated;
+			// 		iteration_sum += part.iteration_sum;
+			// 		iter_min = std::min(iter_min, part.iter_min);
+			// 		iter_max = std::max(iter_max, part.iter_max);
+			// 	}
+			// } else {
 				for (const auto& px : back_buffer_) {
 					if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++absorbed;
 					else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++celestial;
@@ -1373,7 +1381,7 @@ private:
 					iter_min = std::min(iter_min, px.iterations_used);
 					iter_max = std::max(iter_max, px.iterations_used);
 				}
-			}
+			// }
 			if (back_buffer_.empty()) {
 				iter_min = 0;
 			}

@@ -159,6 +159,7 @@ struct PhysicalParameters {
 	bool force_texture_reallocation{false};
 	bool async_pbo_streaming_enabled{true};
 	uint32_t async_pbo_ring_depth{2};
+	uint32_t gpu_band_pipeline_depth{2};
 	uint32_t rolling_average_frame_count{10};
 	double render_distance_scale{470.0};
 	bool lod_enabled{false};
@@ -1195,6 +1196,7 @@ public:
 			params_.force_texture_reallocation = defaults.force_texture_reallocation;
 			params_.async_pbo_streaming_enabled = defaults.async_pbo_streaming_enabled;
 			params_.async_pbo_ring_depth = defaults.async_pbo_ring_depth;
+			params_.gpu_band_pipeline_depth = defaults.gpu_band_pipeline_depth;
 			if (defaults.async_pbo_streaming_enabled) {
 				params_.visual_overlays_flags |= Render::RenderFlags::ASYNC_PBO_STREAMING;
 			} else {
@@ -3488,6 +3490,8 @@ public:
 						}
 					} else if (std::strncmp(custom_name, "async_pbo_ring_depth", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.async_pbo_ring_depth = static_cast<uint32_t>(std::clamp(val, 2.0, 3.0));
+					} else if (std::strncmp(custom_name, "gpu_band_pipeline_depth", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.gpu_band_pipeline_depth = static_cast<uint32_t>(std::clamp(val, 1.0, 3.0));
 					} else if (std::strncmp(custom_name, "reconstruction_mode", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.reconstruction_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
 						if (params_.reconstruction_mode != 0U) {
@@ -4216,6 +4220,7 @@ public:
 		push.tonemapping_mode = params_.tonemapping_mode;
 
 		push.max_integration_steps = params_.max_ray_steps;
+		push.gpu_band_pipeline_depth = std::clamp(params_.gpu_band_pipeline_depth, 1U, 3U);
 
 		uint32_t flags = params_.visual_overlays_flags;
 		if (params_.lod_enabled) flags |= Relativistic::Render::RenderFlags::USE_LOD_SYSTEM;
@@ -4298,6 +4303,9 @@ public:
 		params_.integration_step_factor = push.step_size_factor;
 		params_.escape_radius = push.escape_radius;
 		params_.max_ray_steps = push.max_integration_steps;
+		if (push.gpu_band_pipeline_depth >= 1U) {
+			params_.gpu_band_pipeline_depth = std::clamp(push.gpu_band_pipeline_depth, 1U, 3U);
+		}
 		params_.projection_mode = push.projection_mode;
 		params_.lod_distance_scale = push.lod_distance_threshold;
 		params_.lod_reduced_ray_steps = push.lod_reduced_steps;

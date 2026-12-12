@@ -46,6 +46,7 @@ private:
 	bool adaptive_tile_prepass_enabled_{false};
 	bool async_pbo_streaming_enabled_{true};
 	int async_pbo_ring_depth_{2};
+	int gpu_band_pipeline_depth_{2};
 	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
@@ -102,6 +103,7 @@ public:
 		adaptive_tile_prepass_enabled_ = p.adaptive_tile_prepass_enabled;
 		async_pbo_streaming_enabled_ = p.async_pbo_streaming_enabled;
 		async_pbo_ring_depth_ = std::clamp(static_cast<int>(p.async_pbo_ring_depth), 2, 3);
+		gpu_band_pipeline_depth_ = std::clamp(static_cast<int>(p.gpu_band_pipeline_depth), 1, 3);
 	}
 
 	void render() {
@@ -544,6 +546,27 @@ public:
 					render_setting_tooltip("Dispatches the null-geodesic integration directly on a Vulkan compute-capable GPU (FP64 or double-single compute shader) instead of the CPU solver. Automatically falls back to the CPU path for exact charged/Kerr-Newman geodesics combined with bodies, de Sitter metrics with a non-zero cosmological constant, non-thermal jets, and interlaced rendering.");
 				}
 			}
+
+			const bool disable_band_depth = !gpu_platform_supported || !use_gpu;
+			if (disable_band_depth) {
+				ImGui::BeginDisabled(true);
+			}
+			const char* band_depths[] = {
+				"1 (Synchronous)",
+				"2 (Double Buffered)",
+				"3 (Triple Buffered)"
+			};
+			int band_depth_idx = std::clamp(gpu_band_pipeline_depth_ - 1, 0, 2);
+			if (ImGui::Combo("GPU Band Pipeline Depth", &band_depth_idx, band_depths, IM_ARRAYSIZE(band_depths))) {
+				gpu_band_pipeline_depth_ = band_depth_idx + 1;
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(gpu_band_pipeline_depth_));
+				std::copy_n("gpu_band_pipeline_depth", sizeof("gpu_band_pipeline_depth"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			if (disable_band_depth) {
+				ImGui::EndDisabled();
+			}
+			render_setting_tooltip("Number of rotating Vulkan command/buffer slots used to overlap GPU band execution with host staging readback and next-band submission.");
 
 			if (!gpu_platform_supported) {
 				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "No Vulkan compute-capable device with double-precision shader and scalar block layout support was detected on this system.");

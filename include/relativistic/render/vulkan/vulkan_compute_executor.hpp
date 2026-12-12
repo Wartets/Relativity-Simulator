@@ -41,16 +41,32 @@ private:
 	VkPipelineLayout pipeline_layout_{VK_NULL_HANDLE};
 	VkPipeline compute_pipeline_{VK_NULL_HANDLE};
 	VulkanPipelineCache pipeline_cache_{};
+	static constexpr uint32_t kMinBandPipelineDepth = 1;
+	static constexpr uint32_t kMaxBandPipelineDepth = 3;
+
+	struct BandSlot {
+		VkDescriptorSet descriptor_set{VK_NULL_HANDLE};
+		VkBuffer uniform_buffer{VK_NULL_HANDLE};
+		VkDeviceMemory uniform_memory{VK_NULL_HANDLE};
+		void* uniform_mapped{nullptr};
+		VkBuffer storage_buffer{VK_NULL_HANDLE};
+		VkDeviceMemory storage_memory{VK_NULL_HANDLE};
+		VkDeviceSize storage_capacity_bytes{0};
+		VkBuffer staging_buffer{VK_NULL_HANDLE};
+		VkDeviceMemory staging_memory{VK_NULL_HANDLE};
+		void* staging_mapped{nullptr};
+		bool staging_is_coherent{false};
+		VkCommandBuffer command_buffer{VK_NULL_HANDLE};
+		VkFence fence{VK_NULL_HANDLE};
+		bool in_flight{false};
+		uint32_t row_offset{0};
+		uint32_t row_count{0};
+		size_t pixel_count{0};
+		std::chrono::steady_clock::time_point submit_time{};
+	};
+
 	VkDescriptorPool descriptor_pool_{VK_NULL_HANDLE};
-	VkDescriptorSet descriptor_set_{VK_NULL_HANDLE};
-
-	VkBuffer uniform_buffer_{VK_NULL_HANDLE};
-	VkDeviceMemory uniform_memory_{VK_NULL_HANDLE};
-	void* uniform_mapped_{nullptr};
-
-	VkBuffer storage_buffer_{VK_NULL_HANDLE};
-	VkDeviceMemory storage_memory_{VK_NULL_HANDLE};
-	VkDeviceSize storage_capacity_bytes_{0};
+	std::array<BandSlot, kMaxBandPipelineDepth> slots_{};
 
 	VkBuffer body_buffer_{VK_NULL_HANDLE};
 	VkDeviceMemory body_memory_{VK_NULL_HANDLE};
@@ -60,10 +76,6 @@ private:
 	VkBuffer persistent_counter_buffer_{VK_NULL_HANDLE};
 	VkDeviceMemory persistent_counter_memory_{VK_NULL_HANDLE};
 	void* persistent_counter_mapped_{nullptr};
-
-	VkBuffer staging_buffer_{VK_NULL_HANDLE};
-	VkDeviceMemory staging_memory_{VK_NULL_HANDLE};
-	void* staging_mapped_{nullptr};
 
 	VkImage panorama_texture_image_{VK_NULL_HANDLE};
 	VkDeviceMemory panorama_texture_memory_{VK_NULL_HANDLE};
@@ -77,10 +89,10 @@ private:
 	uint32_t panorama_height_{0};
 	uint32_t last_panorama_key_{0xFFFFFFFFU};
 
-	VkCommandBuffer command_buffer_{VK_NULL_HANDLE};
-	VkFence fence_{VK_NULL_HANDLE};
+	VkCommandBuffer upload_command_buffer_{VK_NULL_HANDLE};
+	VkFence upload_fence_{VK_NULL_HANDLE};
+	bool upload_in_flight_{false};
 	VkPhysicalDeviceMemoryProperties memory_properties_{};
-	bool staging_is_coherent_{false};
 
 	struct EarthTextureSlot {
 		VkImage image{VK_NULL_HANDLE};
@@ -176,22 +188,22 @@ private:
 		}
 	}
 
-	[[nodiscard]] bool ensure_output_capacity(size_t pixel_count) {
+	[[nodiscard]] bool ensure_output_capacity(BandSlot& slot, size_t pixel_count) {
 		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(pixel_count) * sizeof(GpuPixelOutput);
-		if (required_bytes <= storage_capacity_bytes_ && storage_buffer_ != VK_NULL_HANDLE) {
+		if (required_bytes <= slot.storage_capacity_bytes && slot.storage_buffer != VK_NULL_HANDLE) {
 			return true;
 		}
 
-		destroy_buffer(storage_buffer_, storage_memory_);
-		destroy_buffer(staging_buffer_, staging_memory_, &staging_mapped_);
-		storage_capacity_bytes_ = 0;
+		destroy_buffer(slot.storage_buffer, slot.storage_memory);
+		destroy_buffer(slot.staging_buffer, slot.staging_memory, &slot.staging_mapped);
+		slot.storage_capacity_bytes = 0;
 
 		if (!create_buffer(
 			required_bytes,
 			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-			storage_buffer_,
-			storage_memory_
+			slot.storage_buffer,
+			slot.storage_memory
 		)) {
 			return false;
 		}
@@ -201,34 +213,34 @@ private:
 		staging_buffer_info.size = required_bytes;
 		staging_buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 		staging_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-		if (vkCreateBuffer(device_, &staging_buffer_info, nullptr, &staging_buffer_) != VK_SUCCESS) {
-			destroy_buffer(storage_buffer_, storage_memory_);
+		if (vkCreateBuffer(device_, &staging_buffer_info, nullptr, &slot.staging_buffer) != VK_SUCCESS) {
+			destroy_buffer(slot.storage_buffer, slot.storage_memory);
 			return false;
 		}
 
 		VkMemoryRequirements staging_mem_reqs{};
-		vkGetBufferMemoryRequirements(device_, staging_buffer_, &staging_mem_reqs);
+		vkGetBufferMemoryRequirements(device_, slot.staging_buffer, &staging_mem_reqs);
 
 		auto staging_type_index = find_memory_type(
 			staging_mem_reqs.memoryTypeBits,
 			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT
 		);
-		staging_is_coherent_ = false;
+		slot.staging_is_coherent = false;
 		if (!staging_type_index.has_value()) {
 			staging_type_index = find_memory_type(
 				staging_mem_reqs.memoryTypeBits,
 				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
 			);
-			staging_is_coherent_ = true;
+			slot.staging_is_coherent = true;
 		} else {
 			const auto flags = memory_properties_.memoryTypes[*staging_type_index].propertyFlags;
-			staging_is_coherent_ = (flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
+			slot.staging_is_coherent = (flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
 		}
 
 		if (!staging_type_index.has_value()) {
-			destroy_buffer(storage_buffer_, storage_memory_);
-			vkDestroyBuffer(device_, staging_buffer_, nullptr);
-			staging_buffer_ = VK_NULL_HANDLE;
+			destroy_buffer(slot.storage_buffer, slot.storage_memory);
+			vkDestroyBuffer(device_, slot.staging_buffer, nullptr);
+			slot.staging_buffer = VK_NULL_HANDLE;
 			return false;
 		}
 
@@ -237,31 +249,31 @@ private:
 		staging_alloc_info.allocationSize = staging_mem_reqs.size;
 		staging_alloc_info.memoryTypeIndex = *staging_type_index;
 
-		if (vkAllocateMemory(device_, &staging_alloc_info, nullptr, &staging_memory_) != VK_SUCCESS) {
-			destroy_buffer(storage_buffer_, storage_memory_);
-			vkDestroyBuffer(device_, staging_buffer_, nullptr);
-			staging_buffer_ = VK_NULL_HANDLE;
+		if (vkAllocateMemory(device_, &staging_alloc_info, nullptr, &slot.staging_memory) != VK_SUCCESS) {
+			destroy_buffer(slot.storage_buffer, slot.storage_memory);
+			vkDestroyBuffer(device_, slot.staging_buffer, nullptr);
+			slot.staging_buffer = VK_NULL_HANDLE;
 			return false;
 		}
 
-		vkBindBufferMemory(device_, staging_buffer_, staging_memory_, 0);
+		vkBindBufferMemory(device_, slot.staging_buffer, slot.staging_memory, 0);
 
-		if (vkMapMemory(device_, staging_memory_, 0, required_bytes, 0, &staging_mapped_) != VK_SUCCESS) {
-			destroy_buffer(storage_buffer_, storage_memory_);
-			destroy_buffer(staging_buffer_, staging_memory_);
+		if (vkMapMemory(device_, slot.staging_memory, 0, required_bytes, 0, &slot.staging_mapped) != VK_SUCCESS) {
+			destroy_buffer(slot.storage_buffer, slot.storage_memory);
+			destroy_buffer(slot.staging_buffer, slot.staging_memory);
 			return false;
 		}
 
-		storage_capacity_bytes_ = required_bytes;
+		slot.storage_capacity_bytes = required_bytes;
 
 		VkDescriptorBufferInfo storage_info{};
-		storage_info.buffer = storage_buffer_;
+		storage_info.buffer = slot.storage_buffer;
 		storage_info.offset = 0;
 		storage_info.range = VK_WHOLE_SIZE;
 
 		VkWriteDescriptorSet write{};
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = descriptor_set_;
+		write.dstSet = slot.descriptor_set;
 		write.dstBinding = 1;
 		write.descriptorCount = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -336,15 +348,17 @@ private:
 		image_info.imageView = panorama_texture_view_;
 		image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = descriptor_set_;
-		write.dstBinding = 3;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		write.pImageInfo = &image_info;
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = 3;
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			writes[i].pImageInfo = &image_info;
+		}
 
-		vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
 	}
 
 	[[nodiscard]] bool submit_texture_upload(VkBuffer source, VkImage destination, std::span<const VkBufferImageCopy> regions, uint32_t mip_levels) noexcept {
@@ -352,14 +366,14 @@ private:
 		if (queue_mutex_ != nullptr) {
 			queue_lock = std::unique_lock<std::recursive_mutex>(*queue_mutex_);
 		}
-		if (vkResetCommandBuffer(command_buffer_, 0) != VK_SUCCESS) {
+		if (vkResetCommandBuffer(upload_command_buffer_, 0) != VK_SUCCESS) {
 			return false;
 		}
 
 		VkCommandBufferBeginInfo begin_info{};
 		begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 		begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-		if (vkBeginCommandBuffer(command_buffer_, &begin_info) != VK_SUCCESS) {
+		if (vkBeginCommandBuffer(upload_command_buffer_, &begin_info) != VK_SUCCESS) {
 			return false;
 		}
 
@@ -376,13 +390,13 @@ private:
 		to_transfer.srcAccessMask = 0;
 		to_transfer.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 		vkCmdPipelineBarrier(
-			command_buffer_,
+			upload_command_buffer_,
 			VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 			VK_PIPELINE_STAGE_TRANSFER_BIT,
 			0, 0, nullptr, 0, nullptr, 1, &to_transfer
 		);
 
-		vkCmdCopyBufferToImage(command_buffer_, source, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, static_cast<uint32_t>(regions.size()), regions.data());
+		vkCmdCopyBufferToImage(upload_command_buffer_, source, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, static_cast<uint32_t>(regions.size()), regions.data());
 
 		VkImageMemoryBarrier to_shader_read{};
 		to_shader_read.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -397,25 +411,27 @@ private:
 		to_shader_read.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 		to_shader_read.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 		vkCmdPipelineBarrier(
-			command_buffer_,
+			upload_command_buffer_,
 			VK_PIPELINE_STAGE_TRANSFER_BIT,
 			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 			0, 0, nullptr, 0, nullptr, 1, &to_shader_read
 		);
 
-		if (vkEndCommandBuffer(command_buffer_) != VK_SUCCESS) {
+		if (vkEndCommandBuffer(upload_command_buffer_) != VK_SUCCESS) {
 			return false;
 		}
-		if (vkResetFences(device_, 1, &fence_) != VK_SUCCESS) {
+		if (vkResetFences(device_, 1, &upload_fence_) != VK_SUCCESS) {
 			return false;
 		}
 
 		VkSubmitInfo submit_info{};
 		submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		submit_info.commandBufferCount = 1;
-		submit_info.pCommandBuffers = &command_buffer_;
-		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, fence_);
+		submit_info.pCommandBuffers = &upload_command_buffer_;
+		upload_in_flight_ = true;
+		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, upload_fence_);
 		if (submit_result != VK_SUCCESS) {
+			upload_in_flight_ = false;
 			Core::log_error("GPU texture upload submission failed; falling back to the CPU renderer for subsequent frames.");
 			hard_device_lost_ = (submit_result == VK_ERROR_DEVICE_LOST);
 			device_lost_ = true;
@@ -423,7 +439,8 @@ private:
 			return false;
 		}
 		constexpr uint64_t kPanoramaUploadTimeoutNs = 3000000000ULL;
-		const VkResult panorama_fence_result = vkWaitForFences(device_, 1, &fence_, VK_TRUE, kPanoramaUploadTimeoutNs);
+		const VkResult panorama_fence_result = vkWaitForFences(device_, 1, &upload_fence_, VK_TRUE, kPanoramaUploadTimeoutNs);
+		upload_in_flight_ = false;
 		if (panorama_fence_result != VK_SUCCESS) {
 			Core::log_error("GPU texture upload timed out or the device was lost; falling back to the CPU renderer for subsequent frames.");
 			if (panorama_fence_result == VK_ERROR_DEVICE_LOST) {
@@ -593,16 +610,18 @@ private:
 		image_info.imageView = view;
 		image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = descriptor_set_;
-		write.dstBinding = kEarthDescriptorBinding;
-		write.dstArrayElement = static_cast<uint32_t>(slot_index);
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		write.pImageInfo = &image_info;
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = kEarthDescriptorBinding;
+			writes[i].dstArrayElement = static_cast<uint32_t>(slot_index);
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			writes[i].pImageInfo = &image_info;
+		}
 
-		vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
 	}
 
 	[[nodiscard]] bool upload_earth_texture(const Optics::EarthTextureImage& image, EarthTextureSlot& destination) {
@@ -1021,16 +1040,16 @@ public:
 		}
 
 		if (report_progress) {
-			Startup::note("Creating the descriptor pool (1 uniform buffer, 3 storage buffers, 2 sampler bindings)...");
+			Startup::note("Creating the descriptor pool (" + std::to_string(kMaxBandPipelineDepth) + " pipelined slots)...");
 		}
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
-		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
-		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
-		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 1U)};
+		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxBandPipelineDepth};
+		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3U * kMaxBandPipelineDepth};
+		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 1U) * kMaxBandPipelineDepth};
 
 		VkDescriptorPoolCreateInfo pool_info{};
 		pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-		pool_info.maxSets = 1;
+		pool_info.maxSets = kMaxBandPipelineDepth;
 		pool_info.poolSizeCount = static_cast<uint32_t>(pool_sizes.size());
 		pool_info.pPoolSizes = pool_sizes.data();
 
@@ -1039,49 +1058,54 @@ public:
 		}
 
 		if (report_progress) {
-			Startup::note("Allocating the descriptor set...");
+			Startup::note("Allocating descriptor sets for band pipeline slots...");
 		}
+		std::array<VkDescriptorSetLayout, kMaxBandPipelineDepth> slot_layouts{};
+		slot_layouts.fill(descriptor_set_layout_);
+		std::array<VkDescriptorSet, kMaxBandPipelineDepth> allocated_sets{};
 		VkDescriptorSetAllocateInfo set_alloc_info{};
 		set_alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 		set_alloc_info.descriptorPool = descriptor_pool_;
-		set_alloc_info.descriptorSetCount = 1;
-		set_alloc_info.pSetLayouts = &descriptor_set_layout_;
+		set_alloc_info.descriptorSetCount = kMaxBandPipelineDepth;
+		set_alloc_info.pSetLayouts = slot_layouts.data();
 
-		if (vkAllocateDescriptorSets(device_, &set_alloc_info, &descriptor_set_) != VK_SUCCESS) {
+		if (vkAllocateDescriptorSets(device_, &set_alloc_info, allocated_sets.data()) != VK_SUCCESS) {
 			return false;
+		}
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			slots_[i].descriptor_set = allocated_sets[i];
 		}
 
 		if (report_progress) {
-			Startup::note("Allocating the camera uniform buffer (" + std::to_string(sizeof(GpuCameraPushConstants) / 1024U) + " KiB, host visible)...");
+			Startup::note("Allocating the camera uniform buffers (" + std::to_string(sizeof(GpuCameraPushConstants) / 1024U) + " KiB per slot, host visible)...");
 		}
-		if (!create_buffer(
-			sizeof(GpuCameraPushConstants),
-			VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-			uniform_buffer_,
-			uniform_memory_
-		)) {
-			return false;
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			if (!create_buffer(
+				sizeof(GpuCameraPushConstants),
+				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+				slots_[i].uniform_buffer,
+				slots_[i].uniform_memory
+			)) {
+				return false;
+			}
+			if (vkMapMemory(device_, slots_[i].uniform_memory, 0, sizeof(GpuCameraPushConstants), 0, &slots_[i].uniform_mapped) != VK_SUCCESS) {
+				return false;
+			}
+			VkDescriptorBufferInfo uniform_info{};
+			uniform_info.buffer = slots_[i].uniform_buffer;
+			uniform_info.offset = 0;
+			uniform_info.range = sizeof(GpuCameraPushConstants);
+
+			VkWriteDescriptorSet uniform_write{};
+			uniform_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			uniform_write.dstSet = slots_[i].descriptor_set;
+			uniform_write.dstBinding = 0;
+			uniform_write.descriptorCount = 1;
+			uniform_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			uniform_write.pBufferInfo = &uniform_info;
+			vkUpdateDescriptorSets(device_, 1, &uniform_write, 0, nullptr);
 		}
-
-		if (vkMapMemory(device_, uniform_memory_, 0, sizeof(GpuCameraPushConstants), 0, &uniform_mapped_) != VK_SUCCESS) {
-			return false;
-		}
-
-		VkDescriptorBufferInfo uniform_info{};
-		uniform_info.buffer = uniform_buffer_;
-		uniform_info.offset = 0;
-		uniform_info.range = sizeof(GpuCameraPushConstants);
-
-		VkWriteDescriptorSet uniform_write{};
-		uniform_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		uniform_write.dstSet = descriptor_set_;
-		uniform_write.dstBinding = 0;
-		uniform_write.descriptorCount = 1;
-		uniform_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-		uniform_write.pBufferInfo = &uniform_info;
-
-		vkUpdateDescriptorSets(device_, 1, &uniform_write, 0, nullptr);
 
 		if (report_progress) {
 			Startup::note("Creating the persistent work queue counter...");
@@ -1105,21 +1129,24 @@ public:
 		persistent_counter_info.offset = 0;
 		persistent_counter_info.range = sizeof(uint32_t);
 
-		VkWriteDescriptorSet persistent_counter_write{};
-		persistent_counter_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		persistent_counter_write.dstSet = descriptor_set_;
-		persistent_counter_write.dstBinding = 4;
-		persistent_counter_write.descriptorCount = 1;
-		persistent_counter_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-		persistent_counter_write.pBufferInfo = &persistent_counter_info;
-
-		vkUpdateDescriptorSets(device_, 1, &persistent_counter_write, 0, nullptr);
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> counter_writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			counter_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			counter_writes[i].dstSet = slots_[i].descriptor_set;
+			counter_writes[i].dstBinding = 4;
+			counter_writes[i].descriptorCount = 1;
+			counter_writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			counter_writes[i].pBufferInfo = &persistent_counter_info;
+		}
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, counter_writes.data(), 0, nullptr);
 
 		if (report_progress) {
 			Startup::note("Allocating output and staging buffers...");
 		}
-		if (!ensure_output_capacity(64 * 64)) {
-			return false;
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			if (!ensure_output_capacity(slots_[i], 64 * 64)) {
+				return false;
+			}
 		}
 
 		if (report_progress) {
@@ -1130,27 +1157,37 @@ public:
 		}
 
 		if (report_progress) {
-			Startup::note("Recording command buffer and synchronization objects...");
+			Startup::note("Recording command buffers and synchronization objects...");
 		}
+		std::array<VkCommandBuffer, kMaxBandPipelineDepth + 1U> cmd_buffers{};
 		VkCommandBufferAllocateInfo cmd_alloc_info{};
 		cmd_alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
 		cmd_alloc_info.commandPool = command_pool_;
 		cmd_alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-		cmd_alloc_info.commandBufferCount = 1;
+		cmd_alloc_info.commandBufferCount = kMaxBandPipelineDepth + 1U;
 
 		{
 			std::unique_lock<std::recursive_mutex> pool_lock;
 			if (queue_mutex_ != nullptr) {
 				pool_lock = std::unique_lock<std::recursive_mutex>(*queue_mutex_);
 			}
-			if (vkAllocateCommandBuffers(device_, &cmd_alloc_info, &command_buffer_) != VK_SUCCESS) {
+			if (vkAllocateCommandBuffers(device_, &cmd_alloc_info, cmd_buffers.data()) != VK_SUCCESS) {
 				return false;
 			}
 		}
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			slots_[i].command_buffer = cmd_buffers[i];
+		}
+		upload_command_buffer_ = cmd_buffers[kMaxBandPipelineDepth];
 
 		VkFenceCreateInfo fence_info{};
 		fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-		if (vkCreateFence(device_, &fence_info, nullptr, &fence_) != VK_SUCCESS) {
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			if (vkCreateFence(device_, &fence_info, nullptr, &slots_[i].fence) != VK_SUCCESS) {
+				return false;
+			}
+		}
+		if (vkCreateFence(device_, &fence_info, nullptr, &upload_fence_) != VK_SUCCESS) {
 			return false;
 		}
 
@@ -1231,8 +1268,18 @@ public:
 			return;
 		}
 		if (!hard_device_lost_) {
-			if (timed_out_ && fence_ != VK_NULL_HANDLE) {
-				if (vkWaitForFences(device_, 1, &fence_, VK_TRUE, 2000000000ULL) == VK_SUCCESS) {
+			if (timed_out_) {
+				std::array<VkFence, kMaxBandPipelineDepth + 1U> active_fences{};
+				uint32_t active_count = 0;
+				for (const auto& slot : slots_) {
+					if (slot.fence != VK_NULL_HANDLE && slot.in_flight) {
+						active_fences[active_count++] = slot.fence;
+					}
+				}
+				if (upload_fence_ != VK_NULL_HANDLE && upload_in_flight_) {
+					active_fences[active_count++] = upload_fence_;
+				}
+				if (active_count == 0U || vkWaitForFences(device_, active_count, active_fences.data(), VK_TRUE, 2000000000ULL) == VK_SUCCESS) {
 					vkDeviceWaitIdle(device_);
 				}
 			} else {
@@ -1240,15 +1287,26 @@ public:
 			}
 		}
 
-		if (fence_ != VK_NULL_HANDLE) { vkDestroyFence(device_, fence_, nullptr); fence_ = VK_NULL_HANDLE; }
-		if (command_buffer_ != VK_NULL_HANDLE && command_pool_ != VK_NULL_HANDLE) {
-			vkFreeCommandBuffers(device_, command_pool_, 1, &command_buffer_);
-			command_buffer_ = VK_NULL_HANDLE;
+		for (auto& slot : slots_) {
+			if (slot.fence != VK_NULL_HANDLE) { vkDestroyFence(device_, slot.fence, nullptr); slot.fence = VK_NULL_HANDLE; }
+			if (slot.command_buffer != VK_NULL_HANDLE && command_pool_ != VK_NULL_HANDLE) {
+				vkFreeCommandBuffers(device_, command_pool_, 1, &slot.command_buffer);
+				slot.command_buffer = VK_NULL_HANDLE;
+			}
+			destroy_buffer(slot.uniform_buffer, slot.uniform_memory, &slot.uniform_mapped);
+			destroy_buffer(slot.storage_buffer, slot.storage_memory);
+			destroy_buffer(slot.staging_buffer, slot.staging_memory, &slot.staging_mapped);
+			slot.storage_capacity_bytes = 0;
+			slot.descriptor_set = VK_NULL_HANDLE;
+			slot.in_flight = false;
+		}
+		upload_in_flight_ = false;
+		if (upload_fence_ != VK_NULL_HANDLE) { vkDestroyFence(device_, upload_fence_, nullptr); upload_fence_ = VK_NULL_HANDLE; }
+		if (upload_command_buffer_ != VK_NULL_HANDLE && command_pool_ != VK_NULL_HANDLE) {
+			vkFreeCommandBuffers(device_, command_pool_, 1, &upload_command_buffer_);
+			upload_command_buffer_ = VK_NULL_HANDLE;
 		}
 
-		destroy_buffer(uniform_buffer_, uniform_memory_, &uniform_mapped_);
-		destroy_buffer(storage_buffer_, storage_memory_);
-		destroy_buffer(staging_buffer_, staging_memory_, &staging_mapped_);
 		destroy_buffer(body_buffer_, body_memory_, &body_mapped_);
 		destroy_buffer(persistent_counter_buffer_, persistent_counter_memory_, &persistent_counter_mapped_);
 		destroy_panorama_texture();
@@ -1271,7 +1329,6 @@ public:
 		panorama_height_ = 0;
 		last_panorama_key_ = 0xFFFFFFFFU;
 		panorama_supported_ = false;
-		storage_capacity_bytes_ = 0;
 		body_capacity_bytes_ = 0;
 
 		if (descriptor_pool_ != VK_NULL_HANDLE) { vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr); descriptor_pool_ = VK_NULL_HANDLE; }
@@ -1319,15 +1376,17 @@ public:
 		body_info.offset = 0;
 		body_info.range = VK_WHOLE_SIZE;
 
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = descriptor_set_;
-		write.dstBinding = 2;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-		write.pBufferInfo = &body_info;
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = 2;
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			writes[i].pBufferInfo = &body_info;
+		}
 
-		vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
 		return true;
 	}
 
@@ -1349,7 +1408,21 @@ public:
 		if (output.size() != tile_pixels) {
 			output.resize(tile_pixels);
 		}
-		return dispatch_band(params, output, bodies, 0U);
+		GpuCameraPushConstants prepared_params{};
+		if (!prepare_frame_resources(params, bodies, prepared_params)) {
+			return false;
+		}
+		if (slots_[0].in_flight) {
+			double drain_ms = 0.0;
+			if (!complete_band(slots_[0], output, 0U, params.screen_width, true, false, drain_ms)) {
+				return false;
+			}
+		}
+		if (!submit_band(slots_[0], prepared_params, 0U, 0U, true)) {
+			return false;
+		}
+		double unused_ms = 0.0;
+		return complete_band(slots_[0], output, 0U, params.screen_width, true, true, unused_ms);
 	}
 
 	static constexpr VkDeviceSize kMaxBandBytes = 64ULL * 1024ULL * 1024ULL;
@@ -1387,6 +1460,12 @@ public:
 			output.resize(window_pixels);
 		}
 
+		GpuCameraPushConstants prepared_params{};
+		if (!prepare_frame_resources(params, bodies, prepared_params)) {
+			return false;
+		}
+
+		const uint32_t pipeline_depth = std::clamp(params.gpu_band_pipeline_depth, kMinBandPipelineDepth, kMaxBandPipelineDepth);
 		const uint64_t rows_by_memory = std::max<uint64_t>(
 			kBandRowAlignment,
 			(kMaxBandBytes / sizeof(GpuPixelOutput) / width) / kBandRowAlignment * kBandRowAlignment
@@ -1396,88 +1475,109 @@ public:
 
 		uint32_t rows = min_rows;
 		uint32_t row = window_first;
+		uint32_t slot_index = 0U;
+		bool cancelled = false;
+		bool ok = true;
+
+		const auto check_slow_band = [&](const BandSlot& completed_slot, double band_ms) {
+			if (band_ms > kSlowBandWarningMs && slow_band_warnings_ < kMaxSlowBandWarnings) {
+				++slow_band_warnings_;
+				Core::log_warning("Slow GPU band: rows " + std::to_string(completed_slot.row_offset) + "+" + std::to_string(completed_slot.row_count) + " of " + std::to_string(width) + "x" + std::to_string(height) + " took " + std::to_string(static_cast<int>(band_ms)) + " ms (the dispatch times out at 10000 ms)");
+			}
+		};
+
 		while (row < window_end) {
 			if (cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed)) {
-				return false;
+				cancelled = true;
+				break;
+			}
+
+			BandSlot& slot = slots_[slot_index];
+			if (slot.in_flight) {
+				double band_ms = 0.0;
+				if (!complete_band(slot, output, window_first, width, false, true, band_ms)) {
+					ok = false;
+					break;
+				}
+				check_slow_band(slot, band_ms);
+				const double scale = std::clamp(kBandTargetMs / std::max(band_ms, 1.0), 0.5, 2.0);
+				const uint32_t scaled = static_cast<uint32_t>(std::max(1.0, std::round(static_cast<double>(rows) * scale)));
+				const uint32_t aligned = ((scaled + kBandRowAlignment - 1U) / kBandRowAlignment) * kBandRowAlignment;
+				rows = std::clamp(aligned, min_rows, max_rows);
+			}
+
+			if (cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed)) {
+				cancelled = true;
+				break;
 			}
 
 			const uint32_t band_rows = std::min(rows, window_end - row);
-			GpuCameraPushConstants band_params = params;
-			band_params.dispatch_row_offset = row;
-			band_params.dispatch_row_count = band_rows;
-
-			const auto band_start = std::chrono::steady_clock::now();
-			if (!dispatch_band(band_params, output, bodies, window_first)) {
-				return false;
-			}
-			const double band_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - band_start).count();
-			if (band_ms > kSlowBandWarningMs && slow_band_warnings_ < kMaxSlowBandWarnings) {
-				++slow_band_warnings_;
-				Core::log_warning("Slow GPU band: rows " + std::to_string(band_params.dispatch_row_offset) + "+" + std::to_string(band_params.dispatch_row_count) + " of " + std::to_string(params.screen_width) + "x" + std::to_string(params.screen_height) + " took " + std::to_string(static_cast<int>(band_ms)) + " ms (the dispatch times out at 10000 ms)");
+			if (!submit_band(slot, prepared_params, row, band_rows, false)) {
+				ok = false;
+				break;
 			}
 
 			row += band_rows;
-			const double scale = std::clamp(kBandTargetMs / std::max(band_ms, 1.0), 0.5, 2.0);
-			const uint32_t scaled = static_cast<uint32_t>(std::max(1.0, std::round(static_cast<double>(rows) * scale)));
-			const uint32_t aligned = ((scaled + kBandRowAlignment - 1U) / kBandRowAlignment) * kBandRowAlignment;
-			rows = std::clamp(aligned, min_rows, max_rows);
+			slot_index = (slot_index + 1U) % pipeline_depth;
 		}
-		return true;
+
+		for (uint32_t i = 0; i < pipeline_depth; ++i) {
+			BandSlot& slot = slots_[(slot_index + i) % pipeline_depth];
+			if (!slot.in_flight) {
+				continue;
+			}
+			const bool should_copy = ok && !cancelled && !(cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed));
+			double band_ms = 0.0;
+			if (!complete_band(slot, output, window_first, width, false, should_copy, band_ms)) {
+				ok = false;
+			} else if (should_copy) {
+				check_slow_band(slot, band_ms);
+			}
+		}
+
+		return ok && !cancelled && !(cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed));
 	}
 
 private:
-	[[nodiscard]] bool dispatch_band(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyGpuLayout> bodies, uint32_t row_origin) {
+	[[nodiscard]] bool prepare_frame_resources(
+		const GpuCameraPushConstants& params,
+		std::span<const GpuBodyGpuLayout> bodies,
+		GpuCameraPushConstants& out_params
+	) {
 		if (!is_ready()) {
 			return false;
 		}
-
 		if (tile_dispatch_ != (params.tile_extent_x != 0U)) {
 			return false;
 		}
-		const size_t pixel_count = tile_dispatch_
-			? static_cast<size_t>(params.tile_extent_x) * static_cast<size_t>(params.tile_extent_y)
-			: static_cast<size_t>(params.screen_width) * static_cast<size_t>(params.dispatch_row_count);
-		if (pixel_count == 0) {
-			return false;
-		}
-
-		char band_label[Core::Diagnostics::kActivityLabelCapacity];
-		std::snprintf(band_label, sizeof(band_label), "vulkan band rows %u+%u of %ux%u", params.dispatch_row_offset, params.dispatch_row_count, params.screen_width, params.screen_height);
-		Core::Diagnostics::ActivityScope band_activity(band_label);
-
-		if (!ensure_output_capacity(pixel_count)) {
-			Core::log_error("GPU output buffer allocation failed for " + std::to_string(pixel_count * sizeof(GpuPixelOutput)) + " bytes.");
-			return false;
-		}
-
 		if (!ensure_body_capacity(bodies.size())) {
 			return false;
 		}
 
-		GpuCameraPushConstants actual_params = params;
-		if ((actual_params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
-			actual_params.interlace_phase = ((actual_params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U) ? 1U : 0U;
+		out_params = params;
+		if ((out_params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
+			out_params.interlace_phase = ((out_params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U) ? 1U : 0U;
 		}
-		actual_params.body_count = static_cast<uint32_t>(bodies.size());
-		actual_params.sky_panorama_width = 0U;
-		actual_params.sky_panorama_height = 0U;
+		out_params.body_count = static_cast<uint32_t>(bodies.size());
+		out_params.sky_panorama_width = 0U;
+		out_params.sky_panorama_height = 0U;
 		if (params.sky.enabled == 0U) {
-			actual_params.sky_star_brightness = 0.0;
-			actual_params.sky_nebula_intensity = 0.0;
-			actual_params.sky_galaxy_brightness = 0.0;
-			actual_params.sky_dust_intensity = 0.0;
-			actual_params.sky_cluster_brightness = 0.0;
-			actual_params.sky_grid_opacity = 0.0;
-			actual_params.sky_background_r = 0.0;
-			actual_params.sky_background_g = 0.0;
-			actual_params.sky_background_b = 0.0;
-			actual_params.sky.master_intensity = 0.0;
+			out_params.sky_star_brightness = 0.0;
+			out_params.sky_nebula_intensity = 0.0;
+			out_params.sky_galaxy_brightness = 0.0;
+			out_params.sky_dust_intensity = 0.0;
+			out_params.sky_cluster_brightness = 0.0;
+			out_params.sky_grid_opacity = 0.0;
+			out_params.sky_background_r = 0.0;
+			out_params.sky_background_g = 0.0;
+			out_params.sky_background_b = 0.0;
+			out_params.sky.master_intensity = 0.0;
 		}
 		if (params.sky_background_source != 0U && panorama_supported_) {
 			const uint32_t requested_panorama_key = (static_cast<uint32_t>(params.sky_panorama_id) << 4) | static_cast<uint32_t>(params.sky_panorama_quality);
 			if (requested_panorama_key == last_panorama_key_ && panorama_image_ != nullptr && panorama_width_ > 0U && panorama_height_ > 0U) {
-				actual_params.sky_panorama_width = panorama_width_;
-				actual_params.sky_panorama_height = panorama_height_;
+				out_params.sky_panorama_width = panorama_width_;
+				out_params.sky_panorama_height = panorama_height_;
 			} else {
 				const auto panorama = Optics::SkyPanoramaLoader::instance().try_acquire(
 					static_cast<Optics::SkyPanoramaId>(params.sky_panorama_id),
@@ -1485,16 +1585,16 @@ private:
 				);
 				if (panorama != nullptr && upload_panorama(panorama)) {
 					last_panorama_key_ = requested_panorama_key;
-					actual_params.sky_panorama_width = panorama_width_;
-					actual_params.sky_panorama_height = panorama_height_;
+					out_params.sky_panorama_width = panorama_width_;
+					out_params.sky_panorama_height = panorama_height_;
 				}
 			}
 		} else if (params.sky.enabled != 0U && params.sky_cache_enabled != 0U && params.sky.dynamic_motion == 0U && panorama_supported_) {
 			const auto baked = ProceduralSkyCache::instance().try_acquire(params.sky.to_settings(), params.sky_cache_resolution);
 			if (baked != nullptr && upload_baked_sky(baked)) {
 				last_panorama_key_ = 0xFFFFFFFEU;
-				actual_params.sky_panorama_width = panorama_width_;
-				actual_params.sky_panorama_height = panorama_height_;
+				out_params.sky_panorama_width = panorama_width_;
+				out_params.sky_panorama_height = panorama_height_;
 			} else {
 				last_panorama_key_ = 0xFFFFFFFFU;
 			}
@@ -1503,23 +1603,58 @@ private:
 		}
 		static_cast<void>(synchronize_earth_textures(EarthTextureRequirements::gather(bodies)));
 		const size_t night_index = Optics::kBodyTextureIdCount;
-		actual_params.earth_day_width = earth_slots_[0].resident ? earth_slots_[0].width : 0U;
-		actual_params.earth_night_width = earth_slots_[night_index].resident ? earth_slots_[night_index].width : 0U;
+		out_params.earth_day_width = earth_slots_[0].resident ? earth_slots_[0].width : 0U;
+		out_params.earth_night_width = earth_slots_[night_index].resident ? earth_slots_[night_index].width : 0U;
 		for (size_t i = 0; i < Optics::kBodyTextureIdCount; ++i) {
-			actual_params.body_texture_widths[i] = earth_slots_[i].resident ? earth_slots_[i].width : 0U;
+			out_params.body_texture_widths[i] = earth_slots_[i].resident ? earth_slots_[i].width : 0U;
 		}
-		if (!is_ready() || uniform_mapped_ == nullptr || staging_mapped_ == nullptr) {
+		if (!is_ready()) {
 			return false;
 		}
 		if (!bodies.empty() && (body_mapped_ == nullptr || bodies.size() * sizeof(GpuBodyGpuLayout) > static_cast<size_t>(body_capacity_bytes_))) {
 			return false;
 		}
-		std::memcpy(uniform_mapped_, &actual_params, sizeof(GpuCameraPushConstants));
 		if (!bodies.empty()) {
 			std::memcpy(body_mapped_, bodies.data(), bodies.size() * sizeof(GpuBodyGpuLayout));
 		}
+		return true;
+	}
 
-		if (vkResetCommandBuffer(command_buffer_, 0) != VK_SUCCESS) {
+	[[nodiscard]] bool submit_band(
+		BandSlot& slot,
+		const GpuCameraPushConstants& prepared_params,
+		uint32_t row_offset,
+		uint32_t row_count,
+		bool is_tile
+	) {
+		if (!is_ready()) {
+			return false;
+		}
+
+		GpuCameraPushConstants band_params = prepared_params;
+		if (!is_tile) {
+			band_params.dispatch_row_offset = row_offset;
+			band_params.dispatch_row_count = row_count;
+		}
+
+		const size_t pixel_count = is_tile
+			? static_cast<size_t>(band_params.tile_extent_x) * static_cast<size_t>(band_params.tile_extent_y)
+			: static_cast<size_t>(band_params.screen_width) * static_cast<size_t>(band_params.dispatch_row_count);
+		if (pixel_count == 0U) {
+			return false;
+		}
+
+		if (!ensure_output_capacity(slot, pixel_count)) {
+			Core::log_error("GPU output buffer allocation failed for " + std::to_string(pixel_count * sizeof(GpuPixelOutput)) + " bytes.");
+			return false;
+		}
+
+		if (slot.uniform_mapped == nullptr || slot.staging_mapped == nullptr) {
+			return false;
+		}
+		std::memcpy(slot.uniform_mapped, &band_params, sizeof(GpuCameraPushConstants));
+
+		if (vkResetCommandBuffer(slot.command_buffer, 0) != VK_SUCCESS) {
 			return false;
 		}
 
@@ -1527,16 +1662,16 @@ private:
 		begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 		begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-		if (vkBeginCommandBuffer(command_buffer_, &begin_info) != VK_SUCCESS) {
+		if (vkBeginCommandBuffer(slot.command_buffer, &begin_info) != VK_SUCCESS) {
 			return false;
 		}
 
-		vkCmdBindPipeline(command_buffer_, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline_);
-		vkCmdBindDescriptorSets(command_buffer_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout_, 0, 1, &descriptor_set_, 0, nullptr);
+		vkCmdBindPipeline(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline_);
+		vkCmdBindDescriptorSets(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout_, 0, 1, &slot.descriptor_set, 0, nullptr);
 
-		const uint32_t tiles_x = ((tile_dispatch_ ? params.tile_extent_x : params.screen_width) + 15U) / 16U;
-		const uint32_t tiles_y = ((tile_dispatch_ ? params.tile_extent_y : params.dispatch_row_count) + 15U) / 16U;
-		vkCmdDispatch(command_buffer_, tiles_x, tiles_y, 1);
+		const uint32_t tiles_x = ((is_tile ? band_params.tile_extent_x : band_params.screen_width) + 15U) / 16U;
+		const uint32_t tiles_y = ((is_tile ? band_params.tile_extent_y : band_params.dispatch_row_count) + 15U) / 16U;
+		vkCmdDispatch(slot.command_buffer, tiles_x, tiles_y, 1);
 
 		VkBufferMemoryBarrier barrier{};
 		barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
@@ -1544,12 +1679,12 @@ private:
 		barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
 		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.buffer = storage_buffer_;
+		barrier.buffer = slot.storage_buffer;
 		barrier.offset = 0;
 		barrier.size = VK_WHOLE_SIZE;
 
 		vkCmdPipelineBarrier(
-			command_buffer_,
+			slot.command_buffer,
 			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 			VK_PIPELINE_STAGE_TRANSFER_BIT,
 			0, 0, nullptr, 1, &barrier, 0, nullptr
@@ -1559,22 +1694,22 @@ private:
 		copy_region.srcOffset = 0;
 		copy_region.dstOffset = 0;
 		copy_region.size = static_cast<VkDeviceSize>(pixel_count) * sizeof(GpuPixelOutput);
-		vkCmdCopyBuffer(command_buffer_, storage_buffer_, staging_buffer_, 1, &copy_region);
+		vkCmdCopyBuffer(slot.command_buffer, slot.storage_buffer, slot.staging_buffer, 1, &copy_region);
 
-		if (vkEndCommandBuffer(command_buffer_) != VK_SUCCESS) {
+		if (vkEndCommandBuffer(slot.command_buffer) != VK_SUCCESS) {
 			return false;
 		}
 
-		if (vkResetFences(device_, 1, &fence_) != VK_SUCCESS) {
+		if (vkResetFences(device_, 1, &slot.fence) != VK_SUCCESS) {
 			return false;
 		}
 
 		VkSubmitInfo submit_info{};
 		submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		submit_info.commandBufferCount = 1;
-		submit_info.pCommandBuffers = &command_buffer_;
+		submit_info.pCommandBuffers = &slot.command_buffer;
 
-		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, fence_);
+		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, slot.fence);
 		if (submit_result != VK_SUCCESS) {
 			Core::log_error("GPU compute queue submission failed (VkResult " + std::to_string(static_cast<int>(submit_result)) + "); falling back to the CPU renderer for this precision mode.");
 			hard_device_lost_ = (submit_result == VK_ERROR_DEVICE_LOST);
@@ -1583,10 +1718,38 @@ private:
 			return false;
 		}
 
+		slot.in_flight = true;
+		slot.row_offset = band_params.dispatch_row_offset;
+		slot.row_count = band_params.dispatch_row_count;
+		slot.pixel_count = pixel_count;
+		slot.submit_time = std::chrono::steady_clock::now();
+		return true;
+	}
+
+	[[nodiscard]] bool complete_band(
+		BandSlot& slot,
+		std::vector<GpuPixelOutput>& output,
+		uint32_t row_origin,
+		uint32_t screen_width,
+		bool is_tile,
+		bool copy_output,
+		double& out_band_ms
+	) {
+		if (!slot.in_flight) {
+			return true;
+		}
+
+		char band_label[Core::Diagnostics::kActivityLabelCapacity];
+		std::snprintf(band_label, sizeof(band_label), "vulkan band rows %u+%u", slot.row_offset, slot.row_count);
+		Core::Diagnostics::ActivityScope band_activity(band_label);
+
 		constexpr uint64_t kComputeDispatchTimeoutNs = 10000000000ULL;
-		const VkResult fence_wait_result = vkWaitForFences(device_, 1, &fence_, VK_TRUE, kComputeDispatchTimeoutNs);
+		const VkResult fence_wait_result = vkWaitForFences(device_, 1, &slot.fence, VK_TRUE, kComputeDispatchTimeoutNs);
+		slot.in_flight = false;
+		out_band_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - slot.submit_time).count();
+
 		if (fence_wait_result != VK_SUCCESS) {
-			Core::log_error("GPU compute dispatch failed with VkResult " + std::to_string(static_cast<int>(fence_wait_result)) + " for rows " + std::to_string(params.dispatch_row_offset) + "+" + std::to_string(params.dispatch_row_count) + " of " + std::to_string(params.screen_width) + "x" + std::to_string(params.screen_height) + "; falling back to the CPU renderer for subsequent frames.");
+			Core::log_error("GPU compute dispatch failed with VkResult " + std::to_string(static_cast<int>(fence_wait_result)) + " for rows " + std::to_string(slot.row_offset) + "+" + std::to_string(slot.row_count) + "; falling back to the CPU renderer for subsequent frames.");
 			if (fence_wait_result == VK_ERROR_DEVICE_LOST) {
 				hard_device_lost_ = true;
 			} else if (fence_wait_result == VK_TIMEOUT) {
@@ -1597,20 +1760,24 @@ private:
 			return false;
 		}
 
-		if (!staging_is_coherent_) {
+		if (!copy_output) {
+			return true;
+		}
+
+		if (!slot.staging_is_coherent) {
 			VkMappedMemoryRange range{};
 			range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
-			range.memory = staging_memory_;
+			range.memory = slot.staging_memory;
 			range.offset = 0;
 			range.size = VK_WHOLE_SIZE;
 			vkInvalidateMappedMemoryRanges(device_, 1, &range);
 		}
 
-		const size_t first_pixel = tile_dispatch_ ? size_t{0} : static_cast<size_t>(params.dispatch_row_offset - row_origin) * static_cast<size_t>(params.screen_width);
-		if (output.size() < first_pixel + pixel_count) {
+		const size_t first_pixel = is_tile ? size_t{0} : static_cast<size_t>(slot.row_offset - row_origin) * static_cast<size_t>(screen_width);
+		if (output.size() < first_pixel + slot.pixel_count) {
 			return false;
 		}
-		std::memcpy(output.data() + first_pixel, staging_mapped_, static_cast<size_t>(copy_region.size));
+		std::memcpy(output.data() + first_pixel, slot.staging_mapped, slot.pixel_count * sizeof(GpuPixelOutput));
 		return true;
 	}
 

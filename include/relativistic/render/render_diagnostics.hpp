@@ -37,7 +37,7 @@ public:
 		text.reserve(8192);
 
 		append_format(text, "  State                %s\n  Route                %.*s\n  Duration             %.3f ms\n", state_name(state), static_cast<int>(route.size()), route.data(), duration_ms);
-		append_format(text, "  Frame                %ux%u, rows %u+%u, projection %u, interlace %u/%u\n", c.screen_width, c.screen_height, c.dispatch_row_offset, c.dispatch_row_count, c.projection_mode, c.interlace_mode, c.interlace_phase);
+		append_format(text, "  Frame                %ux%u, rows %u+%u, projection %u, interlace %u/%u, gpu band depth %u\n", c.screen_width, c.screen_height, c.dispatch_row_offset, c.dispatch_row_count, c.projection_mode, c.interlace_mode, c.interlace_phase, c.gpu_band_pipeline_depth);
 		append_format(text, "  Metric               type %u, mass %.9g, spin %.9g, charge %.9g, lambda %.6g\n", c.metric_type, c.metric_mass, c.metric_spin, c.metric_charge, c.cosmological_lambda);
 		append_format(text, "  Integration          steps %u, factor %.6g, min %.6g, max %.6g, far-field %.4g, pole guard %.4g, escape %.6g\n", c.max_integration_steps, c.step_size_factor, c.min_step_size, c.max_step_size, c.far_field_step_scale, c.pole_guard_precision_scale, c.escape_radius);
 		append_format(text, "  Render flags         0x%08X, space skip radius %.4g, lod threshold %.4g/%u steps\n", c.render_flags, c.space_skip_radius_scale, c.lod_distance_threshold, c.lod_reduced_steps);

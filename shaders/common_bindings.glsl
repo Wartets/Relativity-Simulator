@@ -666,6 +666,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint tile_origin_y;
 	uint tile_extent_x;
 	uint tile_extent_y;
+	uint gpu_band_pipeline_depth;
+	uint gpu_band_pipeline_pad;
 	GpuSkyProfile sky;
 } pc;
 
@@ -1316,6 +1318,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint tile_origin_y;
 	uint tile_extent_x;
 	uint tile_extent_y;
+	uint gpu_band_pipeline_depth;
+	uint gpu_band_pipeline_pad;
 	GpuSkyProfile sky;
 } pc;
 

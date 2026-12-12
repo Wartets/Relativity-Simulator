@@ -1113,6 +1113,8 @@ struct alignas(16) GpuCameraPushConstants {
 	uint32_t tile_origin_y{0};
 	uint32_t tile_extent_x{0};
 	uint32_t tile_extent_y{0};
+	uint32_t gpu_band_pipeline_depth{2};
+	uint32_t gpu_band_pipeline_pad{0};
 	GpuSkyProfile sky{};
 
 	[[nodiscard]] bool operator==(const GpuCameraPushConstants&) const noexcept = default;

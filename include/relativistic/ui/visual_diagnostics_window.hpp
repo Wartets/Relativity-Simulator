@@ -11,10 +11,15 @@
 #include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
 #include <numbers>
 #include <algorithm>
+#include <stop_token>
 #include <string>
+#include <thread>
 
 namespace Relativistic::UI {
 
@@ -23,20 +28,52 @@ private:
 	bool is_open_{true};
 	Orchestrator::SimulationOrchestrator<1024>& orchestrator_;
 
+	static constexpr size_t kProfileSamples = 48;
+
+	struct DiagRequest {
+		double mass{1.0};
+		double spin{0.0};
+		double radius{10.0};
+		double theta{1.5707963267948966};
+		double phi{0.0};
+		double c_sim{1.0};
+		double g_sim{1.0};
+		double hbar_sim{1.0};
+		double quantum_gamma0{1.0};
+		double quantum_alpha_loop{1.0};
+		double quantum_chi_anom{0.0};
+		double quantum_l_planck{0.2};
+		bool is_quantum{false};
+		bool refresh_profile{true};
+		bool valid{false};
+	};
+
+	struct DiagSnapshot {
+		Core::MetricTensor<double> metric{};
+		double kretschmann{0.0};
+		double ricci_scalar{0.0};
+		double metric_determinant{0.0};
+		std::array<double, kProfileSamples> profile_radius{};
+		std::array<double, kProfileSamples> profile_log_kretschmann{};
+		std::array<double, kProfileSamples> profile_log_ricci{};
+		bool valid{false};
+	};
+
 	double last_diag_eval_{-1.0};
 	double last_mass_{-1.0};
 	double last_spin_{-1.0};
+	double last_r_{-1.0};
+	double last_theta_{-1.0};
 	double last_quantum_gamma0_{-1.0};
 	double last_quantum_alpha_{-1.0};
 	double last_quantum_chi_{-1.0};
 	double last_quantum_lp_{-1.0};
+	bool last_is_quantum_{false};
 
 	Core::MetricTensor<double> cached_metric_{};
 	double cached_kretschmann_{0.0};
 	double cached_ricci_scalar_{0.0};
 	double cached_metric_determinant_{0.0};
-
-	static constexpr size_t kProfileSamples = 48;
 	std::array<double, kProfileSamples> profile_radius_{};
 	std::array<double, kProfileSamples> profile_log_kretschmann_{};
 	std::array<double, kProfileSamples> profile_log_ricci_{};
@@ -47,49 +84,59 @@ private:
 	double profile_quantum_alpha_{-1.0};
 	double profile_quantum_chi_{-1.0};
 	double profile_quantum_lp_{-1.0};
+	bool profile_is_quantum_{false};
 
-	void refresh_radial_profile(double mass, double spin) {
-		const auto& p = orchestrator_.parameters();
-		const bool is_quantum = (orchestrator_.active_metric_name() == "NullConeQuantum" || orchestrator_.active_metric_name().find("Null-Cone") != std::string::npos || orchestrator_.active_metric_name().find("Quantum") != std::string::npos);
+	mutable std::mutex worker_mutex_{};
+	std::condition_variable worker_cv_{};
+	DiagRequest pending_request_{};
+	DiagSnapshot worker_snapshot_{};
+	std::atomic<bool> worker_running_{true};
+	std::jthread worker_thread_{};
 
-		if (is_quantum) {
+	static void compute_radial_profile(
+		const DiagRequest& req,
+		std::array<double, kProfileSamples>& out_radius,
+		std::array<double, kProfileSamples>& out_log_kretschmann,
+		std::array<double, kProfileSamples>& out_log_ricci
+	) noexcept {
+		if (req.is_quantum) {
 			const Metrics::NullConeQuantumMetric<double> q_metric(
-				mass,
-				p.quantum_gamma0,
-				p.quantum_alpha_loop,
-				p.quantum_chi_anom,
-				p.quantum_l_planck,
-				orchestrator_.constants_engine().sim_speed_of_light(),
-				orchestrator_.constants_engine().sim_gravitational_constant()
+				req.mass,
+				req.quantum_gamma0,
+				req.quantum_alpha_loop,
+				req.quantum_chi_anom,
+				req.quantum_l_planck,
+				req.c_sim,
+				req.g_sim
 			);
 			const double r_min = 0.0;
-			const double r_max = std::max(60.0 * mass, q_metric.core_radius() * 10.0);
+			const double r_max = std::max(60.0 * req.mass, q_metric.core_radius() * 10.0);
 
 			for (size_t i = 0; i < kProfileSamples; ++i) {
 				const double t = static_cast<double>(i) / static_cast<double>(kProfileSamples - 1);
 				const double r = r_min + t * (r_max - r_min);
-				profile_radius_[i] = r;
+				out_radius[i] = r;
 				const double k_val = q_metric.kretschmann_invariant(r);
 				const double r_val = q_metric.ricci_scalar(r);
-				profile_log_kretschmann_[i] = std::log10(std::max(std::abs(k_val), 1e-30));
-				profile_log_ricci_[i] = std::log10(std::max(std::abs(r_val), 1e-30));
+				out_log_kretschmann[i] = std::log10(std::max(std::abs(k_val), 1e-30));
+				out_log_ricci[i] = std::log10(std::max(std::abs(r_val), 1e-30));
 			}
 		} else {
-			Metrics::KerrMetric<double> metric(mass, spin, 1.0, 1.0);
+			Metrics::KerrMetric<double> metric(req.mass, req.spin, 1.0, 1.0);
 			const double r_h = metric.outer_horizon_radius();
-			const double r_min = std::max(r_h * 1.05, mass * 0.05);
-			const double r_max = std::max(r_min * 2.0, 60.0 * mass);
-			const bool near_schwarzschild = std::abs(spin) < 1e-9 * std::max(mass, 1e-6);
+			const double r_min = std::max(r_h * 1.05, req.mass * 0.05);
+			const double r_max = std::max(r_min * 2.0, 60.0 * req.mass);
+			const bool near_schwarzschild = std::abs(req.spin) < 1e-9 * std::max(req.mass, 1e-6);
 
 			for (size_t i = 0; i < kProfileSamples; ++i) {
 				const double t = static_cast<double>(i) / static_cast<double>(kProfileSamples - 1);
 				const double r = r_min + t * (r_max - r_min);
-				profile_radius_[i] = r;
+				out_radius[i] = r;
 
 				if (near_schwarzschild) {
-					const double k1 = 48.0 * mass * mass / std::pow(r, 6.0);
-					profile_log_kretschmann_[i] = std::log10(std::max(k1, 1e-30));
-					profile_log_ricci_[i] = std::log10(1e-30);
+					const double k1 = 48.0 * req.mass * req.mass / std::pow(r, 6.0);
+					out_log_kretschmann[i] = std::log10(std::max(k1, 1e-30));
+					out_log_ricci[i] = std::log10(1e-30);
 				} else {
 					Core::FourVector<double> pos(0.0, r, std::numbers::pi_v<double> * 0.5, 0.0);
 					const auto R_tensor = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_riemann(metric, pos);
@@ -98,24 +145,100 @@ private:
 					const auto ricci = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_ricci_tensor(R_tensor);
 					const double r_scalar = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_ricci_scalar(ricci, inv_g);
 					const double k1 = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_kretschmann_invariant(R_tensor, g, inv_g);
-					profile_log_kretschmann_[i] = std::log10(std::max(std::abs(k1), 1e-30));
-					profile_log_ricci_[i] = std::log10(std::max(std::abs(r_scalar), 1e-30));
+					out_log_kretschmann[i] = std::log10(std::max(std::abs(k1), 1e-30));
+					out_log_ricci[i] = std::log10(std::max(std::abs(r_scalar), 1e-30));
 				}
 			}
 		}
+	}
 
-		profile_valid_ = true;
-		profile_mass_ = mass;
-		profile_spin_ = spin;
-		profile_quantum_gamma0_ = p.quantum_gamma0;
-		profile_quantum_alpha_ = p.quantum_alpha_loop;
-		profile_quantum_chi_ = p.quantum_chi_anom;
-		profile_quantum_lp_ = p.quantum_l_planck;
+	[[nodiscard]] static DiagSnapshot compute_diag_snapshot(const DiagRequest& req, const DiagSnapshot& prev) noexcept {
+		DiagSnapshot out = prev;
+		const double r_safe = std::max(req.radius, 2.05 * req.mass);
+		Core::FourVector<double> pos(0.0, r_safe, req.theta, req.phi);
+
+		if (req.is_quantum) {
+			const Metrics::NullConeQuantumMetric<double> q_metric(
+				req.mass,
+				req.quantum_gamma0,
+				req.quantum_alpha_loop,
+				req.quantum_chi_anom,
+				req.quantum_l_planck,
+				req.c_sim,
+				req.g_sim,
+				req.hbar_sim
+			);
+			out.metric = q_metric.metric_tensor(pos);
+			out.metric_determinant = Core::determinant_4x4(out.metric);
+			out.kretschmann = q_metric.kretschmann_invariant(r_safe);
+			out.ricci_scalar = q_metric.ricci_scalar(r_safe);
+		} else {
+			Metrics::KerrMetric<double> metric(req.mass, req.spin, 1.0, 1.0);
+			out.metric = metric.metric_tensor(pos);
+			out.metric_determinant = Core::determinant_4x4(out.metric);
+
+			if (std::abs(req.spin) < 1e-12) {
+				out.kretschmann = 48.0 * req.mass * req.mass / std::pow(r_safe, 6.0);
+				out.ricci_scalar = 0.0;
+			} else {
+				const auto R_tensor = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_riemann(metric, pos);
+				const auto inv_g = metric.inverse_metric(pos);
+				const auto ricci = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_ricci_tensor(R_tensor);
+				out.ricci_scalar = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_ricci_scalar(ricci, inv_g);
+				out.kretschmann = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_kretschmann_invariant(R_tensor, out.metric, inv_g);
+			}
+		}
+
+		if (req.refresh_profile || !out.valid) {
+			compute_radial_profile(req, out.profile_radius, out.profile_log_kretschmann, out.profile_log_ricci);
+		}
+		out.valid = true;
+		return out;
+	}
+
+	void worker_loop(std::stop_token st) noexcept {
+		while (!st.stop_requested() && worker_running_.load(std::memory_order_acquire)) {
+			DiagRequest req{};
+			DiagSnapshot prev{};
+			{
+				std::unique_lock<std::mutex> lock(worker_mutex_);
+				worker_cv_.wait(lock, [&]() {
+					return st.stop_requested() || !worker_running_.load(std::memory_order_acquire) || pending_request_.valid;
+				});
+				if (st.stop_requested() || !worker_running_.load(std::memory_order_acquire)) {
+					break;
+				}
+				req = pending_request_;
+				pending_request_.valid = false;
+				prev = worker_snapshot_;
+			}
+			const DiagSnapshot next = compute_diag_snapshot(req, prev);
+			{
+				std::lock_guard<std::mutex> lock(worker_mutex_);
+				worker_snapshot_ = next;
+			}
+		}
 	}
 
 public:
 	explicit VisualDiagnosticsWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator)
-		: orchestrator_(orchestrator) {}
+		: orchestrator_(orchestrator) {
+		worker_thread_ = std::jthread([this](std::stop_token st) {
+			worker_loop(st);
+		});
+	}
+
+	~VisualDiagnosticsWindow() noexcept {
+		worker_running_.store(false, std::memory_order_release);
+		worker_cv_.notify_all();
+		worker_thread_.request_stop();
+		if (worker_thread_.joinable()) {
+			worker_thread_.join();
+		}
+	}
+
+	VisualDiagnosticsWindow(const VisualDiagnosticsWindow&) = delete;
+	VisualDiagnosticsWindow& operator=(const VisualDiagnosticsWindow&) = delete;
 
 	[[nodiscard]] bool& open_state() noexcept {
 		return is_open_;
@@ -151,44 +274,108 @@ public:
 		);
 		Core::FourVector<double> pos(0.0, r_safe, cam.theta, cam.phi);
 
+		const double min_interval = (params.diagnostics_update_rate_hz > 0.0) ? (1.0 / params.diagnostics_update_rate_hz) : 0.0;
 		const bool quantum_params_changed = (params.quantum_gamma0 != last_quantum_gamma0_ || params.quantum_alpha_loop != last_quantum_alpha_ || params.quantum_chi_anom != last_quantum_chi_ || params.quantum_l_planck != last_quantum_lp_);
+		const bool local_changed = (params.mass != last_mass_ || params.spin != last_spin_ || std::abs(cam.radius - last_r_) > 0.05 || std::abs(cam.theta - last_theta_) > 1e-4 || is_quantum != last_is_quantum_ || quantum_params_changed);
+		const bool profile_quantum_changed = (params.quantum_gamma0 != profile_quantum_gamma0_ || params.quantum_alpha_loop != profile_quantum_alpha_ || params.quantum_chi_anom != profile_quantum_chi_ || params.quantum_l_planck != profile_quantum_lp_);
+		const bool need_profile = !profile_valid_ || profile_mass_ != params.mass || profile_spin_ != params.spin || profile_is_quantum_ != is_quantum || profile_quantum_changed;
+		const bool rate_elapsed = (last_diag_eval_ < 0.0) || ((cur_time - last_diag_eval_) >= min_interval);
 
-		if (cur_time - last_diag_eval_ > 0.15 || params.mass != last_mass_ || params.spin != last_spin_ || quantum_params_changed) {
+		if ((last_diag_eval_ < 0.0) || need_profile || (local_changed && rate_elapsed) || (min_interval == 0.0)) {
 			last_diag_eval_ = cur_time;
 			last_mass_ = params.mass;
 			last_spin_ = params.spin;
+			last_r_ = cam.radius;
+			last_theta_ = cam.theta;
+			last_is_quantum_ = is_quantum;
 			last_quantum_gamma0_ = params.quantum_gamma0;
 			last_quantum_alpha_ = params.quantum_alpha_loop;
 			last_quantum_chi_ = params.quantum_chi_anom;
 			last_quantum_lp_ = params.quantum_l_planck;
 
-			if (is_quantum) {
-				cached_metric_ = q_metric.metric_tensor(pos);
-				cached_metric_determinant_ = Core::determinant_4x4(cached_metric_);
-				cached_kretschmann_ = q_metric.kretschmann_invariant(r_safe);
-				cached_ricci_scalar_ = q_metric.ricci_scalar(r_safe);
-			} else {
-				cached_metric_ = metric.metric_tensor(pos);
-				cached_metric_determinant_ = Core::determinant_4x4(cached_metric_);
+			if (need_profile) {
+				profile_valid_ = true;
+				profile_mass_ = params.mass;
+				profile_spin_ = params.spin;
+				profile_is_quantum_ = is_quantum;
+				profile_quantum_gamma0_ = params.quantum_gamma0;
+				profile_quantum_alpha_ = params.quantum_alpha_loop;
+				profile_quantum_chi_ = params.quantum_chi_anom;
+				profile_quantum_lp_ = params.quantum_l_planck;
+			}
 
-				if (std::abs(params.spin) < 1e-12) {
-					cached_kretschmann_ = 48.0 * params.mass * params.mass / std::pow(r_safe, 6.0);
-					cached_ricci_scalar_ = 0.0;
-				} else {
-					const auto R_tensor = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_riemann(metric, pos);
-					const auto inv_g = metric.inverse_metric(pos);
-					const auto ricci = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_ricci_tensor(R_tensor);
-					cached_ricci_scalar_ = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_ricci_scalar(ricci, inv_g);
-					cached_kretschmann_ = Core::RiemannComputer<Core::DerivativeOrder::FourthOrder, Metrics::KerrMetric<double>, double>::compute_kretschmann_invariant(R_tensor, cached_metric_, inv_g);
+			DiagRequest req{};
+			req.mass = params.mass;
+			req.spin = params.spin;
+			req.radius = cam.radius;
+			req.theta = cam.theta;
+			req.phi = cam.phi;
+			req.c_sim = orchestrator_.constants_engine().sim_speed_of_light();
+			req.g_sim = orchestrator_.constants_engine().sim_gravitational_constant();
+			req.hbar_sim = orchestrator_.constants_engine().sim_reduced_planck();
+			req.quantum_gamma0 = params.quantum_gamma0;
+			req.quantum_alpha_loop = params.quantum_alpha_loop;
+			req.quantum_chi_anom = params.quantum_chi_anom;
+			req.quantum_l_planck = params.quantum_l_planck;
+			req.is_quantum = is_quantum;
+			req.refresh_profile = need_profile;
+			req.valid = true;
+
+			if (params.async_ui_diagnostics) {
+				{
+					std::lock_guard<std::mutex> lock(worker_mutex_);
+					pending_request_ = req;
 				}
+				worker_cv_.notify_one();
+			} else {
+				DiagSnapshot prev{};
+				{
+					std::lock_guard<std::mutex> lock(worker_mutex_);
+					prev = worker_snapshot_;
+				}
+				const DiagSnapshot next = compute_diag_snapshot(req, prev);
+				std::lock_guard<std::mutex> lock(worker_mutex_);
+				worker_snapshot_ = next;
 			}
 		}
 
-		const bool profile_quantum_changed = (params.quantum_gamma0 != profile_quantum_gamma0_ || params.quantum_alpha_loop != profile_quantum_alpha_ || params.quantum_chi_anom != profile_quantum_chi_ || params.quantum_l_planck != profile_quantum_lp_);
-
-		if (!profile_valid_ || profile_mass_ != params.mass || profile_spin_ != params.spin || profile_quantum_changed) {
-			refresh_radial_profile(params.mass, params.spin);
+		DiagSnapshot snap_data{};
+		{
+			std::lock_guard<std::mutex> lock(worker_mutex_);
+			snap_data = worker_snapshot_;
 		}
+		if (!snap_data.valid) {
+			DiagRequest init_req{};
+			init_req.mass = params.mass;
+			init_req.spin = params.spin;
+			init_req.radius = cam.radius;
+			init_req.theta = cam.theta;
+			init_req.phi = cam.phi;
+			init_req.c_sim = orchestrator_.constants_engine().sim_speed_of_light();
+			init_req.g_sim = orchestrator_.constants_engine().sim_gravitational_constant();
+			init_req.hbar_sim = orchestrator_.constants_engine().sim_reduced_planck();
+			init_req.quantum_gamma0 = params.quantum_gamma0;
+			init_req.quantum_alpha_loop = params.quantum_alpha_loop;
+			init_req.quantum_chi_anom = params.quantum_chi_anom;
+			init_req.quantum_l_planck = params.quantum_l_planck;
+			init_req.is_quantum = is_quantum;
+			init_req.refresh_profile = true;
+			init_req.valid = true;
+			snap_data = compute_diag_snapshot(init_req, snap_data);
+			std::lock_guard<std::mutex> lock(worker_mutex_);
+			if (!worker_snapshot_.valid) {
+				worker_snapshot_ = snap_data;
+			} else {
+				snap_data = worker_snapshot_;
+			}
+		}
+		cached_metric_ = snap_data.metric;
+		cached_metric_determinant_ = snap_data.metric_determinant;
+		cached_kretschmann_ = snap_data.kretschmann;
+		cached_ricci_scalar_ = snap_data.ricci_scalar;
+		profile_radius_ = snap_data.profile_radius;
+		profile_log_kretschmann_ = snap_data.profile_log_kretschmann;
+		profile_log_ricci_ = snap_data.profile_log_ricci;
 
 		const double r_plus = is_quantum ? q_metric.outer_horizon_radius() : metric.outer_horizon_radius();
 

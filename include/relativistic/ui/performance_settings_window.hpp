@@ -53,6 +53,9 @@ private:
 	float multi_gpu_load_balance_smoothing_{0.80f};
 	bool spectral_lut_enabled_{true};
 	int spectral_lut_size_{1024};
+	bool async_ui_diagnostics_{true};
+	float diagnostics_update_rate_hz_{10.0f};
+	bool diagnostics_unlimited_rate_{false};
 	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
@@ -120,6 +123,9 @@ public:
 		}
 		spectral_lut_enabled_ = p.spectral_lut_enabled;
 		spectral_lut_size_ = static_cast<int>(Render::AccretionDiskModel::sanitize_lut_size(p.spectral_lut_size));
+		async_ui_diagnostics_ = p.async_ui_diagnostics;
+		diagnostics_unlimited_rate_ = (p.diagnostics_update_rate_hz <= 0.0);
+		diagnostics_update_rate_hz_ = diagnostics_unlimited_rate_ ? 60.0f : std::clamp(static_cast<float>(p.diagnostics_update_rate_hz), 1.0f, 60.0f);
 	}
 
 	void render() {
@@ -744,6 +750,34 @@ public:
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::StepControllerMode, static_cast<double>(step_controller_mode_))));
 			}
 			render_setting_tooltip("Selects the adaptive step-size regulation strategy for RK45, Cash-Karp, and Vernier 9(8) geodesic integrators. PI and PID controllers use recent error history to damp step-size oscillations near strong gravitational gradients, reducing rejected steps.");
+
+			ImGui::Spacing();
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "UI Ray Probe & Diagnostics");
+
+			if (ImGui::Checkbox("Async Background Ray Probe & Diagnostics", &async_ui_diagnostics_)) {
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, async_ui_diagnostics_ ? 1.0 : 0.0);
+				std::copy_n("async_ui_diagnostics", sizeof("async_ui_diagnostics"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			render_setting_tooltip("Offloads UI geodesic ray probing and heavy curvature invariant evaluations to a background worker thread so hovering the viewport or inspecting telemetry never stalls the ImGui thread.");
+
+			if (ImGui::Checkbox("Unlimited Diagnostics Update Rate", &diagnostics_unlimited_rate_)) {
+				const double rate = diagnostics_unlimited_rate_ ? 0.0 : static_cast<double>(std::clamp(diagnostics_update_rate_hz_, 1.0f, 60.0f));
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, rate);
+				std::copy_n("diagnostics_update_rate_hz", sizeof("diagnostics_update_rate_hz"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			render_setting_tooltip("Updates telemetry and curvature diagnostics on every UI frame without rate limiting.");
+
+			if (!diagnostics_unlimited_rate_) {
+				if (ImGui::SliderFloat("Diagnostics Update Rate (Hz)", &diagnostics_update_rate_hz_, 1.0f, 60.0f, "%.0f Hz")) {
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(diagnostics_update_rate_hz_));
+					std::copy_n("diagnostics_update_rate_hz", sizeof("diagnostics_update_rate_hz"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+				}
+				render_setting_tooltip("Maximum frequency at which Telemetry and Curvature Diagnostics recompute spacetime invariants and radial profiles.");
+			}
 
 			ImGui::Spacing();
 			ImGui::Separator();

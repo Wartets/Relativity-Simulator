@@ -195,6 +195,8 @@ struct PhysicalParameters {
 	bool adaptive_tile_prepass_enabled{false};
 	double prepass_distance_threshold_rh{160.0};
 	double prepass_impact_margin_rh{150.0};
+	bool async_ui_diagnostics{true};
+	double diagnostics_update_rate_hz{10.0};
 	uint32_t body_render_lod_pixel_threshold{10};
 	bool body_shadows_enabled{true};
 	double body_atmosphere_global_intensity{1.0};
@@ -3519,6 +3521,10 @@ public:
 						params_.prepass_distance_threshold_rh = std::clamp(val, 20.0, 2000.0);
 					} else if (std::strncmp(custom_name, "prepass_impact_margin_rh", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.prepass_impact_margin_rh = std::clamp(val, 20.0, 2000.0);
+					} else if (std::strncmp(custom_name, "async_ui_diagnostics", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.async_ui_diagnostics = (val > 0.5);
+					} else if (std::strncmp(custom_name, "diagnostics_update_rate_hz", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.diagnostics_update_rate_hz = (val <= 0.0) ? 0.0 : std::clamp(val, 1.0, 60.0);
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {

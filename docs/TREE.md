@@ -763,6 +763,7 @@ Relativity-Simulator/
 │       │   │   └── viewport_primary_window.hpp
 │       │   │
 │       │   ├── accretion_disk_editor.hpp
+│       │   ├── async_geodesic_probe.hpp
 │       │   ├── benchmark_workbench.hpp
 │       │   ├── camera_control_config.hpp
 │       │   ├── capture_studio_window.hpp

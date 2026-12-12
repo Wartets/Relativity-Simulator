@@ -220,6 +220,8 @@ struct UserSettings {
 	double prepass_impact_margin_rh{150.0};
 	bool reload_performance_on_next_session{false};
 	Orchestrator::PerformanceProfileSettings session_performance_profile{};
+	bool async_ui_diagnostics{true};
+	double diagnostics_update_rate_hz{10.0};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1626,6 +1628,8 @@ struct UserSettings {
 		spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(get_u32(kv, "spectral_lut_size", spectral_lut_size));
 		prepass_distance_threshold_rh = std::clamp(get_dbl(kv, "prepass_distance_threshold_rh", prepass_distance_threshold_rh), 20.0, 2000.0);
 		prepass_impact_margin_rh = std::clamp(get_dbl(kv, "prepass_impact_margin_rh", prepass_impact_margin_rh), 20.0, 2000.0);
+		async_ui_diagnostics = get_bool(kv, "async_ui_diagnostics", async_ui_diagnostics);
+		diagnostics_update_rate_hz = std::clamp(get_dbl(kv, "diagnostics_update_rate_hz", diagnostics_update_rate_hz), 0.0, 60.0);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1737,6 +1741,8 @@ struct UserSettings {
 		out << "spectral_lut_size=" << Render::AccretionDiskModel::sanitize_lut_size(spectral_lut_size) << "\n";
 		out << "prepass_distance_threshold_rh=" << std::clamp(prepass_distance_threshold_rh, 20.0, 2000.0) << "\n";
 		out << "prepass_impact_margin_rh=" << std::clamp(prepass_impact_margin_rh, 20.0, 2000.0) << "\n";
+		out << "async_ui_diagnostics=" << (async_ui_diagnostics ? 1 : 0) << "\n";
+		out << "diagnostics_update_rate_hz=" << std::clamp(diagnostics_update_rate_hz, 0.0, 60.0) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

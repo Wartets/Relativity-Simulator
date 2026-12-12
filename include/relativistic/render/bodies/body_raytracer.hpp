@@ -95,17 +95,193 @@ struct BodyTileCullResult {
 
 class BodyRaytracer {
 public:
+	static constexpr uint32_t kBvhLeafFlag = 0x80000000U;
+
+	struct BodyBvh {
+		std::vector<GpuBodyBvhNode> nodes{};
+		double radial_min{0.0};
+		double radial_max{0.0};
+	};
+
+	[[nodiscard]] static std::array<double, 3> safe_inverse_direction(const std::array<double, 3>& d) noexcept {
+		return {
+			(std::abs(d[0]) > 1.0e-20) ? (1.0 / d[0]) : ((d[0] >= 0.0) ? 1.0e20 : -1.0e20),
+			(std::abs(d[1]) > 1.0e-20) ? (1.0 / d[1]) : ((d[1] >= 0.0) ? 1.0e20 : -1.0e20),
+			(std::abs(d[2]) > 1.0e-20) ? (1.0 / d[2]) : ((d[2] >= 0.0) ? 1.0e20 : -1.0e20)
+		};
+	}
+
+	[[nodiscard]] static bool ray_aabb_hit(
+		const std::array<double, 3>& orig,
+		const std::array<double, 3>& inv_dir,
+		double t_max,
+		const GpuBodyBvhNode& node
+	) noexcept {
+		const double tx0 = (static_cast<double>(node.min_x) - orig[0]) * inv_dir[0];
+		const double tx1 = (static_cast<double>(node.max_x) - orig[0]) * inv_dir[0];
+		const double ty0 = (static_cast<double>(node.min_y) - orig[1]) * inv_dir[1];
+		const double ty1 = (static_cast<double>(node.max_y) - orig[1]) * inv_dir[1];
+		const double tz0 = (static_cast<double>(node.min_z) - orig[2]) * inv_dir[2];
+		const double tz1 = (static_cast<double>(node.max_z) - orig[2]) * inv_dir[2];
+		const double t_enter = std::max({std::min(tx0, tx1), std::min(ty0, ty1), std::min(tz0, tz1), 0.0});
+		const double t_exit = std::min({std::max(tx0, tx1), std::max(ty0, ty1), std::max(tz0, tz1), t_max});
+		return t_exit >= t_enter;
+	}
+
+	[[nodiscard]] static BodyBvh build_bvh(std::span<const GpuBodyData> bodies) {
+		BodyBvh result;
+		if (bodies.empty()) {
+			return result;
+		}
+		struct BuildItem {
+			uint32_t body_index{0};
+			std::array<float, 3> bmin{};
+			std::array<float, 3> bmax{};
+			std::array<float, 3> centroid{};
+		};
+		std::vector<BuildItem> items;
+		items.reserve(bodies.size());
+		double r_min = 1.0e30;
+		double r_max = 0.0;
+		for (size_t i = 0; i < bodies.size(); ++i) {
+			const auto& b = bodies[i];
+			if (!std::isfinite(b.position[0]) || !std::isfinite(b.position[1]) || !std::isfinite(b.position[2]) || !std::isfinite(b.radius)) {
+				continue;
+			}
+			const double radius = std::max(b.radius, 1.0e-6);
+			const double oblateness = std::clamp(b.oblateness_ratio, 0.1, 5.0);
+			double scale_a = radius, scale_b = radius, scale_c = radius;
+			if (b.geometry_model == 0U) {
+				scale_c = radius * oblateness;
+			} else if (b.geometry_model == 2U) {
+				scale_c = radius / std::max(oblateness, 0.1);
+			} else if (b.geometry_model == 3U) {
+				scale_b = radius * 0.85;
+				scale_c = radius * oblateness;
+			}
+			const bool has_atmo = (b.atmosphere_mode != 2U) && (b.atmosphere_detail_level > 0U) && (b.atmosphere_thickness > 0.0);
+			const double atmo_mult = has_atmo ? (1.0 + AtmospherePhysicsEvaluator::shell_fraction(b)) : 1.0;
+			const double extent = std::max({scale_a, scale_b, scale_c}) * atmo_mult;
+			const double dist = std::sqrt(b.position[0] * b.position[0] + b.position[1] * b.position[1] + b.position[2] * b.position[2]);
+			r_min = std::min(r_min, std::max(0.0, dist - extent));
+			r_max = std::max(r_max, dist + extent);
+
+			BuildItem item;
+			item.body_index = static_cast<uint32_t>(i);
+			for (size_t c = 0; c < 3; ++c) {
+				const double lo = b.position[c] - extent;
+				const double hi = b.position[c] + extent;
+				const float pad = 1.0e-4f + 1.0e-5f * static_cast<float>(std::max(std::abs(lo), std::abs(hi)));
+				item.bmin[c] = static_cast<float>(lo) - pad;
+				item.bmax[c] = static_cast<float>(hi) + pad;
+				item.centroid[c] = static_cast<float>(b.position[c]);
+			}
+			items.push_back(item);
+		}
+		if (items.empty()) {
+			return result;
+		}
+		result.radial_min = r_min;
+		result.radial_max = r_max;
+		result.nodes.resize(items.size() * 2U - 1U);
+
+		struct StackFrame {
+			size_t begin;
+			size_t end;
+			uint32_t node_idx;
+		};
+		std::array<StackFrame, 64> stack{};
+		size_t sp = 0;
+		uint32_t next_node = 1U;
+		stack[sp++] = StackFrame{0, items.size(), 0U};
+
+		while (sp > 0) {
+			const StackFrame frame = stack[--sp];
+			GpuBodyBvhNode& node = result.nodes[frame.node_idx];
+			std::array<float, 3> bmin = items[frame.begin].bmin;
+			std::array<float, 3> bmax = items[frame.begin].bmax;
+			std::array<float, 3> cmin = items[frame.begin].centroid;
+			std::array<float, 3> cmax = items[frame.begin].centroid;
+			for (size_t k = frame.begin + 1; k < frame.end; ++k) {
+				for (size_t c = 0; c < 3; ++c) {
+					bmin[c] = std::min(bmin[c], items[k].bmin[c]);
+					bmax[c] = std::max(bmax[c], items[k].bmax[c]);
+					cmin[c] = std::min(cmin[c], items[k].centroid[c]);
+					cmax[c] = std::max(cmax[c], items[k].centroid[c]);
+				}
+			}
+			node.min_x = bmin[0];
+			node.min_y = bmin[1];
+			node.min_z = bmin[2];
+			node.max_x = bmax[0];
+			node.max_y = bmax[1];
+			node.max_z = bmax[2];
+
+			const size_t count = frame.end - frame.begin;
+			if (count == 1) {
+				node.left_or_first = items[frame.begin].body_index;
+				node.count_or_right = kBvhLeafFlag | 1U;
+				continue;
+			}
+
+			size_t axis = 0;
+			float span = cmax[0] - cmin[0];
+			if ((cmax[1] - cmin[1]) > span) {
+				axis = 1;
+				span = cmax[1] - cmin[1];
+			}
+			if ((cmax[2] - cmin[2]) > span) {
+				axis = 2;
+			}
+			const size_t mid = frame.begin + count / 2;
+			std::nth_element(items.begin() + static_cast<std::ptrdiff_t>(frame.begin), items.begin() + static_cast<std::ptrdiff_t>(mid), items.begin() + static_cast<std::ptrdiff_t>(frame.end), [axis](const BuildItem& a, const BuildItem& b) noexcept {
+				return a.centroid[axis] < b.centroid[axis];
+			});
+
+			const uint32_t left_idx = next_node++;
+			const uint32_t right_idx = next_node++;
+			node.left_or_first = left_idx;
+			node.count_or_right = right_idx;
+			if (sp + 2 <= stack.size()) {
+				stack[sp++] = StackFrame{mid, frame.end, right_idx};
+				stack[sp++] = StackFrame{frame.begin, mid, left_idx};
+			}
+		}
+		result.nodes.resize(next_node);
+		return result;
+	}
+
 	[[nodiscard]] static BodyHitResult evaluate_3d_bodies(
 		const std::array<double, 3>& ray_pos,
 		const std::array<double, 3>& ray_dir,
 		std::span<const GpuBodyData> bodies,
 		const GpuCameraPushConstants& params,
 		std::span<const uint32_t> candidate_indices = {},
-		double max_distance = 1e30
+		double max_distance = 1e30,
+		const BodyBvh* bvh = nullptr
 	) noexcept {
 		BodyHitResult best_result{};
 		if (bodies.empty()) return best_result;
 		best_result.t_hit = max_distance;
+
+		const bool use_bvh = (bvh != nullptr) && !bvh->nodes.empty() && (params.body_bvh_enabled != 0U) && (bodies.size() >= params.body_bvh_min_bodies);
+		if (use_bvh && max_distance < 1.0e18 && bvh->radial_max > bvh->radial_min) {
+			const double p_dot_d = ray_pos[0] * ray_dir[0] + ray_pos[1] * ray_dir[1] + ray_pos[2] * ray_dir[2];
+			const double t_closest = std::clamp(-p_dot_d, 0.0, max_distance);
+			const double cx = ray_pos[0] + t_closest * ray_dir[0];
+			const double cy = ray_pos[1] + t_closest * ray_dir[1];
+			const double cz = ray_pos[2] + t_closest * ray_dir[2];
+			const double r_seg_min = std::sqrt(cx * cx + cy * cy + cz * cz);
+			const double r0 = std::sqrt(ray_pos[0] * ray_pos[0] + ray_pos[1] * ray_pos[1] + ray_pos[2] * ray_pos[2]);
+			const double ex = ray_pos[0] + max_distance * ray_dir[0];
+			const double ey = ray_pos[1] + max_distance * ray_dir[1];
+			const double ez = ray_pos[2] + max_distance * ray_dir[2];
+			const double r1 = std::sqrt(ex * ex + ey * ey + ez * ez);
+			const double r_seg_max = std::max(r0, r1);
+			if (r_seg_max < bvh->radial_min || r_seg_min > bvh->radial_max) {
+				return best_result;
+			}
+		}
 
 		const bool enable_doppler = (params.render_flags & RenderFlags::ENABLE_BODY_DOPPLER_BEAMING) != 0U;
 		const bool enable_redshift = (params.render_flags & RenderFlags::ENABLE_BODY_GRAV_REDSHIFT) != 0U;
@@ -113,16 +289,14 @@ public:
 		const auto lighting_detail = static_cast<BodyLightingDetail>(std::min(params.body_lighting_detail, kBodyLightingDetailCount - 1U));
 		const uint32_t shadow_caster_limit = std::max(params.body_shadow_caster_limit, 1U);
 
-		const size_t candidate_count = candidate_indices.empty() ? bodies.size() : candidate_indices.size();
-		for (size_t candidate_i = 0; candidate_i < candidate_count; ++candidate_i) {
-			const size_t body_index = candidate_indices.empty() ? candidate_i : static_cast<size_t>(candidate_indices[candidate_i]);
-			if (body_index >= bodies.size()) continue;
+		auto test_body = [&](size_t body_index) noexcept {
+			if (body_index >= bodies.size()) return;
 			const auto& body = bodies[body_index];
-			if (body.preset_3d == 8U) continue;
+			if (body.preset_3d == 8U) return;
 			const double bx = body.position[0];
 			const double by = body.position[1];
 			const double bz = body.position[2];
-			if (!std::isfinite(bx) || !std::isfinite(by) || !std::isfinite(bz) || !std::isfinite(body.radius)) continue;
+			if (!std::isfinite(bx) || !std::isfinite(by) || !std::isfinite(bz) || !std::isfinite(body.radius)) return;
 
 			const double ox = ray_pos[0] - bx;
 			const double oy = ray_pos[1] - by;
@@ -147,8 +321,8 @@ public:
 			const double dist_center_sq = ox * ox + oy * oy + oz * oz;
 			const double b_proj = ox * ray_dir[0] + oy * ray_dir[1] + oz * ray_dir[2];
 			const double c_sph = dist_center_sq - max_axis * max_axis;
-			if (c_sph > 0.0 && b_proj > 0.0) continue;
-			if (b_proj * b_proj - c_sph < 0.0) continue;
+			if (c_sph > 0.0 && b_proj > 0.0) return;
+			if (b_proj * b_proj - c_sph < 0.0) return;
 
 			const double inv_a2 = 1.0 / (scale_a * scale_a);
 			const double inv_b2 = 1.0 / (scale_b * scale_b);
@@ -197,7 +371,7 @@ public:
 							best_result.atmosphere_limb[c] += best_result.atmosphere_limb[3] * march_res.in_scatter[c];
 						}
 						best_result.atmosphere_limb[3] *= trans_avg;
-						continue;
+						return;
 					}
 				}
 			}
@@ -237,7 +411,7 @@ public:
 							}
 						}
 					}
-					continue;
+					return;
 				}
 				lx = local_origin[0] + t * local_dir[0];
 				ly = local_origin[1] + t * local_dir[1];
@@ -289,25 +463,56 @@ public:
 			const float terminator_softness = is_photo_mode ? std::max(params.light_terminator_softness, body.earth_terminator_softness) : params.light_terminator_softness;
 			if (!lod_point && lighting_detail != BodyLightingDetail::Minimal && raw_ndl > -static_cast<double>(terminator_softness) && has_light_source && (params.render_flags & RenderFlags::ENABLE_BODY_SHADOWS) != 0U) {
 				uint32_t casters_tested = 0;
-				for (size_t shadow_i = 0; shadow_i < bodies.size(); ++shadow_i) {
-					if (casters_tested >= shadow_caster_limit) break;
-					if (shadow_i == body_index || static_cast<int>(shadow_i) == light.source_body_index) continue;
+				auto test_shadow_occluder = [&](size_t shadow_i) noexcept -> bool {
+					if (shadow_i == body_index || static_cast<int>(shadow_i) == light.source_body_index) return false;
 					const auto& occluder = bodies[shadow_i];
-					if (occluder.body_id >= kBeaconBodyIdBase) continue;
+					if (occluder.body_id >= kBeaconBodyIdBase) return false;
 					++casters_tested;
 					const double ocx = occluder.position[0] - hit_x;
 					const double ocy = occluder.position[1] - hit_y;
 					const double ocz = occluder.position[2] - hit_z;
 					const double proj = ocx * light_dir_x + ocy * light_dir_y + ocz * light_dir_z;
-					if (proj <= 1e-6 || proj >= to_light_len) continue;
+					if (proj <= 1e-6 || proj >= to_light_len) return false;
 					const double closest_x = hit_x + light_dir_x * proj - occluder.position[0];
 					const double closest_y = hit_y + light_dir_y * proj - occluder.position[1];
 					const double closest_z = hit_z + light_dir_z * proj - occluder.position[2];
 					const double dist_sq = closest_x * closest_x + closest_y * closest_y + closest_z * closest_z;
 					const double occluder_radius = std::max(occluder.radius, 1e-6) * std::max(occluder.oblateness_ratio, 1.0);
-					if (dist_sq < occluder_radius * occluder_radius) {
-						occluded = true;
-						break;
+					return dist_sq < occluder_radius * occluder_radius;
+				};
+				if (use_bvh) {
+					const std::array<double, 3> shadow_orig{hit_x, hit_y, hit_z};
+					const std::array<double, 3> inv_light_dir = safe_inverse_direction(light.direction);
+					std::array<uint32_t, 64> s_stack{};
+					size_t s_sp = 0;
+					if (ray_aabb_hit(shadow_orig, inv_light_dir, to_light_len, bvh->nodes[0])) {
+						s_stack[s_sp++] = 0U;
+					}
+					while (s_sp > 0 && casters_tested < shadow_caster_limit) {
+						const GpuBodyBvhNode& snode = bvh->nodes[s_stack[--s_sp]];
+						if ((snode.count_or_right & kBvhLeafFlag) != 0U) {
+							if (test_shadow_occluder(snode.left_or_first)) {
+								occluded = true;
+								break;
+							}
+						} else {
+							if (s_sp + 2 <= s_stack.size()) {
+								if (ray_aabb_hit(shadow_orig, inv_light_dir, to_light_len, bvh->nodes[snode.left_or_first])) {
+									s_stack[s_sp++] = snode.left_or_first;
+								}
+								if (ray_aabb_hit(shadow_orig, inv_light_dir, to_light_len, bvh->nodes[snode.count_or_right])) {
+									s_stack[s_sp++] = snode.count_or_right;
+								}
+							}
+						}
+					}
+				} else {
+					for (size_t shadow_i = 0; shadow_i < bodies.size(); ++shadow_i) {
+						if (casters_tested >= shadow_caster_limit) break;
+						if (test_shadow_occluder(shadow_i)) {
+							occluded = true;
+							break;
+						}
 					}
 				}
 				if (!occluded && !light.at_origin && params.horizon_radius > 0.0) {
@@ -726,6 +931,34 @@ public:
 			best_result.color.b = finite_channel(b_surf);
 			best_result.color.a = 1.0f;
 			best_result.color.status_flags |= PixelFlags::BODY_SURFACE_HIT;
+		};
+
+		if (use_bvh && (candidate_indices.empty() || candidate_indices.size() >= params.body_bvh_min_bodies)) {
+			const std::array<double, 3> inv_dir = safe_inverse_direction(ray_dir);
+			std::array<uint32_t, 64> bvh_stack{};
+			size_t bvh_sp = 0;
+			if (ray_aabb_hit(ray_pos, inv_dir, best_result.t_hit, bvh->nodes[0])) {
+				bvh_stack[bvh_sp++] = 0U;
+			}
+			while (bvh_sp > 0) {
+				const GpuBodyBvhNode& node = bvh->nodes[bvh_stack[--bvh_sp]];
+				if ((node.count_or_right & kBvhLeafFlag) != 0U) {
+					test_body(node.left_or_first);
+				} else if (bvh_sp + 2 <= bvh_stack.size()) {
+					if (ray_aabb_hit(ray_pos, inv_dir, best_result.t_hit, bvh->nodes[node.left_or_first])) {
+						bvh_stack[bvh_sp++] = node.left_or_first;
+					}
+					if (ray_aabb_hit(ray_pos, inv_dir, best_result.t_hit, bvh->nodes[node.count_or_right])) {
+						bvh_stack[bvh_sp++] = node.count_or_right;
+					}
+				}
+			}
+		} else {
+			const size_t candidate_count = candidate_indices.empty() ? bodies.size() : candidate_indices.size();
+			for (size_t candidate_i = 0; candidate_i < candidate_count; ++candidate_i) {
+				const size_t body_index = candidate_indices.empty() ? candidate_i : static_cast<size_t>(candidate_indices[candidate_i]);
+				test_body(body_index);
+			}
 		}
 
 		return best_result;
@@ -736,7 +969,8 @@ public:
 		const std::array<double, 3>& to,
 		std::span<const GpuBodyData> bodies,
 		const GpuCameraPushConstants& params,
-		std::span<const uint32_t> candidates
+		std::span<const uint32_t> candidates,
+		const BodyBvh* bvh = nullptr
 	) noexcept {
 		const double dx = to[0] - from[0];
 		const double dy = to[1] - from[1];
@@ -746,7 +980,7 @@ public:
 			return BodyHitResult{};
 		}
 		const std::array<double, 3> direction{dx / length, dy / length, dz / length};
-		return evaluate_3d_bodies(from, direction, bodies, params, candidates, length + 1e-6);
+		return evaluate_3d_bodies(from, direction, bodies, params, candidates, length + 1e-6, bvh);
 	}
 
 	[[nodiscard]] static bool ray_occluded_by_horizon(

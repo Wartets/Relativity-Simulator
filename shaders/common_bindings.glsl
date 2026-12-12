@@ -672,8 +672,25 @@ layout(scalar, binding = 0) uniform CameraParams {
 	float prepass_distance_threshold_rh;
 	float prepass_impact_margin_rh;
 	uint prepass_pad;
+	uint body_bvh_enabled;
+	uint body_bvh_node_count;
+	uint body_bvh_min_bodies;
+	uint body_bvh_pad;
+	float body_radial_min;
+	float body_radial_max;
 	GpuSkyProfile sky;
 } pc;
+
+struct GpuBodyBvhNode {
+	float min_x;
+	float min_y;
+	float min_z;
+	uint left_or_first;
+	float max_x;
+	float max_y;
+	float max_z;
+	uint count_or_right;
+};
 
 struct GpuBody {
 	dvec2 position_xy;
@@ -1328,8 +1345,25 @@ layout(scalar, binding = 0) uniform CameraParams {
 	float prepass_distance_threshold_rh;
 	float prepass_impact_margin_rh;
 	uint prepass_pad;
+	uint body_bvh_enabled;
+	uint body_bvh_node_count;
+	uint body_bvh_min_bodies;
+	uint body_bvh_pad;
+	float body_radial_min;
+	float body_radial_max;
 	GpuSkyProfile sky;
 } pc;
+
+struct GpuBodyBvhNode {
+	float min_x;
+	float min_y;
+	float min_z;
+	uint left_or_first;
+	float max_x;
+	float max_y;
+	float max_z;
+	uint count_or_right;
+};
 
 struct GpuBody {
 	uvec4 position_xy;
@@ -1775,4 +1809,8 @@ layout(std430, binding = 4) buffer PersistentWorkQueue {
 
 layout(std430, binding = 7) buffer TilePrepassMask {
 	uint tile_prepass_mask[];
+};
+
+layout(std430, binding = 8) readonly buffer BodyBvhBuffer {
+	GpuBodyBvhNode bvh_nodes[];
 };

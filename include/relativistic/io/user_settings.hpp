@@ -222,6 +222,8 @@ struct UserSettings {
 	Orchestrator::PerformanceProfileSettings session_performance_profile{};
 	bool async_ui_diagnostics{true};
 	double diagnostics_update_rate_hz{10.0};
+	bool body_bvh_enabled{true};
+	uint32_t body_bvh_min_bodies{8};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1630,6 +1632,8 @@ struct UserSettings {
 		prepass_impact_margin_rh = std::clamp(get_dbl(kv, "prepass_impact_margin_rh", prepass_impact_margin_rh), 20.0, 2000.0);
 		async_ui_diagnostics = get_bool(kv, "async_ui_diagnostics", async_ui_diagnostics);
 		diagnostics_update_rate_hz = std::clamp(get_dbl(kv, "diagnostics_update_rate_hz", diagnostics_update_rate_hz), 0.0, 60.0);
+		body_bvh_enabled = get_bool(kv, "body_bvh_enabled", body_bvh_enabled);
+		body_bvh_min_bodies = std::clamp(get_u32(kv, "body_bvh_min_bodies", body_bvh_min_bodies), 2U, 64U);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1743,6 +1747,8 @@ struct UserSettings {
 		out << "prepass_impact_margin_rh=" << std::clamp(prepass_impact_margin_rh, 20.0, 2000.0) << "\n";
 		out << "async_ui_diagnostics=" << (async_ui_diagnostics ? 1 : 0) << "\n";
 		out << "diagnostics_update_rate_hz=" << std::clamp(diagnostics_update_rate_hz, 0.0, 60.0) << "\n";
+		out << "body_bvh_enabled=" << (body_bvh_enabled ? 1 : 0) << "\n";
+		out << "body_bvh_min_bodies=" << std::clamp(body_bvh_min_bodies, 2U, 64U) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

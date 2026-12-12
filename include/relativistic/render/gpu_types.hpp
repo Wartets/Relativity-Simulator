@@ -1119,6 +1119,12 @@ struct alignas(16) GpuCameraPushConstants {
 	float prepass_distance_threshold_rh{160.0f};
 	float prepass_impact_margin_rh{150.0f};
 	uint32_t prepass_pad{0};
+	uint32_t body_bvh_enabled{1};
+	uint32_t body_bvh_node_count{0};
+	uint32_t body_bvh_min_bodies{8};
+	uint32_t body_bvh_pad{0};
+	float body_radial_min{0.0f};
+	float body_radial_max{0.0f};
 	GpuSkyProfile sky{};
 
 	[[nodiscard]] bool operator==(const GpuCameraPushConstants&) const noexcept = default;
@@ -1498,5 +1504,18 @@ struct alignas(16) GpuBodyGpuLayout {
 };
 
 static_assert(sizeof(GpuBodyGpuLayout) == 1952);
+
+struct alignas(16) GpuBodyBvhNode {
+	float min_x{0.0f};
+	float min_y{0.0f};
+	float min_z{0.0f};
+	uint32_t left_or_first{0};
+	float max_x{0.0f};
+	float max_y{0.0f};
+	float max_z{0.0f};
+	uint32_t count_or_right{0};
+};
+
+static_assert(sizeof(GpuBodyBvhNode) == 32);
 
 }

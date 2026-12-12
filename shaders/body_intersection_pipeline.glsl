@@ -1,3 +1,30 @@
+vec3 safe_inv_dir(vec3 d) {
+	return vec3(
+		(abs(d.x) > 1.0e-20) ? (1.0 / d.x) : ((d.x >= 0.0) ? 1.0e20 : -1.0e20),
+		(abs(d.y) > 1.0e-20) ? (1.0 / d.y) : ((d.y >= 0.0) ? 1.0e20 : -1.0e20),
+		(abs(d.z) > 1.0e-20) ? (1.0 / d.z) : ((d.z >= 0.0) ? 1.0e20 : -1.0e20)
+	);
+}
+
+bool ray_aabb_hit(vec3 orig, vec3 inv_dir, float t_max, uint node_idx) {
+	GpuBodyBvhNode n = bvh_nodes[node_idx];
+	vec3 t0 = (vec3(n.min_x, n.min_y, n.min_z) - orig) * inv_dir;
+	vec3 t1 = (vec3(n.max_x, n.max_y, n.max_z) - orig) * inv_dir;
+	vec3 tmin = min(t0, t1);
+	vec3 tmax = max(t0, t1);
+	float t_enter = max(max(tmin.x, tmin.y), max(tmin.z, 0.0));
+	float t_exit = min(min(tmax.x, tmax.y), min(tmax.z, t_max));
+	return t_exit >= t_enter;
+}
+
+bool segment_outside_radial_shell(vec3 orig, vec3 dir, float max_dist) {
+	if (max_dist >= 1.0e18 || pc.body_radial_max <= pc.body_radial_min) return false;
+	float t_closest = clamp(-dot(orig, dir), 0.0, max_dist);
+	float r_seg_min = length(orig + dir * t_closest);
+	float r_seg_max = max(length(orig), length(orig + dir * max_dist));
+	return (r_seg_max < pc.body_radial_min) || (r_seg_min > pc.body_radial_max);
+}
+
 #if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 
 rvec3 source_spin_axis(uint bi) {
@@ -219,8 +246,36 @@ bool light_is_occluded(rvec3 hit, LightSample s, uint self_index) {
 	uint casters_tested = 0u;
 	uint caster_limit = max(pc.body_shadow_caster_limit, 1u);
 	real_t horizon_r = PC_REAL(horizon_radius);
-	for (uint bi = 0u; bi < pc.body_count; ++bi) {
-		if (casters_tested >= caster_limit) break;
+	bool use_bvh = (pc.body_bvh_enabled != 0u) && (pc.body_bvh_node_count > 0u) && (pc.body_count >= pc.body_bvh_min_bodies);
+	uint bvh_stack[32];
+	int bvh_sp = 0;
+	vec3 bvh_orig = vec3(hit);
+	vec3 bvh_inv_dir = safe_inv_dir(vec3(s.direction));
+	float bvh_tmax = float(s.dist);
+	if (use_bvh && ray_aabb_hit(bvh_orig, bvh_inv_dir, bvh_tmax, 0u)) {
+		bvh_stack[bvh_sp++] = 0u;
+	}
+	uint linear_bi = 0u;
+	while ((use_bvh ? (bvh_sp > 0) : (linear_bi < pc.body_count)) && casters_tested < caster_limit) {
+		uint bi;
+		if (use_bvh) {
+			uint node_idx = bvh_stack[--bvh_sp];
+			GpuBodyBvhNode bnode = bvh_nodes[node_idx];
+			if ((bnode.count_or_right & 0x80000000u) == 0u) {
+				if (bvh_sp < 30) {
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, bvh_tmax, bnode.left_or_first)) {
+						bvh_stack[bvh_sp++] = bnode.left_or_first;
+					}
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, bvh_tmax, bnode.count_or_right)) {
+						bvh_stack[bvh_sp++] = bnode.count_or_right;
+					}
+				}
+				continue;
+			}
+			bi = bnode.left_or_first;
+		} else {
+			bi = linear_bi++;
+		}
 		if (bi == self_index || int(bi) == s.source_index || bodies[bi].body_id >= BEACON_BODY_ID_BASE) continue;
 		++casters_tested;
 		rvec3 to_body = body_center(bi) - hit;
@@ -639,7 +694,42 @@ bool intersect_bodies_ext(rvec3 ray_pos, rvec3 ray_dir, real_t max_dist, out vec
 	real_t global_atmo = PC_REAL(body_atmosphere_global_intensity);
 	real_t fov_r = PC_REAL(field_of_view_rad);
 
-	for (uint bi = 0u; bi < pc.body_count; ++bi) {
+	bool use_bvh = (pc.body_bvh_enabled != 0u) && (pc.body_bvh_node_count > 0u) && (pc.body_count >= pc.body_bvh_min_bodies);
+	if (use_bvh && segment_outside_radial_shell(vec3(ray_pos), vec3(ray_dir), float(max_dist))) {
+		out_color = best_color;
+		out_status = 0u;
+		out_hit_dist = best_t;
+		return false;
+	}
+	uint bvh_stack[32];
+	int bvh_sp = 0;
+	vec3 bvh_orig = vec3(ray_pos);
+	vec3 bvh_inv_dir = safe_inv_dir(vec3(ray_dir));
+	if (use_bvh && ray_aabb_hit(bvh_orig, bvh_inv_dir, float(best_t) * 1.0001 + 1.0e-4, 0u)) {
+		bvh_stack[bvh_sp++] = 0u;
+	}
+	uint linear_bi = 0u;
+	while (use_bvh ? (bvh_sp > 0) : (linear_bi < pc.body_count)) {
+		uint bi;
+		if (use_bvh) {
+			uint node_idx = bvh_stack[--bvh_sp];
+			GpuBodyBvhNode bnode = bvh_nodes[node_idx];
+			if ((bnode.count_or_right & 0x80000000u) == 0u) {
+				float t_bound = float(best_t) * 1.0001 + 1.0e-4;
+				if (bvh_sp < 30) {
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, t_bound, bnode.left_or_first)) {
+						bvh_stack[bvh_sp++] = bnode.left_or_first;
+					}
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, t_bound, bnode.count_or_right)) {
+						bvh_stack[bvh_sp++] = bnode.count_or_right;
+					}
+				}
+				continue;
+			}
+			bi = bnode.left_or_first;
+		} else {
+			bi = linear_bi++;
+		}
 		if (bodies[bi].preset_3d == 8u) continue;
 		rvec3 bpos = BODY_POS_R(bi);
 		real_t raw_rad = BODY_REAL(bi, radius);
@@ -1108,8 +1198,35 @@ bool light_is_occluded(ds_vec3 hit_ds, LightSample s, uint self_index) {
 	if (s.dist < 1e-6) return false;
 	uint casters_tested = 0u, caster_limit = max(pc.body_shadow_caster_limit, 1u);
 	float horizon_r = f64(pc.horizon_radius);
-	for (uint bi = 0u; bi < pc.body_count; ++bi) {
-		if (casters_tested >= caster_limit) break;
+	bool use_bvh = (pc.body_bvh_enabled != 0u) && (pc.body_bvh_node_count > 0u) && (pc.body_count >= pc.body_bvh_min_bodies);
+	uint bvh_stack[32];
+	int bvh_sp = 0;
+	vec3 bvh_orig = dsv3_to_vec3(hit_ds);
+	vec3 bvh_inv_dir = safe_inv_dir(s.direction);
+	if (use_bvh && ray_aabb_hit(bvh_orig, bvh_inv_dir, s.dist, 0u)) {
+		bvh_stack[bvh_sp++] = 0u;
+	}
+	uint linear_bi = 0u;
+	while ((use_bvh ? (bvh_sp > 0) : (linear_bi < pc.body_count)) && casters_tested < caster_limit) {
+		uint bi;
+		if (use_bvh) {
+			uint node_idx = bvh_stack[--bvh_sp];
+			GpuBodyBvhNode bnode = bvh_nodes[node_idx];
+			if ((bnode.count_or_right & 0x80000000u) == 0u) {
+				if (bvh_sp < 30) {
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, s.dist, bnode.left_or_first)) {
+						bvh_stack[bvh_sp++] = bnode.left_or_first;
+					}
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, s.dist, bnode.count_or_right)) {
+						bvh_stack[bvh_sp++] = bnode.count_or_right;
+					}
+				}
+				continue;
+			}
+			bi = bnode.left_or_first;
+		} else {
+			bi = linear_bi++;
+		}
 		if (bi == self_index || int(bi) == s.source_index || bodies[bi].body_id >= BEACON_BODY_ID_BASE) continue;
 		++casters_tested;
 		vec3 to_body = dsv3_to_vec3(dsv3_sub(body_center_ds(bi), hit_ds));
@@ -1399,7 +1516,42 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 	float global_atmo = f64(pc.body_atmosphere_global_intensity);
 	float fov_f = f64(pc.field_of_view_rad);
 
-	for (uint bi = 0u; bi < pc.body_count; ++bi) {
+	bool use_bvh = (pc.body_bvh_enabled != 0u) && (pc.body_bvh_node_count > 0u) && (pc.body_count >= pc.body_bvh_min_bodies);
+	vec3 bvh_orig = dsv3_to_vec3(ray_pos_ds);
+	if (use_bvh && segment_outside_radial_shell(bvh_orig, ray_dir, max_dist)) {
+		out_color = best_color;
+		out_status = 0u;
+		out_hit_dist = ds_to_f(best_t_ds);
+		return false;
+	}
+	uint bvh_stack[32];
+	int bvh_sp = 0;
+	vec3 bvh_inv_dir = safe_inv_dir(ray_dir);
+	if (use_bvh && ray_aabb_hit(bvh_orig, bvh_inv_dir, best_t_ds.x * 1.0001 + 1.0e-4, 0u)) {
+		bvh_stack[bvh_sp++] = 0u;
+	}
+	uint linear_bi = 0u;
+	while (use_bvh ? (bvh_sp > 0) : (linear_bi < pc.body_count)) {
+		uint bi;
+		if (use_bvh) {
+			uint node_idx = bvh_stack[--bvh_sp];
+			GpuBodyBvhNode bnode = bvh_nodes[node_idx];
+			if ((bnode.count_or_right & 0x80000000u) == 0u) {
+				float t_bound = best_t_ds.x * 1.0001 + 1.0e-4;
+				if (bvh_sp < 30) {
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, t_bound, bnode.left_or_first)) {
+						bvh_stack[bvh_sp++] = bnode.left_or_first;
+					}
+					if (ray_aabb_hit(bvh_orig, bvh_inv_dir, t_bound, bnode.count_or_right)) {
+						bvh_stack[bvh_sp++] = bnode.count_or_right;
+					}
+				}
+				continue;
+			}
+			bi = bnode.left_or_first;
+		} else {
+			bi = linear_bi++;
+		}
 		if (bodies[bi].preset_3d == 8u) continue;
 		ds_vec3 bpos_ds = body_center_ds(bi);
 		vec2 b_rad_raw_ds = ds_from_u64(bodies[bi].radius);

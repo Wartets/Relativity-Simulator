@@ -79,6 +79,11 @@ private:
 	void* body_mapped_{nullptr};
 	VkDeviceSize body_capacity_bytes_{0};
 
+	VkBuffer bvh_buffer_{VK_NULL_HANDLE};
+	VkDeviceMemory bvh_memory_{VK_NULL_HANDLE};
+	void* bvh_mapped_{nullptr};
+	VkDeviceSize bvh_capacity_bytes_{0};
+
 	VkBuffer persistent_counter_buffer_{VK_NULL_HANDLE};
 	VkDeviceMemory persistent_counter_memory_{VK_NULL_HANDLE};
 	void* persistent_counter_mapped_{nullptr};
@@ -1111,7 +1116,7 @@ public:
 			Startup::update_subtask("shader.spirv", 0.66f, "Creating descriptor set layout", 2, 3);
 			Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
 		}
-		std::array<VkDescriptorSetLayoutBinding, 8> bindings{};
+		std::array<VkDescriptorSetLayoutBinding, 9> bindings{};
 		bindings[0].binding = 0;
 		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		bindings[0].descriptorCount = 1;
@@ -1151,6 +1156,11 @@ public:
 		bindings[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 		bindings[7].descriptorCount = 1;
 		bindings[7].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+		bindings[8].binding = 8;
+		bindings[8].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		bindings[8].descriptorCount = 1;
+		bindings[8].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
 		VkDescriptorSetLayoutCreateInfo layout_info{};
 		layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1251,7 +1261,7 @@ public:
 		}
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
 		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxBandPipelineDepth};
-		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4U * kMaxBandPipelineDepth};
+		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5U * kMaxBandPipelineDepth};
 		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 2U) * kMaxBandPipelineDepth};
 
 		VkDescriptorPoolCreateInfo pool_info{};
@@ -1363,6 +1373,9 @@ public:
 			Startup::note("Allocating the celestial body storage buffer...");
 		}
 		if (!ensure_body_capacity(1)) {
+			return false;
+		}
+		if (!ensure_bvh_capacity(1)) {
 			return false;
 		}
 
@@ -1535,6 +1548,8 @@ public:
 		}
 
 		destroy_buffer(body_buffer_, body_memory_, &body_mapped_);
+		destroy_buffer(bvh_buffer_, bvh_memory_, &bvh_mapped_);
+		bvh_capacity_bytes_ = 0;
 		destroy_buffer(persistent_counter_buffer_, persistent_counter_memory_, &persistent_counter_mapped_);
 		destroy_panorama_texture();
 		for (auto& earth_slot : earth_slots_) {
@@ -1625,10 +1640,56 @@ public:
 		return true;
 	}
 
+	[[nodiscard]] bool ensure_bvh_capacity(size_t node_count) {
+		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(std::max<size_t>(node_count, 1)) * sizeof(GpuBodyBvhNode);
+		if (required_bytes <= bvh_capacity_bytes_ && bvh_buffer_ != VK_NULL_HANDLE) {
+			return true;
+		}
+
+		destroy_buffer(bvh_buffer_, bvh_memory_, &bvh_mapped_);
+		bvh_capacity_bytes_ = 0;
+
+		if (!create_buffer(
+			required_bytes,
+			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+			bvh_buffer_,
+			bvh_memory_
+		)) {
+			return false;
+		}
+
+		if (vkMapMemory(device_, bvh_memory_, 0, required_bytes, 0, &bvh_mapped_) != VK_SUCCESS) {
+			destroy_buffer(bvh_buffer_, bvh_memory_);
+			return false;
+		}
+
+		bvh_capacity_bytes_ = required_bytes;
+
+		VkDescriptorBufferInfo bvh_info{};
+		bvh_info.buffer = bvh_buffer_;
+		bvh_info.offset = 0;
+		bvh_info.range = VK_WHOLE_SIZE;
+
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = 8;
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			writes[i].pBufferInfo = &bvh_info;
+		}
+
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
+		return true;
+	}
+
 	[[nodiscard]] bool dispatch_tile_and_readback(
 		const GpuCameraPushConstants& params,
 		std::vector<GpuPixelOutput>& output,
-		std::span<const GpuBodyGpuLayout> bodies
+		std::span<const GpuBodyGpuLayout> bodies,
+		std::span<const GpuBodyBvhNode> bvh_nodes = {}
 	) {
 		if (!tile_dispatch_ || !is_ready()) {
 			return false;
@@ -1644,7 +1705,7 @@ public:
 			output.resize(tile_pixels);
 		}
 		GpuCameraPushConstants prepared_params{};
-		if (!prepare_frame_resources(params, bodies, prepared_params)) {
+		if (!prepare_frame_resources(params, bodies, bvh_nodes, prepared_params)) {
 			return false;
 		}
 		if (slots_[0].in_flight) {
@@ -1670,7 +1731,8 @@ public:
 		const GpuCameraPushConstants& params,
 		std::vector<GpuPixelOutput>& output,
 		std::span<const GpuBodyGpuLayout> bodies = {},
-		const std::atomic<bool>* cancel_flag = nullptr
+		const std::atomic<bool>* cancel_flag = nullptr,
+		std::span<const GpuBodyBvhNode> bvh_nodes = {}
 	) {
 		if (!is_ready()) {
 			return false;
@@ -1696,7 +1758,7 @@ public:
 		}
 
 		GpuCameraPushConstants prepared_params{};
-		if (!prepare_frame_resources(params, bodies, prepared_params)) {
+		if (!prepare_frame_resources(params, bodies, bvh_nodes, prepared_params)) {
 			return false;
 		}
 
@@ -1777,6 +1839,7 @@ private:
 	[[nodiscard]] bool prepare_frame_resources(
 		const GpuCameraPushConstants& params,
 		std::span<const GpuBodyGpuLayout> bodies,
+		std::span<const GpuBodyBvhNode> bvh_nodes,
 		GpuCameraPushConstants& out_params
 	) {
 		if (!is_ready()) {
@@ -1788,8 +1851,12 @@ private:
 		if (!ensure_body_capacity(bodies.size())) {
 			return false;
 		}
+		if (!ensure_bvh_capacity(bvh_nodes.size())) {
+			return false;
+		}
 
 		out_params = params;
+		out_params.body_bvh_node_count = static_cast<uint32_t>(bvh_nodes.size());
 		if ((out_params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
 			out_params.interlace_phase = ((out_params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U) ? 1U : 0U;
 		}
@@ -1858,6 +1925,9 @@ private:
 		}
 		if (!bodies.empty()) {
 			std::memcpy(body_mapped_, bodies.data(), bodies.size() * sizeof(GpuBodyGpuLayout));
+		}
+		if (!bvh_nodes.empty() && bvh_mapped_ != nullptr && bvh_nodes.size() * sizeof(GpuBodyBvhNode) <= static_cast<size_t>(bvh_capacity_bytes_)) {
+			std::memcpy(bvh_mapped_, bvh_nodes.data(), bvh_nodes.size() * sizeof(GpuBodyBvhNode));
 		}
 		return true;
 	}

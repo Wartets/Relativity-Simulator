@@ -203,6 +203,12 @@ public:
 		double max_body_r = -1e30;
 		RaytraceCommon::compute_body_radial_bounds(bodies, true, min_body_r, max_body_r);
 
+		BodyRaytracer::BodyBvh body_bvh{};
+		if (params.body_bvh_enabled != 0U && bodies.size() >= params.body_bvh_min_bodies) {
+			body_bvh = BodyRaytracer::build_bvh(bodies);
+		}
+		const BodyRaytracer::BodyBvh* body_bvh_ptr = !body_bvh.nodes.empty() ? &body_bvh : nullptr;
+
 		const auto subsidiary_sources = MultiSourceTracer::collect_subsidiary_sources(bodies);
 		const auto multi_source_data = MultiSourceTracer::build_multi_source_data(params, bodies);
 		const bool dark_matter_present = DarkMatter::DarkMatterLensing::is_active(params.dark_matter);
@@ -309,13 +315,13 @@ public:
 
 					if (params.metric_type >= 10U && params.metric_type <= 16U && params.metric_type != 11U && params.metric_type != 12U && (params.render_flags & RenderFlags::BODIES_ONLY_MODE) == 0U) {
 						output_framebuffer[pixel_idx] = SpacetimeExtendedTracer::trace_spherical_spacetime_dispatch<Scalar>(
-							params, {static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z)}, primary_disk, bodies
+							params, {static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z)}, primary_disk, bodies, body_bvh_ptr
 						);
 						continue;
 					}
 
 					if (((params.metric_type >= 7U && params.metric_type <= 9U) || params.metric_type == 11U || params.metric_type == 12U) && (params.render_flags & RenderFlags::BODIES_ONLY_MODE) == 0U) {
-						output_framebuffer[pixel_idx] = SpacetimeExtendedTracer::trace_extended_photon<Scalar>(params, {ray_dir_x, ray_dir_y, ray_dir_z}, bodies);
+						output_framebuffer[pixel_idx] = SpacetimeExtendedTracer::trace_extended_photon<Scalar>(params, {ray_dir_x, ray_dir_y, ray_dir_z}, bodies, body_bvh_ptr);
 						continue;
 					}
 
@@ -334,7 +340,7 @@ public:
 							params.observer_position[1] * std::cos(params.observer_position[2])
 						};
 						const std::array<double, 3> ray_direction{static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z)};
-						const auto body_hit = BodyRaytracer::evaluate_3d_bodies(ray_orig, ray_direction, bodies, params, body_candidates);
+						const auto body_hit = BodyRaytracer::evaluate_3d_bodies(ray_orig, ray_direction, bodies, params, body_candidates, 1e30, body_bvh_ptr);
 						if (body_hit.hit && (!has_event_horizon || !BodyRaytracer::ray_occluded_by_horizon(ray_orig, ray_direction, rh, body_hit.t_hit))) {
 							output_framebuffer[pixel_idx] = body_hit.color;
 							continue;
@@ -381,7 +387,7 @@ public:
 							rs, params.escape_radius, effective_max_steps,
 							has_accretion_disk, turbulence_aa_factor, primary_disk, params,
 							bodies_need_curved_path ? bodies : std::span<const GpuBodyData>{}, body_candidates,
-							&multi_source_data
+							&multi_source_data, body_bvh_ptr
 						);
 						continue;
 					}
@@ -468,7 +474,7 @@ public:
 							const auto skip_origin = RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi));
 							if (RaytraceCommon::attempt_analytic_space_skip(ray_r, ray_theta, ray_phi, ray_pr, ray_ptheta, ray_pphi, effective_space_skip_radius_for_ray, escape_r_s, m_s)) {
 								if (bodies_need_curved_path) {
-									const auto skip_hit = BodyRaytracer::evaluate_3d_body_segment(skip_origin, RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi)), bodies, params, body_candidates);
+									const auto skip_hit = BodyRaytracer::evaluate_3d_body_segment(skip_origin, RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi)), bodies, params, body_candidates, body_bvh_ptr);
 									if (skip_hit.hit) {
 										accumulated_r += throughput * static_cast<double>(skip_hit.color.r);
 										accumulated_g += throughput * static_cast<double>(skip_hit.color.g);
@@ -568,7 +574,7 @@ public:
 								}
 								const std::array<double, 3> seg_orig{seg_x0, seg_y0, seg_z0};
 								const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
-								const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(seg_orig, seg_dir, bodies, params, body_candidates);
+								const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(seg_orig, seg_dir, bodies, params, body_candidates, 1e30, body_bvh_ptr);
 								if (seg_hit.atmosphere_limb[3] < 0.9999f) {
 									accumulated_r += throughput * static_cast<double>(seg_hit.atmosphere_limb[0]);
 									accumulated_g += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
@@ -636,7 +642,7 @@ public:
 						std::array<double, 3> sky_exit_dir = exit_direction;
 						if (bodies_need_curved_path) {
 							const auto exit_origin = RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi));
-							const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(exit_origin, exit_direction, bodies, params, body_candidates);
+							const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(exit_origin, exit_direction, bodies, params, body_candidates, 1e30, body_bvh_ptr);
 							if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 								accumulated_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 								accumulated_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);

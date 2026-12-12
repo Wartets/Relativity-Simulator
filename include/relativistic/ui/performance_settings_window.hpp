@@ -56,6 +56,8 @@ private:
 	bool async_ui_diagnostics_{true};
 	float diagnostics_update_rate_hz_{10.0f};
 	bool diagnostics_unlimited_rate_{false};
+	bool body_bvh_enabled_{true};
+	int body_bvh_min_bodies_{8};
 	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
@@ -126,6 +128,8 @@ public:
 		async_ui_diagnostics_ = p.async_ui_diagnostics;
 		diagnostics_unlimited_rate_ = (p.diagnostics_update_rate_hz <= 0.0);
 		diagnostics_update_rate_hz_ = diagnostics_unlimited_rate_ ? 60.0f : std::clamp(static_cast<float>(p.diagnostics_update_rate_hz), 1.0f, 60.0f);
+		body_bvh_enabled_ = p.body_bvh_enabled;
+		body_bvh_min_bodies_ = std::clamp(static_cast<int>(p.body_bvh_min_bodies), 2, 64);
 	}
 
 	void render() {
@@ -708,6 +712,33 @@ public:
 					const double coverage_pct = 100.0 * static_cast<double>(body_tel.body_tile_count) / static_cast<double>(body_tel.body_tile_total_count);
 					ImGui::TextColored(ImVec4(0.7f, 0.9f, 1.0f, 1.0f), "Body-Covered Screen Tiles: %llu / %llu (%.1f%%)", static_cast<unsigned long long>(body_tel.body_tile_count), static_cast<unsigned long long>(body_tel.body_tile_total_count), coverage_pct);
 				}
+			}
+
+			ImGui::Spacing();
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.95f, 1.0f), "3D Body Spatial Acceleration");
+			const bool body_raytracing_active = ((orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::ENABLE_3D_BODY_RAYTRACING) != 0U)
+				&& (orchestrator_.nbody_system().body_count() > 0U);
+			if (!body_raytracing_active) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Enable 3D Body Spatial BVH", &body_bvh_enabled_)) {
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, body_bvh_enabled_ ? 1.0 : 0.0);
+				std::copy_n("body_bvh_enabled", sizeof("body_bvh_enabled"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			if (body_bvh_enabled_) {
+				if (ImGui::SliderInt("BVH Minimum Body Count", &body_bvh_min_bodies_, 4, 64)) {
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(body_bvh_min_bodies_));
+					std::copy_n("body_bvh_min_bodies", sizeof("body_bvh_min_bodies"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+				}
+			}
+			if (!body_raytracing_active) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Constructs a flat binary AABB BVH and radial shell bounds for 3D body intersections and shadow rays across CPU and Vulkan GPU pipelines. Unavailable while 3D body raytracing is disabled or the catalog is empty.");
+			} else {
+				render_setting_tooltip("Constructs a flat binary AABB BVH and radial shell bounds for 3D body intersections and shadow rays across CPU and Vulkan GPU pipelines.");
 			}
 
 			ImGui::Spacing();

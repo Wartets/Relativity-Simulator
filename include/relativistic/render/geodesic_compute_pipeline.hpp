@@ -1144,8 +1144,21 @@ private:
 		secondary_params.render_flags |= RenderFlags::MULTI_GPU_SPLIT;
 
 		std::vector<GpuBodyGpuLayout> gpu_bodies_layout;
+		BodyRaytracer::BodyBvh bvh;
 		try {
 			gpu_bodies_layout = build_gpu_body_layouts(bodies);
+			if (gpu_params.body_bvh_enabled != 0U && bodies.size() >= gpu_params.body_bvh_min_bodies) {
+				bvh = BodyRaytracer::build_bvh(bodies);
+				primary_params.body_radial_min = static_cast<float>(bvh.radial_min);
+				primary_params.body_radial_max = static_cast<float>(bvh.radial_max);
+				primary_params.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());
+				secondary_params.body_radial_min = primary_params.body_radial_min;
+				secondary_params.body_radial_max = primary_params.body_radial_max;
+				secondary_params.body_bvh_node_count = primary_params.body_bvh_node_count;
+			} else {
+				primary_params.body_bvh_node_count = 0U;
+				secondary_params.body_bvh_node_count = 0U;
+			}
 		} catch (...) {
 			return false;
 		}
@@ -1162,7 +1175,7 @@ private:
 				const auto t0 = std::chrono::steady_clock::now();
 				try {
 					std::lock_guard<std::recursive_mutex> sec_lock(secondary_gpu_mutex_);
-					secondary_ok = secondary_executor->dispatch_and_readback(secondary_params, secondary_band_buf, gpu_bodies_layout, cancel);
+					secondary_ok = secondary_executor->dispatch_and_readback(secondary_params, secondary_band_buf, gpu_bodies_layout, cancel, bvh.nodes);
 				} catch (...) {
 					secondary_ok = false;
 				}
@@ -1172,7 +1185,7 @@ private:
 			const auto t0 = std::chrono::steady_clock::now();
 			try {
 				std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
-				primary_ok = primary_executor->dispatch_and_readback(primary_params, primary_band_buf, gpu_bodies_layout, cancel);
+				primary_ok = primary_executor->dispatch_and_readback(primary_params, primary_band_buf, gpu_bodies_layout, cancel, bvh.nodes);
 			} catch (...) {
 				primary_ok = false;
 			}
@@ -1259,7 +1272,16 @@ private:
 		bool dispatched = false;
 		try {
 			const auto gpu_bodies_layout = build_gpu_body_layouts(bodies);
-			dispatched = active_executor->dispatch_and_readback(gpu_params, output, gpu_bodies_layout, cancel);
+			BodyRaytracer::BodyBvh bvh;
+			if (gpu_params.body_bvh_enabled != 0U && bodies.size() >= gpu_params.body_bvh_min_bodies) {
+				bvh = BodyRaytracer::build_bvh(bodies);
+				gpu_params.body_radial_min = static_cast<float>(bvh.radial_min);
+				gpu_params.body_radial_max = static_cast<float>(bvh.radial_max);
+				gpu_params.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());
+			} else {
+				gpu_params.body_bvh_node_count = 0U;
+			}
+			dispatched = active_executor->dispatch_and_readback(gpu_params, output, gpu_bodies_layout, cancel, bvh.nodes);
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("GPU dispatch threw an exception and was aborted: ") + ex.what());
 		} catch (...) {
@@ -1279,7 +1301,8 @@ private:
 		const GpuCameraPushConstants& tile_params,
 		std::span<const GpuBodyGpuLayout> layouts,
 		std::vector<GpuPixelOutput>& output,
-		const std::atomic<bool>* cancel = nullptr
+		const std::atomic<bool>* cancel = nullptr,
+		std::span<const GpuBodyBvhNode> bvh_nodes = {}
 	) noexcept {
 		try {
 			std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
@@ -1294,7 +1317,7 @@ private:
 			}
 			GpuCameraPushConstants gpu_params = tile_params;
 			gpu_params.precision_mode = static_cast<uint32_t>(dispatched_mode);
-			if (!executor->dispatch_tile_and_readback(gpu_params, output, layouts)) {
+			if (!executor->dispatch_tile_and_readback(gpu_params, output, layouts, bvh_nodes)) {
 				if (!executor->is_ready()) {
 					failed_precision_mask_.fetch_or(precision_mask_bit(dispatched_mode), std::memory_order_release);
 					if (executor->is_hard_device_lost()) {
@@ -1994,6 +2017,7 @@ public:
 		const GpuCameraPushConstants& constants,
 		std::span<const uint32_t> run,
 		std::span<const GpuBodyGpuLayout> layouts,
+		std::span<const GpuBodyBvhNode> bvh_nodes,
 		const Distributed::TileCompletionSink& sink,
 		const std::atomic<bool>* cancel
 	) noexcept {
@@ -2015,7 +2039,7 @@ public:
 			params.tile_extent_y = std::min(edge, constants.screen_height - params.tile_origin_y);
 
 			thread_local std::vector<GpuPixelOutput> rectangle;
-			if (!try_gpu_tile_dispatch(params, layouts, rectangle, cancel)) {
+			if (!try_gpu_tile_dispatch(params, layouts, rectangle, cancel, bvh_nodes)) {
 				return false;
 			}
 			thread_local std::array<GpuPixelOutput, Distributed::kTilePixelCapacity> tile_pixels;
@@ -2054,6 +2078,15 @@ public:
 		}
 		std::vector<uint32_t> software;
 		const auto layouts = build_gpu_body_layouts(bodies);
+		BodyRaytracer::BodyBvh bvh;
+		if (effective_constants.body_bvh_enabled != 0U && bodies.size() >= effective_constants.body_bvh_min_bodies) {
+			bvh = BodyRaytracer::build_bvh(bodies);
+			effective_constants.body_radial_min = static_cast<float>(bvh.radial_min);
+			effective_constants.body_radial_max = static_cast<float>(bvh.radial_max);
+			effective_constants.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());
+		} else {
+			effective_constants.body_bvh_node_count = 0U;
+		}
 		const uint32_t columns = Distributed::tile_grid_columns(effective_constants.screen_width);
 		size_t index = 0;
 		while (index < sorted.size()) {
@@ -2062,7 +2095,7 @@ public:
 				++end;
 			}
 			const std::span<const uint32_t> run(sorted.data() + index, end - index);
-			if (run.size() < kMinimumGpuTileRun || !render_gpu_tile_run(effective_constants, run, layouts, sink, cancel)) {
+			if (run.size() < kMinimumGpuTileRun || !render_gpu_tile_run(effective_constants, run, layouts, bvh.nodes, sink, cancel)) {
 				software.insert(software.end(), run.begin(), run.end());
 			}
 			index = end;
@@ -2209,8 +2242,17 @@ public:
 			tile_params.tile_extent_x = region.width;
 			tile_params.tile_extent_y = region.height;
 			const auto layouts = build_gpu_body_layouts(bodies);
+			BodyRaytracer::BodyBvh bvh;
+			if (tile_params.body_bvh_enabled != 0U && bodies.size() >= tile_params.body_bvh_min_bodies) {
+				bvh = BodyRaytracer::build_bvh(bodies);
+				tile_params.body_radial_min = static_cast<float>(bvh.radial_min);
+				tile_params.body_radial_max = static_cast<float>(bvh.radial_max);
+				tile_params.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());
+			} else {
+				tile_params.body_bvh_node_count = 0U;
+			}
 			std::vector<GpuPixelOutput> gpu_pixels;
-			if (try_gpu_tile_dispatch(tile_params, layouts, gpu_pixels, cancel)) {
+			if (try_gpu_tile_dispatch(tile_params, layouts, gpu_pixels, cancel, bvh.nodes)) {
 				const size_t copy_count = std::min(gpu_pixels.size(), output.size());
 				std::copy_n(gpu_pixels.begin(), copy_count, output.begin());
 				return true;

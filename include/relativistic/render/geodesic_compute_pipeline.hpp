@@ -433,6 +433,47 @@ private:
 		return 1U << static_cast<uint32_t>(mode);
 	}
 
+	[[nodiscard]] RenderTelemetrySnapshot build_render_telemetry_snapshot(const GpuCameraPushConstants& job, const PipelineExecutionTelemetry* frame_tel) const noexcept {
+		RenderTelemetrySnapshot snap{};
+		const PrecisionMode active = resolve_precision_mode(job);
+		snap.gpu_compute_enabled = use_gpu_compute_.load(std::memory_order_relaxed);
+		snap.gpu_compute_available = gpu_compute_available();
+		snap.startup_gpu_skipped = startup_gpu_skipped_.load(std::memory_order_acquire);
+		snap.cpu_fallback_during_compile = cpu_fallback_during_compile_.load(std::memory_order_acquire);
+		snap.compiling_active_precision = is_compiling_precision(active);
+		snap.failed_active_precision = is_precision_failed(active);
+		snap.cluster_active = cluster_extension_.is_cluster_active();
+		snap.cluster_workers_active = cluster_extension_.workers_active();
+		snap.reconstruction_mode = reconstruction_mode_.load(std::memory_order_relaxed);
+		snap.discontinuity_blend_threshold = discontinuity_blend_threshold_.load(std::memory_order_relaxed);
+		if (frame_tel != nullptr) {
+			snap.has_frame_stats = true;
+			snap.total_pixels_processed = frame_tel->total_pixels_processed;
+			snap.horizon_pixels_absorbed = frame_tel->horizon_pixels_absorbed;
+			snap.celestial_pixels_hit = frame_tel->celestial_pixels_hit;
+			snap.accretion_disk_pixels_hit = frame_tel->accretion_disk_pixels_hit;
+			snap.saturated_ray_pixels = frame_tel->saturated_ray_pixels;
+			snap.average_iterations_used = frame_tel->average_iterations_used;
+			snap.min_iterations_used = frame_tel->min_iterations_used;
+			snap.max_iterations_used = frame_tel->max_iterations_used;
+			snap.used_gpu_path = frame_tel->used_gpu_path;
+			snap.paused_for_gpu_compile = frame_tel->paused_for_gpu_compile;
+			snap.bodies_patched_over_gpu_background = frame_tel->bodies_patched_over_gpu_background;
+			snap.bodies_rendered_on_gpu = frame_tel->bodies_rendered_on_gpu;
+			snap.bodies_sent_this_frame = frame_tel->bodies_sent_this_frame;
+			snap.bodies_total_enabled_this_frame = frame_tel->bodies_total_enabled_this_frame;
+			snap.tile_prepass_skip_ms = frame_tel->tile_prepass_skip_ms;
+			snap.full_raytrace_tiles_ms = frame_tel->full_raytrace_tiles_ms;
+			snap.tile_prepass_skip_tile_count = frame_tel->tile_prepass_skip_tile_count;
+			snap.full_raytrace_tile_count = frame_tel->full_raytrace_tile_count;
+			snap.pixel_classification_ms = frame_tel->pixel_classification_ms;
+			snap.body_tile_count = frame_tel->body_tile_count;
+			snap.body_tile_total_count = frame_tel->body_tile_total_count;
+			snap.used_cluster_path = frame_tel->used_cluster_path;
+		}
+		return snap;
+	}
+
 	[[nodiscard]] std::vector<GpuBodyData> guarded_bodies(std::span<const GpuBodyData> bodies) {
 		BodyGuardReport report;
 		std::vector<GpuBodyData> safe = BodyRenderGuard::sanitized_copy(bodies, &report);
@@ -1275,7 +1316,8 @@ private:
 			bool dispatch_failed = false;
 			FrameExecutionResult exec_result{};
 			Core::Diagnostics::set_activity("render worker: dispatching frame");
-			RenderDiagnostics::publish(current_job, current_bodies, gpu_background_eligible ? "vulkan compute preferred" : "cpu software", DispatchState::InFlight, 0.0);
+			const RenderTelemetrySnapshot in_flight_snap = build_render_telemetry_snapshot(current_job, nullptr);
+			RenderDiagnostics::publish(current_job, current_bodies, gpu_background_eligible ? "vulkan compute preferred" : "cpu software", DispatchState::InFlight, 0.0, &in_flight_snap);
 			try {
 				exec_result = execute_frame(current_job, back_buffer_, current_bodies, false, 0U, 0U, thread_pool_.get(), &cancel_render_, &stage_stats);
 			} catch (const std::exception& ex) {
@@ -1287,7 +1329,8 @@ private:
 			}
 
 			if (dispatch_failed) {
-				RenderDiagnostics::publish(current_job, current_bodies, "dispatch threw an exception", DispatchState::Failed, 0.0);
+				const RenderTelemetrySnapshot failed_snap = build_render_telemetry_snapshot(current_job, nullptr);
+				RenderDiagnostics::publish(current_job, current_bodies, "dispatch threw an exception", DispatchState::Failed, 0.0, &failed_snap);
 				is_rendering_.store(false, std::memory_order_relaxed);
 				continue;
 			}
@@ -1310,7 +1353,6 @@ private:
 						: (exec_result.precision == PrecisionMode::NativeFloat64
 							? "cpu fp64"
 							: (exec_result.precision == PrecisionMode::NativeFloat32 ? "cpu fp32" : "cpu double-single"))));
-			RenderDiagnostics::publish(current_job, current_bodies, route_label, DispatchState::Completed, duration_ms);
 			Core::Diagnostics::set_activity("render worker: finishing frame");
 
 			const auto classify_t0 = std::chrono::high_resolution_clock::now();
@@ -1419,6 +1461,8 @@ private:
 				telemetry_.bodies_sent_this_frame = static_cast<uint32_t>(current_bodies.size());
 				telemetry_.bodies_total_enabled_this_frame = pending_total_enabled_bodies_.load(std::memory_order_relaxed);
 				Core::Diagnostics::count_render_frame();
+				const RenderTelemetrySnapshot completed_snap = build_render_telemetry_snapshot(current_job, &telemetry_);
+				RenderDiagnostics::publish(current_job, current_bodies, route_label, DispatchState::Completed, duration_ms, &completed_snap);
 				new_frame_ready_.store(true, std::memory_order_release);
 				is_rendering_.store(false, std::memory_order_relaxed);
 			}
@@ -2064,6 +2108,13 @@ public:
 				telemetry_.full_raytrace_tile_count = headless_stage_stats.full_trace_tile_count.load(std::memory_order_relaxed);
 				telemetry_.body_tile_count = headless_stage_stats.body_tile_count.load(std::memory_order_relaxed);
 				telemetry_.body_tile_total_count = headless_stage_stats.total_tile_count.load(std::memory_order_relaxed);
+				const char* headless_route = paused_for_compile
+					? "paused (compiling gpu shader)"
+					: (rendered_on_cluster
+						? "distributed cluster"
+						: (rendered_on_gpu ? "vulkan compute" : "cpu headless"));
+				const RenderTelemetrySnapshot headless_snap = build_render_telemetry_snapshot(actual_constants, &telemetry_);
+				RenderDiagnostics::publish(actual_constants, bodies, headless_route, DispatchState::Completed, 0.0, &headless_snap);
 				new_frame_ready_.store(true, std::memory_order_release);
 			}
 			return;

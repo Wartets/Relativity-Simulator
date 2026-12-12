@@ -174,7 +174,9 @@ public:
 		const GpuDiskProfile& disk,
 		const std::array<double, 3>& from,
 		const std::array<double, 3>& to,
-		double angular_momentum_ratio
+		double angular_momentum_ratio,
+		bool spectral_lut_enabled = true,
+		uint32_t spectral_lut_size = 1024U
 	) const noexcept {
 		HydroSegmentResult result;
 		if (!torus_valid_ || !torus_.has_value()) {
@@ -251,7 +253,7 @@ public:
 			const double redshift = AccretionDiskModel::redshift_factor(frame, angular_momentum_ratio);
 
 			const double temperature = floor_temperature + (peak_temperature - floor_temperature) * ratio;
-			const auto linear = AccretionDiskModel::blackbody_linear_rgb(temperature * redshift, reference_luminance);
+			const auto linear = AccretionDiskModel::blackbody_linear_rgb(temperature * redshift, reference_luminance, spectral_lut_enabled, spectral_lut_size);
 			const auto graded = AccretionDiskModel::grade_emission(disk, linear, brightness * std::pow(redshift, beaming));
 
 			const double step_transmittance = std::exp(-optical_depth);

@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <numbers>
+#include <vector>
 
 namespace Relativistic::Render {
 
@@ -22,6 +24,8 @@ struct DiskSurfacePoint {
 	double time{0.0};
 	double detail_scale{1.0};
 	double base_temperature{-1.0};
+	bool spectral_lut_enabled{true};
+	uint32_t spectral_lut_size{1024};
 };
 
 struct DiskShadingResult {
@@ -214,11 +218,80 @@ public:
 		return profile;
 	}
 
+	static constexpr std::array<uint32_t, 6> kSpectralLutSizes{128U, 256U, 512U, 1024U, 2048U, 4096U};
+
+	[[nodiscard]] static constexpr uint32_t sanitize_lut_size(uint32_t requested) noexcept {
+		uint32_t best = 1024U;
+		uint32_t best_diff = 0xFFFFFFFFU;
+		for (uint32_t candidate : kSpectralLutSizes) {
+			const uint32_t diff = (requested >= candidate) ? (requested - candidate) : (candidate - requested);
+			if (diff < best_diff) {
+				best_diff = diff;
+				best = candidate;
+			}
+		}
+		return best;
+	}
+
+	[[nodiscard]] static const std::vector<std::array<float, 3>>& spectral_lut_table(uint32_t requested_size) noexcept {
+		const uint32_t size = sanitize_lut_size(requested_size);
+		size_t slot_index = 3;
+		for (size_t i = 0; i < kSpectralLutSizes.size(); ++i) {
+			if (kSpectralLutSizes[i] == size) {
+				slot_index = i;
+				break;
+			}
+		}
+		static std::array<std::once_flag, 6> flags{};
+		static std::array<std::vector<std::array<float, 3>>, 6> tables{};
+		std::call_once(flags[slot_index], [&, size, slot_index]() {
+			std::vector<std::array<float, 3>> lut(size);
+			const double log_min = std::log(kMinimumTemperatureK);
+			const double log_span = std::log(kMaximumTemperatureK) - log_min;
+			const double denom = static_cast<double>(size - 1U);
+			for (uint32_t i = 0; i < size; ++i) {
+				const double t = std::exp(log_min + (static_cast<double>(i) / denom) * log_span);
+				const auto xyz = integrate_xyz(t);
+				const auto rgb = Optics::CIE1931Observer::xyz_to_linear_srgb(Optics::ColorXYZ{xyz[0], xyz[1], xyz[2]});
+				lut[i] = {
+					static_cast<float>(std::max(rgb.r, 0.0)),
+					static_cast<float>(std::max(rgb.g, 0.0)),
+					static_cast<float>(std::max(rgb.b, 0.0))
+				};
+			}
+			tables[slot_index] = std::move(lut);
+		});
+		return tables[slot_index];
+	}
+
 	[[nodiscard]] static std::array<double, 3> blackbody_linear_rgb(double temperature_k, double reference_luminance) noexcept {
 		const auto xyz = integrate_xyz(temperature_k);
 		const double inverse_reference = 1.0 / std::max(reference_luminance, 1e-30);
 		const auto rgb = Optics::CIE1931Observer::xyz_to_linear_srgb(Optics::ColorXYZ{xyz[0] * inverse_reference, xyz[1] * inverse_reference, xyz[2] * inverse_reference});
 		return {rgb.r, rgb.g, rgb.b};
+	}
+
+	[[nodiscard]] static std::array<double, 3> blackbody_linear_rgb(double temperature_k, double reference_luminance, bool use_lut, uint32_t lut_size) noexcept {
+		if (!use_lut) {
+			return blackbody_linear_rgb(temperature_k, reference_luminance);
+		}
+		const auto& table = spectral_lut_table(lut_size);
+		const size_t count = table.size();
+		const double log_min = std::log(kMinimumTemperatureK);
+		const double inv_log_span = 1.0 / (std::log(kMaximumTemperatureK) - log_min);
+		const double clamped_t = std::clamp(temperature_k, kMinimumTemperatureK, kMaximumTemperatureK);
+		const double pos = std::clamp((std::log(clamped_t) - log_min) * inv_log_span, 0.0, 1.0) * static_cast<double>(count - 1);
+		const size_t i0 = std::min(static_cast<size_t>(pos), count - 2);
+		const double frac = pos - static_cast<double>(i0);
+		const double inv_frac = 1.0 - frac;
+		const double inverse_reference = 1.0 / std::max(reference_luminance, 1e-30);
+		const auto& c0 = table[i0];
+		const auto& c1 = table[i0 + 1];
+		return {
+			(static_cast<double>(c0[0]) * inv_frac + static_cast<double>(c1[0]) * frac) * inverse_reference,
+			(static_cast<double>(c0[1]) * inv_frac + static_cast<double>(c1[1]) * frac) * inverse_reference,
+			(static_cast<double>(c0[2]) * inv_frac + static_cast<double>(c1[2]) * frac) * inverse_reference
+		};
 	}
 
 	[[nodiscard]] static DiskOrbitalFrame orbital_frame(double mass, double spin, double radius) noexcept {
@@ -375,7 +448,7 @@ public:
 		const double redshift = std::max(point.redshift, 1e-3);
 		const double observed_temperature = local_temperature * redshift;
 
-		const auto linear = blackbody_linear_rgb(observed_temperature, static_cast<double>(profile.reference_luminance));
+		const auto linear = blackbody_linear_rgb(observed_temperature, static_cast<double>(profile.reference_luminance), point.spectral_lut_enabled, point.spectral_lut_size);
 		const double gain = static_cast<double>(profile.brightness) * std::pow(redshift, static_cast<double>(profile.extra_beaming_exponent)) * envelope;
 		const auto graded = grade_emission(profile, linear, gain);
 		result.radiance = {static_cast<float>(graded[0]), static_cast<float>(graded[1]), static_cast<float>(graded[2])};

@@ -667,7 +667,9 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint tile_extent_x;
 	uint tile_extent_y;
 	uint gpu_band_pipeline_depth;
-	uint gpu_band_pipeline_pad;
+	uint spectral_lut_enabled;
+	uint spectral_lut_size;
+	uint spectral_lut_pad;
 	GpuSkyProfile sky;
 } pc;
 
@@ -1319,7 +1321,9 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint tile_extent_x;
 	uint tile_extent_y;
 	uint gpu_band_pipeline_depth;
-	uint gpu_band_pipeline_pad;
+	uint spectral_lut_enabled;
+	uint spectral_lut_size;
+	uint spectral_lut_pad;
 	GpuSkyProfile sky;
 } pc;
 
@@ -1759,6 +1763,7 @@ layout(std430, binding = 2) readonly buffer BodyBuffer {
 
 layout(binding = 3) uniform sampler2D panorama_sampler;
 layout(binding = 5) uniform sampler2D celestial_samplers[15];
+layout(binding = 6) uniform sampler2D spectral_lut_sampler;
 
 layout(std430, binding = 4) buffer PersistentWorkQueue {
 	uint persistent_next_pixel_index;

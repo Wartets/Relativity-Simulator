@@ -1004,7 +1004,9 @@ public:
 									const auto shaded = AccretionDiskModel::shade(primary_disk, DiskSurfacePoint{
 										.mass = static_cast<double>(m), .spin = 0.0, .inner_radius = static_cast<double>(disk_inner), .outer_radius = static_cast<double>(disk_outer),
 										.radius = static_cast<double>(r_cross), .azimuth = static_cast<double>(phi_cross), .redshift = g_doppler,
-										.time = params.time, .detail_scale = turbulence_aa_factor_simd
+										.time = params.time, .detail_scale = turbulence_aa_factor_simd,
+										.spectral_lut_enabled = (params.spectral_lut_enabled != 0U),
+										.spectral_lut_size = params.spectral_lut_size
 									});
 									const auto& disk_rgb = shaded.radiance;
 									const Scalar alpha_opacity = static_cast<Scalar>(shaded.opacity);

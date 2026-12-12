@@ -77,7 +77,24 @@ float cie_z_bar(float lambda_nm) {
 
 shared vec3 cie_weight_table[33];
 
+vec3 disk_blackbody_lut(float temperature_k, float reference_luminance) {
+	float t = clamp(temperature_k, 300.0, 400000.0);
+	const float log_min = 5.703782474656201;
+	const float inv_log_span = 0.13897695817802916;
+	uint lut_n = max(pc.spectral_lut_size, 2u);
+	float pos = clamp((log(t) - log_min) * inv_log_span, 0.0, 1.0) * float(lut_n - 1u);
+	int i0 = min(int(pos), int(lut_n) - 2);
+	float frac = pos - float(i0);
+	vec3 c0 = texelFetch(spectral_lut_sampler, ivec2(i0, 0), 0).rgb;
+	vec3 c1 = texelFetch(spectral_lut_sampler, ivec2(i0 + 1, 0), 0).rgb;
+	vec3 rgb = mix(c0, c1, frac) / max(reference_luminance, 1e-30);
+	return max(rgb, vec3(0.0));
+}
+
 vec3 disk_blackbody_rgb_strided(float temperature_k, float reference_luminance, int stride) {
+	if (pc.spectral_lut_enabled != 0u && pc.spectral_lut_size >= 2u) {
+		return disk_blackbody_lut(temperature_k, reference_luminance);
+	}
 	float t = clamp(temperature_k, 300.0, 400000.0);
 	vec3 xyz = vec3(0.0);
 	for (int i = 0; i <= 32; i += stride) {

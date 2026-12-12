@@ -2,6 +2,7 @@
 
 #include "relativistic/render/vulkan/vulkan_context.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/render/accretion_disk/accretion_disk_model.hpp"
 #include "relativistic/optics/textures/sky_panorama_image.hpp"
 #include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/optics/textures/earth_texture_image.hpp"
@@ -113,6 +114,13 @@ private:
 	std::array<EarthTextureSlot, kBodyTextureDescriptorCount> earth_slots_{};
 	Optics::EarthTextureIdleGate earth_idle_gate_{};
 	bool earth_supported_{false};
+
+	VkSampler spectral_lut_sampler_{VK_NULL_HANDLE};
+	VkImage spectral_lut_image_{VK_NULL_HANDLE};
+	VkDeviceMemory spectral_lut_memory_{VK_NULL_HANDLE};
+	VkImageView spectral_lut_view_{VK_NULL_HANDLE};
+	uint32_t spectral_lut_resident_size_{0};
+	bool spectral_lut_supported_{false};
 
 	bool ready_{false};
 	bool tile_dispatch_{false};
@@ -803,6 +811,128 @@ private:
 		return pending;
 	}
 
+void destroy_spectral_lut() noexcept {
+		if (spectral_lut_view_ != VK_NULL_HANDLE) {
+			vkDestroyImageView(device_, spectral_lut_view_, nullptr);
+			spectral_lut_view_ = VK_NULL_HANDLE;
+		}
+		if (spectral_lut_image_ != VK_NULL_HANDLE) {
+			vkDestroyImage(device_, spectral_lut_image_, nullptr);
+			spectral_lut_image_ = VK_NULL_HANDLE;
+		}
+		if (spectral_lut_memory_ != VK_NULL_HANDLE) {
+			vkFreeMemory(device_, spectral_lut_memory_, nullptr);
+			spectral_lut_memory_ = VK_NULL_HANDLE;
+		}
+		spectral_lut_resident_size_ = 0;
+	}
+
+	void write_spectral_lut_descriptor() noexcept {
+		VkDescriptorImageInfo image_info{};
+		image_info.sampler = spectral_lut_sampler_;
+		image_info.imageView = spectral_lut_view_;
+		image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = 6;
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			writes[i].pImageInfo = &image_info;
+		}
+
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
+	}
+
+	[[nodiscard]] bool ensure_spectral_lut(uint32_t requested_size) {
+		if (!spectral_lut_supported_) {
+			return false;
+		}
+		const uint32_t target_size = AccretionDiskModel::sanitize_lut_size(requested_size);
+		if (target_size == spectral_lut_resident_size_ && spectral_lut_view_ != VK_NULL_HANDLE) {
+			return true;
+		}
+		const auto& table = AccretionDiskModel::spectral_lut_table(target_size);
+		std::vector<float> texels(static_cast<size_t>(target_size) * 4U, 1.0f);
+		for (uint32_t i = 0; i < target_size; ++i) {
+			texels[static_cast<size_t>(i) * 4U] = table[i][0];
+			texels[static_cast<size_t>(i) * 4U + 1U] = table[i][1];
+			texels[static_cast<size_t>(i) * 4U + 2U] = table[i][2];
+		}
+
+		VkImage new_image{VK_NULL_HANDLE};
+		VkDeviceMemory new_memory{VK_NULL_HANDLE};
+		if (!create_panorama_image(target_size, 1U, new_image, new_memory, 1U, VK_FORMAT_R32G32B32A32_SFLOAT)) {
+			return false;
+		}
+
+		VkImageViewCreateInfo view_info{};
+		view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+		view_info.image = new_image;
+		view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+		view_info.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+		view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		view_info.subresourceRange.levelCount = 1;
+		view_info.subresourceRange.layerCount = 1;
+
+		VkImageView new_view{VK_NULL_HANDLE};
+		if (vkCreateImageView(device_, &view_info, nullptr, &new_view) != VK_SUCCESS) {
+			vkDestroyImage(device_, new_image, nullptr);
+			vkFreeMemory(device_, new_memory, nullptr);
+			return false;
+		}
+
+		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(texels.size()) * sizeof(float);
+		VkBuffer upload_buffer{VK_NULL_HANDLE};
+		VkDeviceMemory upload_memory{VK_NULL_HANDLE};
+		if (!create_buffer(
+			required_bytes,
+			VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+			upload_buffer,
+			upload_memory
+		)) {
+			vkDestroyImageView(device_, new_view, nullptr);
+			vkDestroyImage(device_, new_image, nullptr);
+			vkFreeMemory(device_, new_memory, nullptr);
+			return false;
+		}
+
+		void* mapped = nullptr;
+		if (vkMapMemory(device_, upload_memory, 0, required_bytes, 0, &mapped) != VK_SUCCESS) {
+			destroy_buffer(upload_buffer, upload_memory);
+			vkDestroyImageView(device_, new_view, nullptr);
+			vkDestroyImage(device_, new_image, nullptr);
+			vkFreeMemory(device_, new_memory, nullptr);
+			return false;
+		}
+		std::memcpy(mapped, texels.data(), static_cast<size_t>(required_bytes));
+		vkUnmapMemory(device_, upload_memory);
+
+		VkBufferImageCopy copy_region{};
+		copy_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		copy_region.imageSubresource.layerCount = 1;
+		copy_region.imageExtent = VkExtent3D{target_size, 1U, 1U};
+		const bool copied = submit_texture_upload(upload_buffer, new_image, std::span<const VkBufferImageCopy>(&copy_region, 1), 1U);
+		destroy_buffer(upload_buffer, upload_memory);
+		if (!copied) {
+			vkDestroyImageView(device_, new_view, nullptr);
+			vkDestroyImage(device_, new_image, nullptr);
+			vkFreeMemory(device_, new_memory, nullptr);
+			return false;
+		}
+
+		destroy_spectral_lut();
+		spectral_lut_image_ = new_image;
+		spectral_lut_memory_ = new_memory;
+		spectral_lut_view_ = new_view;
+		spectral_lut_resident_size_ = target_size;
+		write_spectral_lut_descriptor();
+		return true;
+	}
+
 public:
 	struct ShaderSource {
 		std::string_view file_name{"geodesic_tracer_fp64.comp.spv"};
@@ -941,7 +1071,7 @@ public:
 			Startup::update_subtask("shader.spirv", 0.66f, "Creating descriptor set layout", 2, 3);
 			Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
 		}
-		std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
+		std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
 		bindings[0].binding = 0;
 		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		bindings[0].descriptorCount = 1;
@@ -971,6 +1101,11 @@ public:
 		bindings[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		bindings[5].descriptorCount = kBodyTextureDescriptorCount;
 		bindings[5].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+		bindings[6].binding = 6;
+		bindings[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		bindings[6].descriptorCount = 1;
+		bindings[6].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
 		VkDescriptorSetLayoutCreateInfo layout_info{};
 		layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1045,7 +1180,7 @@ public:
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
 		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxBandPipelineDepth};
 		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3U * kMaxBandPipelineDepth};
-		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 1U) * kMaxBandPipelineDepth};
+		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 2U) * kMaxBandPipelineDepth};
 
 		VkDescriptorPoolCreateInfo pool_info{};
 		pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1235,6 +1370,21 @@ public:
 			write_earth_descriptor(index, earth_placeholder_.view);
 		}
 
+		VkSamplerCreateInfo lut_sampler_info{};
+		lut_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+		lut_sampler_info.magFilter = VK_FILTER_NEAREST;
+		lut_sampler_info.minFilter = VK_FILTER_NEAREST;
+		lut_sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+		lut_sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+		lut_sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+		lut_sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+		lut_sampler_info.maxLod = 0.0f;
+		lut_sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+		spectral_lut_supported_ = (vkCreateSampler(device_, &lut_sampler_info, nullptr, &spectral_lut_sampler_) == VK_SUCCESS);
+		if (spectral_lut_supported_) {
+			spectral_lut_supported_ = ensure_spectral_lut(1024U);
+		}
+
 		tile_dispatch_ = source.tile_dispatch;
 		device_lost_ = false;
 		hard_device_lost_ = false;
@@ -1319,6 +1469,12 @@ public:
 			earth_sampler_ = VK_NULL_HANDLE;
 		}
 		earth_supported_ = false;
+		destroy_spectral_lut();
+		if (spectral_lut_sampler_ != VK_NULL_HANDLE) {
+			vkDestroySampler(device_, spectral_lut_sampler_, nullptr);
+			spectral_lut_sampler_ = VK_NULL_HANDLE;
+		}
+		spectral_lut_supported_ = false;
 		if (panorama_sampler_ != VK_NULL_HANDLE) {
 			vkDestroySampler(device_, panorama_sampler_, nullptr);
 			panorama_sampler_ = VK_NULL_HANDLE;
@@ -1600,6 +1756,13 @@ private:
 			}
 		} else {
 			last_panorama_key_ = 0xFFFFFFFFU;
+		}
+		if (out_params.spectral_lut_enabled != 0U) {
+			if (ensure_spectral_lut(out_params.spectral_lut_size)) {
+				out_params.spectral_lut_size = spectral_lut_resident_size_;
+			} else {
+				out_params.spectral_lut_enabled = 0U;
+			}
 		}
 		static_cast<void>(synchronize_earth_textures(EarthTextureRequirements::gather(bodies)));
 		const size_t night_index = Optics::kBodyTextureIdCount;

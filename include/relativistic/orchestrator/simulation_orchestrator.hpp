@@ -186,6 +186,8 @@ struct PhysicalParameters {
 	bool interlace_rendering_enabled{false};
 	uint32_t reconstruction_mode{0};
 	double discontinuity_blend_threshold{0.25};
+	bool spectral_lut_enabled{true};
+	uint32_t spectral_lut_size{1024};
 	bool dynamic_resolution_enabled{false};
 	double dynamic_resolution_target_fps{20.0};
 	bool adaptive_tile_prepass_enabled{false};
@@ -1216,6 +1218,8 @@ public:
 			params_.interlace_rendering_enabled = defaults.interlace_rendering_enabled;
 			params_.reconstruction_mode = defaults.reconstruction_mode;
 			params_.discontinuity_blend_threshold = defaults.discontinuity_blend_threshold;
+			params_.spectral_lut_enabled = defaults.spectral_lut_enabled;
+			params_.spectral_lut_size = defaults.spectral_lut_size;
 			params_.use_gpu_compute = defaults.use_gpu_compute;
 			params_.motion_quality_mode = defaults.motion_quality_mode;
 			params_.motion_quality_scale = defaults.motion_quality_scale;
@@ -3499,6 +3503,10 @@ public:
 						}
 					} else if (std::strncmp(custom_name, "discontinuity_blend_threshold", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.discontinuity_blend_threshold = std::clamp(val, 0.01, 2.0);
+					} else if (std::strncmp(custom_name, "spectral_lut_enabled", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.spectral_lut_enabled = (val > 0.5);
+					} else if (std::strncmp(custom_name, "spectral_lut_size", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(static_cast<uint32_t>(std::max(val, 0.0) + 0.5));
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4221,6 +4229,8 @@ public:
 
 		push.max_integration_steps = params_.max_ray_steps;
 		push.gpu_band_pipeline_depth = std::clamp(params_.gpu_band_pipeline_depth, 1U, 3U);
+		push.spectral_lut_enabled = params_.spectral_lut_enabled ? 1U : 0U;
+		push.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(params_.spectral_lut_size);
 
 		uint32_t flags = params_.visual_overlays_flags;
 		if (params_.lod_enabled) flags |= Relativistic::Render::RenderFlags::USE_LOD_SYSTEM;
@@ -4306,6 +4316,8 @@ public:
 		if (push.gpu_band_pipeline_depth >= 1U) {
 			params_.gpu_band_pipeline_depth = std::clamp(push.gpu_band_pipeline_depth, 1U, 3U);
 		}
+		params_.spectral_lut_enabled = (push.spectral_lut_enabled != 0U);
+		params_.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(push.spectral_lut_size);
 		params_.projection_mode = push.projection_mode;
 		params_.lod_distance_scale = push.lod_distance_threshold;
 		params_.lod_reduced_ray_steps = push.lod_reduced_steps;

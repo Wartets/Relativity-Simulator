@@ -747,7 +747,9 @@ public:
 					DiskSurfacePoint dsp{
 						.mass = m_b, .spin = a_b, .inner_radius = inner_b, .outer_radius = outer_b,
 						.radius = r_c, .azimuth = az_c, .redshift = g_doppler,
-						.time = params.time, .detail_scale = detail
+						.time = params.time, .detail_scale = detail,
+						.spectral_lut_enabled = (params.spectral_lut_enabled != 0U),
+						.spectral_lut_size = params.spectral_lut_size
 					};
 					redshift = g_doppler;
 					status |= 4u;

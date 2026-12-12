@@ -5,6 +5,7 @@
 #include "relativistic/ui/hud/hud_layout_config.hpp"
 #include "relativistic/ui/schematic/schematic_view_config.hpp"
 #include "relativistic/ui/spatial_reference/spatial_reference_config.hpp"
+#include "relativistic/render/accretion_disk/accretion_disk_model.hpp"
 #include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/io/capture/capture_settings_io.hpp"
 #include "relativistic/ui/utils/window_chrome.hpp"
@@ -211,6 +212,8 @@ struct UserSettings {
 	uint32_t gpu_band_pipeline_depth{2};
 	uint32_t reconstruction_mode{0};
 	double discontinuity_blend_threshold{0.25};
+	bool spectral_lut_enabled{true};
+	uint32_t spectral_lut_size{1024};
 	bool reload_performance_on_next_session{false};
 	Orchestrator::PerformanceProfileSettings session_performance_profile{};
 
@@ -1613,6 +1616,8 @@ struct UserSettings {
 		gpu_band_pipeline_depth = std::clamp(get_u32(kv, "gpu_band_pipeline_depth", gpu_band_pipeline_depth), 1U, 3U);
 		reconstruction_mode = std::min(get_u32(kv, "reconstruction_mode", reconstruction_mode), 2U);
 		discontinuity_blend_threshold = std::clamp(get_dbl(kv, "discontinuity_blend_threshold", discontinuity_blend_threshold), 0.01, 2.0);
+		spectral_lut_enabled = get_bool(kv, "spectral_lut_enabled", spectral_lut_enabled);
+		spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(get_u32(kv, "spectral_lut_size", spectral_lut_size));
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1718,6 +1723,8 @@ struct UserSettings {
 		out << "gpu_band_pipeline_depth=" << std::clamp(gpu_band_pipeline_depth, 1U, 3U) << "\n";
 		out << "reconstruction_mode=" << std::min(reconstruction_mode, 2U) << "\n";
 		out << "discontinuity_blend_threshold=" << std::clamp(discontinuity_blend_threshold, 0.01, 2.0) << "\n";
+		out << "spectral_lut_enabled=" << (spectral_lut_enabled ? 1 : 0) << "\n";
+		out << "spectral_lut_size=" << Render::AccretionDiskModel::sanitize_lut_size(spectral_lut_size) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

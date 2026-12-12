@@ -47,6 +47,8 @@ private:
 	bool async_pbo_streaming_enabled_{true};
 	int async_pbo_ring_depth_{2};
 	int gpu_band_pipeline_depth_{2};
+	bool spectral_lut_enabled_{true};
+	int spectral_lut_size_{1024};
 	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
@@ -104,6 +106,8 @@ public:
 		async_pbo_streaming_enabled_ = p.async_pbo_streaming_enabled;
 		async_pbo_ring_depth_ = std::clamp(static_cast<int>(p.async_pbo_ring_depth), 2, 3);
 		gpu_band_pipeline_depth_ = std::clamp(static_cast<int>(p.gpu_band_pipeline_depth), 1, 3);
+		spectral_lut_enabled_ = p.spectral_lut_enabled;
+		spectral_lut_size_ = static_cast<int>(Render::AccretionDiskModel::sanitize_lut_size(p.spectral_lut_size));
 	}
 
 	void render() {
@@ -410,6 +414,37 @@ public:
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AdaptiveTilePrepassEnabled, adaptive_tile_prepass_enabled_ ? 1.0 : 0.0)));
 			}
 			render_setting_tooltip("Tests only the four corner rays of every 32x32 CPU render tile; when the whole tile is confirmed to be untouched empty sky far from the black hole, it is filled from a single analytic sky sample instead of fully integrating every one of its pixels. Only affects the CPU fallback path. Disabled by default.");
+
+			if (ImGui::Checkbox("Enable Blackbody Spectral LUT", &spectral_lut_enabled_)) {
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, spectral_lut_enabled_ ? 1.0 : 0.0);
+				std::copy_n("spectral_lut_enabled", sizeof("spectral_lut_enabled"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			render_setting_tooltip("Precomputes a logarithmically indexed CIE 1931 blackbody RGB lookup table over [300 K, 400000 K], replacing 33-wavelength Planck integration with 2-point linear interpolation on CPU and Vulkan GPU pipelines.");
+			if (spectral_lut_enabled_) {
+				const char* lut_sizes[] = {
+					"128 Entries (2 KiB)",
+					"256 Entries (4 KiB)",
+					"512 Entries (8 KiB)",
+					"1024 Entries (16 KiB)",
+					"2048 Entries (32 KiB)",
+					"4096 Entries (64 KiB)"
+				};
+				int lut_idx = 3;
+				for (size_t i = 0; i < Render::AccretionDiskModel::kSpectralLutSizes.size(); ++i) {
+					if (static_cast<int>(Render::AccretionDiskModel::kSpectralLutSizes[i]) == spectral_lut_size_) {
+						lut_idx = static_cast<int>(i);
+						break;
+					}
+				}
+				if (ImGui::Combo("Spectral LUT Resolution", &lut_idx, lut_sizes, IM_ARRAYSIZE(lut_sizes))) {
+					spectral_lut_size_ = static_cast<int>(Render::AccretionDiskModel::kSpectralLutSizes[static_cast<size_t>(std::clamp(lut_idx, 0, 5))]);
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(spectral_lut_size_));
+					std::copy_n("spectral_lut_size", sizeof("spectral_lut_size"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+				}
+				render_setting_tooltip("Number of logarithmically spaced temperature entries in the precomputed CIE 1931 blackbody lookup table.");
+			}
 
 			{
 				const auto& sky_p = orchestrator_.parameters();

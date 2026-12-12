@@ -163,7 +163,7 @@ struct RaytraceCommon {
 		uint32_t& status
 	) noexcept {
 		const auto& context = HydroDiskShader::context(params.hydro_disk, mass, spin, inner_radius, outer_radius);
-		const auto segment = context.integrate_segment(disk, from, to, angular_momentum_ratio);
+		const auto segment = context.integrate_segment(disk, from, to, angular_momentum_ratio, params.spectral_lut_enabled != 0U, params.spectral_lut_size);
 		if (segment.opacity <= 1e-6) {
 			return;
 		}
@@ -205,7 +205,9 @@ struct RaytraceCommon {
 			.azimuth = phi_cross,
 			.redshift = g_doppler,
 			.time = params.time,
-			.detail_scale = detail_scale
+			.detail_scale = detail_scale,
+			.spectral_lut_enabled = (params.spectral_lut_enabled != 0U),
+			.spectral_lut_size = params.spectral_lut_size
 		};
 		if (uses_novikov_thorne_disk(params)) {
 			accumulate_novikov_thorne_crossing(params, disk_profile, point, accum_r, accum_g, accum_b, throughput);

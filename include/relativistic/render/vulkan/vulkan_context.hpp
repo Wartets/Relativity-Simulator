@@ -50,8 +50,11 @@ private:
 	VkCommandPool command_pool_{VK_NULL_HANDLE};
 	uint32_t compute_queue_family_index_{0};
 	int preferred_device_index_{-1};
+	int excluded_device_index_{-1};
+	int selected_device_index_{-1};
+	uint32_t enumerated_device_count_{0};
 
-	[[nodiscard]] bool bring_up_vulkan_device(bool prefer_fp64) noexcept {
+	[[nodiscard]] bool bring_up_vulkan_device(bool prefer_fp64, bool publish_diagnostics = true) noexcept {
 #if defined(__APPLE__)
 		if (std::getenv("VK_ICD_FILENAMES") == nullptr && std::getenv("VK_DRIVER_FILES") == nullptr) {
 			const char* sdk_env = std::getenv("VULKAN_SDK");
@@ -163,6 +166,7 @@ private:
 		Startup::note("Enumerating Vulkan physical devices...");
 		uint32_t device_count = 0;
 		vkEnumeratePhysicalDevices(instance_, &device_count, nullptr);
+		enumerated_device_count_ = device_count;
 		if (device_count == 0) {
 			Core::log_warning("Vulkan reported no physical devices.");
 			return false;
@@ -172,9 +176,13 @@ private:
 		vkEnumeratePhysicalDevices(instance_, &device_count, devices.data());
 
 		int best_score = -1;
+		int best_candidate_index = -1;
 		for (size_t candidate_index = 0; candidate_index < devices.size(); ++candidate_index) {
 			const VkPhysicalDevice candidate = devices[candidate_index];
 			if (preferred_device_index_ >= 0 && candidate_index != static_cast<size_t>(preferred_device_index_)) {
+				continue;
+			}
+			if (excluded_device_index_ >= 0 && candidate_index == static_cast<size_t>(excluded_device_index_)) {
 				continue;
 			}
 			VkPhysicalDeviceProperties properties{};
@@ -265,21 +273,27 @@ private:
 
 			if (score > best_score) {
 				best_score = score;
+				best_candidate_index = static_cast<int>(candidate_index);
 				physical_device_ = candidate;
 				compute_queue_family_index_ = *compute_family;
 			}
 		}
 
 		if (physical_device_ == VK_NULL_HANDLE) {
-			Core::log_warning("No Vulkan device satisfies the compute requirements (compute queue, scalar block layout and optional FP64).");
-			Core::Diagnostics::set_environment("gpu.device", "none selected");
-			VulkanDeviceReport::publish(instance_, VK_NULL_HANDLE);
+			if (publish_diagnostics) {
+				Core::log_warning("No Vulkan device satisfies the compute requirements (compute queue, scalar block layout and optional FP64).");
+				Core::Diagnostics::set_environment("gpu.device", "none selected");
+				VulkanDeviceReport::publish(instance_, VK_NULL_HANDLE);
+			}
 			return false;
 		}
+		selected_device_index_ = best_candidate_index;
 
 		VkPhysicalDeviceProperties selected_properties{};
 		vkGetPhysicalDeviceProperties(physical_device_, &selected_properties);
-		Startup::note(std::string("Selected compute device: ") + selected_properties.deviceName);
+		if (publish_diagnostics) {
+			Startup::note(std::string("Selected compute device: ") + selected_properties.deviceName);
+		}
 		VkPhysicalDeviceFeatures supported_device_features{};
 		vkGetPhysicalDeviceFeatures(physical_device_, &supported_device_features);
 		{
@@ -288,14 +302,18 @@ private:
 			char summary[512];
 			std::snprintf(summary, sizeof(summary), "Vulkan compute device selected: %s | type %d | vendor 0x%04X device 0x%04X | API %u.%u.%u | driver 0x%08X | fp64 %s (enabled: %s) | int64 %s", selected_properties.deviceName, static_cast<int>(selected_properties.deviceType), selected_properties.vendorID, selected_properties.deviceID, api >> 22U, (api >> 12U) & 0x3FFU, api & 0xFFFU, selected_properties.driverVersion, (supported_device_features.shaderFloat64 == VK_TRUE) ? "yes" : "no", fp64_enabled ? "yes" : "no", (supported_device_features.shaderInt64 == VK_TRUE) ? "yes" : "no");
 			Core::log_info(summary);
-			Core::Diagnostics::set_environment("gpu.device", selected_properties.deviceName);
-			Core::Diagnostics::set_environment("gpu.fp64.enabled", fp64_enabled ? "yes" : "no");
-			std::snprintf(summary, sizeof(summary), "vendor 0x%04X device 0x%04X driver 0x%08X API %u.%u.%u", selected_properties.vendorID, selected_properties.deviceID, selected_properties.driverVersion, api >> 22U, (api >> 12U) & 0x3FFU, api & 0xFFFU);
-			Core::Diagnostics::set_environment("gpu.identity", summary);
-			Core::Diagnostics::set_environment("gpu.max.image.dimension", std::to_string(selected_properties.limits.maxImageDimension2D));
+			if (publish_diagnostics) {
+				Core::Diagnostics::set_environment("gpu.device", selected_properties.deviceName);
+				Core::Diagnostics::set_environment("gpu.fp64.enabled", fp64_enabled ? "yes" : "no");
+				std::snprintf(summary, sizeof(summary), "vendor 0x%04X device 0x%04X driver 0x%08X API %u.%u.%u", selected_properties.vendorID, selected_properties.deviceID, selected_properties.driverVersion, api >> 22U, (api >> 12U) & 0x3FFU, api & 0xFFFU);
+				Core::Diagnostics::set_environment("gpu.identity", summary);
+				Core::Diagnostics::set_environment("gpu.max.image.dimension", std::to_string(selected_properties.limits.maxImageDimension2D));
+			}
 		}
 
-		VulkanDeviceReport::publish(instance_, physical_device_);
+		if (publish_diagnostics) {
+			VulkanDeviceReport::publish(instance_, physical_device_);
+		}
 
 		VkPhysicalDeviceVulkan12Features selected_supported_12{};
 		selected_supported_12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -438,6 +456,7 @@ private:
 		physical_device_ = VK_NULL_HANDLE;
 		compute_queue_ = VK_NULL_HANDLE;
 		compute_queue_family_index_ = 0;
+		selected_device_index_ = -1;
 	}
 
 public:
@@ -445,6 +464,18 @@ public:
 
 	void set_preferred_device_index(int device_index) noexcept {
 		preferred_device_index_ = device_index;
+	}
+
+	void set_excluded_device_index(int device_index) noexcept {
+		excluded_device_index_ = device_index;
+	}
+
+	[[nodiscard]] int selected_device_index() const noexcept {
+		return selected_device_index_;
+	}
+
+	[[nodiscard]] uint32_t enumerated_device_count() const noexcept {
+		return enumerated_device_count_;
 	}
 
 	~VulkanContext() noexcept {
@@ -456,12 +487,12 @@ public:
 	VulkanContext(VulkanContext&&) = delete;
 	VulkanContext& operator=(VulkanContext&&) = delete;
 
-	[[nodiscard]] bool initialize(bool headless = true, bool prefer_fp64 = true) noexcept {
+	[[nodiscard]] bool initialize(bool headless = true, bool prefer_fp64 = true, bool publish_diagnostics = true) noexcept {
 		headless_ = headless;
 
 		shutdown_vulkan_handles();
 
-		if (!bring_up_vulkan_device(prefer_fp64)) {
+		if (!bring_up_vulkan_device(prefer_fp64, publish_diagnostics)) {
 			device_info_ = VulkanDeviceInfo{};
 			device_info_.has_shader_float64 = false;
 		}

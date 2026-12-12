@@ -1171,6 +1171,7 @@ namespace RenderFlags {
 	static constexpr uint32_t CHECKERBOARD_2X = 1U << 21;
 	static constexpr uint32_t TEMPORAL_REPROJECTION = 1U << 22;
 	static constexpr uint32_t CHECKERBOARD_PHASE = 1U << 23;
+	static constexpr uint32_t MULTI_GPU_SPLIT = 1U << 24;
 }
 
 inline constexpr size_t kMaxSurfaceLayers = 16;

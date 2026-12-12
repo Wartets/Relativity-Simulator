@@ -160,6 +160,8 @@ struct PhysicalParameters {
 	bool async_pbo_streaming_enabled{true};
 	uint32_t async_pbo_ring_depth{2};
 	uint32_t gpu_band_pipeline_depth{2};
+	bool multi_gpu_enabled{false};
+	double multi_gpu_load_balance_smoothing{0.80};
 	uint32_t rolling_average_frame_count{10};
 	double render_distance_scale{470.0};
 	bool lod_enabled{false};
@@ -3496,6 +3498,10 @@ public:
 						params_.async_pbo_ring_depth = static_cast<uint32_t>(std::clamp(val, 2.0, 3.0));
 					} else if (std::strncmp(custom_name, "gpu_band_pipeline_depth", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.gpu_band_pipeline_depth = static_cast<uint32_t>(std::clamp(val, 1.0, 3.0));
+					} else if (std::strncmp(custom_name, "multi_gpu_enabled", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.multi_gpu_enabled = (val > 0.5);
+					} else if (std::strncmp(custom_name, "multi_gpu_load_balance_smoothing", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.multi_gpu_load_balance_smoothing = std::clamp(val, 0.0, 0.95);
 					} else if (std::strncmp(custom_name, "reconstruction_mode", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.reconstruction_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
 						if (params_.reconstruction_mode != 0U) {

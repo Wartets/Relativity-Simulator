@@ -364,6 +364,10 @@ struct PipelineExecutionTelemetry {
 	uint64_t body_tile_count{0};
 	uint64_t body_tile_total_count{0};
 	bool used_cluster_path{false};
+	bool used_multi_gpu_path{false};
+	double multi_gpu_primary_ratio{0.5};
+	double multi_gpu_primary_ms{0.0};
+	double multi_gpu_secondary_ms{0.0};
 	Distributed::ClusterFrameTelemetry cluster{};
 };
 
@@ -402,11 +406,24 @@ private:
 	std::unique_ptr<VulkanComputeExecutor> tile_executor_{};
 	std::unique_ptr<VulkanComputeExecutor> ds_tile_executor_{};
 	std::unique_ptr<VulkanComputeExecutor> fp32_tile_executor_{};
+	VulkanContext secondary_context_{};
+	std::unique_ptr<VulkanComputeExecutor> secondary_gpu_executor_{};
+	std::unique_ptr<VulkanComputeExecutor> secondary_ds_gpu_executor_{};
+	std::unique_ptr<VulkanComputeExecutor> secondary_fp32_gpu_executor_{};
+#if defined(RELATIVISTIC_DISTRIBUTE_UNUSED)
+#endif
 #if defined(RELATIVISTIC_DISTRIBUTED_COMPUTE) && RELATIVISTIC_DISTRIBUTED_COMPUTE
 	std::unique_ptr<Distributed::GpuNBodyExecutor> nbody_executor_{};
 #endif
 	std::atomic<bool> use_gpu_compute_{false};
+	std::atomic<bool> multi_gpu_enabled_{false};
+	std::atomic<double> multi_gpu_smoothing_{0.80};
+	std::atomic<double> primary_gpu_row_ratio_{0.5};
+	std::atomic<double> last_primary_band_ms_{0.0};
+	std::atomic<double> last_secondary_band_ms_{0.0};
+	std::atomic<bool> last_frame_used_multi_gpu_{false};
 	std::recursive_mutex gpu_mutex_;
+	std::recursive_mutex secondary_gpu_mutex_;
 	std::mutex compile_mutex_;
 	std::condition_variable compile_cv_;
 	std::atomic<PrecisionMode> precision_mode_{PrecisionMode::NativeFloat64};
@@ -418,6 +435,9 @@ private:
 	std::atomic<uint32_t> compiling_precision_mask_{0};
 	std::atomic<uint32_t> failed_precision_mask_{0};
 	std::atomic<uint32_t> requested_compile_mask_{0};
+	std::atomic<uint32_t> secondary_compiling_precision_mask_{0};
+	std::atomic<uint32_t> secondary_failed_precision_mask_{0};
+	std::atomic<uint32_t> secondary_requested_compile_mask_{0};
 	std::atomic<bool> compile_indeterminate_{false};
 	std::atomic<float> compile_progress_{0.0f};
 	std::atomic<double> compile_elapsed_seconds_{0.0};
@@ -599,15 +619,29 @@ private:
 				}
 			}
 			if (use_gpu_compute_.load(std::memory_order_relaxed)) {
-				std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
-				if (gpu_executor_ != nullptr && gpu_executor_->is_ready()) {
-					static_cast<void>(gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+				{
+					std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
+					if (gpu_executor_ != nullptr && gpu_executor_->is_ready()) {
+						static_cast<void>(gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+					}
+					if (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready()) {
+						static_cast<void>(ds_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+					}
+					if (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) {
+						static_cast<void>(fp32_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+					}
 				}
-				if (ds_gpu_executor_ != nullptr && ds_gpu_executor_->is_ready()) {
-					static_cast<void>(ds_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
-				}
-				if (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) {
-					static_cast<void>(fp32_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+				if (multi_gpu_enabled_.load(std::memory_order_relaxed) && secondary_context_.has_compute_device()) {
+					std::lock_guard<std::recursive_mutex> sec_lock(secondary_gpu_mutex_);
+					if (secondary_gpu_executor_ != nullptr && secondary_gpu_executor_->is_ready()) {
+						static_cast<void>(secondary_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+					}
+					if (secondary_ds_gpu_executor_ != nullptr && secondary_ds_gpu_executor_->is_ready()) {
+						static_cast<void>(secondary_ds_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+					}
+					if (secondary_fp32_gpu_executor_ != nullptr && secondary_fp32_gpu_executor_->is_ready()) {
+						static_cast<void>(secondary_fp32_gpu_executor_->await_earth_textures(requirements, std::chrono::milliseconds(50)));
+					}
 				}
 			}
 		} catch (...) {
@@ -751,56 +785,181 @@ private:
 		}
 	}
 
+	void ensure_secondary_executor_slot(
+		std::unique_ptr<VulkanComputeExecutor>& slot,
+		std::string_view file_name,
+		std::span<const uint32_t> embedded
+	) noexcept {
+		if (slot != nullptr || !secondary_context_.has_compute_device()) {
+			return;
+		}
+		try {
+			auto candidate = std::make_unique<VulkanComputeExecutor>();
+			VulkanComputeExecutor::ShaderSource source{};
+			source.file_name = file_name;
+			source.embedded = embedded;
+			source.tile_dispatch = false;
+			source.report_startup_progress = false;
+			if (candidate->initialize(secondary_context_, source)) {
+				slot = std::move(candidate);
+			}
+		} catch (...) {
+			slot.reset();
+		}
+	}
+
+	void request_secondary_precision_compile(PrecisionMode mode) noexcept {
+		if (!secondary_context_.has_compute_device()) {
+			return;
+		}
+		if (mode == PrecisionMode::NativeFloat64 && !secondary_context_.supports_fp64()) {
+			return;
+		}
+		const uint32_t bit = precision_mask_bit(mode);
+		if ((secondary_failed_precision_mask_.load(std::memory_order_acquire) & bit) != 0U) {
+			return;
+		}
+		if ((secondary_compiling_precision_mask_.load(std::memory_order_acquire) & bit) != 0U) {
+			return;
+		}
+		secondary_requested_compile_mask_.fetch_or(bit, std::memory_order_release);
+		compile_cv_.notify_one();
+	}
+
+	void prewarm_secondary_precision_executor(
+		PrecisionMode mode,
+		std::string_view file_name,
+		std::span<const uint32_t> embedded
+	) noexcept {
+		if (!secondary_context_.has_compute_device()) {
+			return;
+		}
+		const uint32_t bit = precision_mask_bit(mode);
+		{
+			std::lock_guard<std::recursive_mutex> gpu_lock(secondary_gpu_mutex_);
+			const auto& target_slot = (mode == PrecisionMode::NativeFloat64)
+				? secondary_gpu_executor_
+				: ((mode == PrecisionMode::NativeFloat32) ? secondary_fp32_gpu_executor_ : secondary_ds_gpu_executor_);
+			if (target_slot != nullptr) {
+				return;
+			}
+		}
+		secondary_compiling_precision_mask_.fetch_or(bit, std::memory_order_release);
+		bool ok = false;
+		try {
+			auto candidate = std::make_unique<VulkanComputeExecutor>();
+			VulkanComputeExecutor::ShaderSource source{};
+			source.file_name = file_name;
+			source.embedded = embedded;
+			source.tile_dispatch = false;
+			source.report_startup_progress = false;
+			if (candidate->initialize(secondary_context_, source, &secondary_gpu_mutex_)) {
+				std::lock_guard<std::recursive_mutex> gpu_lock(secondary_gpu_mutex_);
+				auto& target_slot = (mode == PrecisionMode::NativeFloat64)
+					? secondary_gpu_executor_
+					: ((mode == PrecisionMode::NativeFloat32) ? secondary_fp32_gpu_executor_ : secondary_ds_gpu_executor_);
+				if (target_slot == nullptr) {
+					target_slot = std::move(candidate);
+				}
+				ok = true;
+			}
+		} catch (...) {
+			ok = false;
+		}
+		if (!ok) {
+			secondary_failed_precision_mask_.fetch_or(bit, std::memory_order_release);
+		}
+		secondary_compiling_precision_mask_.fetch_and(~bit, std::memory_order_release);
+	}
+
 	void prewarm_gpu_executors(std::stop_token st) noexcept {
 		Core::Diagnostics::set_thread_name("gpu-prewarm");
 		while (!st.stop_requested() && is_running_.load(std::memory_order_acquire)) {
 			uint32_t pending = 0U;
+			uint32_t sec_pending = 0U;
 			{
 				std::unique_lock<std::mutex> lock(compile_mutex_);
 				compile_cv_.wait(lock, [&]() {
 					return st.stop_requested()
 						|| !is_running_.load(std::memory_order_acquire)
-						|| requested_compile_mask_.load(std::memory_order_acquire) != 0U;
+						|| requested_compile_mask_.load(std::memory_order_acquire) != 0U
+						|| secondary_requested_compile_mask_.load(std::memory_order_acquire) != 0U;
 				});
 				if (st.stop_requested() || !is_running_.load(std::memory_order_acquire)) {
 					break;
 				}
 				pending = requested_compile_mask_.load(std::memory_order_acquire);
+				sec_pending = secondary_requested_compile_mask_.load(std::memory_order_acquire);
 			}
 			const PrecisionMode active = precision_mode_.load(std::memory_order_acquire);
 			const uint32_t fp64_bit = precision_mask_bit(PrecisionMode::NativeFloat64);
 			const uint32_t fp32_bit = precision_mask_bit(PrecisionMode::NativeFloat32);
 			const uint32_t ds_bit = precision_mask_bit(PrecisionMode::DoubleSingleEmulation);
-			PrecisionMode next_mode = PrecisionMode::NativeFloat64;
-			bool has_next = false;
-			if (active == PrecisionMode::NativeFloat64 && (pending & fp64_bit) != 0U) {
-				next_mode = PrecisionMode::NativeFloat64;
-				has_next = true;
-			} else if (active == PrecisionMode::DoubleSingleEmulation && (pending & ds_bit) != 0U) {
-				next_mode = PrecisionMode::DoubleSingleEmulation;
-				has_next = true;
-			} else if (active == PrecisionMode::NativeFloat32 && (pending & fp32_bit) != 0U) {
-				next_mode = PrecisionMode::NativeFloat32;
-				has_next = true;
-			} else if ((pending & fp64_bit) != 0U) {
-				next_mode = PrecisionMode::NativeFloat64;
-				has_next = true;
-			} else if ((pending & fp32_bit) != 0U) {
-				next_mode = PrecisionMode::NativeFloat32;
-				has_next = true;
-			} else if ((pending & ds_bit) != 0U) {
-				next_mode = PrecisionMode::DoubleSingleEmulation;
-				has_next = true;
-			}
-			if (has_next && next_mode == PrecisionMode::NativeFloat64) {
-				requested_compile_mask_.fetch_and(~fp64_bit, std::memory_order_release);
-				prewarm_precision_executor(PrecisionMode::NativeFloat64, "geodesic_tracer_fp64.comp.spv", embedded_geodesic_tracer_fp64());
-			} else if (has_next && next_mode == PrecisionMode::NativeFloat32) {
-				requested_compile_mask_.fetch_and(~fp32_bit, std::memory_order_release);
-				prewarm_precision_executor(PrecisionMode::NativeFloat32, "geodesic_tracer_fp32.comp.spv", embedded_geodesic_tracer_fp32());
-			} else if (has_next && next_mode == PrecisionMode::DoubleSingleEmulation) {
-				requested_compile_mask_.fetch_and(~ds_bit, std::memory_order_release);
-				prewarm_precision_executor(PrecisionMode::DoubleSingleEmulation, "geodesic_tracer_ds.comp.spv", embedded_geodesic_tracer_ds());
+
+			if (pending != 0U) {
+				PrecisionMode next_mode = PrecisionMode::NativeFloat64;
+				bool has_next = false;
+				if (active == PrecisionMode::NativeFloat64 && (pending & fp64_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat64;
+					has_next = true;
+				} else if (active == PrecisionMode::DoubleSingleEmulation && (pending & ds_bit) != 0U) {
+					next_mode = PrecisionMode::DoubleSingleEmulation;
+					has_next = true;
+				} else if (active == PrecisionMode::NativeFloat32 && (pending & fp32_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat32;
+					has_next = true;
+				} else if ((pending & fp64_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat64;
+					has_next = true;
+				} else if ((pending & fp32_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat32;
+					has_next = true;
+				} else if ((pending & ds_bit) != 0U) {
+					next_mode = PrecisionMode::DoubleSingleEmulation;
+					has_next = true;
+				}
+				if (has_next && next_mode == PrecisionMode::NativeFloat64) {
+					requested_compile_mask_.fetch_and(~fp64_bit, std::memory_order_release);
+					prewarm_precision_executor(PrecisionMode::NativeFloat64, "geodesic_tracer_fp64.comp.spv", embedded_geodesic_tracer_fp64());
+				} else if (has_next && next_mode == PrecisionMode::NativeFloat32) {
+					requested_compile_mask_.fetch_and(~fp32_bit, std::memory_order_release);
+					prewarm_precision_executor(PrecisionMode::NativeFloat32, "geodesic_tracer_fp32.comp.spv", embedded_geodesic_tracer_fp32());
+				} else if (has_next && next_mode == PrecisionMode::DoubleSingleEmulation) {
+					requested_compile_mask_.fetch_and(~ds_bit, std::memory_order_release);
+					prewarm_precision_executor(PrecisionMode::DoubleSingleEmulation, "geodesic_tracer_ds.comp.spv", embedded_geodesic_tracer_ds());
+				}
+			} else if (sec_pending != 0U) {
+				PrecisionMode next_mode = PrecisionMode::DoubleSingleEmulation;
+				bool has_next = false;
+				if (active == PrecisionMode::NativeFloat64 && (sec_pending & fp64_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat64;
+					has_next = true;
+				} else if (active == PrecisionMode::DoubleSingleEmulation && (sec_pending & ds_bit) != 0U) {
+					next_mode = PrecisionMode::DoubleSingleEmulation;
+					has_next = true;
+				} else if (active == PrecisionMode::NativeFloat32 && (sec_pending & fp32_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat32;
+					has_next = true;
+				} else if ((sec_pending & fp64_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat64;
+					has_next = true;
+				} else if ((sec_pending & ds_bit) != 0U) {
+					next_mode = PrecisionMode::DoubleSingleEmulation;
+					has_next = true;
+				} else if ((sec_pending & fp32_bit) != 0U) {
+					next_mode = PrecisionMode::NativeFloat32;
+					has_next = true;
+				}
+				if (has_next && next_mode == PrecisionMode::NativeFloat64) {
+					secondary_requested_compile_mask_.fetch_and(~fp64_bit, std::memory_order_release);
+					prewarm_secondary_precision_executor(PrecisionMode::NativeFloat64, "geodesic_tracer_fp64.comp.spv", embedded_geodesic_tracer_fp64());
+				} else if (has_next && next_mode == PrecisionMode::NativeFloat32) {
+					secondary_requested_compile_mask_.fetch_and(~fp32_bit, std::memory_order_release);
+					prewarm_secondary_precision_executor(PrecisionMode::NativeFloat32, "geodesic_tracer_fp32.comp.spv", embedded_geodesic_tracer_fp32());
+				} else if (has_next && next_mode == PrecisionMode::DoubleSingleEmulation) {
+					secondary_requested_compile_mask_.fetch_and(~ds_bit, std::memory_order_release);
+					prewarm_secondary_precision_executor(PrecisionMode::DoubleSingleEmulation, "geodesic_tracer_ds.comp.spv", embedded_geodesic_tracer_ds());
+				}
 			}
 		}
 	}
@@ -872,6 +1031,195 @@ private:
 			ensure_executor_slot(gpu_executor_, "geodesic_tracer_fp64.comp.spv", embedded_geodesic_tracer_fp64(), false, "Vulkan compute device detected but pipeline initialization failed; falling back to CPU rendering.");
 		}
 		return (gpu_executor_ != nullptr && gpu_executor_->is_ready()) ? gpu_executor_.get() : nullptr;
+	}
+
+	[[nodiscard]] VulkanComputeExecutor* select_secondary_gpu_executor(PrecisionMode requested_mode) noexcept {
+		if (!secondary_context_.has_compute_device()) {
+			return nullptr;
+		}
+		const PrecisionMode effective_mode = effective_gpu_precision(requested_mode, secondary_context_.supports_fp64());
+		if (effective_mode != requested_mode && requested_mode == PrecisionMode::NativeFloat64) {
+			return nullptr;
+		}
+		const uint32_t bit = precision_mask_bit(effective_mode);
+		if ((secondary_failed_precision_mask_.load(std::memory_order_acquire) & bit) != 0U) {
+			return nullptr;
+		}
+		if (effective_mode == PrecisionMode::NativeFloat32) {
+			if (secondary_fp32_gpu_executor_ == nullptr && config_.headless) {
+				ensure_secondary_executor_slot(secondary_fp32_gpu_executor_, "geodesic_tracer_fp32.comp.spv", embedded_geodesic_tracer_fp32());
+			}
+			return (secondary_fp32_gpu_executor_ != nullptr && secondary_fp32_gpu_executor_->is_ready()) ? secondary_fp32_gpu_executor_.get() : nullptr;
+		}
+		if (effective_mode == PrecisionMode::DoubleSingleEmulation) {
+			if (secondary_ds_gpu_executor_ == nullptr && config_.headless) {
+				ensure_secondary_executor_slot(secondary_ds_gpu_executor_, "geodesic_tracer_ds.comp.spv", embedded_geodesic_tracer_ds());
+			}
+			return (secondary_ds_gpu_executor_ != nullptr && secondary_ds_gpu_executor_->is_ready()) ? secondary_ds_gpu_executor_.get() : nullptr;
+		}
+		if (secondary_gpu_executor_ == nullptr && config_.headless) {
+			ensure_secondary_executor_slot(secondary_gpu_executor_, "geodesic_tracer_fp64.comp.spv", embedded_geodesic_tracer_fp64());
+		}
+		return (secondary_gpu_executor_ != nullptr && secondary_gpu_executor_->is_ready()) ? secondary_gpu_executor_.get() : nullptr;
+	}
+
+	[[nodiscard]] bool try_multi_gpu_dispatch(
+		const GpuCameraPushConstants& params,
+		std::vector<GpuPixelOutput>& output,
+		std::span<const GpuBodyData> bodies,
+		const std::atomic<bool>* cancel = nullptr
+	) noexcept {
+		if (!multi_gpu_enabled_.load(std::memory_order_relaxed) || startup_gpu_skipped_.load(std::memory_order_acquire)) {
+			return false;
+		}
+		const PrecisionMode requested_mode = resolve_precision_mode(params);
+		if (!multi_gpu_available(requested_mode)) {
+			return false;
+		}
+		GpuCameraPushConstants gpu_params = params;
+		gpu_params.precision_mode = static_cast<uint32_t>(requested_mode);
+		if ((gpu_params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
+			gpu_params.interlace_phase = ((gpu_params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U) ? 1U : 0U;
+		}
+		if (!gpu_path_supported(gpu_params, bodies, context_.supports_fp64(), false)
+			|| !gpu_path_supported(gpu_params, bodies, secondary_context_.supports_fp64(), false)) {
+			return false;
+		}
+
+		const uint32_t mode_bit = precision_mask_bit(requested_mode);
+		if ((failed_precision_mask_.load(std::memory_order_acquire) & mode_bit) != 0U
+			|| (secondary_failed_precision_mask_.load(std::memory_order_acquire) & mode_bit) != 0U
+			|| (compiling_precision_mask_.load(std::memory_order_acquire) & mode_bit) != 0U
+			|| (secondary_compiling_precision_mask_.load(std::memory_order_acquire) & mode_bit) != 0U) {
+			return false;
+		}
+
+		const uint32_t width = gpu_params.screen_width;
+		const uint32_t height = gpu_params.screen_height;
+		if (width == 0U || height == 0U) {
+			return false;
+		}
+		const uint32_t window_first = std::min(gpu_params.dispatch_row_offset, height);
+		const uint32_t window_rows = (gpu_params.dispatch_row_count == 0U)
+			? (height - window_first)
+			: std::min(gpu_params.dispatch_row_count, height - window_first);
+		if (window_rows < 64U) {
+			return false;
+		}
+
+		VulkanComputeExecutor* primary_executor = nullptr;
+		VulkanComputeExecutor* secondary_executor = nullptr;
+		PrecisionMode primary_dispatched_mode = requested_mode;
+		{
+			std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
+			primary_executor = select_gpu_executor(requested_mode, false, primary_dispatched_mode);
+			if (primary_executor == nullptr && !config_.headless) {
+				request_precision_compile(effective_gpu_precision(requested_mode, context_.supports_fp64()));
+			}
+		}
+		{
+			std::lock_guard<std::recursive_mutex> sec_lock(secondary_gpu_mutex_);
+			secondary_executor = select_secondary_gpu_executor(requested_mode);
+			if (secondary_executor == nullptr && !config_.headless) {
+				request_secondary_precision_compile(requested_mode);
+			}
+		}
+		if (primary_executor == nullptr || secondary_executor == nullptr || primary_dispatched_mode != requested_mode) {
+			return false;
+		}
+
+		const double ratio = std::clamp(primary_gpu_row_ratio_.load(std::memory_order_relaxed), 0.10, 0.90);
+		const uint32_t raw_primary = static_cast<uint32_t>(std::llround(static_cast<double>(window_rows) * ratio));
+		const uint32_t primary_rows = std::clamp(((raw_primary + 8U) / 16U) * 16U, 16U, window_rows - 16U);
+		const uint32_t secondary_rows = window_rows - primary_rows;
+
+		GpuCameraPushConstants primary_params = gpu_params;
+		primary_params.dispatch_row_offset = window_first;
+		primary_params.dispatch_row_count = primary_rows;
+		primary_params.render_flags |= RenderFlags::MULTI_GPU_SPLIT;
+
+		GpuCameraPushConstants secondary_params = gpu_params;
+		secondary_params.dispatch_row_offset = window_first + primary_rows;
+		secondary_params.dispatch_row_count = secondary_rows;
+		secondary_params.render_flags |= RenderFlags::MULTI_GPU_SPLIT;
+
+		std::vector<GpuBodyGpuLayout> gpu_bodies_layout;
+		try {
+			gpu_bodies_layout = build_gpu_body_layouts(bodies);
+		} catch (...) {
+			return false;
+		}
+
+		thread_local std::vector<GpuPixelOutput> primary_band_buf;
+		std::vector<GpuPixelOutput> secondary_band_buf;
+		bool primary_ok = false;
+		bool secondary_ok = false;
+		double primary_ms = 0.0;
+		double secondary_ms = 0.0;
+
+		{
+			std::jthread secondary_thread([&]() noexcept {
+				const auto t0 = std::chrono::steady_clock::now();
+				try {
+					std::lock_guard<std::recursive_mutex> sec_lock(secondary_gpu_mutex_);
+					secondary_ok = secondary_executor->dispatch_and_readback(secondary_params, secondary_band_buf, gpu_bodies_layout, cancel);
+				} catch (...) {
+					secondary_ok = false;
+				}
+				secondary_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+			});
+
+			const auto t0 = std::chrono::steady_clock::now();
+			try {
+				std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
+				primary_ok = primary_executor->dispatch_and_readback(primary_params, primary_band_buf, gpu_bodies_layout, cancel);
+			} catch (...) {
+				primary_ok = false;
+			}
+			primary_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+		}
+
+		if (!primary_executor->is_ready()) {
+			failed_precision_mask_.fetch_or(precision_mask_bit(primary_dispatched_mode), std::memory_order_release);
+			if (primary_executor->is_hard_device_lost()) {
+				use_gpu_compute_.store(false, std::memory_order_relaxed);
+			}
+		}
+		if (!secondary_executor->is_ready()) {
+			secondary_failed_precision_mask_.fetch_or(mode_bit, std::memory_order_release);
+		}
+
+		if (!primary_ok || !secondary_ok || (cancel != nullptr && cancel->load(std::memory_order_relaxed))) {
+			return false;
+		}
+
+		const size_t primary_px = static_cast<size_t>(width) * static_cast<size_t>(primary_rows);
+		const size_t secondary_px = static_cast<size_t>(width) * static_cast<size_t>(secondary_rows);
+		if (primary_band_buf.size() < primary_px || secondary_band_buf.size() < secondary_px) {
+			return false;
+		}
+		try {
+			if (output.size() != primary_px + secondary_px) {
+				output.resize(primary_px + secondary_px);
+			}
+			std::copy_n(primary_band_buf.data(), primary_px, output.data());
+			std::copy_n(secondary_band_buf.data(), secondary_px, output.data() + primary_px);
+		} catch (...) {
+			return false;
+		}
+
+		const double ms_per_row_1 = std::max(primary_ms, 0.01) / static_cast<double>(primary_rows);
+		const double ms_per_row_2 = std::max(secondary_ms, 0.01) / static_cast<double>(secondary_rows);
+		const double thr_1 = 1.0 / ms_per_row_1;
+		const double thr_2 = 1.0 / ms_per_row_2;
+		const double target_ratio = std::clamp(thr_1 / (thr_1 + thr_2), 0.10, 0.90);
+		const double smoothing = std::clamp(multi_gpu_smoothing_.load(std::memory_order_relaxed), 0.0, 0.95);
+		const double next_ratio = std::clamp(smoothing * ratio + (1.0 - smoothing) * target_ratio, 0.10, 0.90);
+		primary_gpu_row_ratio_.store(next_ratio, std::memory_order_relaxed);
+		last_primary_band_ms_.store(primary_ms, std::memory_order_relaxed);
+		last_secondary_band_ms_.store(secondary_ms, std::memory_order_relaxed);
+		last_frame_used_multi_gpu_.store(true, std::memory_order_relaxed);
+		return true;
 	}
 
 	[[nodiscard]] bool try_gpu_dispatch(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyData> bodies, const std::atomic<bool>* cancel = nullptr) noexcept {
@@ -1217,8 +1565,14 @@ private:
 			return result;
 		}
 
+		last_frame_used_multi_gpu_.store(false, std::memory_order_relaxed);
 		if (!result.completed && use_gpu_compute_.load(std::memory_order_relaxed)) {
-			if (try_gpu_dispatch(effective_constants, output, bodies, cancel)) {
+			if (try_multi_gpu_dispatch(effective_constants, output, bodies, cancel)) {
+				if (output.size() == static_cast<size_t>(effective_constants.screen_width) * static_cast<size_t>(offline_capture ? row_count : effective_constants.screen_height)) {
+					result.route = ExecutionRoute::VulkanGpu;
+					result.completed = true;
+				}
+			} else if (try_gpu_dispatch(effective_constants, output, bodies, cancel)) {
 				if (output.size() == static_cast<size_t>(effective_constants.screen_width) * static_cast<size_t>(offline_capture ? row_count : effective_constants.screen_height)) {
 					result.route = ExecutionRoute::VulkanGpu;
 					result.completed = true;
@@ -1457,6 +1811,10 @@ private:
 				telemetry_.body_tile_total_count = stage_stats.total_tile_count.load(std::memory_order_relaxed);
 				telemetry_.bodies_rendered_on_gpu = rendered_on_gpu && !current_bodies.empty();
 				telemetry_.used_cluster_path = rendered_on_cluster_path;
+				telemetry_.used_multi_gpu_path = rendered_on_gpu && last_frame_used_multi_gpu_.load(std::memory_order_relaxed);
+				telemetry_.multi_gpu_primary_ratio = primary_gpu_row_ratio_.load(std::memory_order_relaxed);
+				telemetry_.multi_gpu_primary_ms = last_primary_band_ms_.load(std::memory_order_relaxed);
+				telemetry_.multi_gpu_secondary_ms = last_secondary_band_ms_.load(std::memory_order_relaxed);
 				telemetry_.cluster = cluster_extension_.last_frame_telemetry();
 				telemetry_.bodies_sent_this_frame = static_cast<uint32_t>(current_bodies.size());
 				telemetry_.bodies_total_enabled_this_frame = pending_total_enabled_bodies_.load(std::memory_order_relaxed);
@@ -1517,6 +1875,10 @@ public:
 						}
 					}
 				}
+			if (context_.enumerated_device_count() > 1U && !Startup::skip_gpu_requested()) {
+					secondary_context_.set_excluded_device_index(context_.selected_device_index());
+					static_cast<void>(secondary_context_.initialize(config_.headless, true, false));
+				}
 			} else {
 				Core::log_warning("No Vulkan compute-capable device detected; GPU offload is unavailable for this session.");
 			}
@@ -1555,6 +1917,10 @@ public:
 		if (worker_thread_.joinable()) {
 			worker_thread_.join();
 		}
+		secondary_gpu_executor_.reset();
+		secondary_ds_gpu_executor_.reset();
+		secondary_fp32_gpu_executor_.reset();
+		secondary_context_.shutdown();
 	}
 
 	void resize(uint32_t width, uint32_t height) {
@@ -1584,6 +1950,9 @@ public:
 				if (!cpu_fallback_during_compile_.load(std::memory_order_acquire) && is_rendering_.load(std::memory_order_relaxed)) {
 					cancel_render_.store(true, std::memory_order_relaxed);
 				}
+			}
+			if (multi_gpu_enabled_.load(std::memory_order_relaxed) && multi_gpu_available(mode)) {
+				request_secondary_precision_compile(mode);
 			}
 		}
 	}
@@ -1858,6 +2227,53 @@ public:
 		return context_;
 	}
 
+	[[nodiscard]] const VulkanContext& secondary_context() const noexcept {
+		return secondary_context_;
+	}
+
+	[[nodiscard]] bool multi_gpu_available(PrecisionMode mode) const noexcept {
+		if (!context_.has_compute_device() || !secondary_context_.has_compute_device()) {
+			return false;
+		}
+		if (mode == PrecisionMode::NativeFloat64) {
+			return context_.supports_fp64() && secondary_context_.supports_fp64();
+		}
+		return true;
+	}
+
+	[[nodiscard]] uint32_t compatible_gpu_count(PrecisionMode mode) const noexcept {
+		uint32_t count = 0U;
+		if (context_.has_compute_device() && (mode != PrecisionMode::NativeFloat64 || context_.supports_fp64())) {
+			++count;
+		}
+		if (secondary_context_.has_compute_device() && (mode != PrecisionMode::NativeFloat64 || secondary_context_.supports_fp64())) {
+			++count;
+		}
+		return count;
+	}
+
+	void set_multi_gpu_enabled(bool enabled) noexcept {
+		multi_gpu_enabled_.store(enabled, std::memory_order_relaxed);
+		if (enabled && !config_.headless && use_gpu_compute_.load(std::memory_order_relaxed) && !startup_gpu_skipped_.load(std::memory_order_acquire)) {
+			const PrecisionMode active = precision_mode_.load(std::memory_order_relaxed);
+			if (multi_gpu_available(active)) {
+				request_secondary_precision_compile(active);
+			}
+		}
+	}
+
+	[[nodiscard]] bool multi_gpu_enabled() const noexcept {
+		return multi_gpu_enabled_.load(std::memory_order_relaxed);
+	}
+
+	void set_multi_gpu_load_balance_smoothing(double smoothing) noexcept {
+		multi_gpu_smoothing_.store(std::clamp(smoothing, 0.0, 0.95), std::memory_order_relaxed);
+	}
+
+	[[nodiscard]] double multi_gpu_load_balance_smoothing() const noexcept {
+		return multi_gpu_smoothing_.load(std::memory_order_relaxed);
+	}
+
 	void copy_framebuffer(std::vector<GpuPixelOutput>& dst, uint32_t& out_w, uint32_t& out_h) const {
 		std::lock_guard<std::mutex> lock(mutex_);
 		dst = front_buffer_;
@@ -2099,6 +2515,10 @@ public:
 				telemetry_.bodies_patched_over_gpu_background = bodies_patched_on_top;
 				telemetry_.bodies_rendered_on_gpu = rendered_on_gpu && !bodies.empty();
 				telemetry_.used_cluster_path = rendered_on_cluster;
+				telemetry_.used_multi_gpu_path = rendered_on_gpu && last_frame_used_multi_gpu_.load(std::memory_order_relaxed);
+				telemetry_.multi_gpu_primary_ratio = primary_gpu_row_ratio_.load(std::memory_order_relaxed);
+				telemetry_.multi_gpu_primary_ms = last_primary_band_ms_.load(std::memory_order_relaxed);
+				telemetry_.multi_gpu_secondary_ms = last_secondary_band_ms_.load(std::memory_order_relaxed);
 				telemetry_.cluster = cluster_extension_.last_frame_telemetry();
 				telemetry_.bodies_sent_this_frame = static_cast<uint32_t>(bodies.size());
 				telemetry_.bodies_total_enabled_this_frame = total_enabled_bodies;

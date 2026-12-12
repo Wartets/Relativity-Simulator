@@ -47,6 +47,8 @@ private:
 	bool async_pbo_streaming_enabled_{true};
 	int async_pbo_ring_depth_{2};
 	int gpu_band_pipeline_depth_{2};
+	bool multi_gpu_enabled_{false};
+	float multi_gpu_load_balance_smoothing_{0.80f};
 	bool spectral_lut_enabled_{true};
 	int spectral_lut_size_{1024};
 	bool* reload_performance_on_next_session_{nullptr};
@@ -106,6 +108,12 @@ public:
 		async_pbo_streaming_enabled_ = p.async_pbo_streaming_enabled;
 		async_pbo_ring_depth_ = std::clamp(static_cast<int>(p.async_pbo_ring_depth), 2, 3);
 		gpu_band_pipeline_depth_ = std::clamp(static_cast<int>(p.gpu_band_pipeline_depth), 1, 3);
+		multi_gpu_enabled_ = p.multi_gpu_enabled;
+		multi_gpu_load_balance_smoothing_ = std::clamp(static_cast<float>(p.multi_gpu_load_balance_smoothing), 0.0f, 0.95f);
+		if (render_pipeline_ != nullptr) {
+			render_pipeline_->set_multi_gpu_enabled(multi_gpu_enabled_);
+			render_pipeline_->set_multi_gpu_load_balance_smoothing(static_cast<double>(multi_gpu_load_balance_smoothing_));
+		}
 		spectral_lut_enabled_ = p.spectral_lut_enabled;
 		spectral_lut_size_ = static_cast<int>(Render::AccretionDiskModel::sanitize_lut_size(p.spectral_lut_size));
 	}
@@ -603,6 +611,45 @@ public:
 			}
 			render_setting_tooltip("Number of rotating Vulkan command/buffer slots used to overlap GPU band execution with host staging readback and next-band submission.");
 
+			const auto active_gpu_precision = (precision_mode_ == 1)
+				? Render::PrecisionMode::DoubleSingleEmulation
+				: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
+			const uint32_t compat_gpus = (render_pipeline_ != nullptr) ? render_pipeline_->compatible_gpu_count(active_gpu_precision) : 0U;
+			const bool disable_multi_gpu = !use_gpu || (compat_gpus < 2U);
+			if (disable_multi_gpu) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Multi-GPU Split Rendering", &multi_gpu_enabled_)) {
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, multi_gpu_enabled_ ? 1.0 : 0.0);
+				std::copy_n("multi_gpu_enabled", sizeof("multi_gpu_enabled"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+				if (render_pipeline_ != nullptr) {
+					render_pipeline_->set_multi_gpu_enabled(multi_gpu_enabled_);
+				}
+			}
+			if (disable_multi_gpu) {
+				ImGui::EndDisabled();
+			}
+			if (!use_gpu) {
+				render_setting_tooltip("Distributes horizontal frame bands across two Vulkan GPUs in parallel. Unavailable while GPU compute offload is disabled.");
+			} else if (compat_gpus < 2U) {
+				render_setting_tooltip("Distributes horizontal frame bands across two Vulkan GPUs in parallel. Requires at least two Vulkan compute devices supporting the active arithmetic precision.");
+			} else {
+				render_setting_tooltip("Distributes horizontal frame bands across two Vulkan GPUs in parallel and dynamically balances the row split based on measured per-band execution times.");
+			}
+
+			if (!disable_multi_gpu && multi_gpu_enabled_) {
+				if (ImGui::SliderFloat("Load Balance Smoothing", &multi_gpu_load_balance_smoothing_, 0.0f, 0.95f, "%.2f")) {
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(multi_gpu_load_balance_smoothing_));
+					std::copy_n("multi_gpu_load_balance_smoothing", sizeof("multi_gpu_load_balance_smoothing"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+					if (render_pipeline_ != nullptr) {
+						render_pipeline_->set_multi_gpu_load_balance_smoothing(static_cast<double>(multi_gpu_load_balance_smoothing_));
+					}
+				}
+				render_setting_tooltip("Exponential moving average smoothing applied to the dynamic row split ratio between primary and secondary GPUs. Higher values reduce frame-to-frame split oscillation.");
+			}
+
 			if (!gpu_platform_supported) {
 				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "No Vulkan compute-capable device with double-precision shader and scalar block layout support was detected on this system.");
 			} else if (render_pipeline_ != nullptr) {
@@ -612,9 +659,14 @@ public:
 					? "Paused (Compiling GPU Shader)"
 					: (last_tel.used_cluster_path
 						? "Distributed Cluster"
-						: (last_tel.used_gpu_path ? "GPU Vulkan Compute" : "CPU SIMD / Scalar"));
+						: (last_tel.used_multi_gpu_path
+							? "Multi-GPU Vulkan Split"
+							: (last_tel.used_gpu_path ? "GPU Vulkan Compute" : "CPU SIMD / Scalar")));
 				ImGui::TextColored(gpu_ready ? ImVec4(0.3f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "Compute Device Status: %s", gpu_ready ? "Ready" : "Unavailable");
 				ImGui::TextColored(ImVec4(0.8f, 0.85f, 0.9f, 0.9f), "Active Render Path (Last Frame): %s", route_text);
+				if (last_tel.used_multi_gpu_path) {
+					ImGui::TextColored(ImVec4(0.6f, 0.9f, 1.0f, 0.95f), "Multi-GPU Split: %.0f%% / %.0f%% (%.1f ms / %.1f ms)", last_tel.multi_gpu_primary_ratio * 100.0, (1.0 - last_tel.multi_gpu_primary_ratio) * 100.0, last_tel.multi_gpu_primary_ms, last_tel.multi_gpu_secondary_ms);
+				}
 			}
 
 			if (render_pipeline_ != nullptr) {

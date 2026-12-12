@@ -1,0 +1,152 @@
+#version 450
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_GOOGLE_include_directive : enable
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+#define RELATIVISTIC_FP32
+#include "common_bindings.glsl"
+#include "camera_projection.glsl"
+
+vec3 prepass_ray_dir(uint px, uint py, float aspect, vec3 fwd, vec3 rgt, vec3 up, float fov, bool is_allsky, bool preserve_allsky) {
+	float v_raw = 1.0 - ((float(py) + 0.5) / float(pc.screen_height)) * 2.0;
+	float v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
+	float u_raw = ((float(px) + 0.5) / float(pc.screen_width)) * 2.0 - 1.0;
+	float u_norm = is_allsky
+		? ((preserve_allsky && aspect < 2.0) ? (u_raw * aspect * 0.5) : u_raw)
+		: (u_raw * aspect);
+	vec3 n_local = apply_observer_boost(compute_ray_direction(pc.projection_mode, u_norm, v_norm, fov), PC_OBS_BOOST());
+	return normalize(n_local.x * fwd + n_local.z * rgt + n_local.y * up);
+}
+
+void main() {
+	if (pc.screen_width == 0u || pc.screen_height == 0u || pc.dispatch_row_count == 0u) {
+		return;
+	}
+	uint tiles_x = (pc.screen_width + 31u) / 32u;
+	uint ty_first = pc.dispatch_row_offset / 32u;
+	uint ty_last = (pc.dispatch_row_offset + pc.dispatch_row_count - 1u) / 32u;
+	uint tx = gl_GlobalInvocationID.x;
+	uint ty = ty_first + gl_GlobalInvocationID.y;
+	if (tx >= tiles_x || ty > ty_last) {
+		return;
+	}
+	uint tile_idx = ty * tiles_x + tx;
+
+	if ((pc.render_flags & (1u << 11)) == 0u || pc.tile_extent_x != 0u || (pc.render_flags & (1u << 17)) != 0u) {
+		tile_prepass_mask[tile_idx] = 0u;
+		return;
+	}
+	if (pc.metric_type > 6u) {
+		tile_prepass_mask[tile_idx] = 0u;
+		return;
+	}
+
+	float raw_mass = f64(pc.metric_mass);
+	float raw_lambda = f64(pc.cosmological_lambda);
+	if (pc.metric_type == 6u && abs(raw_lambda) > 1e-18) {
+		tile_prepass_mask[tile_idx] = 0u;
+		return;
+	}
+	bool is_flat = (pc.metric_type == 0u) || (raw_mass <= 0.0);
+	if (!is_flat && pc.metric_type >= 1u && pc.metric_type <= 5u && pc.primary_disk.enabled > 0.5) {
+		tile_prepass_mask[tile_idx] = 0u;
+		return;
+	}
+	if (pc.jet.enabled > 0.5 || (pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u)) {
+		tile_prepass_mask[tile_idx] = 0u;
+		return;
+	}
+
+	float rh = 0.0;
+	if (!is_flat) {
+		float m = max(raw_mass, 1e-4);
+		bool spin_metric = (pc.metric_type == 2u || pc.metric_type == 3u || pc.metric_type == 5u);
+		bool charge_metric = (pc.metric_type == 4u || pc.metric_type == 5u);
+		float a_spin = spin_metric ? clamp(f64(pc.metric_spin), -0.999 * m, 0.999 * m) : 0.0;
+		float chg = charge_metric ? f64(pc.metric_charge) : 0.0;
+		rh = m + sqrt(max(m * m - a_spin * a_spin - chg * chg, 0.0));
+	}
+
+	vec4 obs_p = PC_OBS_POS();
+	float r_obs = max(obs_p.y, max(rh * 1.02, 1e-6));
+	float dist_thresh = max(pc.prepass_distance_threshold_rh, 1.0);
+	float impact_margin = max(pc.prepass_impact_margin_rh, 1.0);
+	if (rh > 0.0 && r_obs < dist_thresh * rh) {
+		tile_prepass_mask[tile_idx] = 0u;
+		return;
+	}
+
+	float aspect = float(pc.screen_width) / float(pc.screen_height);
+	bool is_allsky = (pc.projection_mode == 3u || pc.projection_mode == 7u);
+	bool preserve_allsky = is_allsky && ((pc.render_flags & (1u << 19)) != 0u);
+	float fov = f64(pc.field_of_view_rad);
+	vec3 fwd = PC_TETRAD_E1().yzw;
+	vec3 rgt = PC_TETRAD_E2().yzw;
+	vec3 up = PC_TETRAD_E3().yzw;
+
+	uint x0 = tx * 32u;
+	uint y0 = ty * 32u;
+	uint x1 = min(x0 + 31u, pc.screen_width - 1u);
+	uint y1 = min(y0 + 31u, pc.screen_height - 1u);
+	uint mid_x = (x0 + x1) / 2u;
+	uint mid_y = (y0 + y1) / 2u;
+
+	vec3 dir_c00 = prepass_ray_dir(x0, y0, aspect, fwd, rgt, up, fov, is_allsky, preserve_allsky);
+	vec3 dir_c10 = prepass_ray_dir(x1, y0, aspect, fwd, rgt, up, fov, is_allsky, preserve_allsky);
+	vec3 dir_c01 = prepass_ray_dir(x0, y1, aspect, fwd, rgt, up, fov, is_allsky, preserve_allsky);
+	vec3 dir_c11 = prepass_ray_dir(x1, y1, aspect, fwd, rgt, up, fov, is_allsky, preserve_allsky);
+	vec3 dir_mid = prepass_ray_dir(mid_x, mid_y, aspect, fwd, rgt, up, fov, is_allsky, preserve_allsky);
+
+	vec3 obs_cart = spherical_to_cartesian(r_obs, clamp(obs_p.z, 0.001, PI_F - 0.001), obs_p.w);
+	if (rh > 0.0) {
+		vec3 er = normalize(obs_cart);
+		vec3 samples[5];
+		samples[0] = dir_c00;
+		samples[1] = dir_c10;
+		samples[2] = dir_c01;
+		samples[3] = dir_c11;
+		samples[4] = dir_mid;
+		for (int i = 0; i < 5; ++i) {
+			float rad_comp = dot(samples[i], er);
+			vec3 lat = samples[i] - rad_comp * er;
+			float impact_param = r_obs * length(lat);
+			if (rad_comp > -0.05 || impact_param < impact_margin * rh) {
+				tile_prepass_mask[tile_idx] = 0u;
+				return;
+			}
+		}
+	}
+
+	if ((pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u) {
+		float min_cos = min(min(dot(dir_mid, dir_c00), dot(dir_mid, dir_c10)), min(dot(dir_mid, dir_c01), dot(dir_mid, dir_c11)));
+		float tile_ang = acos(clamp(min_cos, -1.0, 1.0));
+		for (uint bi = 0u; bi < pc.body_count; ++bi) {
+			if (bodies[bi].preset_3d == 8u) {
+				tile_prepass_mask[tile_idx] = 0u;
+				return;
+			}
+			vec3 bpos = BODY_POS_R(bi);
+			float radius = max(BODY_REAL(bi, radius), 1e-6);
+			float oblateness = clamp(BODY_REAL(bi, oblateness_ratio), 0.1, 5.0);
+			float atmo_mult = (bodies[bi].atmosphere_detail_level > 0u && bodies[bi].atmosphere_mode != 2u && BODY_REAL(bi, atmosphere_thickness) > 0.0)
+				? (1.0 + clamp(bodies[bi].atmosphere_scale_height * 5.5, 0.03, 0.75))
+				: 1.0;
+			float bound_r = radius * max(1.0, oblateness) * atmo_mult * 1.25;
+			vec3 to_body = bpos - obs_cart;
+			float dist = length(to_body);
+			if (dist <= bound_r * 1.05) {
+				tile_prepass_mask[tile_idx] = 0u;
+				return;
+			}
+			float body_ang = asin(clamp(bound_r / dist, 0.0, 1.0));
+			float center_ang = acos(clamp(dot(dir_mid, to_body / dist), -1.0, 1.0));
+			if (center_ang <= tile_ang + body_ang + 0.02) {
+				tile_prepass_mask[tile_idx] = 0u;
+				return;
+			}
+		}
+	}
+
+	tile_prepass_mask[tile_idx] = 1u;
+}

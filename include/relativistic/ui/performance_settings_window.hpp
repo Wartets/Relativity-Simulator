@@ -44,6 +44,8 @@ private:
 	int reconstruction_mode_{0};
 	float discontinuity_blend_threshold_{0.25f};
 	bool adaptive_tile_prepass_enabled_{false};
+	float prepass_distance_threshold_rh_{160.0f};
+	float prepass_impact_margin_rh_{150.0f};
 	bool async_pbo_streaming_enabled_{true};
 	int async_pbo_ring_depth_{2};
 	int gpu_band_pipeline_depth_{2};
@@ -105,6 +107,8 @@ public:
 		enable_dynamic_resolution_ = p.dynamic_resolution_enabled;
 		target_framerate_ = static_cast<float>(p.dynamic_resolution_target_fps);
 		adaptive_tile_prepass_enabled_ = p.adaptive_tile_prepass_enabled;
+		prepass_distance_threshold_rh_ = std::clamp(static_cast<float>(p.prepass_distance_threshold_rh), 20.0f, 2000.0f);
+		prepass_impact_margin_rh_ = std::clamp(static_cast<float>(p.prepass_impact_margin_rh), 20.0f, 2000.0f);
 		async_pbo_streaming_enabled_ = p.async_pbo_streaming_enabled;
 		async_pbo_ring_depth_ = std::clamp(static_cast<int>(p.async_pbo_ring_depth), 2, 3);
 		gpu_band_pipeline_depth_ = std::clamp(static_cast<int>(p.gpu_band_pipeline_depth), 1, 3);
@@ -418,10 +422,33 @@ public:
 				render_setting_tooltip("Reduces resolution when the framerate drops below the target and increases it when the framerate exceeds the target.");
 			}
 
+			const bool prepass_disk_active = orchestrator_.has_primary_black_hole() && orchestrator_.parameters().primary_disk.enabled;
+			if (prepass_disk_active) {
+				ImGui::BeginDisabled(true);
+			}
 			if (ImGui::Checkbox("Adaptive Tile Sky Prepass", &adaptive_tile_prepass_enabled_)) {
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::AdaptiveTilePrepassEnabled, adaptive_tile_prepass_enabled_ ? 1.0 : 0.0)));
 			}
-			render_setting_tooltip("Tests only the four corner rays of every 32x32 CPU render tile; when the whole tile is confirmed to be untouched empty sky far from the black hole, it is filled from a single analytic sky sample instead of fully integrating every one of its pixels. Only affects the CPU fallback path. Disabled by default.");
+			if (prepass_disk_active) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Classifies 32x32 tiles via corner and center rays across CPU (FP64, FP32, Double-Single) and Vulkan GPU pipelines, filling pure far-field sky tiles with first-order analytic weak-field deflection. Automatically inactive while the primary accretion disk is enabled.");
+			} else {
+				render_setting_tooltip("Classifies 32x32 tiles via corner and center rays across CPU (FP64, FP32, Double-Single) and Vulkan GPU pipelines, filling pure far-field sky tiles with first-order analytic weak-field deflection instead of running full geodesic integration.");
+			}
+			if (adaptive_tile_prepass_enabled_ && !prepass_disk_active) {
+				if (ImGui::SliderFloat("Prepass Distance Threshold (r_h)", &prepass_distance_threshold_rh_, 20.0f, 2000.0f, "%.0f r_h")) {
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(prepass_distance_threshold_rh_));
+					std::copy_n("prepass_distance_threshold_rh", sizeof("prepass_distance_threshold_rh"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+				}
+				render_setting_tooltip("Minimum observer radial distance (in horizon radii r_h) required before the tile prepass activates.");
+				if (ImGui::SliderFloat("Prepass Impact Margin (r_h)", &prepass_impact_margin_rh_, 20.0f, 2000.0f, "%.0f r_h")) {
+					auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, static_cast<double>(prepass_impact_margin_rh_));
+					std::copy_n("prepass_impact_margin_rh", sizeof("prepass_impact_margin_rh"), cmd.custom_param_name);
+					static_cast<void>(orchestrator_.enqueue_command(cmd));
+				}
+				render_setting_tooltip("Minimum ray impact parameter (in horizon radii r_h) across all four tile corners and center required to classify a tile as pure far-field sky.");
+			}
 
 			if (ImGui::Checkbox("Enable Blackbody Spectral LUT", &spectral_lut_enabled_)) {
 				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, spectral_lut_enabled_ ? 1.0 : 0.0);

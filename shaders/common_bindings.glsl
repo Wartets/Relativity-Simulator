@@ -669,7 +669,9 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint gpu_band_pipeline_depth;
 	uint spectral_lut_enabled;
 	uint spectral_lut_size;
-	uint spectral_lut_pad;
+	float prepass_distance_threshold_rh;
+	float prepass_impact_margin_rh;
+	uint prepass_pad;
 	GpuSkyProfile sky;
 } pc;
 
@@ -1323,7 +1325,9 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint gpu_band_pipeline_depth;
 	uint spectral_lut_enabled;
 	uint spectral_lut_size;
-	uint spectral_lut_pad;
+	float prepass_distance_threshold_rh;
+	float prepass_impact_margin_rh;
+	uint prepass_pad;
 	GpuSkyProfile sky;
 } pc;
 
@@ -1767,4 +1771,8 @@ layout(binding = 6) uniform sampler2D spectral_lut_sampler;
 
 layout(std430, binding = 4) buffer PersistentWorkQueue {
 	uint persistent_next_pixel_index;
+};
+
+layout(std430, binding = 7) buffer TilePrepassMask {
+	uint tile_prepass_mask[];
 };

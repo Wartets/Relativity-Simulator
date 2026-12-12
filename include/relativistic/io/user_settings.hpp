@@ -216,6 +216,8 @@ struct UserSettings {
 	double discontinuity_blend_threshold{0.25};
 	bool spectral_lut_enabled{true};
 	uint32_t spectral_lut_size{1024};
+	double prepass_distance_threshold_rh{160.0};
+	double prepass_impact_margin_rh{150.0};
 	bool reload_performance_on_next_session{false};
 	Orchestrator::PerformanceProfileSettings session_performance_profile{};
 
@@ -1622,6 +1624,8 @@ struct UserSettings {
 		discontinuity_blend_threshold = std::clamp(get_dbl(kv, "discontinuity_blend_threshold", discontinuity_blend_threshold), 0.01, 2.0);
 		spectral_lut_enabled = get_bool(kv, "spectral_lut_enabled", spectral_lut_enabled);
 		spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(get_u32(kv, "spectral_lut_size", spectral_lut_size));
+		prepass_distance_threshold_rh = std::clamp(get_dbl(kv, "prepass_distance_threshold_rh", prepass_distance_threshold_rh), 20.0, 2000.0);
+		prepass_impact_margin_rh = std::clamp(get_dbl(kv, "prepass_impact_margin_rh", prepass_impact_margin_rh), 20.0, 2000.0);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1731,6 +1735,8 @@ struct UserSettings {
 		out << "discontinuity_blend_threshold=" << std::clamp(discontinuity_blend_threshold, 0.01, 2.0) << "\n";
 		out << "spectral_lut_enabled=" << (spectral_lut_enabled ? 1 : 0) << "\n";
 		out << "spectral_lut_size=" << Render::AccretionDiskModel::sanitize_lut_size(spectral_lut_size) << "\n";
+		out << "prepass_distance_threshold_rh=" << std::clamp(prepass_distance_threshold_rh, 20.0, 2000.0) << "\n";
+		out << "prepass_impact_margin_rh=" << std::clamp(prepass_impact_margin_rh, 20.0, 2000.0) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

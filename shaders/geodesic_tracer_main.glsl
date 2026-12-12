@@ -466,6 +466,38 @@ void main() {
 			}
 		}
 
+		if (!early_done && (pc.render_flags & (1u << 11)) != 0u && pc.tile_extent_x == 0u) {
+			uint prepass_tiles_x = (pc.screen_width + 31u) / 32u;
+			uint prepass_tile_idx = (py / 32u) * prepass_tiles_x + (px / 32u);
+			if (tile_prepass_mask[prepass_tile_idx] != 0u) {
+				RT_VEC3 deflected_dir = ray_dir;
+				RT_SCALAR prepass_m = RT_FROM_U64(metric_mass);
+				if (pc.metric_type >= 1u && pc.metric_type <= 6u && RT_HI(prepass_m) > RT_DIST(1e-6)) {
+					RT_VEC3 obs_p = RT_SPH_TO_CART(RT_OBS_R(), RT_OBS_TH(), RT_OBS_PH());
+					RT_SCALAR proj = RT_V3_DOT(obs_p, ray_dir);
+					RT_VEC3 b_vec = RT_V3_SUB(obs_p, RT_V3_SCALE(ray_dir, proj));
+					RT_SCALAR b_sq = RT_V3_LEN2(b_vec);
+					if (RT_HI(b_sq) > RT_DIST(1e-12)) {
+						RT_SCALAR b_len = RT_SQRT(b_sq);
+						RT_SCALAR m_over_b = RT_DIV(prepass_m, b_len);
+						RT_SCALAR alpha = RT_MUL(RT_MUL(RT_FROM_C(4.0), m_over_b), RT_ADD(RT_ONE, RT_MUL(RT_FROM_C(2.945243112740431), m_over_b)));
+						RT_SCALAR sin_a;
+						RT_SCALAR cos_a;
+						rt_sincos(alpha, sin_a, cos_a);
+						RT_VEC3 b_hat = RT_V3_SCALE(b_vec, RT_DIV(RT_ONE, b_len));
+						deflected_dir = RT_V3_NORM(RT_V3_SUB(RT_V3_SCALE(ray_dir, cos_a), RT_V3_SCALE(b_hat, sin_a)));
+					}
+				}
+				vec3 prepass_sky = compute_sky_radiance(deflected_dir);
+				pixels[pixel_index].rgba = vec4(apply_tonemapping(prepass_sky, pc.tonemapping_mode, cam_exp), 1.0);
+				pixels[pixel_index].redshift = 1.0;
+				pixels[pixel_index].affine_parameter = 0.0;
+				pixels[pixel_index].status_flags = 2u;
+				pixels[pixel_index].iterations_used = 1u;
+				early_done = true;
+			}
+		}
+
 		if (!early_done && (ms_source_count > 1u || (ms_source_count == 1u && ms_body_slot[0] != 0xFFFFFFFFu))) {
 			RT_ACCUM ms_accum;
 			uint ms_status;

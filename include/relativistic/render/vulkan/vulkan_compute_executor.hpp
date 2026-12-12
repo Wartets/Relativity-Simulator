@@ -38,9 +38,11 @@ private:
 	VkCommandPool command_pool_{VK_NULL_HANDLE};
 
 	VkShaderModule shader_module_{VK_NULL_HANDLE};
+	VkShaderModule tile_prepass_shader_module_{VK_NULL_HANDLE};
 	VkDescriptorSetLayout descriptor_set_layout_{VK_NULL_HANDLE};
 	VkPipelineLayout pipeline_layout_{VK_NULL_HANDLE};
 	VkPipeline compute_pipeline_{VK_NULL_HANDLE};
+	VkPipeline tile_prepass_pipeline_{VK_NULL_HANDLE};
 	VulkanPipelineCache pipeline_cache_{};
 	static constexpr uint32_t kMinBandPipelineDepth = 1;
 	static constexpr uint32_t kMaxBandPipelineDepth = 3;
@@ -57,6 +59,9 @@ private:
 		VkDeviceMemory staging_memory{VK_NULL_HANDLE};
 		void* staging_mapped{nullptr};
 		bool staging_is_coherent{false};
+		VkBuffer tile_mask_buffer{VK_NULL_HANDLE};
+		VkDeviceMemory tile_mask_memory{VK_NULL_HANDLE};
+		VkDeviceSize tile_mask_capacity_bytes{0};
 		VkCommandBuffer command_buffer{VK_NULL_HANDLE};
 		VkFence fence{VK_NULL_HANDLE};
 		bool in_flight{false};
@@ -194,6 +199,41 @@ private:
 			vkFreeMemory(device_, memory, nullptr);
 			memory = VK_NULL_HANDLE;
 		}
+	}
+
+	[[nodiscard]] bool ensure_tile_mask_capacity(BandSlot& slot, size_t tile_count) {
+		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(std::max<size_t>(tile_count, 1)) * sizeof(uint32_t);
+		if (required_bytes <= slot.tile_mask_capacity_bytes && slot.tile_mask_buffer != VK_NULL_HANDLE) {
+			return true;
+		}
+		destroy_buffer(slot.tile_mask_buffer, slot.tile_mask_memory);
+		slot.tile_mask_capacity_bytes = 0;
+		if (!create_buffer(
+			required_bytes,
+			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+			slot.tile_mask_buffer,
+			slot.tile_mask_memory
+		)) {
+			return false;
+		}
+		slot.tile_mask_capacity_bytes = required_bytes;
+
+		VkDescriptorBufferInfo mask_info{};
+		mask_info.buffer = slot.tile_mask_buffer;
+		mask_info.offset = 0;
+		mask_info.range = VK_WHOLE_SIZE;
+
+		VkWriteDescriptorSet write{};
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = slot.descriptor_set;
+		write.dstBinding = 7;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		write.pBufferInfo = &mask_info;
+
+		vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+		return true;
 	}
 
 	[[nodiscard]] bool ensure_output_capacity(BandSlot& slot, size_t pixel_count) {
@@ -1071,7 +1111,7 @@ public:
 			Startup::update_subtask("shader.spirv", 0.66f, "Creating descriptor set layout", 2, 3);
 			Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
 		}
-		std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
+		std::array<VkDescriptorSetLayoutBinding, 8> bindings{};
 		bindings[0].binding = 0;
 		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		bindings[0].descriptorCount = 1;
@@ -1106,6 +1146,11 @@ public:
 		bindings[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		bindings[6].descriptorCount = 1;
 		bindings[6].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+		bindings[7].binding = 7;
+		bindings[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		bindings[7].descriptorCount = 1;
+		bindings[7].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
 		VkDescriptorSetLayoutCreateInfo layout_info{};
 		layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1174,12 +1219,39 @@ public:
 			Startup::complete_subtask("shader.cache", "Pipeline cache synchronized");
 		}
 
+		if (!source.tile_dispatch) {
+			const auto prepass_spirv_path = VulkanPipelineCache::find_named_spirv_path("tile_prepass.comp.spv");
+			if (prepass_spirv_path.has_value()) {
+				const auto prepass_bytecode = VulkanPipelineCache::load_spirv_bytecode(*prepass_spirv_path);
+				if (prepass_bytecode.has_value()) {
+					VkShaderModuleCreateInfo prepass_shader_info{};
+					prepass_shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+					prepass_shader_info.codeSize = prepass_bytecode->size() * sizeof(uint32_t);
+					prepass_shader_info.pCode = prepass_bytecode->data();
+					if (vkCreateShaderModule(device_, &prepass_shader_info, nullptr, &tile_prepass_shader_module_) == VK_SUCCESS) {
+						VkPipelineShaderStageCreateInfo prepass_stage{};
+						prepass_stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+						prepass_stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+						prepass_stage.module = tile_prepass_shader_module_;
+						prepass_stage.pName = "main";
+						VkComputePipelineCreateInfo prepass_ci{};
+						prepass_ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+						prepass_ci.stage = prepass_stage;
+						prepass_ci.layout = pipeline_layout_;
+						if (vkCreateComputePipelines(device_, pipeline_cache_.handle(), 1, &prepass_ci, nullptr, &tile_prepass_pipeline_) != VK_SUCCESS) {
+							tile_prepass_pipeline_ = VK_NULL_HANDLE;
+						}
+					}
+				}
+			}
+		}
+
 		if (report_progress) {
 			Startup::note("Creating the descriptor pool (" + std::to_string(kMaxBandPipelineDepth) + " pipelined slots)...");
 		}
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
 		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxBandPipelineDepth};
-		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3U * kMaxBandPipelineDepth};
+		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4U * kMaxBandPipelineDepth};
 		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 2U) * kMaxBandPipelineDepth};
 
 		VkDescriptorPoolCreateInfo pool_info{};
@@ -1280,6 +1352,9 @@ public:
 		}
 		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
 			if (!ensure_output_capacity(slots_[i], 64 * 64)) {
+				return false;
+			}
+			if (!ensure_tile_mask_capacity(slots_[i], 64)) {
 				return false;
 			}
 		}
@@ -1446,7 +1521,9 @@ public:
 			destroy_buffer(slot.uniform_buffer, slot.uniform_memory, &slot.uniform_mapped);
 			destroy_buffer(slot.storage_buffer, slot.storage_memory);
 			destroy_buffer(slot.staging_buffer, slot.staging_memory, &slot.staging_mapped);
+			destroy_buffer(slot.tile_mask_buffer, slot.tile_mask_memory);
 			slot.storage_capacity_bytes = 0;
+			slot.tile_mask_capacity_bytes = 0;
 			slot.descriptor_set = VK_NULL_HANDLE;
 			slot.in_flight = false;
 		}
@@ -1488,10 +1565,12 @@ public:
 		body_capacity_bytes_ = 0;
 
 		if (descriptor_pool_ != VK_NULL_HANDLE) { vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr); descriptor_pool_ = VK_NULL_HANDLE; }
+		if (tile_prepass_pipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, tile_prepass_pipeline_, nullptr); tile_prepass_pipeline_ = VK_NULL_HANDLE; }
 		if (compute_pipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, compute_pipeline_, nullptr); compute_pipeline_ = VK_NULL_HANDLE; }
 		pipeline_cache_.destroy(device_);
 		if (pipeline_layout_ != VK_NULL_HANDLE) { vkDestroyPipelineLayout(device_, pipeline_layout_, nullptr); pipeline_layout_ = VK_NULL_HANDLE; }
 		if (descriptor_set_layout_ != VK_NULL_HANDLE) { vkDestroyDescriptorSetLayout(device_, descriptor_set_layout_, nullptr); descriptor_set_layout_ = VK_NULL_HANDLE; }
+		if (tile_prepass_shader_module_ != VK_NULL_HANDLE) { vkDestroyShaderModule(device_, tile_prepass_shader_module_, nullptr); tile_prepass_shader_module_ = VK_NULL_HANDLE; }
 		if (shader_module_ != VK_NULL_HANDLE) { vkDestroyShaderModule(device_, shader_module_, nullptr); shader_module_ = VK_NULL_HANDLE; }
 
 		device_ = VK_NULL_HANDLE;
@@ -1812,6 +1891,22 @@ private:
 			return false;
 		}
 
+		const uint32_t prepass_tiles_x = (band_params.screen_width + 31U) / 32U;
+		const uint32_t prepass_tiles_y = (band_params.screen_height + 31U) / 32U;
+		if (!is_tile) {
+			if (!ensure_tile_mask_capacity(slot, static_cast<size_t>(prepass_tiles_x) * static_cast<size_t>(prepass_tiles_y))) {
+				return false;
+			}
+		}
+
+		const bool run_prepass = !is_tile
+			&& (tile_prepass_pipeline_ != VK_NULL_HANDLE)
+			&& ((band_params.render_flags & RenderFlags::ADAPTIVE_TILE_PREPASS) != 0U)
+			&& (band_params.primary_disk.enabled <= 0.5f || band_params.metric_type == 0U);
+		if (!run_prepass) {
+			band_params.render_flags &= ~RenderFlags::ADAPTIVE_TILE_PREPASS;
+		}
+
 		if (slot.uniform_mapped == nullptr || slot.staging_mapped == nullptr) {
 			return false;
 		}
@@ -1827,6 +1922,32 @@ private:
 
 		if (vkBeginCommandBuffer(slot.command_buffer, &begin_info) != VK_SUCCESS) {
 			return false;
+		}
+
+		if (run_prepass) {
+			const uint32_t ty_first = band_params.dispatch_row_offset / 32U;
+			const uint32_t ty_last = (band_params.dispatch_row_offset + band_params.dispatch_row_count - 1U) / 32U;
+			const uint32_t band_tiles_y = ty_last - ty_first + 1U;
+			vkCmdBindPipeline(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, tile_prepass_pipeline_);
+			vkCmdBindDescriptorSets(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout_, 0, 1, &slot.descriptor_set, 0, nullptr);
+			vkCmdDispatch(slot.command_buffer, (prepass_tiles_x + 7U) / 8U, (band_tiles_y + 7U) / 8U, 1);
+
+			VkBufferMemoryBarrier prepass_barrier{};
+			prepass_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+			prepass_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+			prepass_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+			prepass_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			prepass_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			prepass_barrier.buffer = slot.tile_mask_buffer;
+			prepass_barrier.offset = 0;
+			prepass_barrier.size = VK_WHOLE_SIZE;
+
+			vkCmdPipelineBarrier(
+				slot.command_buffer,
+				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+				0, 0, nullptr, 1, &prepass_barrier, 0, nullptr
+			);
 		}
 
 		vkCmdBindPipeline(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline_);

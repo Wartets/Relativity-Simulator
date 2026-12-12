@@ -849,6 +849,156 @@ struct RaytraceCommon {
 
 		parallel_dispatch_rect(width, height, false, pool, false, cancel_flag, render_rect);
 	}
+
+	[[nodiscard]] static std::array<double, 3> compute_tile_ray_direction(
+		const GpuCameraPushConstants& params,
+		size_t width,
+		size_t height,
+		double aspect,
+		size_t px,
+		size_t py
+	) noexcept {
+		const auto proj_mode = static_cast<Observer::ProjectionMode>(params.projection_mode);
+		const bool is_allsky = (proj_mode == Observer::ProjectionMode::Equirectangular360 || proj_mode == Observer::ProjectionMode::HammerAitoff);
+		const bool preserve_allsky = is_allsky && ((params.render_flags & RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U);
+		const double v_raw = 1.0 - (static_cast<double>(py) + 0.5) / static_cast<double>(height) * 2.0;
+		const double v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (2.0 / aspect)) : v_raw;
+		const double u_base = (static_cast<double>(px) + 0.5) / static_cast<double>(width) * 2.0 - 1.0;
+		const double u_norm = is_allsky
+			? ((preserve_allsky && aspect < 2.0) ? (u_base * aspect * 0.5) : u_base)
+			: (u_base * aspect);
+		const auto n_local = Observer::apply_observer_boost(
+			Observer::CameraProjector<double>::compute_ray_direction(proj_mode, u_norm, v_norm, params.field_of_view_rad),
+			params.observer_boost
+		);
+		const double fwd_x = params.tetrad_e1[1], fwd_y = params.tetrad_e1[2], fwd_z = params.tetrad_e1[3];
+		const double rgt_x = params.tetrad_e2[1], rgt_y = params.tetrad_e2[2], rgt_z = params.tetrad_e2[3];
+		const double up_x  = params.tetrad_e3[1], up_y  = params.tetrad_e3[2], up_z  = params.tetrad_e3[3];
+		return {
+			n_local[0] * fwd_x + n_local[2] * rgt_x + n_local[1] * up_x,
+			n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y,
+			n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z
+		};
+	}
+
+	[[nodiscard]] static bool tile_is_pure_far_field_sky(
+		const GpuCameraPushConstants& params,
+		size_t width,
+		size_t height,
+		double aspect,
+		double r_obs,
+		double rh,
+		const std::array<double, 3>& er,
+		const std::array<double, 3>& eth,
+		const std::array<double, 3>& eph,
+		bool has_accretion_disk,
+		size_t x0,
+		size_t x1,
+		size_t y0,
+		size_t y1
+	) noexcept {
+		if ((params.render_flags & RenderFlags::ADAPTIVE_TILE_PREPASS) == 0U || has_accretion_disk) {
+			return false;
+		}
+		const double dist_thresh = static_cast<double>(std::max(params.prepass_distance_threshold_rh, 1.0f));
+		const double impact_margin = static_cast<double>(std::max(params.prepass_impact_margin_rh, 1.0f));
+		if (rh > 0.0 && r_obs < dist_thresh * rh) {
+			return false;
+		}
+		if (rh <= 0.0) {
+			return true;
+		}
+		const size_t mid_x = (x0 + x1) / 2;
+		const size_t mid_y = (y0 + y1) / 2;
+		const std::array<std::pair<size_t, size_t>, 5> sample_pts{{{x0, y0}, {x1 - 1, y0}, {x0, y1 - 1}, {x1 - 1, y1 - 1}, {mid_x, mid_y}}};
+		for (const auto& pt : sample_pts) {
+			const auto dir = compute_tile_ray_direction(params, width, height, aspect, pt.first, pt.second);
+			const double radial_component = dir[0] * er[0] + dir[1] * er[1] + dir[2] * er[2];
+			const double lateral_a = dir[0] * eth[0] + dir[1] * eth[1] + dir[2] * eth[2];
+			const double lateral_b = dir[0] * eph[0] + dir[1] * eph[1] + dir[2] * eph[2];
+			const double impact_parameter = r_obs * std::sqrt(std::max(lateral_a * lateral_a + lateral_b * lateral_b, 1e-30));
+			if (radial_component > -0.05 || impact_parameter < impact_margin * rh) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static void fill_tile_with_analytic_sky(
+		const GpuCameraPushConstants& params,
+		std::span<GpuPixelOutput> output_framebuffer,
+		const RowWindow& rows,
+		size_t width,
+		size_t height,
+		double aspect,
+		double r_obs,
+		double theta_obs,
+		double phi_obs,
+		double m,
+		size_t x0,
+		size_t x1,
+		size_t y0,
+		size_t y1
+	) noexcept {
+		const double sin_to = std::sin(theta_obs);
+		const double cos_to = std::cos(theta_obs);
+		const double sin_po = std::sin(phi_obs);
+		const double cos_po = std::cos(phi_obs);
+		const double obs_x = r_obs * sin_to * cos_po;
+		const double obs_y = r_obs * sin_to * sin_po;
+		const double obs_z = r_obs * cos_to;
+		const bool checkerboard_active = (params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U;
+		const size_t cb_phase = (params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U ? 1U : 0U;
+		for (size_t y = y0; y < y1; ++y) {
+			if (params.interlace_mode != 0U && (y & size_t{1}) != static_cast<size_t>(params.interlace_phase & 1U)) continue;
+			if (y < rows.first || y >= rows.last) continue;
+			for (size_t x = x0; x < x1; ++x) {
+				if (checkerboard_active && (((x + y + cb_phase) & size_t{1}) != 0U)) continue;
+				const size_t idx = (y - rows.first) * width + x;
+				if (idx >= output_framebuffer.size()) continue;
+				const auto dir = compute_tile_ray_direction(params, width, height, aspect, x, y);
+				std::array<double, 3> deflected_dir = dir;
+				if (m > 1e-6) {
+					const double proj = obs_x * dir[0] + obs_y * dir[1] + obs_z * dir[2];
+					const double bx = obs_x - proj * dir[0];
+					const double by = obs_y - proj * dir[1];
+					const double bz = obs_z - proj * dir[2];
+					const double b_sq = bx * bx + by * by + bz * bz;
+					if (b_sq > 1e-12) {
+						const double b_len = std::sqrt(b_sq);
+						const double alpha = (4.0 * m / b_len) * (1.0 + (15.0 * std::numbers::pi / 16.0) * (m / b_len));
+						const double cos_a = std::cos(alpha);
+						const double sin_a = std::sin(alpha);
+						const double inv_b = 1.0 / b_len;
+						const double b_hat_x = bx * inv_b;
+						const double b_hat_y = by * inv_b;
+						const double b_hat_z = bz * inv_b;
+						deflected_dir[0] = dir[0] * cos_a - b_hat_x * sin_a;
+						deflected_dir[1] = dir[1] * cos_a - b_hat_y * sin_a;
+						deflected_dir[2] = dir[2] * cos_a - b_hat_z * sin_a;
+						const double norm = std::sqrt(deflected_dir[0] * deflected_dir[0] + deflected_dir[1] * deflected_dir[1] + deflected_dir[2] * deflected_dir[2]);
+						if (norm > 1e-12) {
+							deflected_dir[0] /= norm;
+							deflected_dir[1] /= norm;
+							deflected_dir[2] /= norm;
+						}
+					}
+				}
+				const auto sky_rgb = compute_sky_radiance(deflected_dir[0], deflected_dir[1], deflected_dir[2], params);
+				const auto mapped_srgb = ColorTonemapping::apply_tonemapping({sky_rgb[0], sky_rgb[1], sky_rgb[2]}, params.tonemapping_mode, params.camera_exposure);
+				output_framebuffer[idx] = GpuPixelOutput{
+					.r = mapped_srgb[0],
+					.g = mapped_srgb[1],
+					.b = mapped_srgb[2],
+					.a = 1.0f,
+					.redshift = 1.0f,
+					.affine_parameter = 0.0f,
+					.status_flags = PixelFlags::CELESTIAL_HIT,
+					.iterations_used = 1
+				};
+			}
+		}
+	}
 };
 
 }

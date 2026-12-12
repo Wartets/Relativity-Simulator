@@ -193,6 +193,8 @@ struct PhysicalParameters {
 	bool dynamic_resolution_enabled{false};
 	double dynamic_resolution_target_fps{20.0};
 	bool adaptive_tile_prepass_enabled{false};
+	double prepass_distance_threshold_rh{160.0};
+	double prepass_impact_margin_rh{150.0};
 	uint32_t body_render_lod_pixel_threshold{10};
 	bool body_shadows_enabled{true};
 	double body_atmosphere_global_intensity{1.0};
@@ -3513,6 +3515,10 @@ public:
 						params_.spectral_lut_enabled = (val > 0.5);
 					} else if (std::strncmp(custom_name, "spectral_lut_size", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(static_cast<uint32_t>(std::max(val, 0.0) + 0.5));
+					} else if (std::strncmp(custom_name, "prepass_distance_threshold_rh", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.prepass_distance_threshold_rh = std::clamp(val, 20.0, 2000.0);
+					} else if (std::strncmp(custom_name, "prepass_impact_margin_rh", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.prepass_impact_margin_rh = std::clamp(val, 20.0, 2000.0);
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4237,6 +4243,8 @@ public:
 		push.gpu_band_pipeline_depth = std::clamp(params_.gpu_band_pipeline_depth, 1U, 3U);
 		push.spectral_lut_enabled = params_.spectral_lut_enabled ? 1U : 0U;
 		push.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(params_.spectral_lut_size);
+		push.prepass_distance_threshold_rh = static_cast<float>(std::clamp(params_.prepass_distance_threshold_rh, 20.0, 2000.0));
+		push.prepass_impact_margin_rh = static_cast<float>(std::clamp(params_.prepass_impact_margin_rh, 20.0, 2000.0));
 
 		uint32_t flags = params_.visual_overlays_flags;
 		if (params_.lod_enabled) flags |= Relativistic::Render::RenderFlags::USE_LOD_SYSTEM;
@@ -4324,6 +4332,8 @@ public:
 		}
 		params_.spectral_lut_enabled = (push.spectral_lut_enabled != 0U);
 		params_.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(push.spectral_lut_size);
+		params_.prepass_distance_threshold_rh = std::clamp(static_cast<double>(push.prepass_distance_threshold_rh), 20.0, 2000.0);
+		params_.prepass_impact_margin_rh = std::clamp(static_cast<double>(push.prepass_impact_margin_rh), 20.0, 2000.0);
 		params_.projection_mode = push.projection_mode;
 		params_.lod_distance_scale = push.lod_distance_threshold;
 		params_.lod_reduced_ray_steps = push.lod_reduced_steps;

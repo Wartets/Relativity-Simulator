@@ -867,7 +867,8 @@ Relativity-Simulator/
 │   ├── spacetime_extended_tracer.glsl
 │   ├── spacetime_quantum_tracer.glsl
 │   ├── spacetime_spherical_tracer.glsl
-│   └── spacetime_teves_metric.glsl
+│   ├── spacetime_teves_metric.glsl
+│   └── tile_prepass.comp
 │
 ├── src/
 │   ├── distributed/

@@ -176,6 +176,29 @@ struct ViewportDisplayConfig {
 	}
 };
 
+struct ViewportColorGradingConfig {
+	bool enabled{false};
+	float contrast{1.0f};
+	float saturation{1.0f};
+	float lift{0.0f};
+	float gamma{1.0f};
+	float gain{1.0f};
+	float vignette_strength{0.0f};
+	float highlights{0.0f};
+	float shadows{0.0f};
+
+	[[nodiscard]] constexpr bool is_identity() const noexcept {
+		return (contrast == 1.0f)
+			&& (saturation == 1.0f)
+			&& (lift == 0.0f)
+			&& (gamma == 1.0f)
+			&& (gain == 1.0f)
+			&& (vignette_strength <= 0.0f)
+			&& (highlights == 0.0f)
+			&& (shadows == 0.0f);
+	}
+};
+
 struct ViewportLayoutResult {
 	uint32_t render_w{1280};
 	uint32_t render_h{720};

@@ -1244,7 +1244,8 @@ public:
 					const float grade_highlights = static_cast<float>(grading.post_highlights);
 					const float grade_shadows = static_cast<float>(grading.post_shadows);
 					const float grade_vignette = static_cast<float>(grading.post_vignette_strength);
-					const bool needs_grading = (grade_contrast != 1.0f) || (grade_saturation != 1.0f) || (grade_lift != 0.0f) || (grade_inv_gamma != 1.0f) || (grade_gain != 1.0f) || (grade_highlights != 0.0f) || (grade_shadows != 0.0f) || (grade_vignette > 0.0f);
+					const bool use_gpu_grading = grading.gpu_post_processing_enabled && !resampler_.has_failed();
+					const bool needs_grading = !use_gpu_grading && ((grade_contrast != 1.0f) || (grade_saturation != 1.0f) || (grade_lift != 0.0f) || (grade_inv_gamma != 1.0f) || (grade_gain != 1.0f) || (grade_highlights != 0.0f) || (grade_shadows != 0.0f) || (grade_vignette > 0.0f));
 					if (!needs_grading) {
 						for (size_t i = 0; i < pixel_count; ++i) {
 							color_upload_buffer_[i * 4 + 0] = fb[i].r;
@@ -1415,10 +1416,22 @@ public:
 
 			const uint32_t out_px_w = std::max(1U, static_cast<uint32_t>(std::lround(static_cast<double>(display_size.x) * static_cast<double>(fb_scale.x))));
 			const uint32_t out_px_h = std::max(1U, static_cast<uint32_t>(std::lround(static_cast<double>(display_size.y) * static_cast<double>(fb_scale.y))));
+			Render::ViewportColorGradingConfig grading_cfg{};
+			grading_cfg.enabled = params.gpu_post_processing_enabled && !resampler_.has_failed();
+			grading_cfg.contrast = static_cast<float>(params.post_contrast);
+			grading_cfg.saturation = static_cast<float>(params.post_saturation);
+			grading_cfg.lift = static_cast<float>(params.post_lift);
+			grading_cfg.gamma = static_cast<float>(params.post_gamma);
+			grading_cfg.gain = static_cast<float>(params.post_gain);
+			grading_cfg.vignette_strength = static_cast<float>(params.post_vignette_strength);
+			grading_cfg.highlights = static_cast<float>(params.post_highlights);
+			grading_cfg.shadows = static_cast<float>(params.post_shadows);
+
 			const auto presented = resampler_.present(
 				gl_texture_id_, display_frame_width_, display_frame_height_,
 				out_px_w, out_px_h, zoom_uv0.x, zoom_uv0.y, zoom_uv1.x, zoom_uv1.y,
-				params.viewport_display
+				params.viewport_display,
+				grading_cfg
 			);
 
 			ImGui::SetCursorPos(ImVec2(viewport_cursor_local.x + vp_layout.display_pos_offset_x, viewport_cursor_local.y + vp_layout.display_pos_offset_y));

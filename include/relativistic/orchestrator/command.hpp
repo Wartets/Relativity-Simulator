@@ -289,7 +289,8 @@ enum class ParameterType : uint32_t {
 	QuantumGamma0 = 192,
 	QuantumAlphaLoop = 193,
 	QuantumChiAnom = 194,
-	QuantumLPlanck = 195
+	QuantumLPlanck = 195,
+	GpuPostProcessingEnabled = 196
 };
 
 struct Command {
@@ -1654,6 +1655,7 @@ public:
 			else if (iequals_sv(token2, "cosmo_void_width") || iequals_sv(token2, "void_width")) ptype = ParameterType::CosmologyVoidWidth;
 			else if (iequals_sv(token2, "hubble") || iequals_sv(token2, "hubble0")) ptype = ParameterType::CosmologyHubble0;
 			else if (iequals_sv(token2, "evaporation") || iequals_sv(token2, "hawking")) ptype = ParameterType::CosmologyEvaporationEnabled;
+			else if (iequals_sv(token2, "gpu_post_processing") || iequals_sv(token2, "gpu_color_grading") || iequals_sv(token2, "gpu_post")) ptype = ParameterType::GpuPostProcessingEnabled;
 			else if (iequals_sv(token2, "tickrate")) {
 				if (val < 10.0 || val > 1000.0) {
 					set_msg(result_out, false, "Invalid tickrate (must be between 10.0 and 1000.0 Hz)");

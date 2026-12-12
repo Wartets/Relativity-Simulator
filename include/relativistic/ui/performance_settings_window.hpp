@@ -59,6 +59,7 @@ private:
 	bool body_bvh_enabled_{true};
 	int body_bvh_min_bodies_{8};
 	bool cpu_analytic_christoffel_{true};
+	bool gpu_post_processing_enabled_{true};
 	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
@@ -132,6 +133,7 @@ public:
 		body_bvh_enabled_ = p.body_bvh_enabled;
 		body_bvh_min_bodies_ = std::clamp(static_cast<int>(p.body_bvh_min_bodies), 2, 64);
 		cpu_analytic_christoffel_ = p.cpu_analytic_christoffel;
+		gpu_post_processing_enabled_ = p.gpu_post_processing_enabled;
 	}
 
 	void render() {
@@ -303,6 +305,11 @@ public:
 			}
 
 			render_pixel_filter_editor(orchestrator_);
+
+			if (ImGui::Checkbox("GPU Presentation Color Grading", &gpu_post_processing_enabled_)) {
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::GpuPostProcessingEnabled, gpu_post_processing_enabled_ ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Executes post-processing color grading (contrast, saturation, lift, gamma, gain, highlights, shadows, vignette) in the OpenGL presentation shader instead of on the CPU UI thread. Offline captures always use the deterministic CPU path.");
 
 			bool use_simd = !(orchestrator_.parameters().visual_overlays_flags & Render::RenderFlags::USE_SCALAR_PIPELINE);
 			if (ImGui::Checkbox("SIMD Vector Geodesic Bundles (4x Lanes)", &use_simd)) {

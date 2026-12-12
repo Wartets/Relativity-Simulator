@@ -185,6 +185,7 @@ struct PhysicalParameters {
 	double post_vignette_strength{0.0};
 	double post_highlights{0.0};
 	double post_shadows{0.0};
+	bool gpu_post_processing_enabled{true};
 	bool interlace_rendering_enabled{false};
 	uint32_t reconstruction_mode{0};
 	double discontinuity_blend_threshold{0.25};
@@ -3119,6 +3120,9 @@ public:
 				break;
 			case ParameterType::PostShadows:
 				params_.post_shadows = std::clamp(val, -1.0, 1.0);
+				break;
+			case ParameterType::GpuPostProcessingEnabled:
+				params_.gpu_post_processing_enabled = (val > 0.5);
 				break;
 			case ParameterType::InterlaceRenderingEnabled:
 				params_.interlace_rendering_enabled = (val > 0.5);

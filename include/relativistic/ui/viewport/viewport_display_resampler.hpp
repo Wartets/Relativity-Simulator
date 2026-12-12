@@ -118,6 +118,15 @@ private:
 	GLint loc_filter_sigma_{-1};
 	GLint loc_mitchell_bc_{-1};
 	GLint loc_anti_ringing_{-1};
+	GLint loc_grade_enabled_{-1};
+	GLint loc_grade_contrast_{-1};
+	GLint loc_grade_saturation_{-1};
+	GLint loc_grade_lift_{-1};
+	GLint loc_grade_inv_gamma_{-1};
+	GLint loc_grade_gain_{-1};
+	GLint loc_grade_highlights_{-1};
+	GLint loc_grade_shadows_{-1};
+	GLint loc_grade_vignette_{-1};
 
 	bool initialized_{false};
 	bool failed_{false};
@@ -209,8 +218,55 @@ uniform float uFilterRadius;
 uniform float uFilterSigma;
 uniform vec2 uMitchellBC;
 uniform int uAntiRinging;
+uniform int uGradeEnabled;
+uniform float uGradeContrast;
+uniform float uGradeSaturation;
+uniform float uGradeLift;
+uniform float uGradeInvGamma;
+uniform float uGradeGain;
+uniform float uGradeHighlights;
+uniform float uGradeShadows;
+uniform float uGradeVignette;
 
 const float kPi = 3.14159265358979323846;
+
+float grade_channel(float c) {
+	c = clamp(c + uGradeLift * (1.0 - c), 0.0, 4.0);
+	c = (c - 0.5) * uGradeContrast + 0.5;
+	c = max(c, 0.0);
+	c = (c > 0.0) ? (pow(c, uGradeInvGamma) * uGradeGain) : 0.0;
+	if (uGradeHighlights != 0.0) {
+		float w = clamp((c - 0.6) / 0.4, 0.0, 1.0);
+		c += uGradeHighlights * w * (1.0 - c) * 0.5;
+	}
+	if (uGradeShadows != 0.0) {
+		float w = clamp(1.0 - c / 0.4, 0.0, 1.0);
+		c += uGradeShadows * w * c * 0.5;
+	}
+	return clamp(c, 0.0, 1.0);
+}
+
+vec4 apply_color_grading(vec4 col) {
+	if (uGradeEnabled == 0) {
+		return col;
+	}
+	float gr = grade_channel(col.r);
+	float gg = grade_channel(col.g);
+	float gb = grade_channel(col.b);
+	float luma = 0.2126 * gr + 0.7152 * gg + 0.0722 * gb;
+	gr = clamp(luma + (gr - luma) * uGradeSaturation, 0.0, 1.0);
+	gg = clamp(luma + (gg - luma) * uGradeSaturation, 0.0, 1.0);
+	gb = clamp(luma + (gb - luma) * uGradeSaturation, 0.0, 1.0);
+	if (uGradeVignette > 0.0) {
+		vec2 d = vUv - vec2(0.5);
+		float dist_sq = min(dot(d, d) * 2.0, 1.0);
+		float falloff = 1.0 - uGradeVignette * dist_sq;
+		gr *= falloff;
+		gg *= falloff;
+		gb *= falloff;
+	}
+	return vec4(gr, gg, gb, clamp(col.a, 0.0, 1.0));
+}
 
 float sinc_pi(float x) {
 	float ax = abs(x);
@@ -325,7 +381,7 @@ void main() {
 
 	if (uFilterMode == 0) {
 		ivec2 p = clamp(ivec2(floor(sample_uv * uSourceSize)), ivec2(0), max_coord);
-		FragColor = texelFetch(uSourceTex, p, 0);
+		FragColor = apply_color_grading(texelFetch(uSourceTex, p, 0));
 		return;
 	}
 
@@ -358,7 +414,8 @@ void main() {
 				}
 			}
 		}
-		FragColor = (wsum > 1.0e-8) ? (accum / wsum) : texelFetch(uSourceTex, clamp(ivec2(floor(edge_pos)), ivec2(0), max_coord), 0);
+		vec4 area_res = (wsum > 1.0e-8) ? (accum / wsum) : texelFetch(uSourceTex, clamp(ivec2(floor(edge_pos)), ivec2(0), max_coord), 0);
+		FragColor = apply_color_grading(area_res);
 		return;
 	}
 
@@ -405,7 +462,7 @@ void main() {
 			vec3 hi = max(max(n00, n10), max(n01, n11));
 			res.rgb = clamp(res.rgb, lo, hi);
 		}
-		FragColor = vec4(clamp(res.rgb, 0.0, 1.0), clamp(res.a, 0.0, 1.0));
+		FragColor = apply_color_grading(vec4(clamp(res.rgb, 0.0, 1.0), clamp(res.a, 0.0, 1.0)));
 		return;
 	}
 
@@ -448,7 +505,7 @@ void main() {
 		vec3 hi = max(max(n00, n10), max(n01, n11));
 		res.rgb = clamp(res.rgb, lo, hi);
 	}
-	FragColor = vec4(clamp(res.rgb, 0.0, 1.0), clamp(res.a, 0.0, 1.0));
+	FragColor = apply_color_grading(vec4(clamp(res.rgb, 0.0, 1.0), clamp(res.a, 0.0, 1.0)));
 }
 )GLSL";
 
@@ -486,6 +543,15 @@ void main() {
 		loc_filter_sigma_ = pfn_get_uniform_location_(program_, "uFilterSigma");
 		loc_mitchell_bc_ = pfn_get_uniform_location_(program_, "uMitchellBC");
 		loc_anti_ringing_ = pfn_get_uniform_location_(program_, "uAntiRinging");
+		loc_grade_enabled_ = pfn_get_uniform_location_(program_, "uGradeEnabled");
+		loc_grade_contrast_ = pfn_get_uniform_location_(program_, "uGradeContrast");
+		loc_grade_saturation_ = pfn_get_uniform_location_(program_, "uGradeSaturation");
+		loc_grade_lift_ = pfn_get_uniform_location_(program_, "uGradeLift");
+		loc_grade_inv_gamma_ = pfn_get_uniform_location_(program_, "uGradeInvGamma");
+		loc_grade_gain_ = pfn_get_uniform_location_(program_, "uGradeGain");
+		loc_grade_highlights_ = pfn_get_uniform_location_(program_, "uGradeHighlights");
+		loc_grade_shadows_ = pfn_get_uniform_location_(program_, "uGradeShadows");
+		loc_grade_vignette_ = pfn_get_uniform_location_(program_, "uGradeVignette");
 
 		pfn_gen_vertex_arrays_(1, &vao_);
 		pfn_gen_framebuffers_(1, &fbo_);
@@ -564,6 +630,10 @@ public:
 		initialized_ = false;
 	}
 
+	[[nodiscard]] bool has_failed() const noexcept {
+		return failed_;
+	}
+
 	[[nodiscard]] PresentOutput present(
 		uint32_t source_texture,
 		uint32_t source_w,
@@ -574,21 +644,23 @@ public:
 		float uv0_y,
 		float uv1_x,
 		float uv1_y,
-		const Render::ViewportDisplayConfig& cfg
+		const Render::ViewportDisplayConfig& cfg,
+		const Render::ViewportColorGradingConfig& grading = {}
 	) noexcept {
 		PresentOutput fallback{source_texture, uv0_x, uv0_y, uv1_x, uv1_y};
 		if (source_texture == 0 || source_w == 0U || source_h == 0U || target_w == 0U || target_h == 0U) {
 			return fallback;
 		}
 
-		if (cfg.pixel_filter == Render::ViewportPixelFilterMode::NearestNeighbor) {
+		const bool use_gpu_grading = grading.enabled && !grading.is_identity();
+		if (!use_gpu_grading && cfg.pixel_filter == Render::ViewportPixelFilterMode::NearestNeighbor) {
 			glBindTexture(GL_TEXTURE_2D, source_texture);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 			return fallback;
 		}
 
-		if (cfg.pixel_filter == Render::ViewportPixelFilterMode::Bilinear) {
+		if (!use_gpu_grading && cfg.pixel_filter == Render::ViewportPixelFilterMode::Bilinear) {
 			glBindTexture(GL_TEXTURE_2D, source_texture);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -649,6 +721,15 @@ public:
 		pfn_uniform1f_(loc_filter_sigma_, cfg.filter_sigma);
 		pfn_uniform2f_(loc_mitchell_bc_, cfg.filter_mitchell_b, cfg.filter_mitchell_c);
 		pfn_uniform1i_(loc_anti_ringing_, cfg.filter_anti_ringing ? 1 : 0);
+		pfn_uniform1i_(loc_grade_enabled_, use_gpu_grading ? 1 : 0);
+		pfn_uniform1f_(loc_grade_contrast_, grading.contrast);
+		pfn_uniform1f_(loc_grade_saturation_, grading.saturation);
+		pfn_uniform1f_(loc_grade_lift_, grading.lift);
+		pfn_uniform1f_(loc_grade_inv_gamma_, 1.0f / std::max(grading.gamma, 0.01f));
+		pfn_uniform1f_(loc_grade_gain_, grading.gain);
+		pfn_uniform1f_(loc_grade_highlights_, grading.highlights);
+		pfn_uniform1f_(loc_grade_shadows_, grading.shadows);
+		pfn_uniform1f_(loc_grade_vignette_, grading.vignette_strength);
 
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 

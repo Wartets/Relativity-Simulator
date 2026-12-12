@@ -58,6 +58,7 @@ private:
 	bool diagnostics_unlimited_rate_{false};
 	bool body_bvh_enabled_{true};
 	int body_bvh_min_bodies_{8};
+	bool cpu_analytic_christoffel_{true};
 	bool* reload_performance_on_next_session_{nullptr};
 	std::function<void()> settings_persist_callback_{};
 
@@ -130,6 +131,7 @@ public:
 		diagnostics_update_rate_hz_ = diagnostics_unlimited_rate_ ? 60.0f : std::clamp(static_cast<float>(p.diagnostics_update_rate_hz), 1.0f, 60.0f);
 		body_bvh_enabled_ = p.body_bvh_enabled;
 		body_bvh_min_bodies_ = std::clamp(static_cast<int>(p.body_bvh_min_bodies), 2, 64);
+		cpu_analytic_christoffel_ = p.cpu_analytic_christoffel;
 	}
 
 	void render() {
@@ -739,6 +741,26 @@ public:
 				render_setting_tooltip("Constructs a flat binary AABB BVH and radial shell bounds for 3D body intersections and shadow rays across CPU and Vulkan GPU pipelines. Unavailable while 3D body raytracing is disabled or the catalog is empty.");
 			} else {
 				render_setting_tooltip("Constructs a flat binary AABB BVH and radial shell bounds for 3D body intersections and shadow rays across CPU and Vulkan GPU pipelines.");
+			}
+
+			const bool gpu_analytic_active = (render_pipeline_ != nullptr)
+				&& orchestrator_.parameters().use_gpu_compute
+				&& !render_pipeline_->was_startup_gpu_skipped()
+				&& render_pipeline_->gpu_compute_available()
+				&& render_pipeline_->gpu_path_supported(orchestrator_.build_gpu_push_constants(), orchestrator_.nbody_system().body_count());
+			if (gpu_analytic_active) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Analytic Christoffel Solvers (CPU)", &cpu_analytic_christoffel_)) {
+				auto cmd = Orchestrator::Command::make_set_param(Orchestrator::ParameterType::Custom, cpu_analytic_christoffel_ ? 1.0 : 0.0);
+				std::copy_n("cpu_analytic_christoffel", sizeof("cpu_analytic_christoffel"), cmd.custom_param_name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			if (gpu_analytic_active) {
+				ImGui::EndDisabled();
+				render_setting_tooltip("Uses closed-form analytic Christoffel connections on CPU for Kerr-Newman and spherical spacetimes (LTB, Vaidya, Eddington-Finkelstein, Painleve-Gullstrand, TeVeS) instead of 8th-order finite differences. Unavailable while GPU compute is active because the GPU shaders always use analytic derivatives.");
+			} else {
+				render_setting_tooltip("Uses closed-form analytic Christoffel connections on CPU for Kerr-Newman and spherical spacetimes (LTB, Vaidya, Eddington-Finkelstein, Painleve-Gullstrand, TeVeS) instead of 8th-order finite differences.");
 			}
 
 			ImGui::Spacing();

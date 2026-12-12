@@ -29,6 +29,95 @@
 namespace Relativistic::Render {
 
 class ExactGeodesicTracer {
+private:
+	template <typename ComputeScalar>
+	[[nodiscard]] static Core::FourVector<ComputeScalar> kerr_newman_analytic_acc(
+		const Core::FourVector<ComputeScalar>& xs,
+		const Core::FourVector<ComputeScalar>& us,
+		ComputeScalar mass,
+		ComputeScalar a,
+		ComputeScalar rq2
+	) noexcept {
+		using std::abs;
+		using std::cos;
+		using std::max;
+		using std::sin;
+		const ComputeScalar zero_s = static_cast<ComputeScalar>(0.0);
+		const ComputeScalar one_s = static_cast<ComputeScalar>(1.0);
+		const ComputeScalar two_s = static_cast<ComputeScalar>(2.0);
+		const ComputeScalar half_s = static_cast<ComputeScalar>(0.5);
+
+		const ComputeScalar r = xs(1);
+		const ComputeScalar theta = xs(2);
+		const ComputeScalar sin_t = sin(theta);
+		const ComputeScalar cos_t = cos(theta);
+		const ComputeScalar sin2_t = sin_t * sin_t;
+		const ComputeScalar cos2_t = cos_t * cos_t;
+		const ComputeScalar safe_r = max(r, static_cast<ComputeScalar>(1e-12));
+		const ComputeScalar inv_r = one_s / safe_r;
+		const ComputeScalar inv_r2 = inv_r * inv_r;
+		const ComputeScalar r2 = safe_r * safe_r;
+		const ComputeScalar a2 = a * a;
+		const ComputeScalar au = a * inv_r;
+		const ComputeScalar au2 = au * au;
+		const ComputeScalar mu = mass * inv_r;
+		const ComputeScalar rho2_r2 = max(one_s + au2 * cos2_t, static_cast<ComputeScalar>(1e-12));
+		const ComputeScalar inv_rho2_r2 = one_s / rho2_r2;
+		const ComputeScalar inv_rho4_r4 = inv_rho2_r2 * inv_rho2_r2;
+		const ComputeScalar delta = safe_r * safe_r - two_s * mass * safe_r + a2 + rq2;
+		const ComputeScalar delta_r2 = delta * inv_r2;
+		const ComputeScalar eps_30 = static_cast<ComputeScalar>(1e-30);
+		const ComputeScalar safe_delta_r2 = (abs(delta_r2) > eps_30) ? delta_r2 : ((delta_r2 >= zero_s) ? eps_30 : -eps_30);
+		const ComputeScalar inv_delta_r2 = one_s / safe_delta_r2;
+		const ComputeScalar inv_rho2_delta_r4 = inv_rho2_r2 * inv_delta_r2;
+		const ComputeScalar two_mr_minus_q2_r2 = two_s * mu - rq2 * inv_r2;
+		const ComputeScalar r2pa2_r2 = one_s + au2;
+
+		const ComputeScalar d1_ratio = (two_s * mu * rho2_r2 - two_s * two_mr_minus_q2_r2) * inv_r * inv_rho4_r4;
+		const ComputeScalar d1_g00 = d1_ratio;
+		const ComputeScalar d1_g03 = -a * sin2_t * d1_ratio;
+		const ComputeScalar d1_delta_r = two_s * (one_s - mu);
+		const ComputeScalar d1_g11 = (two_s * delta_r2 - rho2_r2 * d1_delta_r) * inv_r * (inv_delta_r2 * inv_delta_r2);
+		const ComputeScalar d1_g22 = two_s * safe_r;
+		const ComputeScalar sigma_r4 = r2pa2_r2 * r2pa2_r2 - au2 * delta_r2 * sin2_t;
+		const ComputeScalar d1_sigma_r3 = static_cast<ComputeScalar>(4.0) * r2pa2_r2 - au2 * d1_delta_r * sin2_t;
+		const ComputeScalar d1_g33 = safe_r * sin2_t * (d1_sigma_r3 * rho2_r2 - two_s * sigma_r4) * inv_rho4_r4;
+
+		const ComputeScalar sin_cos = sin_t * cos_t;
+		const ComputeScalar d2_rho2_r2 = -two_s * au2 * sin_cos;
+		const ComputeScalar d2_g00 = -two_mr_minus_q2_r2 * d2_rho2_r2 * inv_rho4_r4;
+		const ComputeScalar d2_g03 = -a * two_mr_minus_q2_r2 * (two_s * sin_cos * rho2_r2 - sin2_t * d2_rho2_r2) * inv_rho4_r4;
+		const ComputeScalar d2_g11 = d2_rho2_r2 * inv_delta_r2;
+		const ComputeScalar d2_g22 = -two_s * a2 * sin_cos;
+		const ComputeScalar d2_sigma_r4 = -two_s * au2 * delta_r2 * sin_cos;
+		const ComputeScalar d2_term_r6 = two_s * sin_cos * sigma_r4 * rho2_r2 + sin2_t * d2_sigma_r4 * rho2_r2 - sigma_r4 * sin2_t * d2_rho2_r2;
+		const ComputeScalar d2_g33 = r2 * d2_term_r6 * inv_rho4_r4;
+
+		const ComputeScalar inv_g00 = -sigma_r4 * inv_rho2_delta_r4;
+		const ComputeScalar inv_g03 = -(two_mr_minus_q2_r2 * a * inv_r2) * inv_rho2_delta_r4;
+		const ComputeScalar inv_g11 = delta_r2 * inv_rho2_r2;
+		const ComputeScalar inv_g22 = inv_r2 * inv_rho2_r2;
+		const ComputeScalar safe_sin2_t = max(sin2_t, static_cast<ComputeScalar>(1e-12));
+		const ComputeScalar inv_g33 = (delta_r2 - au2 * sin2_t) * inv_r2 * (inv_rho2_delta_r4 / safe_sin2_t);
+
+		const ComputeScalar p0 = us(0);
+		const ComputeScalar p1 = us(1);
+		const ComputeScalar p2 = us(2);
+		const ComputeScalar p3 = us(3);
+
+		const ComputeScalar term0 = d1_g00 * p1 * p0 + d2_g00 * p2 * p0 + d1_g03 * p1 * p3 + d2_g03 * p2 * p3;
+		const ComputeScalar term1 = -half_s * (d1_g00 * p0 * p0 + d1_g11 * p1 * p1 + d1_g22 * p2 * p2 + d1_g33 * p3 * p3 + two_s * d1_g03 * p0 * p3) + d1_g11 * p1 * p1 + d2_g11 * p2 * p1;
+		const ComputeScalar term2 = -half_s * (d2_g00 * p0 * p0 + d2_g11 * p1 * p1 + d2_g22 * p2 * p2 + d2_g33 * p3 * p3 + two_s * d2_g03 * p0 * p3) + d1_g22 * p1 * p2 + d2_g22 * p2 * p2;
+		const ComputeScalar term3 = d1_g03 * p1 * p0 + d2_g03 * p2 * p0 + d1_g33 * p1 * p3 + d2_g33 * p2 * p3;
+
+		Core::FourVector<ComputeScalar> acc;
+		acc(0) = -(inv_g00 * term0 + inv_g03 * term3);
+		acc(1) = -inv_g11 * term1;
+		acc(2) = -inv_g22 * term2;
+		acc(3) = -(inv_g03 * term0 + inv_g33 * term3);
+		return acc;
+	}
+
 public:
 	template <typename MetricType, typename ComputeScalar = double>
 		requires Metrics::SpacetimeMetric<MetricType, ComputeScalar>
@@ -73,7 +162,17 @@ public:
 			}
 		}
 
+		const bool use_analytic_christoffel = (params.cpu_analytic_christoffel != 0U);
 		auto compute_acc = [&](const Core::FourVector<ComputeScalar>& xs, const Core::FourVector<ComputeScalar>& us) noexcept -> Core::FourVector<ComputeScalar> {
+			if (use_analytic_christoffel) {
+				if constexpr (std::is_same_v<MetricType, Metrics::KerrNewmanMetric<ComputeScalar>> || std::is_same_v<MetricType, Metrics::KerrMetric<ComputeScalar>>) {
+					const ComputeScalar a_s = static_cast<ComputeScalar>(disk_spin);
+					const ComputeScalar q2_s = std::is_same_v<MetricType, Metrics::KerrNewmanMetric<ComputeScalar>>
+						? static_cast<ComputeScalar>(params.metric_charge * params.metric_charge)
+						: static_cast<ComputeScalar>(0.0);
+					return kerr_newman_analytic_acc<ComputeScalar>(xs, us, m, a_s, q2_s);
+				}
+			}
 			const auto gamma = Core::compute_christoffel<Core::DerivativeOrder::EighthOrder, MetricType, ComputeScalar>(metric, xs);
 			Core::FourVector<ComputeScalar> acc;
 			acc.zero();

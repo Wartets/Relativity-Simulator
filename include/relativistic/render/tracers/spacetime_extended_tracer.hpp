@@ -24,6 +24,293 @@
 namespace Relativistic::Render {
 
 class SpacetimeExtendedTracer {
+private:
+	template <typename Scalar>
+	[[nodiscard]] static Scalar ltb_eta_minus_trig(const Scalar& eta, const Scalar& s) noexcept {
+		using std::exp;
+		using std::sin;
+		const Scalar e2 = eta * eta;
+		if (e2 < static_cast<Scalar>(0.04)) {
+			const Scalar one_s = static_cast<Scalar>(1.0);
+			return eta * e2 / static_cast<Scalar>(6.0) * (one_s + s * e2 / static_cast<Scalar>(20.0) * (one_s + s * e2 / static_cast<Scalar>(42.0) * (one_s + s * e2 / static_cast<Scalar>(72.0))));
+		}
+		if (s > static_cast<Scalar>(0.0)) {
+			return static_cast<Scalar>(0.5) * (exp(eta) - exp(-eta)) - eta;
+		}
+		return eta - sin(eta);
+	}
+
+	template <typename Scalar>
+	[[nodiscard]] static Scalar ltb_one_minus_trig(const Scalar& eta, const Scalar& s) noexcept {
+		using std::cos;
+		using std::exp;
+		const Scalar e2 = eta * eta;
+		if (e2 < static_cast<Scalar>(0.04)) {
+			const Scalar one_s = static_cast<Scalar>(1.0);
+			return static_cast<Scalar>(0.5) * e2 * (one_s + s * e2 / static_cast<Scalar>(12.0) * (one_s + s * e2 / static_cast<Scalar>(30.0) * (one_s + s * e2 / static_cast<Scalar>(56.0))));
+		}
+		if (s > static_cast<Scalar>(0.0)) {
+			return static_cast<Scalar>(0.5) * (exp(eta) + exp(-eta)) - static_cast<Scalar>(1.0);
+		}
+		return static_cast<Scalar>(1.0) - cos(eta);
+	}
+
+	template <typename Scalar>
+	[[nodiscard]] static Scalar ltb_solve_eta(const Scalar& y, const Scalar& s) noexcept {
+		using std::abs;
+		using std::cbrt;
+		using std::log;
+		using std::max;
+		using std::min;
+		const Scalar zero_s = static_cast<Scalar>(0.0);
+		if (!(y > zero_s)) return zero_s;
+		const Scalar two_s = static_cast<Scalar>(2.0);
+		const Scalar bound = cbrt(static_cast<Scalar>(6.0) * y);
+		Scalar eta = (s > zero_s) ? min(bound, log(two_s * y + two_s * bound + static_cast<Scalar>(1.0))) : static_cast<Scalar>(std::numbers::pi_v<double>);
+		for (int i = 0; i < 40; ++i) {
+			const Scalar slope = ltb_one_minus_trig(eta, s);
+			if (slope < static_cast<Scalar>(1.0e-18)) break;
+			const Scalar update = (ltb_eta_minus_trig(eta, s) - y) / slope;
+			eta = max(eta - update, zero_s);
+			if (abs(update) < static_cast<Scalar>(1.0e-14) * max(eta, static_cast<Scalar>(1.0e-3))) break;
+		}
+		return eta;
+	}
+
+	template <typename Scalar>
+	[[nodiscard]] static Scalar ltb_omega(const Scalar& r, const GpuCameraPushConstants& params) noexcept {
+		using std::max;
+		using std::tanh;
+		const Scalar one_s = static_cast<Scalar>(1.0);
+		const Scalar two_s = static_cast<Scalar>(2.0);
+		const Scalar width = max(static_cast<Scalar>(params.cosmology.ltb_void_width), static_cast<Scalar>(1.0e-9));
+		const Scalar radius = static_cast<Scalar>(params.cosmology.ltb_void_radius);
+		const Scalar inner = static_cast<Scalar>(params.cosmology.ltb_omega_inner);
+		const Scalar outer = static_cast<Scalar>(params.cosmology.ltb_omega_outer);
+		const Scalar step_val = (one_s - tanh((r - radius) / (two_s * width))) / (one_s + tanh(radius / (two_s * width)));
+		return outer + (inner - outer) * step_val;
+	}
+
+	template <typename Scalar>
+	[[nodiscard]] static Scalar ltb_omega_derivative(const Scalar& r, const GpuCameraPushConstants& params) noexcept {
+		using std::max;
+		using std::tanh;
+		const Scalar one_s = static_cast<Scalar>(1.0);
+		const Scalar two_s = static_cast<Scalar>(2.0);
+		const Scalar width = max(static_cast<Scalar>(params.cosmology.ltb_void_width), static_cast<Scalar>(1.0e-9));
+		const Scalar radius = static_cast<Scalar>(params.cosmology.ltb_void_radius);
+		const Scalar t = tanh((r - radius) / (two_s * width));
+		const Scalar norm = one_s + tanh(radius / (two_s * width));
+		return (static_cast<Scalar>(params.cosmology.ltb_omega_inner) - static_cast<Scalar>(params.cosmology.ltb_omega_outer)) * (-(one_s - t * t) / (two_s * width)) / norm;
+	}
+
+	template <typename Scalar>
+	[[nodiscard]] static Scalar ltb_age(const Scalar& omega, const GpuCameraPushConstants& params) noexcept {
+		using std::abs;
+		using std::acos;
+		using std::clamp;
+		using std::cos;
+		using std::log;
+		using std::max;
+		using std::sin;
+		using std::sqrt;
+		const Scalar zero_s = static_cast<Scalar>(0.0);
+		const Scalar one_s = static_cast<Scalar>(1.0);
+		const Scalar two_s = static_cast<Scalar>(2.0);
+		const Scalar h0 = static_cast<Scalar>(params.cosmology.ltb_hubble0);
+		const Scalar d = one_s - omega;
+		if (abs(d) < static_cast<Scalar>(1.0e-9)) return two_s / (static_cast<Scalar>(3.0) * h0);
+		const Scalar c = (two_s - omega) / omega;
+		if (d > zero_s) {
+			const Scalar eta = log(max(c, one_s) + sqrt(max(c * c - one_s, zero_s)));
+			return omega / (two_s * h0 * d * sqrt(d)) * ltb_eta_minus_trig(eta, one_s);
+		}
+		Scalar eta = acos(clamp(c, static_cast<Scalar>(-1.0), one_s));
+		for (int i = 0; i < 2; ++i) {
+			const Scalar sin_eta = sin(eta);
+			if (abs(sin_eta) > static_cast<Scalar>(1.0e-6)) {
+				eta += (cos(eta) - c) / sin_eta;
+			}
+		}
+		const Scalar two_pi = static_cast<Scalar>(2.0 * std::numbers::pi_v<double>);
+		return omega / (two_s * h0 * (-d) * sqrt(-d)) * ltb_eta_minus_trig(clamp(eta, zero_s, two_pi), static_cast<Scalar>(-1.0));
+	}
+
+	template <typename Scalar>
+	static void ltb_shell(
+		const Scalar& r, const Scalar& t, const Scalar& present_time, const GpuCameraPushConstants& params,
+		Scalar& out_radius, Scalar& out_velocity, Scalar& out_curvature, bool& out_regular
+	) noexcept {
+		using std::abs;
+		using std::cbrt;
+		using std::max;
+		using std::min;
+		using std::sqrt;
+		const Scalar zero_s = static_cast<Scalar>(0.0);
+		const Scalar one_s = static_cast<Scalar>(1.0);
+		const Scalar two_s = static_cast<Scalar>(2.0);
+		const Scalar h0 = static_cast<Scalar>(params.cosmology.ltb_hubble0);
+		const Scalar omega = ltb_omega(r, params);
+		const Scalar d = one_s - omega;
+		out_radius = static_cast<Scalar>(1.0e-9);
+		out_velocity = zero_s;
+		out_curvature = h0 * h0 * d * r * r;
+		out_regular = false;
+		const Scalar tau = t - (present_time - ltb_age(omega, params));
+		if (!(tau > static_cast<Scalar>(1.0e-9))) return;
+		Scalar areal = zero_s;
+		if (abs(d) < static_cast<Scalar>(1.0e-9)) {
+			areal = r * cbrt(static_cast<Scalar>(2.25) * h0 * h0 * tau * tau);
+		} else if (d > zero_s) {
+			const Scalar scale = omega / (two_s * h0 * d * sqrt(d));
+			const Scalar eta = ltb_solve_eta(tau / scale, one_s);
+			areal = r * omega / (two_s * d) * ltb_one_minus_trig(eta, one_s);
+		} else {
+			const Scalar scale = omega / (two_s * h0 * (-d) * sqrt(-d));
+			const Scalar eta = ltb_solve_eta(min(tau / scale, static_cast<Scalar>(std::numbers::pi_v<double>)), static_cast<Scalar>(-1.0));
+			areal = r * omega / (two_s * (-d)) * ltb_one_minus_trig(eta, static_cast<Scalar>(-1.0));
+		}
+		out_radius = max(areal, static_cast<Scalar>(1.0e-12));
+		out_velocity = sqrt(max(h0 * h0 * omega * r * r * r / out_radius + out_curvature, zero_s));
+		out_regular = true;
+	}
+
+	template <typename MetricType, typename ComputeScalar>
+	[[nodiscard]] static Core::FourVector<ComputeScalar> spherical_analytic_acc(
+		const MetricType& metric,
+		const Core::FourVector<ComputeScalar>& xs,
+		const Core::FourVector<ComputeScalar>& us,
+		const GpuCameraPushConstants& params,
+		ComputeScalar ltb_present
+	) noexcept {
+		using std::abs;
+		using std::exp;
+		using std::max;
+		using std::sqrt;
+		const ComputeScalar zero_s = static_cast<ComputeScalar>(0.0);
+		const ComputeScalar one_s = static_cast<ComputeScalar>(1.0);
+		const ComputeScalar two_s = static_cast<ComputeScalar>(2.0);
+		const ComputeScalar half_s = static_cast<ComputeScalar>(0.5);
+
+		const ComputeScalar t = xs(0);
+		const ComputeScalar rr = max(abs(xs(1)), static_cast<ComputeScalar>(1.0e-9));
+
+		ComputeScalar g0 = -one_s;
+		ComputeScalar g1 = zero_s;
+		ComputeScalar g2 = one_s;
+		ComputeScalar dg_t0 = zero_s;
+		ComputeScalar dg_t1 = zero_s;
+		ComputeScalar dg_t2 = zero_s;
+		ComputeScalar dg_r0 = zero_s;
+		ComputeScalar dg_r1 = zero_s;
+		ComputeScalar dg_r2 = zero_s;
+		ComputeScalar s = rr;
+		ComputeScalar ds_t = zero_s;
+		ComputeScalar ds_r = one_s;
+
+		if constexpr (std::is_same_v<MetricType, Metrics::LemaitreTolmanBondiMetric<ComputeScalar>>) {
+			const ComputeScalar h0 = static_cast<ComputeScalar>(params.cosmology.ltb_hubble0);
+			const ComputeScalar h = static_cast<ComputeScalar>(5.0e-3) * max(rr, one_s);
+			const ComputeScalar rc = max(rr, two_s * h);
+			ComputeScalar c_r, c_v, c_k, p_r, p_v, p_k, m_r, m_v, m_k, a_r, a_v, a_k;
+			bool c_ok, p_ok, m_ok, a_ok;
+			ltb_shell(rc, t, ltb_present, params, c_r, c_v, c_k, c_ok);
+			ltb_shell(rc + h, t, ltb_present, params, p_r, p_v, p_k, p_ok);
+			ltb_shell(rc - h, t, ltb_present, params, m_r, m_v, m_k, m_ok);
+			if (rr >= two_s * h) {
+				a_r = c_r; a_v = c_v; a_k = c_k;
+			} else {
+				ltb_shell(rr, t, ltb_present, params, a_r, a_v, a_k, a_ok);
+			}
+			const ComputeScalar omega = ltb_omega(rr, params);
+			const ComputeScalar curvature_r = h0 * h0 * (-ltb_omega_derivative(rr, params) * rr * rr + two_s * (one_s - omega) * rr);
+			const ComputeScalar radius_r = (p_r - m_r) / (two_s * h);
+			const ComputeScalar velocity_r = (p_v - m_v) / (two_s * h);
+			const ComputeScalar radius_rr = (p_r - two_s * c_r + m_r) / (h * h);
+			const ComputeScalar one_plus_k = max(one_s + a_k, static_cast<ComputeScalar>(1.0e-9));
+			g0 = -one_s;
+			g1 = zero_s;
+			g2 = radius_r * radius_r / one_plus_k;
+			dg_t2 = two_s * radius_r * velocity_r / one_plus_k;
+			dg_r2 = two_s * radius_r * radius_rr / one_plus_k - radius_r * radius_r * curvature_r / (one_plus_k * one_plus_k);
+			s = a_r;
+			ds_t = a_v;
+			ds_r = radius_r;
+		} else if constexpr (std::is_same_v<MetricType, ModifiedGravity::TeVeSSpacetimeMetric<ComputeScalar>>) {
+			const ComputeScalar horizon = static_cast<ComputeScalar>(metric.schwarzschild_radius());
+			const ComputeScalar phi = static_cast<ComputeScalar>(metric.scalar_field_phi(rr));
+			const ComputeScalar dphi = static_cast<ComputeScalar>(metric.d_phi_dr(rr));
+			const ComputeScalar factor = max(one_s - horizon / rr, static_cast<ComputeScalar>(1.0e-12));
+			const ComputeScalar dfactor = horizon / (rr * rr);
+			const ComputeScalar conformal_plus = exp(two_s * phi);
+			const ComputeScalar conformal_minus = one_s / conformal_plus;
+			g0 = -conformal_plus * factor;
+			g1 = zero_s;
+			g2 = conformal_minus / factor;
+			dg_r0 = -conformal_plus * (two_s * dphi * factor + dfactor);
+			dg_r2 = conformal_minus * (-two_s * dphi / factor - dfactor / (factor * factor));
+			const ComputeScalar shrink = sqrt(conformal_minus);
+			s = rr * shrink;
+			ds_r = shrink * (one_s - rr * dphi);
+		} else if constexpr (std::is_same_v<MetricType, Metrics::VaidyaEvaporatingMetric<ComputeScalar>>) {
+			const ComputeScalar mass = static_cast<ComputeScalar>(metric.mass_at(t));
+			const ComputeScalar rate = -static_cast<ComputeScalar>(params.cosmology.evaporation_rate) / (mass * mass);
+			g0 = -(one_s - two_s * mass / rr);
+			g1 = one_s;
+			g2 = zero_s;
+			dg_t0 = two_s * rate / rr;
+			dg_r0 = -two_s * mass / (rr * rr);
+		} else if constexpr (std::is_same_v<MetricType, Metrics::EddingtonFinkelsteinMetric<ComputeScalar>>) {
+			const ComputeScalar rs = two_s * static_cast<ComputeScalar>(std::max(params.metric_mass, 1.0e-4));
+			g0 = -(one_s - rs / rr);
+			g1 = one_s;
+			g2 = zero_s;
+			dg_r0 = -rs / (rr * rr);
+		} else if constexpr (std::is_same_v<MetricType, Metrics::PainleveGullstrandMetric<ComputeScalar>>) {
+			const ComputeScalar rs = two_s * static_cast<ComputeScalar>(std::max(params.metric_mass, 1.0e-4));
+			g0 = -(one_s - rs / rr);
+			g1 = sqrt(rs / rr);
+			g2 = one_s;
+			dg_r0 = -rs / (rr * rr);
+			dg_r1 = -half_s * sqrt(rs) / (rr * sqrt(rr));
+		}
+
+		ComputeScalar det = g0 * g2 - g1 * g1;
+		const ComputeScalar eps_30 = static_cast<ComputeScalar>(1e-30);
+		if (abs(det) < eps_30) {
+			det = (det < zero_s) ? -eps_30 : eps_30;
+		}
+		const ComputeScalar inv[3] = {g2 / det, -g1 / det, g0 / det};
+		const ComputeScalar d[2][3] = {
+			{dg_t0, dg_t1, dg_t2},
+			{dg_r0, dg_r1, dg_r2}
+		};
+		const ComputeScalar kv[2] = {us(0), us(1)};
+		const ComputeScalar ds[2] = {ds_t, ds_r};
+		const ComputeScalar safe_s = max(s, static_cast<ComputeScalar>(1e-12));
+		const ComputeScalar k3 = us(3);
+		const ComputeScalar centrifugal = safe_s * k3 * k3;
+
+		Core::FourVector<ComputeScalar> acc;
+		acc.zero();
+		for (int a = 0; a < 2; ++a) {
+			ComputeScalar sum = zero_s;
+			for (int b = 0; b < 2; ++b) {
+				for (int c = 0; c < 2; ++c) {
+					ComputeScalar gamma_sum = zero_s;
+					for (int e = 0; e < 2; ++e) {
+						gamma_sum += inv[a + e] * (d[b][e + c] + d[c][e + b] - d[e][b + c]);
+					}
+					sum -= half_s * gamma_sum * kv[b] * kv[c];
+				}
+				sum += centrifugal * inv[a + b] * ds[b];
+			}
+			acc(static_cast<size_t>(a)) = sum;
+		}
+		acc(3) = -(two_s * k3 / safe_s) * (kv[0] * ds_t + kv[1] * ds_r);
+		return acc;
+	}
+
 public:
 	template <typename Scalar = double>
 	static void extended_warp_shape(const GpuCameraPushConstants& params, const Scalar& rs, Scalar& f, Scalar& df) noexcept {
@@ -509,7 +796,20 @@ public:
 			}
 		};
 
+		const bool use_analytic_christoffel = (params.cpu_analytic_christoffel != 0U);
+		const ComputeScalar ltb_present = static_cast<ComputeScalar>(time_origin);
 		const auto compute_acc = [&](const Core::FourVector<ComputeScalar>& xs, const Core::FourVector<ComputeScalar>& us) noexcept -> Core::FourVector<ComputeScalar> {
+			if (use_analytic_christoffel) {
+				if constexpr (
+					std::is_same_v<MetricType, Metrics::LemaitreTolmanBondiMetric<ComputeScalar>>
+					|| std::is_same_v<MetricType, ModifiedGravity::TeVeSSpacetimeMetric<ComputeScalar>>
+					|| std::is_same_v<MetricType, Metrics::VaidyaEvaporatingMetric<ComputeScalar>>
+					|| std::is_same_v<MetricType, Metrics::EddingtonFinkelsteinMetric<ComputeScalar>>
+					|| std::is_same_v<MetricType, Metrics::PainleveGullstrandMetric<ComputeScalar>>
+				) {
+					return spherical_analytic_acc<MetricType, ComputeScalar>(metric, xs, us, params, ltb_present);
+				}
+			}
 			const auto gamma = Core::compute_christoffel<Core::DerivativeOrder::EighthOrder, MetricType, ComputeScalar>(metric, xs);
 			Core::FourVector<ComputeScalar> acc;
 			acc.zero();

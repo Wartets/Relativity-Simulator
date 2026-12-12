@@ -224,6 +224,7 @@ struct UserSettings {
 	double diagnostics_update_rate_hz{10.0};
 	bool body_bvh_enabled{true};
 	uint32_t body_bvh_min_bodies{8};
+	bool cpu_analytic_christoffel{true};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1634,6 +1635,7 @@ struct UserSettings {
 		diagnostics_update_rate_hz = std::clamp(get_dbl(kv, "diagnostics_update_rate_hz", diagnostics_update_rate_hz), 0.0, 60.0);
 		body_bvh_enabled = get_bool(kv, "body_bvh_enabled", body_bvh_enabled);
 		body_bvh_min_bodies = std::clamp(get_u32(kv, "body_bvh_min_bodies", body_bvh_min_bodies), 2U, 64U);
+		cpu_analytic_christoffel = get_bool(kv, "cpu_analytic_christoffel", cpu_analytic_christoffel);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1749,6 +1751,7 @@ struct UserSettings {
 		out << "diagnostics_update_rate_hz=" << std::clamp(diagnostics_update_rate_hz, 0.0, 60.0) << "\n";
 		out << "body_bvh_enabled=" << (body_bvh_enabled ? 1 : 0) << "\n";
 		out << "body_bvh_min_bodies=" << std::clamp(body_bvh_min_bodies, 2U, 64U) << "\n";
+		out << "cpu_analytic_christoffel=" << (cpu_analytic_christoffel ? 1 : 0) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

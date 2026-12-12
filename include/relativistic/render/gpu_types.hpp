@@ -1122,7 +1122,7 @@ struct alignas(16) GpuCameraPushConstants {
 	uint32_t body_bvh_enabled{1};
 	uint32_t body_bvh_node_count{0};
 	uint32_t body_bvh_min_bodies{8};
-	uint32_t body_bvh_pad{0};
+	uint32_t cpu_analytic_christoffel{1};
 	float body_radial_min{0.0f};
 	float body_radial_max{0.0f};
 	GpuSkyProfile sky{};

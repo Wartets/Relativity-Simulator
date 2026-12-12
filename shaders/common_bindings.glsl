@@ -675,7 +675,7 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint body_bvh_enabled;
 	uint body_bvh_node_count;
 	uint body_bvh_min_bodies;
-	uint body_bvh_pad;
+	uint cpu_analytic_christoffel;
 	float body_radial_min;
 	float body_radial_max;
 	GpuSkyProfile sky;
@@ -1348,7 +1348,7 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint body_bvh_enabled;
 	uint body_bvh_node_count;
 	uint body_bvh_min_bodies;
-	uint body_bvh_pad;
+	uint cpu_analytic_christoffel;
 	float body_radial_min;
 	float body_radial_max;
 	GpuSkyProfile sky;

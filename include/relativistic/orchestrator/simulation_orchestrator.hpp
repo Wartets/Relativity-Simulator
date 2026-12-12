@@ -199,6 +199,7 @@ struct PhysicalParameters {
 	double diagnostics_update_rate_hz{10.0};
 	bool body_bvh_enabled{true};
 	uint32_t body_bvh_min_bodies{8};
+	bool cpu_analytic_christoffel{true};
 	uint32_t body_render_lod_pixel_threshold{10};
 	bool body_shadows_enabled{true};
 	double body_atmosphere_global_intensity{1.0};
@@ -3531,6 +3532,8 @@ public:
 						params_.body_bvh_enabled = (val > 0.5);
 					} else if (std::strncmp(custom_name, "body_bvh_min_bodies", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.body_bvh_min_bodies = static_cast<uint32_t>(std::clamp(val, 2.0, 64.0));
+					} else if (std::strncmp(custom_name, "cpu_analytic_christoffel", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.cpu_analytic_christoffel = (val > 0.5);
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4259,6 +4262,7 @@ public:
 		push.prepass_impact_margin_rh = static_cast<float>(std::clamp(params_.prepass_impact_margin_rh, 20.0, 2000.0));
 		push.body_bvh_enabled = params_.body_bvh_enabled ? 1U : 0U;
 		push.body_bvh_min_bodies = std::clamp(params_.body_bvh_min_bodies, 2U, 64U);
+		push.cpu_analytic_christoffel = params_.cpu_analytic_christoffel ? 1U : 0U;
 
 		uint32_t flags = params_.visual_overlays_flags;
 		if (params_.lod_enabled) flags |= Relativistic::Render::RenderFlags::USE_LOD_SYSTEM;
@@ -4350,6 +4354,7 @@ public:
 		params_.prepass_impact_margin_rh = std::clamp(static_cast<double>(push.prepass_impact_margin_rh), 20.0, 2000.0);
 		params_.body_bvh_enabled = (push.body_bvh_enabled != 0U);
 		params_.body_bvh_min_bodies = std::clamp(push.body_bvh_min_bodies, 2U, 64U);
+		params_.cpu_analytic_christoffel = (push.cpu_analytic_christoffel != 0U);
 		params_.projection_mode = push.projection_mode;
 		params_.lod_distance_scale = push.lod_distance_threshold;
 		params_.lod_reduced_ray_steps = push.lod_reduced_steps;

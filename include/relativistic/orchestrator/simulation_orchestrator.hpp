@@ -188,6 +188,7 @@ struct PhysicalParameters {
 	bool gpu_post_processing_enabled{true};
 	bool gpu_persistent_queue_enabled{true};
 	uint32_t gpu_persistent_tile_size{16};
+	bool gpu_specialized_pipelines{true};
 	bool interlace_rendering_enabled{false};
 	uint32_t reconstruction_mode{0};
 	double discontinuity_blend_threshold{0.25};
@@ -3651,6 +3652,8 @@ public:
 						params_.gpu_persistent_queue_enabled = (val > 0.5);
 					} else if (std::strncmp(custom_name, "gpu_persistent_tile_size", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.gpu_persistent_tile_size = (static_cast<uint32_t>(std::max(val, 0.0) + 0.5) == 8U) ? 8U : 16U;
+					} else if (std::strncmp(custom_name, "gpu_specialized_pipelines", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.gpu_specialized_pipelines = (val > 0.5);
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4430,6 +4433,7 @@ public:
 		push.cpu_analytic_christoffel = params_.cpu_analytic_christoffel ? 1U : 0U;
 		push.gpu_persistent_queue_enabled = params_.gpu_persistent_queue_enabled ? 1U : 0U;
 		push.gpu_persistent_tile_size = (params_.gpu_persistent_tile_size == 8U) ? 8U : 16U;
+		push.gpu_specialized_pipelines = params_.gpu_specialized_pipelines ? 1U : 0U;
 
 		uint32_t flags = params_.visual_overlays_flags;
 		if (params_.lod_enabled) flags |= Relativistic::Render::RenderFlags::USE_LOD_SYSTEM;
@@ -4524,6 +4528,7 @@ public:
 		params_.cpu_analytic_christoffel = (push.cpu_analytic_christoffel != 0U);
 		params_.gpu_persistent_queue_enabled = (push.gpu_persistent_queue_enabled != 0U);
 		params_.gpu_persistent_tile_size = (push.gpu_persistent_tile_size == 8U) ? 8U : 16U;
+		params_.gpu_specialized_pipelines = (push.gpu_specialized_pipelines != 0U);
 		params_.projection_mode = push.projection_mode;
 		params_.lod_distance_scale = push.lod_distance_threshold;
 		params_.lod_reduced_ray_steps = push.lod_reduced_steps;

@@ -91,6 +91,7 @@ private:
 	std::string active_shader_name_{};
 	size_t active_spirv_bytes_{0};
 	std::shared_ptr<CompileTask> abandoned_task_{};
+	mutable std::mutex store_mutex_{};
 
 	[[nodiscard]] static double query_compile_cpu_seconds(CompileTask& task) noexcept {
 #if defined(_WIN32)
@@ -507,6 +508,7 @@ public:
 			return;
 		}
 		try {
+			std::lock_guard<std::mutex> store_lock(store_mutex_);
 			size_t size = 0;
 			if (vkGetPipelineCacheData(device, cache_, &size, nullptr) != VK_SUCCESS || size == 0U) {
 				return;
@@ -548,6 +550,9 @@ public:
 				std::filesystem::remove(path, ec);
 				ec.clear();
 				std::filesystem::rename(temporary, path, ec);
+			}
+			if (!ec) {
+				loaded_bytes_ = size;
 			}
 		} catch (...) {
 		}

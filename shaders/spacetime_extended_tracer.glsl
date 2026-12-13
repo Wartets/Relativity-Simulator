@@ -23,7 +23,8 @@ real_t tabulated_hubble(real_t a) {
 }
 
 real_t flrw_hubble(real_t a) {
-	if (pc.metric_type == 11u || pc.metric_type == 12u) {
+	uint eff_m = effective_metric_type();
+	if (eff_m == 11u || eff_m == 12u) {
 		return tabulated_hubble(a);
 	}
 	real_t h0 = max(sqrt(max(PC_REAL(cosmological_lambda), 0.0) / 2.1), 1.0e-3);
@@ -113,7 +114,8 @@ rvec3 ext_cartesian(uint kind, rvec4 x, real_t b0) {
 }
 
 void trace_extended_metric(rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out) {
-	uint kind = (pc.metric_type == 11u || pc.metric_type == 12u) ? 7u : pc.metric_type;
+	uint eff_m = effective_metric_type();
+	uint kind = (eff_m == 11u || eff_m == 12u) ? 7u : eff_m;
 	rvec4 obs_pos = PC_OBS_POS();
 	real_t obs_r = max(obs_pos.y, 1.0e-6);
 	real_t obs_th = clamp(obs_pos.z, 0.001, R_PI - 0.001);
@@ -341,7 +343,8 @@ void warp_shape_ds(vec2 rs, out vec2 f, out vec2 df) {
 }
 
 vec2 flrw_hubble_ds(vec2 a) {
-	if (pc.metric_type == 11u || pc.metric_type == 12u) {
+	uint eff_m = effective_metric_type();
+	if (eff_m == 11u || eff_m == 12u) {
 		uint n = min(pc.cosmology.table_size, 192u);
 		if (n < 2u) return ds_from_f(max(pc.cosmology.hubble0, 1.0e-6));
 		vec2 log_min = ds_from_f(pc.cosmology.table_log_a_min);
@@ -436,7 +439,8 @@ ds_vec3 ext_cartesian_ds(uint kind, ds_vec4 x, vec2 b0) {
 }
 
 void trace_extended_metric_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out) {
-	uint kind = (pc.metric_type == 11u || pc.metric_type == 12u) ? 7u : pc.metric_type;
+	uint eff_m = effective_metric_type();
+	uint kind = (eff_m == 11u || eff_m == 12u) ? 7u : eff_m;
 	vec2 obs_r = ds_max(ds_from_u64(pc.observer_position_xy.zw), vec2(1e-6, 0.0));
 	vec2 obs_th = ds_clamp(ds_from_u64(pc.observer_position_zw.xy), vec2(0.001, 0.0), ds_sub(DS_PI, vec2(0.001, 0.0)));
 	vec2 obs_ph = ds_from_u64(pc.observer_position_zw.zw);

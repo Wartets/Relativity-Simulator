@@ -25,13 +25,61 @@
 #include <span>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <functional>
 #include <mutex>
+#include <unordered_map>
 
 namespace Relativistic::Render {
 
 class VulkanComputeExecutor {
+public:
+	enum class SpecializationState : uint8_t {
+		Disabled = 0,
+		GenericFallback = 1,
+		Compiling = 2,
+		SpecializedCached = 3,
+		Failed = 4
+	};
+
 private:
+	struct SpecializationKey {
+		uint32_t metric_type{1};
+		uint32_t has_dark_matter{0};
+		uint32_t has_jet{0};
+		uint32_t hydro_disk_model{0};
+		uint32_t has_primary_disk{0};
+		uint32_t has_bodies{0};
+
+		[[nodiscard]] bool operator==(const SpecializationKey&) const noexcept = default;
+
+		[[nodiscard]] uint64_t hash_key() const noexcept {
+			uint64_t h = static_cast<uint64_t>(metric_type & 0xFFU);
+			h |= static_cast<uint64_t>(has_dark_matter ? 1ULL : 0ULL) << 8U;
+			h |= static_cast<uint64_t>(has_jet ? 1ULL : 0ULL) << 9U;
+			h |= static_cast<uint64_t>(hydro_disk_model & 0x3U) << 10U;
+			h |= static_cast<uint64_t>(has_primary_disk ? 1ULL : 0ULL) << 12U;
+			h |= static_cast<uint64_t>(has_bodies ? 1ULL : 0ULL) << 13U;
+			return h;
+		}
+	};
+
+	struct SpecializationData {
+		uint32_t specialized{1};
+		uint32_t metric_type{1};
+		uint32_t has_dark_matter{0};
+		uint32_t has_jet{0};
+		uint32_t hydro_disk_model{0};
+		uint32_t has_primary_disk{0};
+		uint32_t has_bodies{0};
+	};
+
+	struct SpecializedPipelineEntry {
+		VkPipeline pipeline{VK_NULL_HANDLE};
+		bool compiling{false};
+		bool failed{false};
+	};
 	VkDevice device_{VK_NULL_HANDLE};
 	VkPhysicalDevice physical_device_{VK_NULL_HANDLE};
 	VkQueue compute_queue_{VK_NULL_HANDLE};
@@ -44,6 +92,15 @@ private:
 	VkPipeline compute_pipeline_{VK_NULL_HANDLE};
 	VkPipeline tile_prepass_pipeline_{VK_NULL_HANDLE};
 	VulkanPipelineCache pipeline_cache_{};
+	std::string selected_shader_name_{};
+	std::mutex spec_mutex_{};
+	std::condition_variable spec_cv_{};
+	std::unordered_map<uint64_t, SpecializedPipelineEntry> spec_pipelines_{};
+	std::deque<SpecializationKey> spec_queue_{};
+	bool spec_stop_{false};
+	std::jthread spec_worker_{};
+	std::atomic<SpecializationState> last_spec_state_{SpecializationState::GenericFallback};
+	std::atomic<uint32_t> specialized_pipeline_count_{0};
 	static constexpr uint32_t kMinBandPipelineDepth = 1;
 	static constexpr uint32_t kMaxBandPipelineDepth = 3;
 
@@ -1484,12 +1541,28 @@ public:
 			spectral_lut_supported_ = ensure_spectral_lut(1024U);
 		}
 
+		selected_shader_name_ = selected_shader_name;
 		tile_dispatch_ = source.tile_dispatch;
 		device_lost_ = false;
 		hard_device_lost_ = false;
 		timed_out_ = false;
 		ready_ = true;
+		{
+			std::lock_guard<std::mutex> spec_lock(spec_mutex_);
+			spec_stop_ = false;
+		}
+		spec_worker_ = std::jthread([this](std::stop_token st) {
+			spec_worker_loop(st);
+		});
 		return true;
+	}
+
+	[[nodiscard]] SpecializationState specialization_state() const noexcept {
+		return last_spec_state_.load(std::memory_order_relaxed);
+	}
+
+	[[nodiscard]] uint32_t specialized_pipeline_count() const noexcept {
+		return specialized_pipeline_count_.load(std::memory_order_relaxed);
 	}
 
 	[[nodiscard]] bool is_ready() const noexcept {
@@ -1512,6 +1585,15 @@ public:
 	}
 
 	void shutdown() noexcept {
+		{
+			std::lock_guard<std::mutex> spec_lock(spec_mutex_);
+			spec_stop_ = true;
+		}
+		spec_cv_.notify_all();
+		if (spec_worker_.joinable()) {
+			spec_worker_.request_stop();
+			spec_worker_.join();
+		}
 		if (device_ == VK_NULL_HANDLE) {
 			ready_ = false;
 			return;
@@ -1590,6 +1672,18 @@ public:
 		panorama_supported_ = false;
 		body_capacity_bytes_ = 0;
 
+		{
+			std::lock_guard<std::mutex> spec_lock(spec_mutex_);
+			for (auto& [k, entry] : spec_pipelines_) {
+				if (entry.pipeline != VK_NULL_HANDLE) {
+					vkDestroyPipeline(device_, entry.pipeline, nullptr);
+					entry.pipeline = VK_NULL_HANDLE;
+				}
+			}
+			spec_pipelines_.clear();
+			spec_queue_.clear();
+			specialized_pipeline_count_.store(0U, std::memory_order_relaxed);
+		}
 		if (descriptor_pool_ != VK_NULL_HANDLE) { vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr); descriptor_pool_ = VK_NULL_HANDLE; }
 		if (tile_prepass_pipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, tile_prepass_pipeline_, nullptr); tile_prepass_pipeline_ = VK_NULL_HANDLE; }
 		if (compute_pipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, compute_pipeline_, nullptr); compute_pipeline_ = VK_NULL_HANDLE; }
@@ -2035,7 +2129,8 @@ private:
 			);
 		}
 
-		vkCmdBindPipeline(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline_);
+		const VkPipeline selected_pipeline = select_compute_pipeline(band_params);
+		vkCmdBindPipeline(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, selected_pipeline);
 		vkCmdBindDescriptorSets(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout_, 0, 1, &slot.descriptor_set, 0, nullptr);
 
 		const bool use_persistent = !is_tile && (band_params.gpu_persistent_queue_enabled != 0U);
@@ -2165,6 +2260,144 @@ private:
 		}
 		std::memcpy(output.data() + first_pixel, slot.staging_mapped, slot.pixel_count * sizeof(GpuPixelOutput));
 		return true;
+	}
+
+	void spec_worker_loop(std::stop_token st) noexcept {
+		Core::Diagnostics::set_thread_name("vk-spec-compile");
+		while (!st.stop_requested()) {
+			SpecializationKey key{};
+			{
+				std::unique_lock<std::mutex> lock(spec_mutex_);
+				spec_cv_.wait(lock, [&]() {
+					return st.stop_requested() || spec_stop_ || !spec_queue_.empty();
+				});
+				if (st.stop_requested() || spec_stop_) {
+					break;
+				}
+				key = spec_queue_.front();
+				spec_queue_.pop_front();
+			}
+
+			if (device_ == VK_NULL_HANDLE || shader_module_ == VK_NULL_HANDLE || pipeline_layout_ == VK_NULL_HANDLE) {
+				std::lock_guard<std::mutex> lock(spec_mutex_);
+				auto it = spec_pipelines_.find(key.hash_key());
+				if (it != spec_pipelines_.end()) {
+					it->second.compiling = false;
+					it->second.failed = true;
+				}
+				continue;
+			}
+
+			const SpecializationData spec_data{
+				1U,
+				key.metric_type,
+				key.has_dark_matter,
+				key.has_jet,
+				key.hydro_disk_model,
+				key.has_primary_disk,
+				key.has_bodies
+			};
+
+			const std::array<VkSpecializationMapEntry, 7> map_entries{{
+				{0U, offsetof(SpecializationData, specialized), sizeof(uint32_t)},
+				{1U, offsetof(SpecializationData, metric_type), sizeof(uint32_t)},
+				{2U, offsetof(SpecializationData, has_dark_matter), sizeof(uint32_t)},
+				{3U, offsetof(SpecializationData, has_jet), sizeof(uint32_t)},
+				{4U, offsetof(SpecializationData, hydro_disk_model), sizeof(uint32_t)},
+				{5U, offsetof(SpecializationData, has_primary_disk), sizeof(uint32_t)},
+				{6U, offsetof(SpecializationData, has_bodies), sizeof(uint32_t)}
+			}};
+
+			VkSpecializationInfo spec_info{};
+			spec_info.mapEntryCount = static_cast<uint32_t>(map_entries.size());
+			spec_info.pMapEntries = map_entries.data();
+			spec_info.dataSize = sizeof(SpecializationData);
+			spec_info.pData = &spec_data;
+
+			VkPipelineShaderStageCreateInfo stage_info{};
+			stage_info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+			stage_info.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+			stage_info.module = shader_module_;
+			stage_info.pName = "main";
+			stage_info.pSpecializationInfo = &spec_info;
+
+			VkComputePipelineCreateInfo ci{};
+			ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+			ci.stage = stage_info;
+			ci.layout = pipeline_layout_;
+
+			VkPipeline compiled_pipeline{VK_NULL_HANDLE};
+			const VkResult res = vkCreateComputePipelines(device_, pipeline_cache_.handle(), 1, &ci, nullptr, &compiled_pipeline);
+
+			bool stored_new = false;
+			{
+				std::lock_guard<std::mutex> lock(spec_mutex_);
+				if (spec_stop_) {
+					if (res == VK_SUCCESS && compiled_pipeline != VK_NULL_HANDLE) {
+						vkDestroyPipeline(device_, compiled_pipeline, nullptr);
+					}
+					break;
+				}
+				auto it = spec_pipelines_.find(key.hash_key());
+				if (it != spec_pipelines_.end()) {
+					it->second.compiling = false;
+					if (res == VK_SUCCESS && compiled_pipeline != VK_NULL_HANDLE) {
+						it->second.pipeline = compiled_pipeline;
+						it->second.failed = false;
+						specialized_pipeline_count_.fetch_add(1U, std::memory_order_relaxed);
+						stored_new = true;
+					} else {
+						if (compiled_pipeline != VK_NULL_HANDLE) {
+							vkDestroyPipeline(device_, compiled_pipeline, nullptr);
+						}
+						it->second.failed = true;
+					}
+				} else if (compiled_pipeline != VK_NULL_HANDLE) {
+					vkDestroyPipeline(device_, compiled_pipeline, nullptr);
+				}
+			}
+
+			if (stored_new && !selected_shader_name_.empty()) {
+				pipeline_cache_.store(device_, selected_shader_name_, false);
+			}
+		}
+	}
+
+	[[nodiscard]] VkPipeline select_compute_pipeline(const GpuCameraPushConstants& params) noexcept {
+		if (params.gpu_specialized_pipelines == 0U) {
+			last_spec_state_.store(SpecializationState::Disabled, std::memory_order_relaxed);
+			return compute_pipeline_;
+		}
+		const SpecializationKey key{
+			params.metric_type,
+			(params.dark_matter.halo_count > 0U && params.dark_matter.flags != 0U) ? 1U : 0U,
+			(params.jet.enabled > 0.5f) ? 1U : 0U,
+			params.hydro_disk.model,
+			(params.primary_disk.enabled > 0.5f) ? 1U : 0U,
+			(params.body_count > 0U) ? 1U : 0U
+		};
+		const uint64_t hk = key.hash_key();
+
+		std::lock_guard<std::mutex> lock(spec_mutex_);
+		auto it = spec_pipelines_.find(hk);
+		if (it != spec_pipelines_.end()) {
+			if (it->second.pipeline != VK_NULL_HANDLE) {
+				last_spec_state_.store(SpecializationState::SpecializedCached, std::memory_order_relaxed);
+				return it->second.pipeline;
+			}
+			if (it->second.compiling) {
+				last_spec_state_.store(SpecializationState::Compiling, std::memory_order_relaxed);
+				return compute_pipeline_;
+			}
+			last_spec_state_.store(SpecializationState::Failed, std::memory_order_relaxed);
+			return compute_pipeline_;
+		}
+
+		spec_pipelines_.emplace(hk, SpecializedPipelineEntry{VK_NULL_HANDLE, true, false});
+		spec_queue_.push_back(key);
+		spec_cv_.notify_one();
+		last_spec_state_.store(SpecializationState::Compiling, std::memory_order_relaxed);
+		return compute_pipeline_;
 	}
 
 	public:

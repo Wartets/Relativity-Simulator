@@ -680,6 +680,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	float body_radial_max;
 	uint gpu_persistent_queue_enabled;
 	uint gpu_persistent_tile_size;
+	uint gpu_specialized_pipelines;
+	uint gpu_specialized_pad;
 	GpuSkyProfile sky;
 } pc;
 
@@ -1355,6 +1357,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	float body_radial_max;
 	uint gpu_persistent_queue_enabled;
 	uint gpu_persistent_tile_size;
+	uint gpu_specialized_pipelines;
+	uint gpu_specialized_pad;
 	GpuSkyProfile sky;
 } pc;
 

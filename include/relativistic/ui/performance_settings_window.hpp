@@ -79,6 +79,7 @@ private:
 	bool gpu_post_processing_enabled_{true};
 	bool gpu_persistent_queue_enabled_{true};
 	int gpu_persistent_tile_size_{16};
+	bool gpu_specialized_pipelines_{true};
 	int rolling_average_frame_count_{10};
 	bool* reload_performance_on_next_session_{nullptr};
 	bool crash_profile_restored_this_session_{false};
@@ -279,6 +280,7 @@ public:
 		gpu_post_processing_enabled_ = p.gpu_post_processing_enabled;
 		gpu_persistent_queue_enabled_ = p.gpu_persistent_queue_enabled;
 		gpu_persistent_tile_size_ = (p.gpu_persistent_tile_size == 8U) ? 8 : 16;
+		gpu_specialized_pipelines_ = p.gpu_specialized_pipelines;
 		rolling_average_frame_count_ = std::clamp(static_cast<int>(p.rolling_average_frame_count), 2, 120);
 	}
 
@@ -843,6 +845,46 @@ private:
 				render_setting_tooltip(disable_persistent_queue ? "Disabled because GPU Persistent Work Queue is unavailable." : "Disabled because GPU Persistent Work Queue is turned off.");
 			} else {
 				render_setting_tooltip("Pixel block size consumed per atomic queue fetch. 8x8 increases load-balancing granularity near sharp horizons; 16x16 reduces atomic contention.");
+			}
+
+			const bool is_prewarming = (render_pipeline_ != nullptr) && render_pipeline_->is_compiling_precision(active_precision);
+			const bool disable_specialized = disable_band_depth || is_prewarming;
+			if (disable_specialized) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("Specialized Metric Pipelines", &gpu_specialized_pipelines_)) {
+				preset_idx_ = 6;
+				Orchestrator::Command cmd{};
+				cmd.type = Orchestrator::CommandType::SetParam;
+				cmd.param_type = Orchestrator::ParameterType::Custom;
+				cmd.numeric_value = gpu_specialized_pipelines_ ? 1.0 : 0.0;
+				std::snprintf(cmd.custom_param_name, sizeof(cmd.custom_param_name), "gpu_specialized_pipelines");
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			if (disable_specialized) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(is_prewarming ? "Disabled while the base GPU shader pipeline is compiling." : "Disabled because Vulkan GPU compute is unavailable or turned off.");
+			} else {
+				render_setting_tooltip("Compiles and caches metric- and feature-specialized Vulkan compute pipelines using VkSpecializationConstant, eliminating unused branches and reducing register pressure in FP64 and Double-Single modes.");
+			}
+			if (render_pipeline_ != nullptr && use_gpu && gpu_platform_supported) {
+				const auto spec_state = render_pipeline_->specialization_state(active_precision);
+				const uint32_t spec_count = render_pipeline_->specialized_pipeline_count(active_precision);
+				const char* state_label = "Generic";
+				ImVec4 state_color(0.75f, 0.80f, 0.85f, 1.0f);
+				if (spec_state == Render::VulkanComputeExecutor::SpecializationState::SpecializedCached) {
+					state_label = "Specialized (Cached)";
+					state_color = ImVec4(0.35f, 0.95f, 0.45f, 1.0f);
+				} else if (spec_state == Render::VulkanComputeExecutor::SpecializationState::Compiling) {
+					state_label = "Compiling specialized pipeline (using generic fallback)";
+					state_color = ImVec4(1.0f, 0.80f, 0.25f, 1.0f);
+				} else if (spec_state == Render::VulkanComputeExecutor::SpecializationState::Failed) {
+					state_label = "Specialization failed (using generic fallback)";
+					state_color = ImVec4(1.0f, 0.50f, 0.40f, 1.0f);
+				} else if (spec_state == Render::VulkanComputeExecutor::SpecializationState::Disabled) {
+					state_label = "Generic (Specialization disabled)";
+				}
+				ImGui::TextColored(state_color, "Pipeline Specialization: %s (%u cached)", state_label, spec_count);
 			}
 		}
 

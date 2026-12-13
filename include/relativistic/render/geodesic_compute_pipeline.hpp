@@ -2425,6 +2425,28 @@ public:
 		return (failed_precision_mask_.load(std::memory_order_acquire) & precision_mask_bit(effective)) != 0U;
 	}
 
+	[[nodiscard]] VulkanComputeExecutor::SpecializationState specialization_state(PrecisionMode mode) const noexcept {
+		const PrecisionMode effective = effective_gpu_precision(mode, context_.supports_fp64());
+		const VulkanComputeExecutor* slot = (effective == PrecisionMode::NativeFloat64)
+			? gpu_executor_.get()
+			: ((effective == PrecisionMode::NativeFloat32) ? fp32_gpu_executor_.get() : ds_gpu_executor_.get());
+		if (slot == nullptr || !slot->is_ready()) {
+			return VulkanComputeExecutor::SpecializationState::GenericFallback;
+		}
+		return slot->specialization_state();
+	}
+
+	[[nodiscard]] uint32_t specialized_pipeline_count(PrecisionMode mode) const noexcept {
+		const PrecisionMode effective = effective_gpu_precision(mode, context_.supports_fp64());
+		const VulkanComputeExecutor* slot = (effective == PrecisionMode::NativeFloat64)
+			? gpu_executor_.get()
+			: ((effective == PrecisionMode::NativeFloat32) ? fp32_gpu_executor_.get() : ds_gpu_executor_.get());
+		if (slot == nullptr || !slot->is_ready()) {
+			return 0U;
+		}
+		return slot->specialized_pipeline_count();
+	}
+
 	[[nodiscard]] bool render_capture(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies, std::vector<GpuPixelOutput>& output) {
 		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
 		const std::span<const GpuBodyData> bodies(guarded_storage);

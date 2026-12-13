@@ -236,6 +236,7 @@ struct UserSettings {
 	uint32_t rolling_average_frame_count{10};
 	bool gpu_persistent_queue_enabled{true};
 	uint32_t gpu_persistent_tile_size{16};
+	bool gpu_specialized_pipelines{true};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1748,6 +1749,7 @@ struct UserSettings {
 		rolling_average_frame_count = std::clamp(get_u32(kv, "rolling_average_frame_count", rolling_average_frame_count), 2U, 120U);
 		gpu_persistent_queue_enabled = get_bool(kv, "gpu_persistent_queue_enabled", gpu_persistent_queue_enabled);
 		gpu_persistent_tile_size = (get_u32(kv, "gpu_persistent_tile_size", gpu_persistent_tile_size) == 8U) ? 8U : 16U;
+		gpu_specialized_pipelines = get_bool(kv, "gpu_specialized_pipelines", gpu_specialized_pipelines);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1961,6 +1963,7 @@ struct UserSettings {
 		out << "rolling_average_frame_count=" << std::clamp(rolling_average_frame_count, 2U, 120U) << "\n";
 		out << "gpu_persistent_queue_enabled=" << (gpu_persistent_queue_enabled ? 1 : 0) << "\n";
 		out << "gpu_persistent_tile_size=" << ((gpu_persistent_tile_size == 8U) ? 8U : 16U) << "\n";
+		out << "gpu_specialized_pipelines=" << (gpu_specialized_pipelines ? 1 : 0) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

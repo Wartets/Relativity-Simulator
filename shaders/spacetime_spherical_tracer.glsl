@@ -316,7 +316,7 @@ bool spherical_rk4(uint kind, inout real_t t, inout real_t r, inout real_t psi, 
 }
 
 void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out) {
-	uint kind = pc.metric_type;
+	uint kind = effective_metric_type();
 	real_t mass = max(PC_REAL(metric_mass), 1.0e-4);
 	rvec4 obs_pos = PC_OBS_POS();
 	real_t obs_r = max(obs_pos.y, 1.0e-6);
@@ -896,7 +896,7 @@ void spherical_plane_dirs_ds(vec2 psi, ds_vec3 er, ds_vec3 et, out ds_vec3 rh, o
 }
 
 void trace_spherical_spacetime_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out) {
-	uint kind = pc.metric_type;
+	uint kind = effective_metric_type();
 	vec2 mass = ds_max(ds_from_u64(pc.metric_mass), vec2(1e-4, 0.0));
 	vec2 obs_r = ds_max(ds_from_u64(pc.observer_position_xy.zw), vec2(1e-6, 0.0));
 	vec2 obs_th = ds_clamp(ds_from_u64(pc.observer_position_zw.xy), vec2(0.001, 0.0), ds_sub(DS_PI, vec2(0.001, 0.0)));

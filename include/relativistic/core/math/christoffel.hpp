@@ -1,6 +1,5 @@
 #pragma once
 
-#include "relativistic/core/math/christoffel.hpp"
 #include "relativistic/core/math/tensor_ops.hpp"
 #include "relativistic/metrics/spacetime_concept.hpp"
 #include <array>

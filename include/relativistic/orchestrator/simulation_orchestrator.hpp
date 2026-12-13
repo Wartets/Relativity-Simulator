@@ -186,6 +186,8 @@ struct PhysicalParameters {
 	double post_highlights{0.0};
 	double post_shadows{0.0};
 	bool gpu_post_processing_enabled{true};
+	bool gpu_persistent_queue_enabled{true};
+	uint32_t gpu_persistent_tile_size{16};
 	bool interlace_rendering_enabled{false};
 	uint32_t reconstruction_mode{0};
 	double discontinuity_blend_threshold{0.25};
@@ -3645,6 +3647,10 @@ public:
 						params_.body_bvh_min_bodies = static_cast<uint32_t>(std::clamp(val, 2.0, 64.0));
 					} else if (std::strncmp(custom_name, "cpu_analytic_christoffel", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.cpu_analytic_christoffel = (val > 0.5);
+					} else if (std::strncmp(custom_name, "gpu_persistent_queue_enabled", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.gpu_persistent_queue_enabled = (val > 0.5);
+					} else if (std::strncmp(custom_name, "gpu_persistent_tile_size", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.gpu_persistent_tile_size = (static_cast<uint32_t>(std::max(val, 0.0) + 0.5) == 8U) ? 8U : 16U;
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4422,6 +4428,8 @@ public:
 		push.body_bvh_enabled = params_.body_bvh_enabled ? 1U : 0U;
 		push.body_bvh_min_bodies = std::clamp(params_.body_bvh_min_bodies, 2U, 64U);
 		push.cpu_analytic_christoffel = params_.cpu_analytic_christoffel ? 1U : 0U;
+		push.gpu_persistent_queue_enabled = params_.gpu_persistent_queue_enabled ? 1U : 0U;
+		push.gpu_persistent_tile_size = (params_.gpu_persistent_tile_size == 8U) ? 8U : 16U;
 
 		uint32_t flags = params_.visual_overlays_flags;
 		if (params_.lod_enabled) flags |= Relativistic::Render::RenderFlags::USE_LOD_SYSTEM;
@@ -4514,6 +4522,8 @@ public:
 		params_.body_bvh_enabled = (push.body_bvh_enabled != 0U);
 		params_.body_bvh_min_bodies = std::clamp(push.body_bvh_min_bodies, 2U, 64U);
 		params_.cpu_analytic_christoffel = (push.cpu_analytic_christoffel != 0U);
+		params_.gpu_persistent_queue_enabled = (push.gpu_persistent_queue_enabled != 0U);
+		params_.gpu_persistent_tile_size = (push.gpu_persistent_tile_size == 8U) ? 8U : 16U;
 		params_.projection_mode = push.projection_mode;
 		params_.lod_distance_scale = push.lod_distance_threshold;
 		params_.lod_reduced_ray_steps = push.lod_reduced_steps;

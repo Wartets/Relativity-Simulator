@@ -77,6 +77,8 @@ private:
 	int body_bvh_min_bodies_{8};
 	bool cpu_analytic_christoffel_{true};
 	bool gpu_post_processing_enabled_{true};
+	bool gpu_persistent_queue_enabled_{true};
+	int gpu_persistent_tile_size_{16};
 	int rolling_average_frame_count_{10};
 	bool* reload_performance_on_next_session_{nullptr};
 	bool crash_profile_restored_this_session_{false};
@@ -275,6 +277,8 @@ public:
 		body_bvh_min_bodies_ = std::clamp(static_cast<int>(p.body_bvh_min_bodies), 2, 64);
 		cpu_analytic_christoffel_ = p.cpu_analytic_christoffel;
 		gpu_post_processing_enabled_ = p.gpu_post_processing_enabled;
+		gpu_persistent_queue_enabled_ = p.gpu_persistent_queue_enabled;
+		gpu_persistent_tile_size_ = (p.gpu_persistent_tile_size == 8U) ? 8 : 16;
 		rolling_average_frame_count_ = std::clamp(static_cast<int>(p.rolling_average_frame_count), 2, 120);
 	}
 
@@ -793,6 +797,53 @@ private:
 				render_setting_tooltip("Number of rotating Vulkan command/buffer slots overlapping GPU band execution with host staging readback.");
 			}
 			render_hint_text("Depth 1 minimizes VRAM usage and input latency; depth 2-3 hides PCIe staging copy stalls on high-resolution frames.");
+
+			const bool cluster_active = (render_pipeline_ != nullptr) && render_pipeline_->is_cluster_active();
+			const bool disable_persistent_queue = disable_band_depth || cluster_active;
+			if (disable_persistent_queue) {
+				ImGui::BeginDisabled(true);
+			}
+			if (ImGui::Checkbox("GPU Persistent Work Queue", &gpu_persistent_queue_enabled_)) {
+				preset_idx_ = 6;
+				Orchestrator::Command cmd{};
+				cmd.type = Orchestrator::CommandType::SetParam;
+				cmd.param_type = Orchestrator::ParameterType::Custom;
+				cmd.numeric_value = gpu_persistent_queue_enabled_ ? 1.0 : 0.0;
+				std::snprintf(cmd.custom_param_name, sizeof(cmd.custom_param_name), "gpu_persistent_queue_enabled");
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			if (disable_persistent_queue) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(cluster_active ? "Disabled while distributed cluster tile rendering is active." : "Disabled because Vulkan GPU compute is unavailable or turned off.");
+			} else {
+				render_setting_tooltip("Launches a fixed grid of persistent GPU workgroups that dynamically consume 2D pixel chunks via an atomic work queue, reducing subgroup idle time on divergent photon-sphere and disk rays.");
+			}
+
+			const bool disable_tile_dim = disable_persistent_queue || !gpu_persistent_queue_enabled_;
+			if (disable_tile_dim) {
+				ImGui::BeginDisabled(true);
+			}
+			const char* tile_dims[] = {
+				"8x8 Pixels",
+				"16x16 Pixels"
+			};
+			int tile_dim_idx = (gpu_persistent_tile_size_ == 8) ? 0 : 1;
+			if (ImGui::Combo("Tile Chunk Dimension", &tile_dim_idx, tile_dims, IM_ARRAYSIZE(tile_dims))) {
+				preset_idx_ = 6;
+				gpu_persistent_tile_size_ = (tile_dim_idx == 0) ? 8 : 16;
+				Orchestrator::Command cmd{};
+				cmd.type = Orchestrator::CommandType::SetParam;
+				cmd.param_type = Orchestrator::ParameterType::Custom;
+				cmd.numeric_value = static_cast<double>(gpu_persistent_tile_size_);
+				std::snprintf(cmd.custom_param_name, sizeof(cmd.custom_param_name), "gpu_persistent_tile_size");
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+			}
+			if (disable_tile_dim) {
+				ImGui::EndDisabled();
+				render_setting_tooltip(disable_persistent_queue ? "Disabled because GPU Persistent Work Queue is unavailable." : "Disabled because GPU Persistent Work Queue is turned off.");
+			} else {
+				render_setting_tooltip("Pixel block size consumed per atomic queue fetch. 8x8 increases load-balancing granularity near sharp horizons; 16x16 reduces atomic contention.");
+			}
 		}
 
 		if (ImGui::CollapsingHeader("Multi-GPU Split Rendering", ImGuiTreeNodeFlags_DefaultOpen)) {

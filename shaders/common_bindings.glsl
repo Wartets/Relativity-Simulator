@@ -678,6 +678,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint cpu_analytic_christoffel;
 	float body_radial_min;
 	float body_radial_max;
+	uint gpu_persistent_queue_enabled;
+	uint gpu_persistent_tile_size;
 	GpuSkyProfile sky;
 } pc;
 
@@ -1351,6 +1353,8 @@ layout(scalar, binding = 0) uniform CameraParams {
 	uint cpu_analytic_christoffel;
 	float body_radial_min;
 	float body_radial_max;
+	uint gpu_persistent_queue_enabled;
+	uint gpu_persistent_tile_size;
 	GpuSkyProfile sky;
 } pc;
 

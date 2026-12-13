@@ -62,6 +62,9 @@ private:
 		VkBuffer tile_mask_buffer{VK_NULL_HANDLE};
 		VkDeviceMemory tile_mask_memory{VK_NULL_HANDLE};
 		VkDeviceSize tile_mask_capacity_bytes{0};
+		VkBuffer persistent_counter_buffer{VK_NULL_HANDLE};
+		VkDeviceMemory persistent_counter_memory{VK_NULL_HANDLE};
+		void* persistent_counter_mapped{nullptr};
 		VkCommandBuffer command_buffer{VK_NULL_HANDLE};
 		VkFence fence{VK_NULL_HANDLE};
 		bool in_flight{false};
@@ -73,6 +76,7 @@ private:
 
 	VkDescriptorPool descriptor_pool_{VK_NULL_HANDLE};
 	std::array<BandSlot, kMaxBandPipelineDepth> slots_{};
+	uint32_t persistent_workgroup_count_{128};
 
 	VkBuffer body_buffer_{VK_NULL_HANDLE};
 	VkDeviceMemory body_memory_{VK_NULL_HANDLE};
@@ -83,10 +87,6 @@ private:
 	VkDeviceMemory bvh_memory_{VK_NULL_HANDLE};
 	void* bvh_mapped_{nullptr};
 	VkDeviceSize bvh_capacity_bytes_{0};
-
-	VkBuffer persistent_counter_buffer_{VK_NULL_HANDLE};
-	VkDeviceMemory persistent_counter_memory_{VK_NULL_HANDLE};
-	void* persistent_counter_mapped_{nullptr};
 
 	VkImage panorama_texture_image_{VK_NULL_HANDLE};
 	VkDeviceMemory panorama_texture_memory_{VK_NULL_HANDLE};
@@ -1325,37 +1325,48 @@ public:
 		}
 
 		if (report_progress) {
-			Startup::note("Creating the persistent work queue counter...");
+			Startup::note("Creating the persistent work queue counters...");
 		}
-		if (!create_buffer(
-			sizeof(uint32_t),
-			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-			persistent_counter_buffer_,
-			persistent_counter_memory_
-		)) {
-			return false;
+		{
+			VkPhysicalDeviceProperties queue_dev_props{};
+			vkGetPhysicalDeviceProperties(physical_device_, &queue_dev_props);
+			if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+				persistent_workgroup_count_ = 256U;
+			} else if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
+				persistent_workgroup_count_ = 96U;
+			} else {
+				persistent_workgroup_count_ = 32U;
+			}
 		}
-		if (vkMapMemory(device_, persistent_counter_memory_, 0, sizeof(uint32_t), 0, &persistent_counter_mapped_) != VK_SUCCESS) {
-			return false;
-		}
-		*static_cast<uint32_t*>(persistent_counter_mapped_) = 0U;
-
-		VkDescriptorBufferInfo persistent_counter_info{};
-		persistent_counter_info.buffer = persistent_counter_buffer_;
-		persistent_counter_info.offset = 0;
-		persistent_counter_info.range = sizeof(uint32_t);
-
-		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> counter_writes{};
 		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
-			counter_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			counter_writes[i].dstSet = slots_[i].descriptor_set;
-			counter_writes[i].dstBinding = 4;
-			counter_writes[i].descriptorCount = 1;
-			counter_writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-			counter_writes[i].pBufferInfo = &persistent_counter_info;
+			if (!create_buffer(
+				sizeof(uint32_t),
+				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+				slots_[i].persistent_counter_buffer,
+				slots_[i].persistent_counter_memory
+			)) {
+				return false;
+			}
+			if (vkMapMemory(device_, slots_[i].persistent_counter_memory, 0, sizeof(uint32_t), 0, &slots_[i].persistent_counter_mapped) != VK_SUCCESS) {
+				return false;
+			}
+			*static_cast<uint32_t*>(slots_[i].persistent_counter_mapped) = 0U;
+
+			VkDescriptorBufferInfo persistent_counter_info{};
+			persistent_counter_info.buffer = slots_[i].persistent_counter_buffer;
+			persistent_counter_info.offset = 0;
+			persistent_counter_info.range = sizeof(uint32_t);
+
+			VkWriteDescriptorSet counter_write{};
+			counter_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			counter_write.dstSet = slots_[i].descriptor_set;
+			counter_write.dstBinding = 4;
+			counter_write.descriptorCount = 1;
+			counter_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			counter_write.pBufferInfo = &persistent_counter_info;
+			vkUpdateDescriptorSets(device_, 1, &counter_write, 0, nullptr);
 		}
-		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, counter_writes.data(), 0, nullptr);
 
 		if (report_progress) {
 			Startup::note("Allocating output and staging buffers...");
@@ -1535,6 +1546,7 @@ public:
 			destroy_buffer(slot.storage_buffer, slot.storage_memory);
 			destroy_buffer(slot.staging_buffer, slot.staging_memory, &slot.staging_mapped);
 			destroy_buffer(slot.tile_mask_buffer, slot.tile_mask_memory);
+			destroy_buffer(slot.persistent_counter_buffer, slot.persistent_counter_memory, &slot.persistent_counter_mapped);
 			slot.storage_capacity_bytes = 0;
 			slot.tile_mask_capacity_bytes = 0;
 			slot.descriptor_set = VK_NULL_HANDLE;
@@ -1550,7 +1562,6 @@ public:
 		destroy_buffer(body_buffer_, body_memory_, &body_mapped_);
 		destroy_buffer(bvh_buffer_, bvh_memory_, &bvh_mapped_);
 		bvh_capacity_bytes_ = 0;
-		destroy_buffer(persistent_counter_buffer_, persistent_counter_memory_, &persistent_counter_mapped_);
 		destroy_panorama_texture();
 		for (auto& earth_slot : earth_slots_) {
 			destroy_earth_texture(earth_slot);
@@ -1856,6 +1867,10 @@ private:
 		}
 
 		out_params = params;
+		if (tile_dispatch_ || out_params.tile_extent_x != 0U) {
+			out_params.gpu_persistent_queue_enabled = 0U;
+		}
+		out_params.gpu_persistent_tile_size = (out_params.gpu_persistent_tile_size == 8U) ? 8U : 16U;
 		out_params.body_bvh_node_count = static_cast<uint32_t>(bvh_nodes.size());
 		if ((out_params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
 			out_params.interlace_phase = ((out_params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U) ? 1U : 0U;
@@ -2023,8 +2038,25 @@ private:
 		vkCmdBindPipeline(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline_);
 		vkCmdBindDescriptorSets(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout_, 0, 1, &slot.descriptor_set, 0, nullptr);
 
-		const uint32_t tiles_x = ((is_tile ? band_params.tile_extent_x : band_params.screen_width) + 15U) / 16U;
-		const uint32_t tiles_y = ((is_tile ? band_params.tile_extent_y : band_params.dispatch_row_count) + 15U) / 16U;
+		const bool use_persistent = !is_tile && (band_params.gpu_persistent_queue_enabled != 0U);
+		uint32_t tiles_x = 0U;
+		uint32_t tiles_y = 0U;
+		if (use_persistent) {
+			const uint32_t tile_dim = (band_params.gpu_persistent_tile_size == 8U) ? 8U : 16U;
+			const uint32_t chunks_x = std::max(1U, (band_params.screen_width + tile_dim - 1U) / tile_dim);
+			const uint32_t chunks_y = std::max(1U, (band_params.dispatch_row_count + tile_dim - 1U) / tile_dim);
+			const uint32_t total_chunks = chunks_x * chunks_y;
+			const uint32_t stride = (tile_dim == 8U) ? 4U : 1U;
+			const uint32_t max_groups = std::max(1U, (total_chunks + stride - 1U) / stride);
+			tiles_x = std::min(persistent_workgroup_count_, max_groups);
+			tiles_y = 1U;
+			if (slot.persistent_counter_mapped != nullptr) {
+				*static_cast<uint32_t*>(slot.persistent_counter_mapped) = 0U;
+			}
+		} else {
+			tiles_x = ((is_tile ? band_params.tile_extent_x : band_params.screen_width) + 15U) / 16U;
+			tiles_y = ((is_tile ? band_params.tile_extent_y : band_params.dispatch_row_count) + 15U) / 16U;
+		}
 		vkCmdDispatch(slot.command_buffer, tiles_x, tiles_y, 1);
 
 		VkBufferMemoryBarrier barrier{};

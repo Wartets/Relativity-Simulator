@@ -157,7 +157,7 @@ private:
 		using Core::Diagnostics::append_format;
 		append_format(text, "  State                %s\n  Route                %.*s\n  Duration             %.3f ms (%.2f FPS)\n", state_name(state), static_cast<int>(route.size()), route.data(), duration_ms, (duration_ms > 0.0) ? (1000.0 / duration_ms) : 0.0);
 		append_format(text, "  Frame                %ux%u, rows %u+%u, tile (%u,%u)+(%ux%u), projection %s (%u), precision %s (%u), tonemap %s (%u), exposure %.4g\n", c.screen_width, c.screen_height, c.dispatch_row_offset, c.dispatch_row_count, c.tile_origin_x, c.tile_origin_y, c.tile_extent_x, c.tile_extent_y, projection_name(c.projection_mode), c.projection_mode, precision_name(c.precision_mode), c.precision_mode, tonemapping_name(c.tonemapping_mode), c.tonemapping_mode, c.camera_exposure);
-		append_format(text, "  Pipeline             interlace %u/%u, gpu band depth %u, spectral lut %s (size %u), sim time %.6g\n", c.interlace_mode, c.interlace_phase, c.gpu_band_pipeline_depth, (c.spectral_lut_enabled != 0U) ? "on" : "off", c.spectral_lut_size, c.time);
+		append_format(text, "  Pipeline             interlace %u/%u, gpu band depth %u, persistent queue %s (%ux%u), spectral lut %s (size %u), sim time %.6g\n", c.interlace_mode, c.interlace_phase, c.gpu_band_pipeline_depth, (c.gpu_persistent_queue_enabled != 0U) ? "on" : "off", c.gpu_persistent_tile_size, c.gpu_persistent_tile_size, (c.spectral_lut_enabled != 0U) ? "on" : "off", c.spectral_lut_size, c.time);
 		const std::string flags_str = decode_render_flags(c.render_flags);
 		append_format(text, "  Render flags         0x%08X (%s)\n", c.render_flags, flags_str.c_str());
 

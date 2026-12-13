@@ -234,6 +234,8 @@ struct UserSettings {
 	bool sky_cache_enabled{false};
 	uint32_t sky_cache_resolution{1};
 	uint32_t rolling_average_frame_count{10};
+	bool gpu_persistent_queue_enabled{true};
+	uint32_t gpu_persistent_tile_size{16};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1744,6 +1746,8 @@ struct UserSettings {
 		sky_cache_enabled = get_bool(kv, "sky_cache_enabled", sky_cache_enabled);
 		sky_cache_resolution = std::min(get_u32(kv, "sky_cache_resolution", sky_cache_resolution), 3U);
 		rolling_average_frame_count = std::clamp(get_u32(kv, "rolling_average_frame_count", rolling_average_frame_count), 2U, 120U);
+		gpu_persistent_queue_enabled = get_bool(kv, "gpu_persistent_queue_enabled", gpu_persistent_queue_enabled);
+		gpu_persistent_tile_size = (get_u32(kv, "gpu_persistent_tile_size", gpu_persistent_tile_size) == 8U) ? 8U : 16U;
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1955,6 +1959,8 @@ struct UserSettings {
 		out << "sky_cache_enabled=" << (sky_cache_enabled ? 1 : 0) << "\n";
 		out << "sky_cache_resolution=" << std::min(sky_cache_resolution, 3U) << "\n";
 		out << "rolling_average_frame_count=" << std::clamp(rolling_average_frame_count, 2U, 120U) << "\n";
+		out << "gpu_persistent_queue_enabled=" << (gpu_persistent_queue_enabled ? 1 : 0) << "\n";
+		out << "gpu_persistent_tile_size=" << ((gpu_persistent_tile_size == 8U) ? 8U : 16U) << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

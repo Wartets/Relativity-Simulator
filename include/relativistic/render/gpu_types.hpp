@@ -1125,6 +1125,8 @@ struct alignas(16) GpuCameraPushConstants {
 	uint32_t cpu_analytic_christoffel{1};
 	float body_radial_min{0.0f};
 	float body_radial_max{0.0f};
+	uint32_t gpu_persistent_queue_enabled{1};
+	uint32_t gpu_persistent_tile_size{16};
 	GpuSkyProfile sky{};
 
 	[[nodiscard]] bool operator==(const GpuCameraPushConstants&) const noexcept = default;

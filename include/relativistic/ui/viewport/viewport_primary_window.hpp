@@ -1007,6 +1007,8 @@ public:
 			}
 			cam_consts.projection_mode = params.projection_mode;
 			cam_consts.max_integration_steps = params.max_ray_steps;
+			cam_consts.gpu_persistent_queue_enabled = params.gpu_persistent_queue_enabled ? 1U : 0U;
+			cam_consts.gpu_persistent_tile_size = (params.gpu_persistent_tile_size == 8U) ? 8U : 16U;
 			cam_consts.step_size_factor = params.integration_step_factor;
 			cam_consts.max_step_size = params.integration_max_step;
 			cam_consts.min_step_size = std::min(params.integration_min_step, params.integration_max_step);

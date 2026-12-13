@@ -2031,6 +2031,7 @@ public:
 			params.interlace_mode = 0U;
 			params.interlace_phase = 0U;
 			params.render_flags &= ~(RenderFlags::CHECKERBOARD_2X | RenderFlags::TEMPORAL_REPROJECTION | RenderFlags::CHECKERBOARD_PHASE);
+			params.gpu_persistent_queue_enabled = 0U;
 			params.dispatch_row_offset = 0U;
 			params.dispatch_row_count = 0U;
 			params.tile_origin_x = (run.front() % columns) * edge;

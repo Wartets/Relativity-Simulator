@@ -371,6 +371,8 @@ RT_VEC3 rt_schwarzschild_exit_dir(RT_SCALAR ray_r, RT_SCALAR ray_th, RT_SCALAR r
 	return RT_V3_SCALE(dir, RT_DIV(RT_ONE, p_len));
 }
 
+shared uint shared_persistent_chunk;
+
 void main() {
 	uint spectral_index = gl_LocalInvocationIndex;
 	if (spectral_index < 33u) {
@@ -384,28 +386,70 @@ void main() {
 	memoryBarrierShared();
 	barrier();
 
-	uint tile_x = gl_WorkGroupID.x * 16u;
-	uint tile_y = gl_WorkGroupID.y * 16u;
+	#ifdef RELATIVISTIC_CLUSTER_TILE
+	bool use_persistent = false;
+	uint tile_dim = 16u;
+	uint chunk_stride = 1u;
+	uint sub_chunk = 0u;
+	uint chunks_x = 1u;
+	uint total_chunks = 1u;
+#else
+	bool use_persistent = (pc.gpu_persistent_queue_enabled != 0u) && (pc.tile_extent_x == 0u);
+	uint tile_dim = (pc.gpu_persistent_tile_size == 8u) ? 8u : 16u;
+	uint chunk_stride = (tile_dim == 8u) ? 4u : 1u;
+	uint sub_chunk = (tile_dim == 8u) ? (gl_LocalInvocationIndex >> 6u) : 0u;
+	uint chunks_x = max((pc.screen_width + tile_dim - 1u) / tile_dim, 1u);
+	uint chunks_y = max((pc.dispatch_row_count + tile_dim - 1u) / tile_dim, 1u);
+	uint total_chunks = chunks_x * chunks_y;
+#endif
+
+	while (true) {
+		uint chunk_idx = 0u;
+		if (use_persistent) {
+			if (gl_LocalInvocationIndex == 0u) {
+				shared_persistent_chunk = atomicAdd(persistent_next_pixel_index, chunk_stride);
+			}
+			barrier();
+			if (shared_persistent_chunk >= total_chunks) {
+				break;
+			}
+			chunk_idx = shared_persistent_chunk + sub_chunk;
+		}
+		bool valid_chunk = !use_persistent || (chunk_idx < total_chunks);
 #ifdef RELATIVISTIC_CLUSTER_TILE
-	uint tile_column = tile_x + gl_LocalInvocationID.x;
-	uint px = pc.tile_origin_x + tile_column;
-	uint local_row = tile_y + gl_LocalInvocationID.y;
-	uint py = pc.tile_origin_y + local_row;
-	if (tile_column < pc.tile_extent_x && local_row < pc.tile_extent_y && px < pc.screen_width && py < pc.screen_height) {
+		uint tile_column = gl_WorkGroupID.x * 16u + gl_LocalInvocationID.x;
+		uint px = pc.tile_origin_x + tile_column;
+		uint local_row = gl_WorkGroupID.y * 16u + gl_LocalInvocationID.y;
+		uint py = pc.tile_origin_y + local_row;
+		bool pixel_active = (tile_column < pc.tile_extent_x && local_row < pc.tile_extent_y && px < pc.screen_width && py < pc.screen_height);
 		uint pixel_index = local_row * pc.tile_extent_x + tile_column;
 #else
-	uint px = tile_x + gl_LocalInvocationID.x;
-	uint local_row = tile_y + gl_LocalInvocationID.y;
-	uint py = pc.dispatch_row_offset + local_row;
-	if (px < pc.screen_width && local_row < pc.dispatch_row_count && py < pc.screen_height) {
+		uint px = 0u;
+		uint local_row = 0u;
+		if (use_persistent) {
+			if (tile_dim == 8u) {
+				uint sub_local = gl_LocalInvocationIndex & 63u;
+				px = (chunk_idx % chunks_x) * 8u + (sub_local & 7u);
+				local_row = (chunk_idx / chunks_x) * 8u + (sub_local >> 3u);
+			} else {
+				px = (chunk_idx % chunks_x) * 16u + gl_LocalInvocationID.x;
+				local_row = (chunk_idx / chunks_x) * 16u + gl_LocalInvocationID.y;
+			}
+		} else {
+			px = gl_WorkGroupID.x * 16u + gl_LocalInvocationID.x;
+			local_row = gl_WorkGroupID.y * 16u + gl_LocalInvocationID.y;
+		}
+		uint py = pc.dispatch_row_offset + local_row;
+		bool pixel_active = valid_chunk && (px < pc.screen_width && local_row < pc.dispatch_row_count && py < pc.screen_height);
 		uint pixel_index = local_row * pc.screen_width + px;
 #endif
-		if ((pc.render_flags & (1u << 21)) != 0u) {
+		if (pixel_active && (pc.render_flags & (1u << 21)) != 0u) {
 			uint cb_phase = ((pc.render_flags & (1u << 23)) != 0u) ? 1u : 0u;
 			if (((px + py + cb_phase) & 1u) != 0u) {
-				return;
+				pixel_active = false;
 			}
 		}
+		if (pixel_active) {
 		RT_SCALAR w_s = RT_FROM_F(float(pc.screen_width));
 		RT_SCALAR h_s = RT_FROM_F(float(pc.screen_height));
 		RT_SCALAR aspect = RT_DIV(w_s, h_s);
@@ -992,6 +1036,10 @@ void main() {
 			pixels[pixel_index].affine_parameter = float(iters) * 0.05;
 			pixels[pixel_index].status_flags = status;
 			pixels[pixel_index].iterations_used = iters;
+		}
+		}
+		if (!use_persistent) {
+			break;
 		}
 	}
 }

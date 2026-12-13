@@ -398,16 +398,18 @@ public:
 		orchestrator_.unit_preferences() = user_settings_.unit_preferences;
 		orchestrator_.coordinate_preferences() = user_settings_.coordinate_preferences;
 		orchestrator_.auto_tuner().weights() = user_settings_.auto_tuner_weights;
-		if (user_settings_.auto_tuner_has_preset) {
+		if (!user_settings_.auto_tuner_preset_history.empty()) {
+			orchestrator_.auto_tuner().set_saved_presets(user_settings_.auto_tuner_preset_history, user_settings_.auto_tuner_active_preset_index);
+		} else if (user_settings_.auto_tuner_has_preset) {
 			orchestrator_.auto_tuner().set_saved_preset(
 				user_settings_.auto_tuner_preset,
 				user_settings_.auto_tuner_preset_score,
 				user_settings_.auto_tuner_preset_summary,
 				user_settings_.auto_tuner_preset_timestamp
 			);
-			if (user_settings_.default_performance_preset == Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET) {
-				orchestrator_.apply_performance_preset(Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET);
-			}
+		}
+		if (orchestrator_.auto_tuner().has_saved_preset() && user_settings_.default_performance_preset == Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET) {
+			orchestrator_.apply_performance_preset(Orchestrator::SimulationOrchestrator<1024>::AUTO_TUNED_PERFORMANCE_PRESET);
 		}
 		orchestrator_.parameters().use_gpu_compute = user_settings_.default_use_gpu_compute;
 		if (user_settings_.reload_performance_on_next_session && !IO::UserSettings::previous_session_crashed()) {
@@ -651,6 +653,8 @@ public:
 		user_settings_.default_camera_mode = orchestrator_.parameters().camera_mode;
 		user_settings_.default_performance_preset = orchestrator_.parameters().performance_preset;
 		user_settings_.auto_tuner_weights = orchestrator_.auto_tuner().weights();
+		user_settings_.auto_tuner_preset_history = orchestrator_.auto_tuner().saved_presets();
+		user_settings_.auto_tuner_active_preset_index = orchestrator_.auto_tuner().active_preset_index();
 		user_settings_.auto_tuner_has_preset = orchestrator_.auto_tuner().has_saved_preset();
 		if (user_settings_.auto_tuner_has_preset) {
 			user_settings_.auto_tuner_preset = orchestrator_.auto_tuner().saved_preset();

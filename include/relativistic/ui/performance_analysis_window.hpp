@@ -9,7 +9,7 @@
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/ui/benchmark_workbench.hpp"
-#include "relativistic/ui/performance_tuner_ui.hpp"
+#include "relativistic/ui/auto_tuner_panel.hpp"
 #include "relativistic/ui/utils/tooltip_utils.hpp"
 #include <functional>
 #include <vector>
@@ -48,6 +48,10 @@ private:
 	bool show_only_matching_signature_{false};
 	int history_capacity_input_{3600};
 	int plot_window_{240};
+	int plot_y_scale_mode_{0};
+	bool plot_freeze_{false};
+	bool plot_show_rolling_mean_{true};
+	bool plot_show_p95_line_{true};
 	int stage_window_{120};
 	int tree_command_{0};
 	int statistics_window_choice_{0};
@@ -99,6 +103,12 @@ public:
 
 		auto& profiler = orchestrator_.profiler();
 		render_signature_header(profiler);
+
+		if (orchestrator_.auto_tuner().is_active()) {
+			const auto& tuner = orchestrator_.auto_tuner();
+			ImGui::SameLine();
+			ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "| Auto-Tuner: %s (%.0f%%)", Orchestrator::auto_tuner_phase_name(tuner.phase()), static_cast<double>(tuner.progress_fraction()) * 100.0);
+		}
 
 		if (ImGui::BeginTabBar("PerformanceAnalysisTabs")) {
 			if (ImGui::BeginTabItem("Live Monitor")) {
@@ -336,10 +346,22 @@ private:
 		render_stage_hierarchy(profiler);
 
 		ImGui::Separator();
-		ImGui::SliderInt("Chart Window (frames)", &plot_window_, 30, static_cast<int>(std::min<size_t>(profiler.history_capacity(), 3600)));
-		render_setting_tooltip("Number of most recent frame samples displayed in the charts below. Independent from the History Capacity setting on the Settings tab.");
+		ImGui::SetNextItemWidth(200.0f);
+		ImGui::SliderInt("Chart Window", &plot_window_, 30, static_cast<int>(std::min<size_t>(profiler.history_capacity(), 3600)), "%d frames");
+		render_setting_tooltip("Number of most recent frame samples displayed in the charts below.");
 		ImGui::SameLine();
-		if (ImGui::Button("Plotted Stages...")) {
+		const char* y_modes[] = {"Robust (P99 + 15%)", "Full Auto-Fit (With Spikes)", "Interactive Pan/Zoom"};
+		ImGui::SetNextItemWidth(190.0f);
+		ImGui::Combo("Y-Scale", &plot_y_scale_mode_, y_modes, IM_ARRAYSIZE(y_modes));
+		render_setting_tooltip("Robust scaling prevents single outlier spikes from flattening normal frame times. Interactive Pan/Zoom lets you freely zoom and drag.");
+		ImGui::SameLine();
+		ImGui::Checkbox("Freeze", &plot_freeze_);
+		ImGui::SameLine();
+		ImGui::Checkbox("Mean", &plot_show_rolling_mean_);
+		ImGui::SameLine();
+		ImGui::Checkbox("P95", &plot_show_p95_line_);
+		ImGui::SameLine();
+		if (ImGui::Button("Stages...")) {
 			ImGui::OpenPopup("##PlottedStages");
 		}
 		if (ImGui::BeginPopup("##PlottedStages")) {
@@ -349,36 +371,128 @@ private:
 			ImGui::EndPopup();
 		}
 
-		const size_t count = std::min(static_cast<size_t>(std::max(plot_window_, 1)), history.size());
-		std::vector<double> frame_times(count), fps_values(count), x_axis(count);
+		static std::vector<Orchestrator::FrameSample> frozen_snapshot;
+		if (!plot_freeze_ || frozen_snapshot.empty()) {
+			const size_t n_copy = std::min(static_cast<size_t>(std::max(plot_window_, 1)), history.size());
+			frozen_snapshot.assign(history.end() - static_cast<ptrdiff_t>(n_copy), history.end());
+		}
+
+		const size_t raw_count = frozen_snapshot.size();
+		constexpr size_t kMaxPlotBuckets = 360;
+		const size_t bucket_size = (raw_count > kMaxPlotBuckets) ? ((raw_count + kMaxPlotBuckets - 1U) / kMaxPlotBuckets) : 1U;
+		const size_t count = (raw_count + bucket_size - 1U) / bucket_size;
+
+		std::vector<double> x_axis(count), ft_mean(count), ft_min(count), ft_max(count), ft_roll(count), fps_mean(count), fps_min(count), fps_max(count);
 		std::vector<std::pair<Stage, std::vector<double>>> stage_series;
 		for (size_t i = 0; i < kStageCount; ++i) {
 			if (plotted_stages_[i]) stage_series.emplace_back(static_cast<Stage>(i), std::vector<double>(count));
 		}
-		for (size_t i = 0; i < count; ++i) {
-			const auto& s = history[history.size() - count + i];
-			frame_times[i] = s.frame_time_ms;
-			fps_values[i] = s.fps;
-			x_axis[i] = static_cast<double>(i);
+
+		std::vector<double> ft_sorted;
+		std::vector<double> fps_sorted;
+		ft_sorted.reserve(raw_count);
+		fps_sorted.reserve(raw_count);
+		double roll_acc = 0.0;
+		const size_t roll_n = std::max<size_t>(orchestrator_.parameters().rolling_average_frame_count, 2U);
+
+		for (size_t b = 0; b < count; ++b) {
+			const size_t i0 = b * bucket_size;
+			const size_t i1 = std::min(i0 + bucket_size, raw_count);
+			double sum_ft = 0.0, lo_ft = 1e18, hi_ft = 0.0;
+			double sum_fps = 0.0, lo_fps = 1e18, hi_fps = 0.0;
+			for (size_t i = i0; i < i1; ++i) {
+				const auto& s = frozen_snapshot[i];
+				sum_ft += s.frame_time_ms;
+				lo_ft = std::min(lo_ft, s.frame_time_ms);
+				hi_ft = std::max(hi_ft, s.frame_time_ms);
+				sum_fps += s.fps;
+				lo_fps = std::min(lo_fps, s.fps);
+				hi_fps = std::max(hi_fps, s.fps);
+				ft_sorted.push_back(s.frame_time_ms);
+				fps_sorted.push_back(s.fps);
+				roll_acc += s.frame_time_ms;
+				if (i >= roll_n) roll_acc -= frozen_snapshot[i - roll_n].frame_time_ms;
+			}
+			const double denom_b = static_cast<double>(i1 - i0);
+			x_axis[b] = static_cast<double>(i0);
+			ft_mean[b] = sum_ft / denom_b;
+			ft_min[b] = lo_ft;
+			ft_max[b] = hi_ft;
+			ft_roll[b] = roll_acc / static_cast<double>(std::min(i1, roll_n));
+			fps_mean[b] = sum_fps / denom_b;
+			fps_min[b] = lo_fps;
+			fps_max[b] = hi_fps;
 			for (auto& series : stage_series) {
-				series.second[i] = s.stage_time_ms[static_cast<size_t>(series.first)];
+				double st_sum = 0.0;
+				for (size_t i = i0; i < i1; ++i) st_sum += frozen_snapshot[i].stage_time_ms[static_cast<size_t>(series.first)];
+				series.second[b] = st_sum / denom_b;
 			}
 		}
 
+		std::sort(ft_sorted.begin(), ft_sorted.end());
+		std::sort(fps_sorted.begin(), fps_sorted.end());
+		const double ft_p95 = ft_sorted.empty() ? 0.0 : ft_sorted[static_cast<size_t>(0.95 * static_cast<double>(ft_sorted.size() - 1))];
+		const double ft_p99 = ft_sorted.empty() ? 16.0 : ft_sorted[static_cast<size_t>(0.99 * static_cast<double>(ft_sorted.size() - 1))];
+		const double ft_med = ft_sorted.empty() ? 8.0 : ft_sorted[ft_sorted.size() / 2];
+		const double ft_y_max = std::max({ft_p99 * 1.15, ft_med * 1.5, 1.0});
+		const double fps_p99 = fps_sorted.empty() ? 60.0 : fps_sorted[static_cast<size_t>(0.99 * static_cast<double>(fps_sorted.size() - 1))];
+		const double fps_med = fps_sorted.empty() ? 60.0 : fps_sorted[fps_sorted.size() / 2];
+		const double fps_y_max = std::max({fps_p99 * 1.15, fps_med * 1.35, 10.0});
+
+		size_t clipped_spikes = 0;
+		for (double v : ft_sorted) {
+			if (v > ft_y_max) ++clipped_spikes;
+		}
+		if (plot_y_scale_mode_ == 0 && clipped_spikes > 0) {
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Robust Y-Scale active: %zu outlier spike(s) > %.1f ms clipped (max %.1f ms).", clipped_spikes, ft_y_max, ft_sorted.back());
+		}
+
+		const ImPlotAxisFlags y_flags = (plot_y_scale_mode_ == 1) ? ImPlotAxisFlags_AutoFit : ImPlotAxisFlags_None;
+		const ImPlotCond x_cond = (plot_y_scale_mode_ == 2) ? ImPlotCond_Once : ImPlotCond_Always;
 		if (ImPlot::BeginPlot("Frame Time History", ImVec2(-1, 240))) {
-			ImPlot::SetupAxes("Sample", "Milliseconds", ImPlotAxisFlags_None, ImPlotAxisFlags_AutoFit);
-			ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(count > 0 ? count - 1 : 0), ImPlotCond_Always);
-			ImPlot::PlotLine("Frame Time (Total UI)", x_axis.data(), frame_times.data(), static_cast<int>(count));
+			ImPlot::SetupAxes("Sample", "Milliseconds", ImPlotAxisFlags_None, y_flags);
+			ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(raw_count > 1 ? raw_count - 1 : 1), x_cond);
+			if (plot_y_scale_mode_ == 0) {
+				ImPlot::SetupAxisLimits(ImAxis_Y1, 0.0, ft_y_max, ImPlotCond_Always);
+			}
+			if (bucket_size > 1U) {
+				ImPlot::PlotShaded("Frame Min/Max", x_axis.data(), ft_min.data(), ft_max.data(), static_cast<int>(count));
+			}
+			ImPlot::PlotLine("Frame Time (Total UI)", x_axis.data(), ft_mean.data(), static_cast<int>(count));
+			if (plot_show_rolling_mean_) {
+				ImPlot::PlotLine("Rolling Mean", x_axis.data(), ft_roll.data(), static_cast<int>(count));
+			}
+			if (plot_show_p95_line_ && count > 1) {
+				const double p95_x[2] = {0.0, static_cast<double>(raw_count > 1 ? raw_count - 1 : 1)};
+				const double p95_y[2] = {ft_p95, ft_p95};
+				ImPlot::PlotLine("P95", p95_x, p95_y, 2);
+			}
 			for (const auto& series : stage_series) {
 				ImPlot::PlotLine(Orchestrator::profiler_stage_name(series.first), x_axis.data(), series.second.data(), static_cast<int>(count));
+			}
+			if (ImPlot::IsPlotHovered() && raw_count > 0) {
+				const ImPlotPoint mouse = ImPlot::GetPlotMousePos();
+				const size_t idx = std::min(static_cast<size_t>(std::max(mouse.x, 0.0)), raw_count - 1U);
+				const auto& hs = frozen_snapshot[idx];
+				ImGui::BeginTooltip();
+				ImGui::Text("Sample #%zu (%s)", idx, hs.used_gpu_path ? "GPU" : "CPU");
+				ImGui::Text("Frame Time: %.3f ms (%.1f FPS)", hs.frame_time_ms, hs.fps);
+				ImGui::Text("Render Scale: %.2fx | Steps: %u", hs.resolution_scale, hs.max_ray_steps);
+				ImGui::EndTooltip();
 			}
 			ImPlot::EndPlot();
 		}
 
 		if (ImPlot::BeginPlot("FPS History", ImVec2(-1, 180))) {
-			ImPlot::SetupAxes("Sample", "FPS", ImPlotAxisFlags_None, ImPlotAxisFlags_AutoFit);
-			ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(count > 0 ? count - 1 : 0), ImPlotCond_Always);
-			ImPlot::PlotLine("FPS", x_axis.data(), fps_values.data(), static_cast<int>(count));
+			ImPlot::SetupAxes("Sample", "FPS", ImPlotAxisFlags_None, y_flags);
+			ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(raw_count > 1 ? raw_count - 1 : 1), x_cond);
+			if (plot_y_scale_mode_ == 0) {
+				ImPlot::SetupAxisLimits(ImAxis_Y1, 0.0, fps_y_max, ImPlotCond_Always);
+			}
+			if (bucket_size > 1U) {
+				ImPlot::PlotShaded("FPS Min/Max", x_axis.data(), fps_min.data(), fps_max.data(), static_cast<int>(count));
+			}
+			ImPlot::PlotLine("FPS", x_axis.data(), fps_mean.data(), static_cast<int>(count));
 			ImPlot::EndPlot();
 		}
 

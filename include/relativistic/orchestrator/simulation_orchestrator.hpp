@@ -3866,6 +3866,27 @@ public:
 		s.body_lighting_detail = params_.body_lighting_detail;
 		s.body_shadow_caster_limit = params_.body_shadow_caster_limit;
 		s.body_emission_source_limit = params_.body_emission_source_limit;
+		s.async_pbo_streaming_enabled = params_.async_pbo_streaming_enabled;
+		s.async_pbo_ring_depth = params_.async_pbo_ring_depth;
+		s.gpu_band_pipeline_depth = params_.gpu_band_pipeline_depth;
+		s.multi_gpu_enabled = params_.multi_gpu_enabled;
+		s.multi_gpu_load_balance_smoothing = params_.multi_gpu_load_balance_smoothing;
+		s.reconstruction_mode = params_.reconstruction_mode;
+		s.discontinuity_blend_threshold = params_.discontinuity_blend_threshold;
+		s.spectral_lut_enabled = params_.spectral_lut_enabled;
+		s.spectral_lut_size = params_.spectral_lut_size;
+		s.sky_cache_enabled = params_.sky_cache_enabled;
+		s.sky_cache_resolution = params_.sky_cache_resolution;
+		s.prepass_distance_threshold_rh = params_.prepass_distance_threshold_rh;
+		s.prepass_impact_margin_rh = params_.prepass_impact_margin_rh;
+		s.async_ui_diagnostics = params_.async_ui_diagnostics;
+		s.diagnostics_update_rate_hz = params_.diagnostics_update_rate_hz;
+		s.body_bvh_enabled = params_.body_bvh_enabled;
+		s.body_bvh_min_bodies = params_.body_bvh_min_bodies;
+		s.cpu_analytic_christoffel = params_.cpu_analytic_christoffel;
+		s.gpu_post_processing_enabled = params_.gpu_post_processing_enabled;
+		s.cpu_fallback_during_gpu_compile = params_.cpu_fallback_during_gpu_compile;
+		s.rolling_average_frame_count = params_.rolling_average_frame_count;
 		return s;
 	}
 
@@ -3897,6 +3918,16 @@ public:
 			params_.visual_overlays_flags &= ~Render::RenderFlags::FORCE_TEXTURE_REALLOCATION;
 		}
 		params_.force_texture_reallocation = s.force_texture_reallocation;
+		params_.async_pbo_streaming_enabled = s.async_pbo_streaming_enabled;
+		if (params_.async_pbo_streaming_enabled) {
+			params_.visual_overlays_flags |= Render::RenderFlags::ASYNC_PBO_STREAMING;
+		} else {
+			params_.visual_overlays_flags &= ~Render::RenderFlags::ASYNC_PBO_STREAMING;
+		}
+		params_.async_pbo_ring_depth = std::clamp(s.async_pbo_ring_depth, 2U, 3U);
+		params_.gpu_band_pipeline_depth = std::clamp(s.gpu_band_pipeline_depth, 1U, 3U);
+		params_.multi_gpu_enabled = s.multi_gpu_enabled;
+		params_.multi_gpu_load_balance_smoothing = std::clamp(s.multi_gpu_load_balance_smoothing, 0.0, 0.95);
 		params_.render_distance_scale = std::max(s.render_distance_scale, 0.0);
 		params_.lod_enabled = s.lod_enabled;
 		params_.lod_distance_scale = std::max(s.lod_distance_scale, 1.0);
@@ -3908,7 +3939,24 @@ public:
 		params_.dynamic_resolution_enabled = s.dynamic_resolution_enabled;
 		params_.dynamic_resolution_target_fps = std::clamp(s.dynamic_resolution_target_fps, 15.0, 240.0);
 		params_.adaptive_tile_prepass_enabled = s.adaptive_tile_prepass_enabled;
+		params_.prepass_distance_threshold_rh = std::clamp(s.prepass_distance_threshold_rh, 20.0, 2000.0);
+		params_.prepass_impact_margin_rh = std::clamp(s.prepass_impact_margin_rh, 20.0, 2000.0);
 		params_.interlace_rendering_enabled = s.interlace_rendering_enabled;
+		params_.reconstruction_mode = params_.interlace_rendering_enabled ? 0U : std::min(s.reconstruction_mode, 2U);
+		params_.discontinuity_blend_threshold = std::clamp(s.discontinuity_blend_threshold, 0.01, 2.0);
+		params_.spectral_lut_enabled = s.spectral_lut_enabled;
+		params_.spectral_lut_size = Render::AccretionDiskModel::sanitize_lut_size(s.spectral_lut_size);
+		params_.sky_cache_enabled = s.sky_cache_enabled;
+		params_.sky_cache_resolution = std::min(s.sky_cache_resolution, 3U);
+		params_.async_ui_diagnostics = s.async_ui_diagnostics;
+		params_.diagnostics_update_rate_hz = (s.diagnostics_update_rate_hz <= 0.0) ? 0.0 : std::clamp(s.diagnostics_update_rate_hz, 1.0, 60.0);
+		params_.body_bvh_enabled = s.body_bvh_enabled;
+		params_.body_bvh_min_bodies = std::clamp(s.body_bvh_min_bodies, 2U, 64U);
+		params_.cpu_analytic_christoffel = s.cpu_analytic_christoffel;
+		params_.gpu_post_processing_enabled = s.gpu_post_processing_enabled;
+		params_.cpu_fallback_during_gpu_compile = s.cpu_fallback_during_gpu_compile;
+		set_physical_param(ParameterType::Custom, params_.cpu_fallback_during_gpu_compile ? 1.0 : 0.0, "cpu_fallback_during_gpu_compile");
+		params_.rolling_average_frame_count = std::clamp(s.rolling_average_frame_count, 2U, 120U);
 		params_.use_gpu_compute = s.use_gpu_compute;
 		params_.motion_quality_mode = std::clamp(s.motion_quality_mode, 0U, 2U);
 		params_.motion_quality_scale = std::clamp(s.motion_quality_scale, 0.05, 2.0);

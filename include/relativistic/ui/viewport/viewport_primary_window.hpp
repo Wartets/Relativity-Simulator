@@ -752,6 +752,18 @@ public:
 			hw.active_integrator = orchestrator_.active_integrator_name();
 			hw.active_body_count = orchestrator_.nbody_system().body_count();
 			hw.gpu_supports_current_scene = pipeline_.gpu_path_supported(last_camera_constants_, hw.active_body_count);
+			const auto active_prec_mode = static_cast<Render::PrecisionMode>(
+				std::clamp(static_cast<int>(orchestrator_.get_custom_param("precision_mode", 0.0) + 0.5), 0, 2)
+			);
+			hw.compatible_gpu_count = pipeline_.compatible_gpu_count(active_prec_mode);
+			hw.multi_gpu_available = pipeline_.multi_gpu_available(active_prec_mode);
+			{
+				const auto& p_hw = orchestrator_.parameters();
+				hw.sky_enabled = p_hw.sky.enabled;
+				hw.sky_cache_eligible = p_hw.sky.enabled && (p_hw.sky_background_source == 0U) && !p_hw.sky.dynamic_motion;
+				hw.primary_disk_enabled = p_hw.primary_disk.enabled;
+				hw.has_primary_black_hole = orchestrator_.has_primary_black_hole();
+			}
 
 			if (tuner.is_running() && !capture_coordinator_->suppresses_live_render()) {
 				tuner.advance_timer(dt);
@@ -791,6 +803,10 @@ public:
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::UseGpuCompute, 0.0)));
 			}
 			pipeline_.set_gpu_compute_enabled(params.use_gpu_compute);
+			pipeline_.set_multi_gpu_enabled(params.multi_gpu_enabled);
+			pipeline_.set_multi_gpu_load_balance_smoothing(params.multi_gpu_load_balance_smoothing);
+			pipeline_.set_reconstruction_config(params.reconstruction_mode, params.discontinuity_blend_threshold);
+			pipeline_.set_cpu_fallback_during_compile(params.cpu_fallback_during_gpu_compile);
 
 			const auto& active_keybinds = camera_controller_.config().keybinds;
 			const bool is_navigating = (is_hovered_ || is_focused_) && (
@@ -1323,7 +1339,15 @@ public:
 					}
 
 					auto& tuner = orchestrator_.auto_tuner();
-					if (tuner.is_running() && tuner_frame_dispatched_ && !pipeline_.is_rendering()) {
+					const auto active_prec_for_tuner = static_cast<Render::PrecisionMode>(
+						std::clamp(static_cast<int>(orchestrator_.get_custom_param("precision_mode", 0.0) + 0.5), 0, 2)
+					);
+					const bool compiling_tuner_shader = params.use_gpu_compute && pipeline_.is_compiling_precision(active_prec_for_tuner);
+					const bool failed_tuner_shader = params.use_gpu_compute && pipeline_.is_precision_failed(active_prec_for_tuner);
+					if (failed_tuner_shader && tuner.is_running()) {
+						tuner.mark_pipeline_failed(true, static_cast<uint32_t>(active_prec_for_tuner));
+					}
+					if (tuner.is_running() && tuner_frame_dispatched_ && !pipeline_.is_rendering() && !compiling_tuner_shader && !pipeline_.telemetry().paused_for_gpu_compile) {
 						tuner_frame_dispatched_ = false;
 						if (tuner.phase() == Orchestrator::AutoTunerPhase::CapturingReference) {
 							if (tuner.wants_reference_capture()) {

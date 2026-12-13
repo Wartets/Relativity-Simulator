@@ -11,12 +11,188 @@
 #include <ctime>
 #include <limits>
 #include <numeric>
+#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace Relativistic::Orchestrator {
+
+enum class TunerOptimizationAlgorithm : uint32_t {
+	CoordinateDescent = 0,
+	SimulatedAnnealing = 1,
+	EvolutionarySearch = 2,
+	RandomSobolSearch = 3,
+	BayesianSurrogate = 4
+};
+
+inline constexpr uint32_t kTunerOptimizationAlgorithmCount = 5;
+
+[[nodiscard]] inline const char* tuner_algorithm_name(TunerOptimizationAlgorithm alg) noexcept {
+	switch (alg) {
+		case TunerOptimizationAlgorithm::CoordinateDescent: return "Coordinate Descent & Synergy";
+		case TunerOptimizationAlgorithm::SimulatedAnnealing: return "Simulated Annealing";
+		case TunerOptimizationAlgorithm::EvolutionarySearch: return "Evolutionary Search";
+		case TunerOptimizationAlgorithm::RandomSobolSearch: return "Quasi-Random Sobol + Polish";
+		case TunerOptimizationAlgorithm::BayesianSurrogate: return "Bayesian Surrogate (UCB)";
+	}
+	return "Coordinate Descent & Synergy";
+}
+
+[[nodiscard]] inline const char* tuner_algorithm_description(TunerOptimizationAlgorithm alg) noexcept {
+	switch (alg) {
+		case TunerOptimizationAlgorithm::CoordinateDescent: return "Explores hardware paths then iteratively optimizes each parameter axis and top parameter synergies.";
+		case TunerOptimizationAlgorithm::SimulatedAnnealing: return "Stochastic perturbations with cooling acceptance probability to escape local optima across coupled settings.";
+		case TunerOptimizationAlgorithm::EvolutionarySearch: return "Maintains a population of top-scoring profiles, applying crossover and mutation over generations.";
+		case TunerOptimizationAlgorithm::RandomSobolSearch: return "Low-discrepancy Halton/Sobol coverage of the feasible constrained space followed by local coordinate polish.";
+		case TunerOptimizationAlgorithm::BayesianSurrogate: return "Fits an inverse-distance surrogate model over evaluated profiles and selects high-UCB candidates.";
+	}
+	return "";
+}
+
+struct PipelineSearchMask {
+	bool allow_gpu_fp64{true};
+	bool allow_gpu_ds{true};
+	bool allow_gpu_fp32{true};
+	bool allow_multi_gpu{true};
+	bool allow_cpu_fp64{true};
+	bool allow_cpu_ds{true};
+	bool allow_cpu_fp32{true};
+
+	[[nodiscard]] bool allows(bool use_gpu, uint32_t precision_mode, bool multi_gpu = false) const noexcept {
+		if (use_gpu) {
+			if (multi_gpu && !allow_multi_gpu) return false;
+			if (precision_mode == 0U) return allow_gpu_fp64;
+			if (precision_mode == 1U) return allow_gpu_ds;
+			return allow_gpu_fp32;
+		}
+		if (precision_mode == 0U) return allow_cpu_fp64;
+		if (precision_mode == 1U) return allow_cpu_ds;
+		return allow_cpu_fp32;
+	}
+
+	[[nodiscard]] bool any_allowed() const noexcept {
+		return allow_gpu_fp64 || allow_gpu_ds || allow_gpu_fp32 || allow_cpu_fp64 || allow_cpu_ds || allow_cpu_fp32;
+	}
+
+	void ensure_at_least_one(bool gpu_available, bool fp64_supported) noexcept {
+		if (gpu_available) {
+			if ((fp64_supported && allow_gpu_fp64) || allow_gpu_ds || allow_gpu_fp32) return;
+		}
+		if (allow_cpu_fp64 || allow_cpu_ds || allow_cpu_fp32) return;
+		if (gpu_available) {
+			if (fp64_supported) allow_gpu_fp64 = true;
+			else allow_gpu_ds = true;
+		} else {
+			allow_cpu_fp64 = true;
+		}
+	}
+};
+
+enum class ConstraintMode : uint32_t {
+	Free = 0,
+	Fixed = 1,
+	Range = 2
+};
+
+struct DoubleConstraint {
+	ConstraintMode mode{ConstraintMode::Free};
+	double fixed_value{1.0};
+	double min_value{0.0};
+	double max_value{1.0};
+
+	void sanitize(double abs_min, double abs_max) noexcept {
+		fixed_value = std::clamp(fixed_value, abs_min, abs_max);
+		min_value = std::clamp(min_value, abs_min, abs_max);
+		max_value = std::clamp(max_value, abs_min, abs_max);
+		if (min_value > max_value) std::swap(min_value, max_value);
+	}
+
+	[[nodiscard]] double apply(double v, double abs_min, double abs_max) const noexcept {
+		if (mode == ConstraintMode::Fixed) return std::clamp(fixed_value, abs_min, abs_max);
+		if (mode == ConstraintMode::Range) return std::clamp(v, std::max(abs_min, min_value), std::min(abs_max, max_value));
+		return std::clamp(v, abs_min, abs_max);
+	}
+};
+
+struct UintConstraint {
+	ConstraintMode mode{ConstraintMode::Free};
+	uint32_t fixed_value{0};
+	uint32_t min_value{0};
+	uint32_t max_value{1};
+
+	void sanitize(uint32_t abs_min, uint32_t abs_max) noexcept {
+		fixed_value = std::clamp(fixed_value, abs_min, abs_max);
+		min_value = std::clamp(min_value, abs_min, abs_max);
+		max_value = std::clamp(max_value, abs_min, abs_max);
+		if (min_value > max_value) std::swap(min_value, max_value);
+	}
+
+	[[nodiscard]] uint32_t apply(uint32_t v, uint32_t abs_min, uint32_t abs_max) const noexcept {
+		if (mode == ConstraintMode::Fixed) return std::clamp(fixed_value, abs_min, abs_max);
+		if (mode == ConstraintMode::Range) return std::clamp(v, std::max(abs_min, min_value), std::min(abs_max, max_value));
+		return std::clamp(v, abs_min, abs_max);
+	}
+};
+
+struct BoolConstraint {
+	ConstraintMode mode{ConstraintMode::Free};
+	bool fixed_value{false};
+
+	[[nodiscard]] bool apply(bool v) const noexcept {
+		return (mode == ConstraintMode::Fixed) ? fixed_value : v;
+	}
+};
+
+struct ParameterConstraintSet {
+	DoubleConstraint resolution_scale{ConstraintMode::Free, 1.0, 0.25, 1.50};
+	UintConstraint max_ray_steps{ConstraintMode::Free, 4096U, 512U, 16384U};
+	DoubleConstraint far_field_step_scale{ConstraintMode::Free, 4.0, 1.0, 12.0};
+	DoubleConstraint pole_guard_precision_scale{ConstraintMode::Free, 4.0, 0.5, 8.0};
+	BoolConstraint space_skipping_enabled{ConstraintMode::Free, false};
+	DoubleConstraint space_skip_radius_scale{ConstraintMode::Free, 140.0, 20.0, 500.0};
+	BoolConstraint lod_enabled{ConstraintMode::Free, false};
+	DoubleConstraint lod_distance_scale{ConstraintMode::Free, 1000.0, 100.0, 5000.0};
+	UintConstraint lod_reduced_ray_steps{ConstraintMode::Free, 256U, 64U, 2048U};
+	UintConstraint reconstruction_mode{ConstraintMode::Free, 0U, 0U, 2U};
+	BoolConstraint spectral_lut_enabled{ConstraintMode::Free, true};
+	UintConstraint spectral_lut_size{ConstraintMode::Free, 1024U, 128U, 4096U};
+	BoolConstraint sky_cache_enabled{ConstraintMode::Free, false};
+	UintConstraint sky_cache_resolution{ConstraintMode::Free, 1U, 0U, 2U};
+	UintConstraint gpu_band_pipeline_depth{ConstraintMode::Free, 2U, 1U, 3U};
+	BoolConstraint async_pbo_streaming_enabled{ConstraintMode::Free, true};
+	BoolConstraint gpu_post_processing_enabled{ConstraintMode::Free, true};
+	BoolConstraint dynamic_resolution_enabled{ConstraintMode::Free, false};
+	BoolConstraint interlace_rendering_enabled{ConstraintMode::Free, false};
+	BoolConstraint adaptive_tile_prepass_enabled{ConstraintMode::Free, false};
+	BoolConstraint body_bvh_enabled{ConstraintMode::Free, true};
+	UintConstraint body_lighting_detail{ConstraintMode::Free, 2U, 0U, 2U};
+	UintConstraint step_controller_mode{ConstraintMode::Free, 1U, 0U, 2U};
+	UintConstraint pixel_filter{ConstraintMode::Free, 1U, 0U, 15U};
+	BoolConstraint cpu_analytic_christoffel{ConstraintMode::Free, true};
+
+	void sanitize() noexcept {
+		resolution_scale.sanitize(0.15, 2.0);
+		max_ray_steps.sanitize(128U, 32768U);
+		far_field_step_scale.sanitize(1.0, 15.0);
+		pole_guard_precision_scale.sanitize(0.05, 10.0);
+		space_skip_radius_scale.sanitize(5.0, 1000.0);
+		lod_distance_scale.sanitize(10.0, 50000.0);
+		lod_reduced_ray_steps.sanitize(16U, 4096U);
+		reconstruction_mode.sanitize(0U, 2U);
+		spectral_lut_size.sanitize(128U, 4096U);
+		sky_cache_resolution.sanitize(0U, 3U);
+		gpu_band_pipeline_depth.sanitize(1U, 3U);
+		body_lighting_detail.sanitize(0U, 2U);
+		step_controller_mode.sanitize(0U, 2U);
+		pixel_filter.sanitize(0U, static_cast<uint32_t>(Render::kViewportPixelFilterModeCount - 1));
+	}
+
+	void reset_all() noexcept {
+		*this = ParameterConstraintSet{};
+	}
+};
 
 struct OptimizationWeights {
 	double fps{1.0};
@@ -30,11 +206,19 @@ struct OptimizationWeights {
 	double minimum_acceptable_fps{20.0};
 	bool enforce_minimum_fps{true};
 	uint32_t search_depth{1};
+	uint32_t refinement_passes{2};
 	uint32_t samples_per_candidate{5};
 	uint32_t warmup_frames{2};
 	double calm_interval_seconds{0.10};
+	double convergence_threshold{0.15};
+	double max_duration_seconds{0.0};
+	bool joint_interaction_search{true};
+	bool live_ui_sync{true};
 	bool evaluate_gpu_visual_fidelity{true};
 	bool capture_benchmark_on_finish{true};
+	TunerOptimizationAlgorithm algorithm{TunerOptimizationAlgorithm::CoordinateDescent};
+	PipelineSearchMask pipeline_mask{};
+	ParameterConstraintSet constraints{};
 
 	void sanitize() noexcept {
 		fps = std::clamp(fps, 0.0, 10.0);
@@ -46,10 +230,17 @@ struct OptimizationWeights {
 		efficiency = std::clamp(efficiency, 0.0, 10.0);
 		target_fps = std::clamp(target_fps, 15.0, 240.0);
 		minimum_acceptable_fps = std::clamp(minimum_acceptable_fps, 5.0, target_fps);
-		search_depth = std::min(search_depth, 2U);
-		samples_per_candidate = std::clamp(samples_per_candidate, 2U, 30U);
-		warmup_frames = std::clamp(warmup_frames, 1U, 6U);
-		calm_interval_seconds = std::clamp(calm_interval_seconds, 0.0, 1.0);
+		search_depth = std::min(search_depth, 4U);
+		refinement_passes = std::clamp(refinement_passes, 1U, 5U);
+		samples_per_candidate = std::clamp(samples_per_candidate, 2U, 60U);
+		warmup_frames = std::clamp(warmup_frames, 1U, 12U);
+		calm_interval_seconds = std::clamp(calm_interval_seconds, 0.0, 2.0);
+		convergence_threshold = std::clamp(convergence_threshold, 0.01, 2.0);
+		max_duration_seconds = std::clamp(max_duration_seconds, 0.0, 3600.0);
+		if (static_cast<uint32_t>(algorithm) >= kTunerOptimizationAlgorithmCount) {
+			algorithm = TunerOptimizationAlgorithm::CoordinateDescent;
+		}
+		constraints.sanitize();
 	}
 
 	[[nodiscard]] static OptimizationWeights preset_balanced() noexcept {
@@ -151,6 +342,27 @@ struct PerformanceProfileSettings {
 	uint32_t body_lighting_detail{2};
 	uint32_t body_shadow_caster_limit{32};
 	uint32_t body_emission_source_limit{8};
+	bool async_pbo_streaming_enabled{true};
+	uint32_t async_pbo_ring_depth{2};
+	uint32_t gpu_band_pipeline_depth{2};
+	bool multi_gpu_enabled{false};
+	double multi_gpu_load_balance_smoothing{0.80};
+	uint32_t reconstruction_mode{0};
+	double discontinuity_blend_threshold{0.25};
+	bool spectral_lut_enabled{true};
+	uint32_t spectral_lut_size{1024};
+	bool sky_cache_enabled{false};
+	uint32_t sky_cache_resolution{1};
+	double prepass_distance_threshold_rh{160.0};
+	double prepass_impact_margin_rh{150.0};
+	bool async_ui_diagnostics{true};
+	double diagnostics_update_rate_hz{10.0};
+	bool body_bvh_enabled{true};
+	uint32_t body_bvh_min_bodies{8};
+	bool cpu_analytic_christoffel{true};
+	bool gpu_post_processing_enabled{true};
+	bool cpu_fallback_during_gpu_compile{true};
+	uint32_t rolling_average_frame_count{10};
 
 	[[nodiscard]] bool operator==(const PerformanceProfileSettings&) const noexcept = default;
 
@@ -200,23 +412,63 @@ struct PerformanceProfileSettings {
 		mix_u64(body_lighting_detail);
 		mix_u64(body_shadow_caster_limit);
 		mix_u64(body_emission_source_limit);
+		mix_u64(async_pbo_streaming_enabled ? 1ULL : 0ULL);
+		mix_u64(async_pbo_ring_depth);
+		mix_u64(gpu_band_pipeline_depth);
+		mix_u64(multi_gpu_enabled ? 1ULL : 0ULL);
+		mix_dbl(multi_gpu_load_balance_smoothing, 100.0);
+		mix_u64(reconstruction_mode);
+		mix_dbl(discontinuity_blend_threshold, 100.0);
+		mix_u64(spectral_lut_enabled ? 1ULL : 0ULL);
+		mix_u64(spectral_lut_size);
+		mix_u64(sky_cache_enabled ? 1ULL : 0ULL);
+		mix_u64(sky_cache_resolution);
+		mix_dbl(prepass_distance_threshold_rh, 10.0);
+		mix_dbl(prepass_impact_margin_rh, 10.0);
+		mix_u64(async_ui_diagnostics ? 1ULL : 0ULL);
+		mix_dbl(diagnostics_update_rate_hz, 10.0);
+		mix_u64(body_bvh_enabled ? 1ULL : 0ULL);
+		mix_u64(body_bvh_min_bodies);
+		mix_u64(cpu_analytic_christoffel ? 1ULL : 0ULL);
+		mix_u64(gpu_post_processing_enabled ? 1ULL : 0ULL);
+		mix_u64(cpu_fallback_during_gpu_compile ? 1ULL : 0ULL);
+		mix_u64(rolling_average_frame_count);
 		return h;
 	}
 
 	[[nodiscard]] std::string describe_short() const {
-		char buf[192];
+		const char* prec_str = (precision_mode == 0U) ? "FP64" : (precision_mode == 1U ? "DS" : "FP32");
+		const char* backend_str = use_gpu_compute
+			? (multi_gpu_enabled ? "Multi-GPU" : "GPU")
+			: (simd_pipeline ? "CPU-SIMD" : "CPU-Scalar");
+		const char* sub_str = interlace_rendering_enabled
+			? " | Interlaced"
+			: (reconstruction_mode == 1U ? " | CB-2x" : (reconstruction_mode == 2U ? " | Temporal-CB" : ""));
+		char buf[224];
 		std::snprintf(
 			buf, sizeof(buf),
-			"%s | %.2fx | %u steps | %s | %s%s",
-			use_gpu_compute ? "GPU" : (simd_pipeline ? "CPU-SIMD" : "CPU-Scalar"),
+			"%s | %.2fx | %u steps | %s | %s%s%s",
+			backend_str,
 			resolution_scale,
 			max_ray_steps,
-			precision_mode == 0U ? "FP64" : "DS",
+			prec_str,
 			space_skipping_enabled ? "SpaceSkip" : "FullStep",
-			interlace_rendering_enabled ? " | Interlaced" : ""
+			sub_str,
+			sky_cache_enabled ? " | SkyCache" : ""
 		);
 		return std::string(buf);
 	}
+};
+
+struct SavedTunerPreset {
+	std::string name{};
+	PerformanceProfileSettings settings{};
+	double score{0.0};
+	double mean_fps{0.0};
+	std::string summary{};
+	std::string timestamp{};
+	std::string algorithm_name{};
+	std::string metric_name{};
 };
 
 struct HardwareCapabilities {
@@ -234,6 +486,12 @@ struct HardwareCapabilities {
 	std::string active_integrator{};
 	size_t active_body_count{0};
 	bool gpu_supports_current_scene{false};
+	uint32_t compatible_gpu_count{1};
+	bool multi_gpu_available{false};
+	bool sky_enabled{true};
+	bool sky_cache_eligible{false};
+	bool primary_disk_enabled{true};
+	bool has_primary_black_hole{true};
 };
 
 struct VisualQualityMeasurement {
@@ -342,6 +600,9 @@ private:
 	double saved_preset_score_{0.0};
 	std::string saved_preset_summary_{};
 	std::string saved_preset_timestamp_{};
+	std::vector<SavedTunerPreset> saved_presets_{};
+	int active_preset_index_{-1};
+	uint32_t failed_pipeline_mask_{0};
 
 	AutoTunerPhase phase_{AutoTunerPhase::Idle};
 	AutoTunerPhase paused_from_phase_{AutoTunerPhase::ExploringArchitecture};
@@ -382,6 +643,7 @@ private:
 
 	uint32_t total_planned_steps_{0};
 	uint32_t refinement_round_{0};
+	double round_start_best_score_{0.0};
 	std::chrono::steady_clock::time_point search_start_time_{};
 	double elapsed_seconds_{0.0};
 	std::string status_message_{"Ready to analyze hardware and tune settings."};
@@ -414,15 +676,103 @@ private:
 		return true;
 	}
 
-	void enqueue_unique(std::string label, std::string stage, PerformanceProfileSettings s, std::string axis_name = {}, std::string value_label = {}) {
-		if (!hardware_.vulkan_compute_available || !hardware_.gpu_supports_current_scene) {
-			s.use_gpu_compute = false;
+	[[nodiscard]] static constexpr uint32_t pipeline_bit(bool use_gpu, uint32_t precision_mode) noexcept {
+		return 1U << ((use_gpu ? 3U : 0U) + std::min(precision_mode, 2U));
+	}
+
+	[[nodiscard]] bool is_pipeline_allowed_and_supported(bool use_gpu, uint32_t precision_mode, bool multi_gpu = false) const noexcept {
+		if ((failed_pipeline_mask_ & pipeline_bit(use_gpu, precision_mode)) != 0U) return false;
+		if (!weights_.pipeline_mask.allows(use_gpu, precision_mode, multi_gpu)) return false;
+		if (use_gpu) {
+			if (!hardware_.vulkan_compute_available || !hardware_.gpu_supports_current_scene) return false;
+			if (precision_mode == 0U && !hardware_.vulkan_fp64_supported) return false;
+			if (multi_gpu && !hardware_.multi_gpu_available) return false;
 		}
+		return true;
+	}
+
+	[[nodiscard]] std::pair<bool, uint32_t> resolve_allowed_pipeline(bool want_gpu, uint32_t want_prec) const noexcept {
+		if (is_pipeline_allowed_and_supported(want_gpu, want_prec, false)) {
+			return {want_gpu, want_prec};
+		}
+		const std::array<std::pair<bool, uint32_t>, 6> fallback_order{{
+			{true, 0U}, {true, 1U}, {true, 2U},
+			{false, 0U}, {false, 1U}, {false, 2U}
+		}};
+		for (const auto& [g, p] : fallback_order) {
+			if (is_pipeline_allowed_and_supported(g, p, false)) {
+				return {g, p};
+			}
+		}
+		return {hardware_.vulkan_compute_available && hardware_.gpu_supports_current_scene, hardware_.vulkan_fp64_supported ? 0U : 1U};
+	}
+
+	void apply_constraints_and_safety(PerformanceProfileSettings& s) const noexcept {
+		const auto& c = weights_.constraints;
+		const auto [resolved_gpu, resolved_prec] = resolve_allowed_pipeline(s.use_gpu_compute, s.precision_mode);
+		s.use_gpu_compute = resolved_gpu;
+		s.precision_mode = resolved_prec;
+
+		if (!s.use_gpu_compute || !is_pipeline_allowed_and_supported(true, s.precision_mode, true)) {
+			s.multi_gpu_enabled = false;
+		}
+
+		s.resolution_scale = c.resolution_scale.apply(s.resolution_scale, 0.15, 2.0);
+		s.max_ray_steps = c.max_ray_steps.apply(s.max_ray_steps, 128U, 32768U);
+		s.far_field_step_scale = c.far_field_step_scale.apply(s.far_field_step_scale, 1.0, 15.0);
+		s.pole_guard_precision_scale = c.pole_guard_precision_scale.apply(s.pole_guard_precision_scale, 0.05, 10.0);
+		s.space_skipping_enabled = c.space_skipping_enabled.apply(s.space_skipping_enabled);
+		s.space_skip_radius_scale = c.space_skip_radius_scale.apply(s.space_skip_radius_scale, 5.0, 1000.0);
+		s.lod_enabled = c.lod_enabled.apply(s.lod_enabled);
+		s.lod_distance_scale = c.lod_distance_scale.apply(s.lod_distance_scale, 10.0, 50000.0);
+		s.lod_reduced_ray_steps = c.lod_reduced_ray_steps.apply(s.lod_reduced_ray_steps, 16U, 4096U);
+		s.spectral_lut_enabled = c.spectral_lut_enabled.apply(s.spectral_lut_enabled);
+		s.spectral_lut_size = c.spectral_lut_size.apply(s.spectral_lut_size, 128U, 4096U);
+		s.sky_cache_enabled = c.sky_cache_enabled.apply(s.sky_cache_enabled);
+		s.sky_cache_resolution = c.sky_cache_resolution.apply(s.sky_cache_resolution, 0U, 2U);
+		s.gpu_band_pipeline_depth = c.gpu_band_pipeline_depth.apply(s.gpu_band_pipeline_depth, 1U, 3U);
+		s.async_pbo_streaming_enabled = c.async_pbo_streaming_enabled.apply(s.async_pbo_streaming_enabled);
+		s.gpu_post_processing_enabled = c.gpu_post_processing_enabled.apply(s.gpu_post_processing_enabled);
+		s.dynamic_resolution_enabled = c.dynamic_resolution_enabled.apply(s.dynamic_resolution_enabled);
+		s.interlace_rendering_enabled = c.interlace_rendering_enabled.apply(s.interlace_rendering_enabled);
+		s.adaptive_tile_prepass_enabled = c.adaptive_tile_prepass_enabled.apply(s.adaptive_tile_prepass_enabled);
+		s.body_bvh_enabled = c.body_bvh_enabled.apply(s.body_bvh_enabled);
+		s.body_lighting_detail = c.body_lighting_detail.apply(s.body_lighting_detail, 0U, 2U);
+		s.step_controller_mode = c.step_controller_mode.apply(s.step_controller_mode, 0U, 2U);
+		s.pixel_filter = static_cast<Render::ViewportPixelFilterMode>(c.pixel_filter.apply(static_cast<uint32_t>(s.pixel_filter), 0U, static_cast<uint32_t>(Render::kViewportPixelFilterModeCount - 1)));
+		s.cpu_analytic_christoffel = c.cpu_analytic_christoffel.apply(s.cpu_analytic_christoffel);
+		s.reconstruction_mode = c.reconstruction_mode.apply(s.reconstruction_mode, 0U, 2U);
+
 		if (s.use_gpu_compute) {
 			s.interlace_rendering_enabled = false;
+			const uint64_t scaled_px = static_cast<uint64_t>(std::max(hardware_.viewport_width, 320U)) * static_cast<uint64_t>(std::max(hardware_.viewport_height, 240U));
+			const double eff_px = static_cast<double>(scaled_px) * s.resolution_scale * s.resolution_scale;
+			if (s.precision_mode == 0U && eff_px > 2.5e6 && s.max_ray_steps > 10240U) {
+				s.max_ray_steps = 10240U;
+			}
+			if (eff_px > 6.0e6 && s.max_ray_steps > 8192U) {
+				s.max_ray_steps = 8192U;
+			}
 		}
-		s.resolution_scale = std::clamp(s.resolution_scale, 0.15, 2.0);
-		s.max_ray_steps = std::clamp(s.max_ray_steps, 128U, 32768U);
+		if (s.interlace_rendering_enabled) {
+			s.reconstruction_mode = 0U;
+		}
+		if (!hardware_.sky_cache_eligible) {
+			s.sky_cache_enabled = false;
+		}
+		if (hardware_.has_primary_black_hole && hardware_.primary_disk_enabled) {
+			s.adaptive_tile_prepass_enabled = false;
+		}
+		s.async_pbo_ring_depth = std::clamp(s.async_pbo_ring_depth, 2U, 3U);
+		s.multi_gpu_load_balance_smoothing = std::clamp(s.multi_gpu_load_balance_smoothing, 0.0, 0.95);
+		s.discontinuity_blend_threshold = std::clamp(s.discontinuity_blend_threshold, 0.01, 2.0);
+		s.prepass_distance_threshold_rh = std::clamp(s.prepass_distance_threshold_rh, 20.0, 2000.0);
+		s.prepass_impact_margin_rh = std::clamp(s.prepass_impact_margin_rh, 20.0, 2000.0);
+		s.body_bvh_min_bodies = std::clamp(s.body_bvh_min_bodies, 2U, 64U);
+	}
+
+	void enqueue_unique(std::string label, std::string stage, PerformanceProfileSettings s, std::string axis_name = {}, std::string value_label = {}) {
+		apply_constraints_and_safety(s);
 		if (!mark_visited(s)) {
 			return;
 		}
@@ -431,15 +781,18 @@ private:
 
 	[[nodiscard]] PerformanceProfileSettings build_reference_profile(const PerformanceProfileSettings& base) const noexcept {
 		PerformanceProfileSettings ref = base;
-		ref.resolution_scale = 1.0;
-		ref.max_ray_steps = std::max(base.max_ray_steps, 8192U);
-		ref.precision_mode = 0U;
+		ref.resolution_scale = std::clamp(base.resolution_scale, 0.75, 1.0);
+		ref.max_ray_steps = std::clamp(std::max(base.max_ray_steps, 6144U), 2048U, 8192U);
+		ref.precision_mode = hardware_.vulkan_fp64_supported ? 0U : 1U;
 		ref.pixel_filter = Render::ViewportPixelFilterMode::Lanczos;
 		ref.interlace_rendering_enabled = false;
+		ref.reconstruction_mode = 0U;
 		ref.dynamic_resolution_enabled = false;
 		ref.lod_enabled = false;
 		ref.space_skipping_enabled = false;
 		ref.adaptive_tile_prepass_enabled = false;
+		ref.sky_cache_enabled = false;
+		ref.spectral_lut_enabled = false;
 		ref.far_field_step_scale = 1.0;
 		ref.pole_guard_precision_scale = std::max(base.pole_guard_precision_scale, 4.0);
 		ref.body_render_low_power_mode = false;
@@ -447,30 +800,173 @@ private:
 		ref.body_shadows_enabled = true;
 		ref.body_disk_occlusion_enabled = true;
 		ref.body_lighting_detail = 2U;
-		ref.use_gpu_compute = hardware_.vulkan_compute_available && hardware_.gpu_supports_current_scene && hardware_.vulkan_fp64_supported;
+		ref.use_gpu_compute = hardware_.vulkan_compute_available && hardware_.gpu_supports_current_scene;
 		return ref;
+	}
+
+	[[nodiscard]] static double halton_value(uint32_t index, uint32_t base) noexcept {
+		double f = 1.0;
+		double r = 0.0;
+		while (index > 0U) {
+			f /= static_cast<double>(base);
+			r += f * static_cast<double>(index % base);
+			index /= base;
+		}
+		return r;
+	}
+
+	[[nodiscard]] PerformanceProfileSettings sample_sobol_profile(uint32_t seq_idx, const PerformanceProfileSettings& anchor) const noexcept {
+		PerformanceProfileSettings s = anchor;
+		const std::array<std::pair<bool, uint32_t>, 6> all_pipelines{{
+			{true, 0U}, {true, 1U}, {true, 2U},
+			{false, 0U}, {false, 1U}, {false, 2U}
+		}};
+		std::vector<std::pair<bool, uint32_t>> allowed_pipes;
+		for (const auto& [g, p] : all_pipelines) {
+			if (is_pipeline_allowed_and_supported(g, p, false)) {
+				allowed_pipes.emplace_back(g, p);
+			}
+		}
+		if (!allowed_pipes.empty()) {
+			const auto [g, p] = allowed_pipes[seq_idx % allowed_pipes.size()];
+			s.use_gpu_compute = g;
+			s.precision_mode = p;
+		}
+		s.resolution_scale = std::round((0.35 + halton_value(seq_idx + 1U, 2U) * 1.15) * 20.0) * 0.05;
+		static constexpr uint32_t kStepTiers[] = {1024U, 1536U, 2048U, 4096U, 6144U, 8192U};
+		s.max_ray_steps = kStepTiers[static_cast<size_t>(halton_value(seq_idx + 1U, 3U) * 6.0) % 6U];
+		s.far_field_step_scale = 1.0 + halton_value(seq_idx + 1U, 5U) * 9.0;
+		s.space_skipping_enabled = halton_value(seq_idx + 1U, 7U) > 0.45;
+		s.space_skip_radius_scale = 60.0 + halton_value(seq_idx + 1U, 11U) * 240.0;
+		s.reconstruction_mode = static_cast<uint32_t>(halton_value(seq_idx + 1U, 13U) * 3.0) % 3U;
+		s.spectral_lut_enabled = halton_value(seq_idx + 1U, 17U) > 0.25;
+		s.sky_cache_enabled = hardware_.sky_cache_eligible && (halton_value(seq_idx + 1U, 19U) > 0.5);
+		s.lod_enabled = halton_value(seq_idx + 1U, 23U) > 0.65;
+		s.gpu_band_pipeline_depth = 1U + (seq_idx % 3U);
+		s.async_pbo_streaming_enabled = halton_value(seq_idx + 1U, 29U) > 0.2;
+		s.gpu_post_processing_enabled = halton_value(seq_idx + 1U, 31U) > 0.2;
+		apply_constraints_and_safety(s);
+		return s;
+	}
+
+	[[nodiscard]] PerformanceProfileSettings mutate_profile(const PerformanceProfileSettings& base, double temperature, uint32_t seed) const noexcept {
+		std::mt19937 rng(seed);
+		std::uniform_real_distribution<double> u01(0.0, 1.0);
+		PerformanceProfileSettings s = base;
+		const auto& c = weights_.constraints;
+
+		if (c.resolution_scale.mode != ConstraintMode::Fixed && u01(rng) < 0.55) {
+			const double delta = (u01(rng) - 0.5) * 0.6 * temperature;
+			s.resolution_scale = std::round((s.resolution_scale + delta) * 20.0) * 0.05;
+		}
+		if (c.max_ray_steps.mode != ConstraintMode::Fixed && u01(rng) < 0.45) {
+			const double mult = std::pow(2.0, (u01(rng) - 0.5) * 2.0 * temperature);
+			s.max_ray_steps = static_cast<uint32_t>(std::clamp(static_cast<double>(s.max_ray_steps) * mult, 256.0, 16384.0));
+		}
+		if (c.far_field_step_scale.mode != ConstraintMode::Fixed && u01(rng) < 0.45) {
+			s.far_field_step_scale += (u01(rng) - 0.5) * 6.0 * temperature;
+		}
+		if (c.space_skipping_enabled.mode != ConstraintMode::Fixed && u01(rng) < 0.30) {
+			s.space_skipping_enabled = !s.space_skipping_enabled;
+		}
+		if (c.reconstruction_mode.mode != ConstraintMode::Fixed && u01(rng) < 0.30) {
+			s.reconstruction_mode = static_cast<uint32_t>(rng() % 3U);
+		}
+		if (c.spectral_lut_enabled.mode != ConstraintMode::Fixed && u01(rng) < 0.25) {
+			s.spectral_lut_enabled = !s.spectral_lut_enabled;
+		}
+		if (c.sky_cache_enabled.mode != ConstraintMode::Fixed && hardware_.sky_cache_eligible && u01(rng) < 0.25) {
+			s.sky_cache_enabled = !s.sky_cache_enabled;
+		}
+		if (c.lod_enabled.mode != ConstraintMode::Fixed && u01(rng) < 0.25) {
+			s.lod_enabled = !s.lod_enabled;
+		}
+		if (c.gpu_band_pipeline_depth.mode != ConstraintMode::Fixed && s.use_gpu_compute && u01(rng) < 0.30) {
+			s.gpu_band_pipeline_depth = 1U + (rng() % 3U);
+		}
+		if (c.step_controller_mode.mode != ConstraintMode::Fixed && u01(rng) < 0.20) {
+			s.step_controller_mode = rng() % 3U;
+		}
+		if (u01(rng) < 0.25 * temperature) {
+			const std::array<std::pair<bool, uint32_t>, 6> all_pipes{{
+				{true, 0U}, {true, 1U}, {true, 2U},
+				{false, 0U}, {false, 1U}, {false, 2U}
+			}};
+			std::vector<std::pair<bool, uint32_t>> allowed;
+			for (const auto& [g, p] : all_pipes) {
+				if (is_pipeline_allowed_and_supported(g, p, false)) allowed.emplace_back(g, p);
+			}
+			if (!allowed.empty()) {
+				const auto [g, p] = allowed[rng() % allowed.size()];
+				s.use_gpu_compute = g;
+				s.precision_mode = p;
+			}
+		}
+		apply_constraints_and_safety(s);
+		return s;
+	}
+
+	[[nodiscard]] PerformanceProfileSettings crossover_profiles(const PerformanceProfileSettings& a, const PerformanceProfileSettings& b, uint32_t seed) const noexcept {
+		std::mt19937 rng(seed);
+		PerformanceProfileSettings s = (rng() & 1U) ? a : b;
+		if (rng() & 1U) s.resolution_scale = b.resolution_scale;
+		if (rng() & 1U) s.max_ray_steps = b.max_ray_steps;
+		if (rng() & 1U) s.far_field_step_scale = b.far_field_step_scale;
+		if (rng() & 1U) s.space_skipping_enabled = b.space_skipping_enabled;
+		if (rng() & 1U) s.reconstruction_mode = b.reconstruction_mode;
+		if (rng() & 1U) s.spectral_lut_enabled = b.spectral_lut_enabled;
+		if (rng() & 1U) s.sky_cache_enabled = b.sky_cache_enabled;
+		if (rng() & 1U) s.lod_enabled = b.lod_enabled;
+		if (rng() & 1U) s.gpu_band_pipeline_depth = b.gpu_band_pipeline_depth;
+		if (rng() & 1U) s.async_pbo_streaming_enabled = b.async_pbo_streaming_enabled;
+		if (rng() & 1U) s.gpu_post_processing_enabled = b.gpu_post_processing_enabled;
+		apply_constraints_and_safety(s);
+		return s;
+	}
+
+	[[nodiscard]] double normalized_profile_distance(const PerformanceProfileSettings& a, const PerformanceProfileSettings& b) const noexcept {
+		double d = 0.0;
+		d += (a.use_gpu_compute != b.use_gpu_compute) ? 2.0 : 0.0;
+		d += (a.precision_mode != b.precision_mode) ? 1.5 : 0.0;
+		d += std::abs(a.resolution_scale - b.resolution_scale) * 2.0;
+		d += std::abs(std::log2(static_cast<double>(std::max(a.max_ray_steps, 128U))) - std::log2(static_cast<double>(std::max(b.max_ray_steps, 128U)))) * 0.5;
+		d += std::abs(a.far_field_step_scale - b.far_field_step_scale) * 0.15;
+		d += (a.space_skipping_enabled != b.space_skipping_enabled) ? 0.5 : 0.0;
+		d += (a.reconstruction_mode != b.reconstruction_mode) ? 0.5 : 0.0;
+		d += (a.sky_cache_enabled != b.sky_cache_enabled) ? 0.4 : 0.0;
+		d += (a.lod_enabled != b.lod_enabled) ? 0.4 : 0.0;
+		return d;
 	}
 
 	void build_architectural_queue(const PerformanceProfileSettings& current) {
 		pending_queue_.clear();
 		visited_hashes_.clear();
 
-		const bool gpu_ok = hardware_.vulkan_compute_available && hardware_.gpu_supports_current_scene;
 		const double w_fps = weights_.fps + weights_.responsiveness * 0.5;
 		const double w_qual = weights_.render_quality + weights_.calculation_accuracy;
 
 		enqueue_unique("Baseline (Current)", "Architecture", current);
 
-		if (gpu_ok) {
+		const std::array<uint32_t, 3> precisions{0U, 1U, 2U};
+		const char* prec_names[] = {"FP64", "DS", "FP32"};
+
+		for (const uint32_t prec : precisions) {
+			if (!is_pipeline_allowed_and_supported(true, prec, false)) continue;
+
 			PerformanceProfileSettings gpu_bal = current;
 			gpu_bal.use_gpu_compute = true;
-			gpu_bal.precision_mode = 0U;
+			gpu_bal.precision_mode = prec;
 			gpu_bal.interlace_rendering_enabled = false;
+			gpu_bal.reconstruction_mode = 0U;
 			gpu_bal.resolution_scale = 1.0;
 			gpu_bal.max_ray_steps = 4096U;
 			gpu_bal.far_field_step_scale = 3.5;
 			gpu_bal.space_skipping_enabled = false;
-			enqueue_unique("GPU Balanced (1.0x / 4096)", "Architecture", gpu_bal);
+			gpu_bal.gpu_band_pipeline_depth = 2U;
+			gpu_bal.async_pbo_streaming_enabled = true;
+			gpu_bal.gpu_post_processing_enabled = true;
+			gpu_bal.spectral_lut_enabled = true;
+			enqueue_unique(std::string("GPU ") + prec_names[prec] + " Balanced (1.0x)", "Architecture", gpu_bal);
 
 			PerformanceProfileSettings gpu_fast = gpu_bal;
 			gpu_fast.resolution_scale = 0.75;
@@ -478,24 +974,34 @@ private:
 			gpu_fast.space_skipping_enabled = true;
 			gpu_fast.space_skip_radius_scale = 140.0;
 			gpu_fast.far_field_step_scale = 6.0;
+			gpu_fast.gpu_band_pipeline_depth = 3U;
 			gpu_fast.body_lighting_detail = 1U;
 			gpu_fast.body_noise_octaves = 3U;
-			enqueue_unique("GPU Speed (0.75x / Skip)", "Architecture", gpu_fast);
+			gpu_fast.sky_cache_enabled = hardware_.sky_cache_eligible;
+			gpu_fast.sky_cache_resolution = 1U;
+			enqueue_unique(std::string("GPU ") + prec_names[prec] + " Speed (0.75x)", "Architecture", gpu_fast);
 
-			if (w_fps > w_qual * 0.9 || weights_.target_fps >= 90.0) {
+			if (is_pipeline_allowed_and_supported(true, prec, true)) {
+				PerformanceProfileSettings mgpu = gpu_bal;
+				mgpu.multi_gpu_enabled = true;
+				mgpu.multi_gpu_load_balance_smoothing = 0.80;
+				enqueue_unique(std::string("Multi-GPU ") + prec_names[prec] + " (1.0x)", "Architecture", mgpu);
+			}
+
+			if (w_fps > w_qual * 0.85 || weights_.target_fps >= 90.0 || weights_.search_depth >= 2U) {
 				PerformanceProfileSettings gpu_turbo = gpu_fast;
 				gpu_turbo.resolution_scale = 0.50;
 				gpu_turbo.max_ray_steps = 1536U;
-				gpu_turbo.far_field_step_scale = 7.5;
+				gpu_turbo.far_field_step_scale = 8.0;
 				gpu_turbo.lod_enabled = true;
 				gpu_turbo.lod_distance_scale = 600.0;
 				gpu_turbo.lod_reduced_ray_steps = 512U;
 				gpu_turbo.body_noise_octaves = 2U;
 				gpu_turbo.body_shadows_enabled = false;
-				enqueue_unique("GPU Max FPS (0.50x / LOD)", "Architecture", gpu_turbo);
+				enqueue_unique(std::string("GPU ") + prec_names[prec] + " Max FPS (0.50x)", "Architecture", gpu_turbo);
 			}
 
-			if (w_qual >= w_fps * 0.6) {
+			if (w_qual >= w_fps * 0.55 || weights_.search_depth >= 2U) {
 				PerformanceProfileSettings gpu_hq = gpu_bal;
 				gpu_hq.resolution_scale = 1.25;
 				gpu_hq.max_ray_steps = 8192U;
@@ -504,128 +1010,306 @@ private:
 				gpu_hq.body_noise_octaves = 5U;
 				gpu_hq.body_lighting_detail = 2U;
 				gpu_hq.body_shadows_enabled = true;
-				enqueue_unique("GPU High Quality (1.25x / 8192)", "Architecture", gpu_hq);
-
-				if (weights_.search_depth >= 1U) {
-					PerformanceProfileSettings gpu_ultra = gpu_hq;
-					gpu_ultra.resolution_scale = 1.50;
-					gpu_ultra.max_ray_steps = 12288U;
-					gpu_ultra.far_field_step_scale = 1.0;
-					enqueue_unique("GPU Ultra (1.50x / 12288)", "Architecture", gpu_ultra);
-				}
+				enqueue_unique(std::string("GPU ") + prec_names[prec] + " High Quality (1.25x)", "Architecture", gpu_hq);
 			}
+		}
 
-			if (weights_.search_depth >= 2U) {
-				PerformanceProfileSettings cpu_ref = current;
-				cpu_ref.use_gpu_compute = false;
-				cpu_ref.simd_pipeline = true;
-				cpu_ref.tiled_distribution = true;
-				cpu_ref.persistent_thread_pool = true;
-				cpu_ref.resolution_scale = 0.75;
-				cpu_ref.max_ray_steps = 2048U;
-				enqueue_unique("CPU SIMD Comparison", "Architecture", cpu_ref);
-			}
-		} else {
+		for (const uint32_t prec : precisions) {
+			if (!is_pipeline_allowed_and_supported(false, prec, false)) continue;
+
 			PerformanceProfileSettings cpu_simd = current;
 			cpu_simd.use_gpu_compute = false;
+			cpu_simd.multi_gpu_enabled = false;
+			cpu_simd.precision_mode = prec;
 			cpu_simd.simd_pipeline = true;
 			cpu_simd.tiled_distribution = true;
 			cpu_simd.persistent_thread_pool = true;
+			cpu_simd.cpu_analytic_christoffel = true;
+			cpu_simd.spectral_lut_enabled = true;
 			cpu_simd.resolution_scale = 0.75;
 			cpu_simd.max_ray_steps = 2048U;
 			cpu_simd.space_skipping_enabled = true;
 			cpu_simd.far_field_step_scale = 4.5;
-			enqueue_unique("CPU SIMD Tiled (0.75x)", "Architecture", cpu_simd);
+			enqueue_unique(std::string("CPU ") + prec_names[prec] + " SIMD (0.75x)", "Architecture", cpu_simd);
 
-			PerformanceProfileSettings cpu_ds = cpu_simd;
-			cpu_ds.precision_mode = 1U;
-			cpu_ds.resolution_scale = 0.65;
-			cpu_ds.adaptive_tile_prepass_enabled = true;
-			enqueue_unique("CPU Double-Single + Prepass", "Architecture", cpu_ds);
-
-			PerformanceProfileSettings cpu_interlaced = cpu_simd;
-			cpu_interlaced.interlace_rendering_enabled = true;
-			cpu_interlaced.resolution_scale = 1.0;
-			enqueue_unique("CPU Interlaced (1.0x)", "Architecture", cpu_interlaced);
-
-			if (w_qual >= w_fps * 0.7) {
+			if (prec == 0U && (w_qual >= w_fps * 0.65 || weights_.search_depth >= 2U)) {
 				PerformanceProfileSettings cpu_hq = cpu_simd;
 				cpu_hq.resolution_scale = 1.0;
 				cpu_hq.max_ray_steps = 4096U;
-				cpu_hq.precision_mode = 0U;
 				cpu_hq.far_field_step_scale = 2.0;
 				cpu_hq.space_skipping_enabled = false;
 				enqueue_unique("CPU FP64 High Quality (1.0x)", "Architecture", cpu_hq);
 			}
 		}
 
-		total_planned_steps_ = static_cast<uint32_t>(pending_queue_.size()) + (weights_.search_depth == 0U ? 5U : (weights_.search_depth == 1U ? 12U : 22U));
+		const uint32_t per_round_est = (weights_.search_depth == 0U) ? 8U : (weights_.search_depth == 1U ? 18U : (weights_.search_depth == 2U ? 30U : (weights_.search_depth == 3U ? 48U : 72U)));
+		total_planned_steps_ = static_cast<uint32_t>(pending_queue_.size()) + per_round_est + 1U;
 	}
 
-	void build_refinement_queue(const CandidateEvaluation& best) {
+	void build_refinement_queue(const CandidateEvaluation& best, uint32_t round) {
 		pending_queue_.clear();
+		static constexpr std::array<size_t, 5> kRefineCaps{8U, 18U, 30U, 48U, 72U};
+		const size_t max_refine_candidates = kRefineCaps[std::min<size_t>(weights_.search_depth, 4U)];
 		const PerformanceProfileSettings base = best.settings;
 		const bool gpu_ok = base.use_gpu_compute && hardware_.vulkan_compute_available && hardware_.gpu_supports_current_scene;
+		const char* stage_label = (round <= 1U) ? "Refinement R1" : ((round == 2U) ? "Refinement R2" : "Refinement Deep");
 
-		const std::array<double, 4> res_candidates = (best.mean_fps < weights_.target_fps * 0.85)
-			? std::array<double, 4>{std::max(0.25, base.resolution_scale - 0.25), std::max(0.25, base.resolution_scale - 0.10), std::min(2.0, base.resolution_scale + 0.10), 0.50}
-			: std::array<double, 4>{std::max(0.25, base.resolution_scale - 0.15), std::min(2.0, base.resolution_scale + 0.15), std::min(2.0, base.resolution_scale + 0.30), 1.0};
+		if (weights_.algorithm == TunerOptimizationAlgorithm::SimulatedAnnealing) {
+			const double temp = std::max(0.20, 1.0 - 0.25 * static_cast<double>(round - 1U));
+			const uint32_t seed_base = static_cast<uint32_t>(evaluated_.size() * 7919U + round * 104729U);
+			for (size_t i = 0; i < max_refine_candidates; ++i) {
+				PerformanceProfileSettings cand = mutate_profile(base, temp, seed_base + static_cast<uint32_t>(i * 31U));
+				enqueue_unique("SA Sample #" + std::to_string(i + 1U), "Simulated Annealing", cand);
+			}
+			total_planned_steps_ = static_cast<uint32_t>(evaluated_.size() + pending_queue_.size() + 1U);
+			return;
+		}
+
+		if (weights_.algorithm == TunerOptimizationAlgorithm::EvolutionarySearch) {
+			std::vector<const CandidateEvaluation*> pop;
+			pop.reserve(evaluated_.size());
+			for (const auto& ev : evaluated_) pop.push_back(&ev);
+			std::sort(pop.begin(), pop.end(), [](const auto* a, const auto* b) { return a->composite_score > b->composite_score; });
+			const size_t elite_count = std::min<size_t>(pop.size(), 4U);
+			const uint32_t seed_base = static_cast<uint32_t>(evaluated_.size() * 3571U + round * 99991U);
+			for (size_t i = 0; i < max_refine_candidates && elite_count > 0U; ++i) {
+				const auto& p1 = pop[i % elite_count]->settings;
+				const auto& p2 = pop[(i + 1U) % elite_count]->settings;
+				PerformanceProfileSettings child = crossover_profiles(p1, p2, seed_base + static_cast<uint32_t>(i * 17U));
+				child = mutate_profile(child, 0.45 / static_cast<double>(round), seed_base + static_cast<uint32_t>(i * 53U + 7U));
+				enqueue_unique("GA Gen" + std::to_string(round) + " #" + std::to_string(i + 1U), "Evolutionary Search", child);
+			}
+			total_planned_steps_ = static_cast<uint32_t>(evaluated_.size() + pending_queue_.size() + 1U);
+			return;
+		}
+
+		if (weights_.algorithm == TunerOptimizationAlgorithm::RandomSobolSearch && round == 1U) {
+			for (size_t i = 0; i < max_refine_candidates; ++i) {
+				PerformanceProfileSettings cand = sample_sobol_profile(static_cast<uint32_t>(evaluated_.size() + i), base);
+				enqueue_unique("Sobol #" + std::to_string(i + 1U), "Sobol Search", cand);
+			}
+			total_planned_steps_ = static_cast<uint32_t>(evaluated_.size() + pending_queue_.size() + 1U);
+			return;
+		}
+
+		if (weights_.algorithm == TunerOptimizationAlgorithm::BayesianSurrogate) {
+			const size_t pool_size = max_refine_candidates * 8U;
+			std::vector<std::pair<double, PerformanceProfileSettings>> scored_pool;
+			scored_pool.reserve(pool_size);
+			const uint32_t seed_base = static_cast<uint32_t>(evaluated_.size() * 4999U + round * 65537U);
+			for (size_t i = 0; i < pool_size; ++i) {
+				PerformanceProfileSettings cand = (i % 2U == 0U)
+					? mutate_profile(base, 0.65 / static_cast<double>(round), seed_base + static_cast<uint32_t>(i * 19U))
+					: sample_sobol_profile(static_cast<uint32_t>(evaluated_.size() + i), base);
+				double w_sum = 0.0;
+				double score_est = 0.0;
+				double min_dist = 1e9;
+				for (const auto& ev : evaluated_) {
+					const double d = normalized_profile_distance(cand, ev.settings);
+					min_dist = std::min(min_dist, d);
+					const double w = 1.0 / (0.15 + d * d);
+					w_sum += w;
+					score_est += w * ev.composite_score;
+				}
+				const double mean_pred = (w_sum > 1e-9) ? (score_est / w_sum) : 50.0;
+				const double ucb = mean_pred + 12.0 * std::min(min_dist, 2.0);
+				scored_pool.emplace_back(ucb, cand);
+			}
+			std::sort(scored_pool.begin(), scored_pool.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+			for (size_t i = 0; i < scored_pool.size() && pending_queue_.size() < max_refine_candidates; ++i) {
+				enqueue_unique("Surrogate UCB #" + std::to_string(i + 1U), "Bayesian Surrogate", scored_pool[i].second);
+			}
+			total_planned_steps_ = static_cast<uint32_t>(evaluated_.size() + pending_queue_.size() + 1U);
+			return;
+		}
+
+		if (round >= 2U && weights_.joint_interaction_search && !sensitivities_.empty()) {
+			std::vector<ParameterSensitivityEntry> top_axes = sensitivities_;
+			std::sort(top_axes.begin(), top_axes.end(), [](const auto& a, const auto& b) {
+				return a.score_gain > b.score_gain;
+			});
+			PerformanceProfileSettings combo = base;
+			int applied_axes = 0;
+			for (const auto& ax : top_axes) {
+				if (ax.score_gain <= 0.0) break;
+				for (const auto& ev : evaluated_) {
+					if (ev.composite_score > best.composite_score - 1.0) {
+						if (ax.parameter_name == "Space-Skipping") combo.space_skipping_enabled = ev.settings.space_skipping_enabled;
+						else if (ax.parameter_name == "Spectral LUT") combo.spectral_lut_enabled = ev.settings.spectral_lut_enabled;
+						else if (ax.parameter_name == "Sky Cache") combo.sky_cache_enabled = ev.settings.sky_cache_enabled;
+						else if (ax.parameter_name == "Async PBO") combo.async_pbo_streaming_enabled = ev.settings.async_pbo_streaming_enabled;
+						else if (ax.parameter_name == "GPU Post-Processing") combo.gpu_post_processing_enabled = ev.settings.gpu_post_processing_enabled;
+						else if (ax.parameter_name == "3D Body BVH") combo.body_bvh_enabled = ev.settings.body_bvh_enabled;
+						break;
+					}
+				}
+				++applied_axes;
+				if (applied_axes >= 2 && applied_axes <= 4) {
+					enqueue_unique("Joint Top-" + std::to_string(applied_axes) + " Synergy", "Joint Synergy", combo);
+				}
+				if (applied_axes >= 4) break;
+			}
+		}
+
+		const std::array<double, 4> res_candidates = (round >= 2U)
+			? std::array<double, 4>{
+				std::max(0.20, base.resolution_scale - 0.10),
+				std::max(0.20, base.resolution_scale - 0.05),
+				std::min(2.00, base.resolution_scale + 0.05),
+				std::min(2.00, base.resolution_scale + 0.10)
+			}
+			: ((best.mean_fps < weights_.target_fps * 0.85)
+				? std::array<double, 4>{std::max(0.20, base.resolution_scale - 0.25), std::max(0.20, base.resolution_scale - 0.10), std::min(2.0, base.resolution_scale + 0.10), 0.50}
+				: std::array<double, 4>{std::max(0.20, base.resolution_scale - 0.15), std::min(2.0, base.resolution_scale + 0.15), std::min(2.0, base.resolution_scale + 0.30), 1.0});
 
 		for (const double r : res_candidates) {
 			PerformanceProfileSettings s = base;
 			s.resolution_scale = std::clamp(std::round(r * 20.0) * 0.05, 0.20, 2.0);
 			char lbl[64];
-			std::snprintf(lbl, sizeof(lbl), "Refine Scale %.2fx", s.resolution_scale);
+			std::snprintf(lbl, sizeof(lbl), "Scale %.2fx", s.resolution_scale);
 			char val[24];
 			std::snprintf(val, sizeof(val), "%.2fx", s.resolution_scale);
-			enqueue_unique(lbl, "Refinement", s, "Internal Render Scale", val);
+			enqueue_unique(lbl, stage_label, s, "Internal Render Scale", val);
 		}
 
 		if (best.ray_saturation_ratio > 0.02 || bottleneck_note_.find("saturation") != std::string::npos) {
-			for (const uint32_t steps : {4096U, 8192U, 12288U}) {
+			for (const uint32_t steps : {4096U, 8192U, 12288U, 16384U}) {
 				if (steps > base.max_ray_steps) {
 					PerformanceProfileSettings s = base;
 					s.max_ray_steps = steps;
-					enqueue_unique("Refine Steps " + std::to_string(steps), "Refinement", s, "Max Geodesic Steps", std::to_string(steps));
+					enqueue_unique("Steps " + std::to_string(steps), stage_label, s, "Max Geodesic Steps", std::to_string(steps));
 				}
 			}
 		} else {
-			for (const uint32_t steps : {1536U, 3072U, 6144U}) {
+			for (const uint32_t steps : {1024U, 1536U, 3072U, 6144U}) {
 				PerformanceProfileSettings s = base;
 				s.max_ray_steps = steps;
-				enqueue_unique("Refine Steps " + std::to_string(steps), "Refinement", s, "Max Geodesic Steps", std::to_string(steps));
+				enqueue_unique("Steps " + std::to_string(steps), stage_label, s, "Max Geodesic Steps", std::to_string(steps));
 			}
 		}
 
-		if (!gpu_ok) {
-			for (const uint32_t prec : {0U, 1U}) {
+		{
+			const std::array<uint32_t, 3> precs = {0U, 1U, 2U};
+			for (const uint32_t prec : precs) {
+				if (gpu_ok && prec == 0U && !hardware_.vulkan_fp64_supported) continue;
 				PerformanceProfileSettings s = base;
 				s.precision_mode = prec;
-				enqueue_unique(prec == 0U ? "Refine Precision FP64" : "Refine Precision Double-Single", "Refinement", s, "Arithmetic Precision", prec == 0U ? "FP64" : "Double-Single");
+				const char* p_lbl = (prec == 0U) ? "FP64" : (prec == 1U ? "Double-Single" : "FP32");
+				enqueue_unique(std::string("Precision ") + p_lbl, stage_label, s, "Arithmetic Precision", p_lbl);
 			}
+		}
+
+		{
+			PerformanceProfileSettings s_skip = base;
+			s_skip.space_skipping_enabled = !base.space_skipping_enabled;
+			enqueue_unique(s_skip.space_skipping_enabled ? "Space-Skip On" : "Space-Skip Off", stage_label, s_skip, "Space-Skipping", s_skip.space_skipping_enabled ? "Enabled" : "Disabled");
+			if (base.space_skipping_enabled && weights_.search_depth >= 1U) {
+				for (const double rad : {75.0, 140.0, 280.0}) {
+					PerformanceProfileSettings s_rad = base;
+					s_rad.space_skip_radius_scale = rad;
+					enqueue_unique("Space-Skip " + std::to_string(static_cast<int>(rad)) + "M", stage_label, s_rad, "Space-Skip Radius", std::to_string(static_cast<int>(rad)) + "M");
+				}
+			}
+		}
+
+		for (const double ff : {1.0, 2.5, 5.0, 8.0, 12.0}) {
+			PerformanceProfileSettings s = base;
+			s.far_field_step_scale = ff;
+			char lbl[48];
+			std::snprintf(lbl, sizeof(lbl), "Far-Field %.1fx", ff);
+			char val[24];
+			std::snprintf(val, sizeof(val), "%.1fx", ff);
+			enqueue_unique(lbl, stage_label, s, "Far-Field Multiplier", val);
+		}
+
+		for (const uint32_t rec : {0U, 1U, 2U}) {
+			PerformanceProfileSettings s = base;
+			s.reconstruction_mode = rec;
+			s.interlace_rendering_enabled = false;
+			const char* rec_lbl = (rec == 0U) ? "Off" : (rec == 1U ? "Checkerboard 2x" : "Temporal CB");
+			enqueue_unique(std::string("Reconstruct ") + rec_lbl, stage_label, s, "Reconstruction Mode", rec_lbl);
+		}
+		if (base.reconstruction_mode != 0U && weights_.search_depth >= 2U) {
+			for (const double thr : {0.10, 0.25, 0.50}) {
+				PerformanceProfileSettings s = base;
+				s.discontinuity_blend_threshold = thr;
+				char lbl[48];
+				std::snprintf(lbl, sizeof(lbl), "Reconst Thr %.2f", thr);
+				enqueue_unique(lbl, stage_label, s, "Discontinuity Threshold", lbl);
+			}
+		}
+
+		{
+			PerformanceProfileSettings s_lut = base;
+			s_lut.spectral_lut_enabled = !base.spectral_lut_enabled;
+			enqueue_unique(s_lut.spectral_lut_enabled ? "Spectral LUT On" : "Spectral LUT Off", stage_label, s_lut, "Spectral LUT", s_lut.spectral_lut_enabled ? "Enabled" : "Disabled");
+			if (base.spectral_lut_enabled && weights_.search_depth >= 2U) {
+				for (const uint32_t lsz : {256U, 1024U, 2048U}) {
+					PerformanceProfileSettings s = base;
+					s.spectral_lut_size = lsz;
+					enqueue_unique("Spectral LUT " + std::to_string(lsz), stage_label, s, "Spectral LUT Size", std::to_string(lsz));
+				}
+			}
+		}
+
+		if (hardware_.sky_cache_eligible) {
+			PerformanceProfileSettings s_sc = base;
+			s_sc.sky_cache_enabled = !base.sky_cache_enabled;
+			enqueue_unique(s_sc.sky_cache_enabled ? "Sky Cache On" : "Sky Cache Off", stage_label, s_sc, "Sky Cache", s_sc.sky_cache_enabled ? "Enabled" : "Disabled");
+			if (base.sky_cache_enabled && weights_.search_depth >= 1U) {
+				static constexpr const char* kResNames[] = {"1K", "2K", "4K", "8K"};
+				for (const uint32_t r_idx : {0U, 1U, 2U}) {
+					PerformanceProfileSettings s = base;
+					s.sky_cache_resolution = r_idx;
+					enqueue_unique(std::string("Sky Cache ") + kResNames[r_idx], stage_label, s, "Sky Cache Res", kResNames[r_idx]);
+				}
+			}
+		}
+
+		if (gpu_ok) {
+			for (const uint32_t depth : {1U, 2U, 3U}) {
+				PerformanceProfileSettings s = base;
+				s.gpu_band_pipeline_depth = depth;
+				enqueue_unique("GPU Band Depth " + std::to_string(depth), stage_label, s, "GPU Band Depth", std::to_string(depth));
+			}
+			if (hardware_.multi_gpu_available) {
+				PerformanceProfileSettings s_mg = base;
+				s_mg.multi_gpu_enabled = !base.multi_gpu_enabled;
+				enqueue_unique(s_mg.multi_gpu_enabled ? "Multi-GPU On" : "Multi-GPU Off", stage_label, s_mg, "Multi-GPU Split", s_mg.multi_gpu_enabled ? "Enabled" : "Disabled");
+				if (base.multi_gpu_enabled && weights_.search_depth >= 2U) {
+					for (const double sm : {0.65, 0.80, 0.90}) {
+						PerformanceProfileSettings s = base;
+						s.multi_gpu_load_balance_smoothing = sm;
+						char lbl[48];
+						std::snprintf(lbl, sizeof(lbl), "Multi-GPU Smooth %.2f", sm);
+						enqueue_unique(lbl, stage_label, s, "Multi-GPU Smoothing", lbl);
+					}
+				}
+			}
+		}
+
+		{
+			PerformanceProfileSettings s_pbo = base;
+			s_pbo.async_pbo_streaming_enabled = !base.async_pbo_streaming_enabled;
+			enqueue_unique(s_pbo.async_pbo_streaming_enabled ? "Async PBO On" : "Async PBO Off", stage_label, s_pbo, "Async PBO", s_pbo.async_pbo_streaming_enabled ? "Enabled" : "Disabled");
+			if (base.async_pbo_streaming_enabled && weights_.search_depth >= 2U) {
+				PerformanceProfileSettings s_r3 = base;
+				s_r3.async_pbo_ring_depth = (base.async_pbo_ring_depth == 2U) ? 3U : 2U;
+				enqueue_unique("PBO Ring " + std::to_string(s_r3.async_pbo_ring_depth), stage_label, s_r3, "PBO Ring Depth", std::to_string(s_r3.async_pbo_ring_depth));
+			}
+		}
+
+		{
+			PerformanceProfileSettings s_gpp = base;
+			s_gpp.gpu_post_processing_enabled = !base.gpu_post_processing_enabled;
+			enqueue_unique(s_gpp.gpu_post_processing_enabled ? "GPU Grading On" : "CPU Grading On", stage_label, s_gpp, "GPU Post-Processing", s_gpp.gpu_post_processing_enabled ? "GPU" : "CPU");
 		}
 
 		for (const auto filter : {Render::ViewportPixelFilterMode::NearestNeighbor, Render::ViewportPixelFilterMode::Bilinear, Render::ViewportPixelFilterMode::Bicubic, Render::ViewportPixelFilterMode::Lanczos}) {
 			PerformanceProfileSettings s = base;
 			s.pixel_filter = filter;
 			const size_t idx = std::min<size_t>(static_cast<size_t>(filter), Render::kViewportPixelFilterModeCount - 1);
-			enqueue_unique(std::string("Refine Filter ") + Render::kViewportPixelFilterModeNames[idx], "Refinement", s, "Pixel Filter", Render::kViewportPixelFilterModeNames[idx]);
-		}
-
-		{
-			PerformanceProfileSettings s_skip = base;
-			s_skip.space_skipping_enabled = !base.space_skipping_enabled;
-			enqueue_unique(s_skip.space_skipping_enabled ? "Refine Space-Skip On" : "Refine Space-Skip Off", "Refinement", s_skip, "Space-Skipping", s_skip.space_skipping_enabled ? "Enabled" : "Disabled");
-		}
-
-		for (const double ff : {1.0, 2.5, 5.0, 7.5}) {
-			PerformanceProfileSettings s = base;
-			s.far_field_step_scale = ff;
-			char lbl[48];
-			std::snprintf(lbl, sizeof(lbl), "Refine Far-Field %.1fx", ff);
-			char val[24];
-			std::snprintf(val, sizeof(val), "%.1fx", ff);
-			enqueue_unique(lbl, "Refinement", s, "Far-Field Multiplier", val);
+			enqueue_unique(std::string("Filter ") + Render::kViewportPixelFilterModeNames[idx], stage_label, s, "Pixel Filter", Render::kViewportPixelFilterModeNames[idx]);
 		}
 
 		if (weights_.search_depth >= 1U) {
@@ -634,26 +1318,36 @@ private:
 				s_lod.lod_enabled = !base.lod_enabled;
 				s_lod.lod_distance_scale = 800.0;
 				s_lod.lod_reduced_ray_steps = 512U;
-				enqueue_unique(s_lod.lod_enabled ? "Refine LOD On" : "Refine LOD Off", "Refinement", s_lod, "Distance LOD", s_lod.lod_enabled ? "Enabled" : "Disabled");
+				enqueue_unique(s_lod.lod_enabled ? "LOD On" : "LOD Off", stage_label, s_lod, "Distance LOD", s_lod.lod_enabled ? "Enabled" : "Disabled");
+			}
+
+			if (!(hardware_.has_primary_black_hole && hardware_.primary_disk_enabled)) {
+				PerformanceProfileSettings s_pre = base;
+				s_pre.adaptive_tile_prepass_enabled = !base.adaptive_tile_prepass_enabled;
+				enqueue_unique(s_pre.adaptive_tile_prepass_enabled ? "Tile Prepass On" : "Tile Prepass Off", stage_label, s_pre, "Adaptive Tile Prepass", s_pre.adaptive_tile_prepass_enabled ? "Enabled" : "Disabled");
 			}
 
 			if (!gpu_ok) {
-				PerformanceProfileSettings s_pre = base;
-				s_pre.adaptive_tile_prepass_enabled = !base.adaptive_tile_prepass_enabled;
-				enqueue_unique(s_pre.adaptive_tile_prepass_enabled ? "Refine Tile Prepass On" : "Refine Tile Prepass Off", "Refinement", s_pre, "Adaptive Tile Prepass", s_pre.adaptive_tile_prepass_enabled ? "Enabled" : "Disabled");
-
 				PerformanceProfileSettings s_il = base;
 				s_il.interlace_rendering_enabled = !base.interlace_rendering_enabled;
-				enqueue_unique(s_il.interlace_rendering_enabled ? "Refine Interlace On" : "Refine Interlace Off", "Refinement", s_il, "Interlaced Ray Tracing", s_il.interlace_rendering_enabled ? "Enabled" : "Disabled");
+				enqueue_unique(s_il.interlace_rendering_enabled ? "Interlace On" : "Interlace Off", stage_label, s_il, "Interlaced Ray Tracing", s_il.interlace_rendering_enabled ? "Enabled" : "Disabled");
+
+				PerformanceProfileSettings s_ac = base;
+				s_ac.cpu_analytic_christoffel = !base.cpu_analytic_christoffel;
+				enqueue_unique(s_ac.cpu_analytic_christoffel ? "Analytic Christoffel On" : "Analytic Christoffel Off", stage_label, s_ac, "Analytic Christoffel", s_ac.cpu_analytic_christoffel ? "Enabled" : "Disabled");
 			}
 
 			if (hardware_.active_body_count > 0) {
+				PerformanceProfileSettings s_bvh = base;
+				s_bvh.body_bvh_enabled = !base.body_bvh_enabled;
+				enqueue_unique(s_bvh.body_bvh_enabled ? "Body BVH On" : "Body BVH Off", stage_label, s_bvh, "3D Body BVH", s_bvh.body_bvh_enabled ? "Enabled" : "Disabled");
+
 				for (const uint32_t detail : {0U, 1U, 2U}) {
 					PerformanceProfileSettings s = base;
 					s.body_lighting_detail = detail;
 					s.body_noise_octaves = (detail == 0U) ? 2U : (detail == 1U ? 3U : 5U);
 					s.body_shadows_enabled = (detail == 2U);
-					enqueue_unique(detail == 0U ? "Refine Bodies Minimal" : (detail == 1U ? "Refine Bodies Reduced" : "Refine Bodies Full"), "Refinement", s, "Body Detail", detail == 0U ? "Minimal" : (detail == 1U ? "Reduced" : "Full"));
+					enqueue_unique(detail == 0U ? "Bodies Minimal" : (detail == 1U ? "Bodies Reduced" : "Bodies Full"), stage_label, s, "Body Detail", detail == 0U ? "Minimal" : (detail == 1U ? "Reduced" : "Full"));
 				}
 			}
 		}
@@ -664,18 +1358,39 @@ private:
 				s.step_controller_mode = ctrl;
 				s.integration_rtol = (ctrl == 0U) ? 1.0e-6 : (ctrl == 1U ? 1.0e-8 : 1.0e-10);
 				s.integration_atol = s.integration_rtol * 1.0e-4;
-				enqueue_unique(ctrl == 0U ? "Refine Solver Fast" : (ctrl == 1U ? "Refine Solver PI-30" : "Refine Solver PID-42"), "Refinement", s, "Step Controller", ctrl == 0U ? "Standard" : (ctrl == 1U ? "PI-30" : "PID-42"));
+				enqueue_unique(ctrl == 0U ? "Solver Fast" : (ctrl == 1U ? "Solver PI-30" : "Solver PID-42"), stage_label, s, "Step Controller", ctrl == 0U ? "Standard" : (ctrl == 1U ? "PI-30" : "PID-42"));
 			}
 
 			{
 				PerformanceProfileSettings s_dyn = base;
 				s_dyn.dynamic_resolution_enabled = !base.dynamic_resolution_enabled;
 				s_dyn.dynamic_resolution_target_fps = weights_.target_fps;
-				enqueue_unique(s_dyn.dynamic_resolution_enabled ? "Refine Dynamic Res On" : "Refine Dynamic Res Off", "Refinement", s_dyn, "Dynamic Resolution", s_dyn.dynamic_resolution_enabled ? "Enabled" : "Disabled");
+				enqueue_unique(s_dyn.dynamic_resolution_enabled ? "Dynamic Res On" : "Dynamic Res Off", stage_label, s_dyn, "Dynamic Resolution", s_dyn.dynamic_resolution_enabled ? "Enabled" : "Disabled");
+			}
+
+			{
+				PerformanceProfileSettings s_diag = base;
+				s_diag.async_ui_diagnostics = !base.async_ui_diagnostics;
+				enqueue_unique(s_diag.async_ui_diagnostics ? "Async Diag On" : "Async Diag Off", stage_label, s_diag, "Async Diagnostics", s_diag.async_ui_diagnostics ? "Enabled" : "Disabled");
 			}
 		}
 
-		const size_t max_refine_candidates = (weights_.search_depth == 0U) ? 6U : (weights_.search_depth == 1U ? 14U : 28U);
+		if (weights_.search_depth >= 3U) {
+			for (const double pg : {1.5, 4.0, 7.5}) {
+				PerformanceProfileSettings s = base;
+				s.pole_guard_precision_scale = pg;
+				char lbl[48];
+				std::snprintf(lbl, sizeof(lbl), "Pole Guard %.1f", pg);
+				enqueue_unique(lbl, stage_label, s, "Pole Guard", lbl);
+			}
+			for (const auto m_filter : {Render::ViewportPixelFilterMode::MitchellNetravali, Render::ViewportPixelFilterMode::CatmullRom}) {
+				PerformanceProfileSettings s = base;
+				s.pixel_filter = m_filter;
+				const size_t idx = std::min<size_t>(static_cast<size_t>(m_filter), Render::kViewportPixelFilterModeCount - 1);
+				enqueue_unique(std::string("Filter ") + Render::kViewportPixelFilterModeNames[idx], stage_label, s, "Pixel Filter", Render::kViewportPixelFilterModeNames[idx]);
+			}
+		}
+
 		if (pending_queue_.size() > max_refine_candidates) {
 			pending_queue_.resize(max_refine_candidates);
 		}
@@ -711,10 +1426,13 @@ private:
 		double structural_quality = 0.0;
 		structural_quality += 0.42 * std::clamp(s.resolution_scale / 1.5, 0.0, 1.0);
 		structural_quality += s.interlace_rendering_enabled ? 0.0 : 0.14;
+		if (s.reconstruction_mode == 1U) structural_quality -= 0.05;
+		else if (s.reconstruction_mode == 2U) structural_quality -= 0.02;
 		structural_quality += s.lod_enabled ? (0.04 * std::clamp(static_cast<double>(s.lod_reduced_ray_steps) / 2048.0, 0.0, 1.0)) : 0.10;
 		structural_quality += (s.pixel_filter == Render::ViewportPixelFilterMode::NearestNeighbor) ? 0.0 : (s.pixel_filter == Render::ViewportPixelFilterMode::Bilinear ? 0.06 : 0.10);
 		structural_quality += 0.12 * std::clamp(static_cast<double>(s.body_noise_octaves) / 6.0, 0.0, 1.0);
 		structural_quality += (s.body_shadows_enabled ? 0.06 : 0.0) + (s.body_disk_occlusion_enabled ? 0.03 : 0.0) + (static_cast<double>(s.body_lighting_detail) * 0.015);
+		if (s.sky_cache_enabled && s.sky_cache_resolution == 0U) structural_quality -= 0.02;
 		structural_quality = std::clamp(structural_quality, 0.0, 1.0);
 
 		if (ev.visual.valid && weights_.evaluate_gpu_visual_fidelity) {
@@ -724,13 +1442,14 @@ private:
 		}
 
 		double acc = 0.0;
-		acc += (s.precision_mode == 0U) ? 0.28 : 0.12;
+		acc += (s.precision_mode == 0U) ? 0.28 : ((s.precision_mode == 1U) ? 0.19 : 0.08);
 		acc += 0.24 * std::clamp(1.0 - ev.ray_saturation_ratio * 6.0, 0.0, 1.0);
 		acc += 0.16 * std::clamp(std::log2(static_cast<double>(std::max(s.max_ray_steps, 64U))) / 14.0, 0.0, 1.0);
 		acc += 0.12 * std::clamp((-std::log10(std::clamp(s.integration_rtol, 1.0e-16, 1.0e-1)) - 1.0) / 11.0, 0.0, 1.0);
 		acc += s.space_skipping_enabled ? 0.03 : 0.08;
 		acc += 0.07 * std::clamp(1.0 - (s.far_field_step_scale - 1.0) / 9.0, 0.0, 1.0);
 		acc += (s.step_controller_mode == 2U ? 0.05 : (s.step_controller_mode == 1U ? 0.035 : 0.01));
+		if (s.cpu_analytic_christoffel && !s.use_gpu_compute) acc += 0.02;
 		ev.score_accuracy = std::clamp(acc, 0.0, 1.0);
 
 		double resp = 0.0;
@@ -741,13 +1460,20 @@ private:
 		ev.score_responsiveness = std::clamp(resp, 0.0, 1.0);
 
 		double eff = 0.0;
-		eff += s.use_gpu_compute ? 0.25 : 0.10;
-		eff += s.tiled_distribution ? 0.15 : 0.0;
-		eff += s.persistent_thread_pool ? 0.15 : 0.0;
-		eff += s.space_skipping_enabled ? 0.15 : 0.05;
-		eff += (s.far_field_step_scale >= 3.0) ? 0.15 : 0.05;
-		eff += s.force_texture_reallocation ? 0.0 : 0.10;
-		eff += (s.adaptive_tile_prepass_enabled || s.lod_enabled) ? 0.05 : 0.0;
+		eff += s.use_gpu_compute ? 0.20 : 0.08;
+		eff += s.multi_gpu_enabled ? 0.05 : 0.0;
+		eff += s.tiled_distribution ? 0.10 : 0.0;
+		eff += s.persistent_thread_pool ? 0.10 : 0.0;
+		eff += s.space_skipping_enabled ? 0.10 : 0.03;
+		eff += (s.far_field_step_scale >= 3.0) ? 0.10 : 0.03;
+		eff += s.force_texture_reallocation ? 0.0 : 0.07;
+		eff += s.async_pbo_streaming_enabled ? 0.06 : 0.0;
+		eff += (s.gpu_band_pipeline_depth >= 2U && s.use_gpu_compute) ? 0.04 : 0.0;
+		eff += s.spectral_lut_enabled ? 0.06 : 0.0;
+		eff += s.sky_cache_enabled ? 0.05 : 0.0;
+		eff += s.body_bvh_enabled ? 0.04 : 0.0;
+		eff += s.gpu_post_processing_enabled ? 0.03 : 0.0;
+		eff += (s.adaptive_tile_prepass_enabled || s.lod_enabled) ? 0.04 : 0.0;
 		ev.score_efficiency = std::clamp(eff, 0.0, 1.0);
 
 		const double w_sum = weights_.fps + weights_.stability + weights_.simulation_tick + weights_.render_quality + weights_.calculation_accuracy + weights_.responsiveness + weights_.efficiency;
@@ -780,17 +1506,39 @@ private:
 	}
 
 	void start_next_pending_candidate() {
+		const bool time_budget_exceeded = (weights_.max_duration_seconds > 0.0) && (elapsed_seconds_ >= weights_.max_duration_seconds);
+		if (time_budget_exceeded && phase_ != AutoTunerPhase::VerifyingWinner && best_candidate_idx_ >= 0) {
+			pending_queue_.clear();
+			phase_ = AutoTunerPhase::VerifyingWinner;
+			const CandidateEvaluation& winner = evaluated_[static_cast<size_t>(best_candidate_idx_)];
+			active_candidate_ = PendingCandidate{"Verify Winner (" + winner.label + ")", "Verification", {}, {}, winner.settings};
+			begin_candidate_measurement(std::max(weights_.samples_per_candidate * 2U, 8U));
+			return;
+		}
+
 		if (pending_queue_.empty()) {
 			if (phase_ == AutoTunerPhase::ExploringArchitecture && best_candidate_idx_ >= 0) {
 				phase_ = AutoTunerPhase::RefiningParameters;
 				refinement_round_ = 1U;
-				build_refinement_queue(evaluated_[static_cast<size_t>(best_candidate_idx_)]);
+				round_start_best_score_ = evaluated_[static_cast<size_t>(best_candidate_idx_)].composite_score;
+				build_refinement_queue(evaluated_[static_cast<size_t>(best_candidate_idx_)], refinement_round_);
 				if (!pending_queue_.empty()) {
 					start_next_pending_candidate();
 					return;
 				}
 			}
 			if (phase_ == AutoTunerPhase::RefiningParameters && best_candidate_idx_ >= 0) {
+				const double current_best_score = evaluated_[static_cast<size_t>(best_candidate_idx_)].composite_score;
+				const bool improved = (current_best_score - round_start_best_score_) >= weights_.convergence_threshold;
+				if (refinement_round_ < weights_.refinement_passes && (improved || refinement_round_ == 1U)) {
+					++refinement_round_;
+					round_start_best_score_ = current_best_score;
+					build_refinement_queue(evaluated_[static_cast<size_t>(best_candidate_idx_)], refinement_round_);
+					if (!pending_queue_.empty()) {
+						start_next_pending_candidate();
+						return;
+					}
+				}
 				phase_ = AutoTunerPhase::VerifyingWinner;
 				const CandidateEvaluation& winner = evaluated_[static_cast<size_t>(best_candidate_idx_)];
 				active_candidate_ = PendingCandidate{"Verify Winner (" + winner.label + ")", "Verification", {}, {}, winner.settings};
@@ -918,15 +1666,31 @@ private:
 		start_next_pending_candidate();
 	}
 
+	void record_preset_in_history(const PerformanceProfileSettings& s, double score, double mean_fps, std::string name, std::string summary, std::string timestamp) {
+		SavedTunerPreset entry;
+		entry.name = std::move(name);
+		entry.settings = s;
+		entry.score = score;
+		entry.mean_fps = mean_fps;
+		entry.summary = summary.empty() ? s.describe_short() : std::move(summary);
+		entry.timestamp = timestamp.empty() ? current_timestamp_string() : std::move(timestamp);
+		entry.algorithm_name = tuner_algorithm_name(weights_.algorithm);
+		entry.metric_name = hardware_.active_metric;
+		saved_presets_.push_back(std::move(entry));
+		active_preset_index_ = static_cast<int>(saved_presets_.size()) - 1;
+		saved_preset_ = saved_presets_.back().settings;
+		has_saved_preset_ = true;
+		saved_preset_score_ = saved_presets_.back().score;
+		saved_preset_summary_ = saved_presets_.back().summary;
+		saved_preset_timestamp_ = saved_presets_.back().timestamp;
+	}
+
 	void finalize_search() {
 		refresh_best_index();
 		if (best_candidate_idx_ >= 0 && static_cast<size_t>(best_candidate_idx_) < evaluated_.size()) {
 			const auto& winner = evaluated_[static_cast<size_t>(best_candidate_idx_)];
-			saved_preset_ = winner.settings;
-			has_saved_preset_ = true;
-			saved_preset_score_ = winner.composite_score;
-			saved_preset_summary_ = winner.settings.describe_short();
-			saved_preset_timestamp_ = current_timestamp_string();
+			const std::string preset_name = "Run #" + std::to_string(saved_presets_.size() + 1U) + " (" + winner.label + ")";
+			record_preset_in_history(winner.settings, winner.composite_score, winner.mean_fps, preset_name, winner.settings.describe_short(), current_timestamp_string());
 			pending_profile_ = saved_preset_;
 			has_pending_profile_ = true;
 			if (weights_.capture_benchmark_on_finish) {
@@ -970,6 +1734,64 @@ public:
 		saved_preset_score_ = 0.0;
 		saved_preset_summary_.clear();
 		saved_preset_timestamp_.clear();
+		saved_presets_.clear();
+		active_preset_index_ = -1;
+	}
+
+	[[nodiscard]] const std::vector<SavedTunerPreset>& saved_presets() const noexcept { return saved_presets_; }
+	[[nodiscard]] int active_preset_index() const noexcept { return active_preset_index_; }
+
+	void set_saved_presets(std::vector<SavedTunerPreset> presets, int active_idx) {
+		saved_presets_ = std::move(presets);
+		if (saved_presets_.empty()) {
+			active_preset_index_ = -1;
+			has_saved_preset_ = false;
+			return;
+		}
+		active_preset_index_ = std::clamp(active_idx, 0, static_cast<int>(saved_presets_.size()) - 1);
+		select_saved_preset(static_cast<size_t>(active_preset_index_));
+	}
+
+	void select_saved_preset(size_t index) {
+		if (index >= saved_presets_.size()) return;
+		active_preset_index_ = static_cast<int>(index);
+		const auto& p = saved_presets_[index];
+		saved_preset_ = p.settings;
+		has_saved_preset_ = true;
+		saved_preset_score_ = p.score;
+		saved_preset_summary_ = p.summary;
+		saved_preset_timestamp_ = p.timestamp;
+	}
+
+	void rename_saved_preset(size_t index, std::string_view new_name) {
+		if (index >= saved_presets_.size() || new_name.empty()) return;
+		saved_presets_[index].name = std::string(new_name);
+	}
+
+	void delete_saved_preset(size_t index) {
+		if (index >= saved_presets_.size()) return;
+		saved_presets_.erase(saved_presets_.begin() + static_cast<ptrdiff_t>(index));
+		if (saved_presets_.empty()) {
+			clear_saved_preset();
+			return;
+		}
+		const size_t next_idx = std::min(index, saved_presets_.size() - 1U);
+		select_saved_preset(next_idx);
+	}
+
+	void mark_pipeline_failed(bool use_gpu, uint32_t precision_mode) noexcept {
+		failed_pipeline_mask_ |= pipeline_bit(use_gpu, precision_mode);
+	}
+
+	[[nodiscard]] uint32_t current_sample_index() const noexcept { return static_cast<uint32_t>(sample_frame_times_.size()); }
+	[[nodiscard]] uint32_t target_sample_count() const noexcept { return samples_target_; }
+	[[nodiscard]] uint32_t warmup_remaining() const noexcept { return warmup_remaining_; }
+	[[nodiscard]] uint32_t warmup_total() const noexcept { return weights_.warmup_frames; }
+	[[nodiscard]] bool is_in_cooldown() const noexcept { return cooldown_remaining_s_ > 0.0; }
+	[[nodiscard]] double estimated_remaining_seconds() const noexcept {
+		const float frac = progress_fraction();
+		if (frac <= 0.02f || elapsed_seconds_ <= 0.1) return 0.0;
+		return elapsed_seconds_ * static_cast<double>(1.0f - frac) / static_cast<double>(frac);
 	}
 
 	[[nodiscard]] AutoTunerPhase phase() const noexcept { return phase_; }
@@ -985,6 +1807,11 @@ public:
 	[[nodiscard]] const std::string& status_message() const noexcept { return status_message_; }
 	[[nodiscard]] const std::string& bottleneck_note() const noexcept { return bottleneck_note_; }
 	[[nodiscard]] double elapsed_seconds() const noexcept { return elapsed_seconds_; }
+	[[nodiscard]] const std::string& active_candidate_label() const noexcept { return active_candidate_.label; }
+	[[nodiscard]] const std::string& active_candidate_axis() const noexcept { return active_candidate_.axis_name; }
+	[[nodiscard]] uint32_t refinement_round() const noexcept { return refinement_round_; }
+	[[nodiscard]] uint32_t total_planned_steps() const noexcept { return total_planned_steps_; }
+	[[nodiscard]] size_t remaining_candidates_count() const noexcept { return pending_queue_.size(); }
 
 	[[nodiscard]] float progress_fraction() const noexcept {
 		if (phase_ == AutoTunerPhase::Idle) return 0.0f;
@@ -1002,6 +1829,8 @@ public:
 
 	void start(const PerformanceProfileSettings& current_settings) {
 		weights_.sanitize();
+		weights_.pipeline_mask.ensure_at_least_one(hardware_.vulkan_compute_available && hardware_.gpu_supports_current_scene, hardware_.vulkan_fp64_supported);
+		failed_pipeline_mask_ = 0U;
 		restore_backup_ = current_settings;
 		evaluated_.clear();
 		sensitivities_.clear();
@@ -1061,7 +1890,8 @@ public:
 	void promote_candidate_to_preset(size_t index) {
 		if (index >= evaluated_.size()) return;
 		const auto& c = evaluated_[index];
-		set_saved_preset(c.settings, c.composite_score, c.settings.describe_short(), current_timestamp_string());
+		const std::string preset_name = "Promoted (" + c.label + ")";
+		record_preset_in_history(c.settings, c.composite_score, c.mean_fps, preset_name, c.settings.describe_short(), current_timestamp_string());
 	}
 
 	void rescore_evaluated_candidates() noexcept {

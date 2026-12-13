@@ -7,7 +7,7 @@
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/skybox/skybox_cache.hpp"
-#include "relativistic/ui/performance_tuner_ui.hpp"
+#include "relativistic/ui/auto_tuner_panel.hpp"
 #include "relativistic/ui/utils/compatibility_notes.hpp"
 #include "relativistic/ui/utils/multi_row_tab_bar.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
@@ -239,6 +239,7 @@ public:
 		cpu_fallback_during_compile_ = orchestrator_.get_custom_param("cpu_fallback_during_gpu_compile", 1.0) > 0.5;
 		if (render_pipeline_ != nullptr) {
 			render_pipeline_->set_cpu_fallback_during_compile(cpu_fallback_during_compile_);
+			render_pipeline_->set_precision_mode(active_precision_enum());
 		}
 		motion_quality_mode_ = static_cast<int>(p.motion_quality_mode);
 		motion_quality_scale_ = static_cast<float>(p.motion_quality_scale);
@@ -376,6 +377,18 @@ private:
 			preset_idx_ = 6;
 		}
 
+		if (orchestrator_.auto_tuner().is_active()) {
+			const auto& tuner = orchestrator_.auto_tuner();
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.10f, 0.16f, 0.24f, 0.90f));
+			if (ImGui::BeginChild("##PerfSettingsAutoTunerBanner", ImVec2(0.0f, 52.0f), true)) {
+				ImGui::TextColored(ImVec4(0.35f, 0.90f, 1.0f, 1.0f), "Auto-Tuner Active: %s (Round %u)", Orchestrator::auto_tuner_phase_name(tuner.phase()), tuner.refinement_round());
+				ImGui::ProgressBar(tuner.progress_fraction(), ImVec2(-1.0f, 14.0f), tuner.active_candidate_label().c_str());
+			}
+			ImGui::EndChild();
+			ImGui::PopStyleColor();
+			ImGui::Spacing();
+		}
+
 		ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "Quality Profile & Live Execution Summary");
 		if (ImGui::Combo("Preset Profile", &preset_idx_, presets, visible_preset_count)) {
 			if (preset_idx_ < 6 || (preset_idx_ == 7 && has_tuned_preset)) {
@@ -387,10 +400,29 @@ private:
 			}
 		}
 		render_setting_tooltip("Applies a coordinated baseline for render scale, geodesic step budget, integration tolerances, and body shading detail.");
+		if (has_tuned_preset && !orchestrator_.auto_tuner().saved_presets().empty()) {
+			auto& tuner_ref = orchestrator_.auto_tuner();
+			const auto& saved_list = tuner_ref.saved_presets();
+			int active_saved_idx = std::clamp(tuner_ref.active_preset_index(), 0, static_cast<int>(saved_list.size()) - 1);
+			std::vector<const char*> saved_labels;
+			saved_labels.reserve(saved_list.size());
+			for (const auto& sp : saved_list) {
+				saved_labels.push_back(sp.name.c_str());
+			}
+			if (ImGui::Combo("Active Auto-Tuned Preset", &active_saved_idx, saved_labels.data(), static_cast<int>(saved_labels.size()))) {
+				tuner_ref.select_saved_preset(static_cast<size_t>(active_saved_idx));
+				if (preset_idx_ == 7) {
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_performance_preset(7U)));
+					sync_from_orchestrator();
+				}
+				if (settings_persist_callback_) settings_persist_callback_();
+			}
+			render_setting_tooltip("Choose which saved Hardware Auto-Tuner result is used when the Auto-Tuned preset profile is active.");
+		}
 		render_hint_text(
 			"Potato / Performance prioritize high interactivity and low load. Balanced (1.0x scale, 6144 steps) suits most scenes.\n"
 			"Quality High, Ultra, and Scientific Extreme enable supersampling (>1.0x) and deep step budgets for photon-ring zoom or captures.\n"
-			"Auto-Tuned applies the Hardware Auto-Tuner profile. Editing individual render settings switches the profile to Custom."
+			"Auto-Tuned applies the selected Hardware Auto-Tuner profile. Editing individual render settings switches the profile to Custom."
 		);
 
 		const bool gpu_platform_supported = is_gpu_platform_supported();

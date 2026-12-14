@@ -32,10 +32,38 @@ Relativity-Simulator/
 │   │   
 │   │
 │   ├── media/
+│   │   ├── 2_black_holes.png
+│   │   ├── 3_black_holes.png
+│   │   ├── bunch_of_planet.png
+│   │   ├── inside_earth.png
 │   │   ├── interface_preview.png
+│   │   ├── kerr_rotation_accresion_disk_dense.png
+│   │   ├── reissner_nordstrom_charged_real_skybox.png
+│   │   ├── schwarzschild.png
+│   │   ├── schwarzschild_darkmatter_earth.png
+│   │   ├── schwarzschild_darkmatter_magjet.png
 │   │   ├── schwarzschild_infall.gif
+│   │   ├── schwarzschild_magjet.png
 │   │   ├── schwarzschild_orbit_passby.gif
-│   │   └── schwarzschild_preview.png
+│   │   ├── schwarzschild_planet_top.png
+│   │   ├── schwarzschild_preview.png
+│   │   ├── schwarzschild_skybox_test.png
+│   │   ├── star.png
+│   │   └── star_planet.png
+│   │
+│   ├── site/
+│   │   ├── css/
+│   │   │   └── style.css
+│   │   │
+│   │   └── js/
+│   │       ├── app.js
+│   │       ├── dependenciesView.js
+│   │       ├── docsLoader.js
+│   │       ├── graphRenderer.js
+│   │       ├── markdown.js
+│   │       ├── mediaView.js
+│   │       └── syntaxHighlighter.js
+│   │   
 │   │
 │   ├── sky/
 │   │   ├── ambientcg/
@@ -372,6 +400,7 @@ Relativity-Simulator/
 │   │
 │   ├── ARCHITECTURE.md
 │   ├── CLI_REFERENCE.md
+│   ├── dependencies.json
 │   ├── DESCRIPTION.md
 │   ├── FILE_FORMATS.md
 │   ├── INDEX.md
@@ -764,6 +793,7 @@ Relativity-Simulator/
 │       │   │
 │       │   ├── accretion_disk_editor.hpp
 │       │   ├── async_geodesic_probe.hpp
+│       │   ├── auto_tuner_panel.hpp
 │       │   ├── benchmark_workbench.hpp
 │       │   ├── camera_control_config.hpp
 │       │   ├── capture_studio_window.hpp
@@ -992,9 +1022,15 @@ Relativity-Simulator/
 │
 ├── .gitattributes
 ├── .gitignore
+├── 404.html
 ├── CMakeLists.txt
 ├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
+├── index.html
 ├── LICENSE
-└── README.md
+├── manifest.webmanifest
+├── README.md
+├── robots.txt
+├── sitemap.xml
+└── sw.js
 ```

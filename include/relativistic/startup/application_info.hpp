@@ -17,7 +17,7 @@ inline constexpr std::string_view kDeveloper{"Colin Bossu Réaubourg"};
 inline constexpr std::string_view kOrganization{"Wartets"};
 inline constexpr std::string_view kLicenseName{"MIT License"};
 inline constexpr std::string_view kRepositoryUrl{"https://github.com/Wartets/Relativity-Simulator"};
-inline constexpr std::string_view kDocumentationUrl{"https://github.com/Wartets/Relativity-Simulator#documentation-map"};
+inline constexpr std::string_view kDocumentationUrl{"https://wartets.github.io/Relativity-Simulator/"};
 inline constexpr std::string_view kLicenseUrl{"https://github.com/Wartets/Relativity-Simulator/blob/main/LICENSE"};
 inline constexpr std::string_view kVersion{RELATIVISTIC_VERSION_STRING};
 

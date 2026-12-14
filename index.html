@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+	<meta name="description" content="Project documentation, mathematical reference, and interactive dependency graph.">
+	<meta name="robots" content="index, follow">
+	<meta name="application-name" content="Project Documentation">
+	<meta name="color-scheme" content="dark light">
+	<meta id="meta-theme-color" name="theme-color" content="#0d0f12">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="default">
+	<meta property="og:type" content="website">
+	<meta property="og:url" content="https://wartets.github.io/Relativity-Simulator/">
+	<meta property="og:title" content="Project Documentation">
+	<meta property="og:description" content="Project documentation, mathematical reference, and interactive dependency graph.">
+	<meta property="og:image" content="https://wartets.github.io/Relativity-Simulator/resources/icon.png">
+	<meta name="twitter:card" content="summary">
+	<meta name="twitter:title" content="Project Documentation">
+	<meta name="twitter:description" content="Project documentation, mathematical reference, and interactive dependency graph.">
+	<meta name="twitter:image" content="https://wartets.github.io/Relativity-Simulator/resources/icon.png">
+	<title>Project Documentation</title>
+	<link rel="canonical" href="https://wartets.github.io/Relativity-Simulator/">
+	<script>
+		(function () {
+			var p = window.location.pathname || "/";
+			if (p !== "/" && !p.endsWith("/") && !/\.[a-zA-Z0-9]+$/.test(p)) {
+				window.location.replace(window.location.origin + p + "/" + window.location.search + window.location.hash);
+			}
+		})();
+	</script>
+	<link rel="manifest" href="manifest.webmanifest">
+	<link rel="sitemap" type="application/xml" title="Sitemap" href="sitemap.xml">
+	<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+	<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
+	<link rel="icon" type="image/x-icon" href="resources/icon.ico">
+	<link rel="icon" type="image/png" href="resources/icon.png">
+	<link rel="apple-touch-icon" href="resources/icon.png">
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+	<link rel="stylesheet" href="assets/site/css/style.css">
+	<script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js" crossorigin="anonymous"></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+	<script type="module" src="assets/site/js/app.js"></script>
+</head>
+<body>
+	<header class="site-header">
+		<div class="header-left">
+			<button type="button" id="sidebar-toggle" class="icon-btn" aria-label="Toggle sidebar" aria-expanded="false">Menu</button>
+			<a href="https://github.com/Wartets/Relativity-Simulator" id="github-repo-link" class="github-link" target="_blank" rel="noopener noreferrer" aria-label="GitHub Repository" title="GitHub Repository">
+				<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+					<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path>
+				</svg>
+			</a>
+			<a href="#doc=README.md" class="brand-link" id="brand-title">Project Documentation</a>
+			<span class="version-badge" id="project-version-badge" hidden></span>
+		</div>
+		<nav class="header-nav" aria-label="Primary" role="tablist">
+			<button type="button" id="tab-docs" class="nav-tab is-active" data-view="docs" role="tab" aria-selected="true" aria-controls="view-docs" tabindex="0">Documentation</button>
+			<button type="button" id="tab-media" class="nav-tab" data-view="media" role="tab" aria-selected="false" aria-controls="view-media" tabindex="-1">Media</button>
+			<button type="button" id="tab-dependencies" class="nav-tab" data-view="dependencies" role="tab" aria-selected="false" aria-controls="view-dependencies" tabindex="-1">Dependencies</button>
+		</nav>
+		<div class="header-right">
+			<button type="button" id="theme-toggle" class="btn-secondary" aria-label="Toggle color theme">Light</button>
+		</div>
+	</header>
+	<div id="sr-live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+	<div id="doc-reading-progress" class="doc-reading-progress" aria-hidden="true"><div id="doc-reading-progress-bar" class="doc-reading-progress-bar"></div></div>
+	<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+
+	<section id="view-docs" class="workspace-view is-active">
+		<aside class="sidebar-left" id="docs-sidebar">
+			<div class="panel-header">
+				<span class="panel-title-text">Files</span>
+				<div class="panel-header-actions">
+					<button type="button" class="panel-collapse-btn" data-target="docs-left" aria-label="Collapse files panel" title="Collapse files panel">&lt;</button>
+					<button type="button" class="drawer-close-btn" data-close-drawer="docs-sidebar" aria-label="Close files drawer">Close</button>
+				</div>
+			</div>
+			<div class="panel-body">
+				<div class="filter-bar">
+					<input type="search" id="docs-search" class="search-input" placeholder="Filter files..." aria-label="Filter documentation files">
+				</div>
+				<div id="docs-nav-loading" class="loading-indicator" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><span>Loading index...</span></div>
+				<nav id="docs-nav-list" class="nav-tree" aria-label="Documentation files"></nav>
+			</div>
+		</aside>
+		<main class="doc-main">
+			<div class="doc-topbar">
+				<div class="doc-topbar-left">
+					<div class="doc-breadcrumb" id="doc-breadcrumb"></div>
+					<div class="doc-stats" id="doc-stats"></div>
+				</div>
+				<div class="doc-topbar-actions">
+					<button type="button" id="doc-copy-permalink" class="doc-action-icon" aria-label="Copy permalink" title="Copy permalink">
+						<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1 1"></path>
+							<path d="M9.5 6.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5l1-1"></path>
+						</svg>
+					</button>
+					<a id="doc-open-github" class="doc-action-icon" target="_blank" rel="noopener noreferrer" aria-label="Open source on GitHub" title="Open source on GitHub">
+						<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+							<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path>
+						</svg>
+					</a>
+					<button type="button" id="doc-toc-toggle" class="btn-secondary btn-sm mobile-only-btn" aria-label="Open table of contents" aria-expanded="false" aria-controls="docs-toc-panel">Contents</button>
+				</div>
+			</div>
+			<div id="doc-loading" class="loading-indicator" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><span>Loading document...</span></div>
+			<article class="doc-content markdown-body" id="doc-content"></article>
+			<nav id="doc-footer-nav" class="doc-footer-nav" aria-label="Document pagination" hidden></nav>
+		</main>
+		<aside class="sidebar-right" id="docs-toc-panel">
+			<div class="panel-header">
+				<button type="button" class="panel-collapse-btn" data-target="docs-right" aria-label="Collapse table of contents" title="Collapse table of contents">&gt;</button>
+				<span class="panel-title-text">Headings</span>
+				<button type="button" class="drawer-close-btn" data-close-drawer="docs-toc-panel" aria-label="Close table of contents">Close</button>
+			</div>
+			<div class="panel-body">
+				<div class="filter-bar toc-search-bar">
+					<input type="search" id="doc-content-search" class="search-input" placeholder="Search in document..." aria-label="Search in current document">
+					<div id="doc-content-search-controls" class="toc-search-controls" hidden>
+						<span id="doc-content-search-count" class="toc-search-count">0 / 0</span>
+						<div class="toc-search-btns">
+							<button type="button" id="doc-content-search-prev" class="btn-secondary btn-sm" aria-label="Previous match">Prev</button>
+							<button type="button" id="doc-content-search-next" class="btn-secondary btn-sm" aria-label="Next match">Next</button>
+						</div>
+					</div>
+				</div>
+				<nav id="docs-toc-list" class="toc-list" aria-label="Table of contents"></nav>
+			</div>
+		</aside>
+	</section>
+
+	<section id="view-dependencies" class="workspace-view" hidden>
+		<aside class="sidebar-left" id="deps-sidebar">
+			<div class="panel-header">
+				<span class="panel-title-text">Repository Tree</span>
+				<div class="panel-header-actions">
+					<span id="deps-version-meta" class="meta-inline"></span>
+					<button type="button" class="panel-collapse-btn" data-target="deps-left" aria-label="Collapse repository tree" title="Collapse repository tree">&lt;</button>
+					<button type="button" class="drawer-close-btn" data-close-drawer="deps-sidebar" aria-label="Close repository tree">Close</button>
+				</div>
+			</div>
+			<div class="panel-body">
+				<div class="filter-bar">
+					<input type="search" id="deps-search" class="search-input" placeholder="Filter files..." aria-label="Filter dependency files">
+					<select id="deps-language-filter" class="select-input" aria-label="Filter by language">
+						<option value="">All languages</option>
+					</select>
+					<select id="deps-category-filter" class="select-input" aria-label="Filter by category">
+						<option value="">All categories</option>
+					</select>
+				</div>
+				<div id="deps-tree-list" class="tree-explorer"></div>
+			</div>
+		</aside>
+
+		<section class="deps-center">
+			<div class="deps-toolbar">
+				<div class="toolbar-group">
+					<label for="deps-layout-select" class="toolbar-label">Layout</label>
+					<select id="deps-layout-select" class="select-input">
+						<option value="force" selected>Clustered Force</option>
+						<option value="clustered">Clustered Grid</option>
+						<option value="hierarchy">Hierarchy (Depth)</option>
+						<option value="radial">Radial</option>
+					</select>
+					<label class="checkbox-label">
+						<input type="checkbox" id="deps-drag-nodes">
+						<span>Drag nodes</span>
+					</label>
+					<label class="checkbox-label">
+						<input type="checkbox" id="deps-hide-isolated">
+						<span>Connected only</span>
+					</label>
+					<label class="checkbox-label">
+						<input type="checkbox" id="deps-isolate-selection">
+						<span>Focus neighborhood</span>
+					</label>
+					<span class="toolbar-divider"></span>
+					<button type="button" id="deps-zoom-out" class="btn-secondary btn-sm" aria-label="Zoom out">-</button>
+					<button type="button" id="deps-zoom-in" class="btn-secondary btn-sm" aria-label="Zoom in">+</button>
+					<button type="button" id="deps-reset-camera" class="btn-secondary btn-sm">Fit</button>
+					<button type="button" id="deps-overview-btn" class="btn-secondary btn-sm">Summary</button>
+					<button type="button" id="deps-controls-toggle" class="btn-secondary btn-sm mobile-only-btn">Display</button>
+					<button type="button" id="deps-inspector-toggle" class="btn-secondary btn-sm mobile-only-btn" aria-expanded="false" aria-controls="deps-inspector">Inspector</button>
+				</div>
+				<div class="toolbar-stats" id="deps-toolbar-stats"></div>
+			</div>
+			<div class="deps-style-bar">
+				<label class="style-control">
+					<span>Node color</span>
+					<select id="deps-node-color-mode" class="select-input">
+						<option value="category">Category</option>
+						<option value="language">Language</option>
+						<option value="topology">Topology Role</option>
+						<option value="depth" selected>Depth</option>
+						<option value="cluster">Directory Cluster</option>
+						<option value="monochrome">Monochrome</option>
+					</select>
+				</label>
+				<label class="style-control">
+					<span>Edge color</span>
+					<select id="deps-edge-color-mode" class="select-input">
+						<option value="direction">Direction</option>
+						<option value="locality">Cluster Locality</option>
+						<option value="source" selected>Source Node</option>
+						<option value="target">Target Node</option>
+						<option value="monochrome">Monochrome</option>
+					</select>
+				</label>
+				<label class="style-control">
+					<span>Spacing</span>
+					<input type="range" id="deps-spacing-range" min="0.6" max="2.6" step="0.1" value="1.0">
+				</label>
+				<label class="style-control">
+					<span>Node size</span>
+					<input type="range" id="deps-nodesize-range" min="0.5" max="5.0" step="0.1" value="2.0">
+				</label>
+				<label class="style-control">
+					<span>Edge alpha</span>
+					<input type="range" id="deps-edgealpha-range" min="0.01" max="1.0" step="0.01" value="0.07">
+				</label>
+				<label class="checkbox-label">
+					<input type="checkbox" id="deps-show-labels" checked>
+					<span>Labels</span>
+				</label>
+				<label class="checkbox-label">
+					<input type="checkbox" id="deps-show-clusters" checked>
+					<span>Clusters</span>
+				</label>
+				<label class="checkbox-label">
+					<input type="checkbox" id="deps-show-arrows" checked>
+					<span>Arrows</span>
+				</label>
+				<label class="checkbox-label">
+					<input type="checkbox" id="deps-edges-focus-only">
+					<span>Selection edges only</span>
+				</label>
+			</div>
+			<div class="graph-stage" id="graph-stage">
+				<canvas id="graph-gl-canvas"></canvas>
+				<canvas id="graph-label-canvas"></canvas>
+				<div id="graph-tooltip" class="graph-tooltip" hidden></div>
+				<div id="graph-loading-overlay" class="graph-loading-overlay" role="status" aria-live="polite" hidden>
+					<div class="loading-indicator"><span class="loading-spinner" aria-hidden="true"></span><span>Loading dependency graph...</span></div>
+				</div>
+				<div id="graph-status-banner" class="graph-status-banner" role="status" aria-live="polite" hidden></div>
+			</div>
+			<div class="graph-legend">
+				<div class="legend-group" id="graph-legend-items"></div>
+				<div class="legend-zoom" id="graph-zoom-readout">100%</div>
+			</div>
+		</section>
+
+		<aside class="sidebar-right deps-inspector" id="deps-inspector">
+			<div class="panel-header">
+				<button type="button" class="panel-collapse-btn" data-target="deps-right" aria-label="Collapse inspector panel" title="Collapse inspector panel">&gt;</button>
+				<span class="panel-title-text" id="inspector-title">Project Overview</span>
+				<button type="button" class="drawer-close-btn" data-close-drawer="deps-inspector" aria-label="Close inspector">Close</button>
+			</div>
+			<div class="panel-body">
+				<div id="inspector-body" class="inspector-body"></div>
+			</div>
+		</aside>
+	</section>
+
+	<section id="view-media" class="workspace-view" hidden>
+		<div class="media-toolbar">
+			<div class="toolbar-group">
+				<input type="search" id="media-search" class="search-input media-search-input" placeholder="Filter media..." aria-label="Filter media">
+				<select id="media-type-filter" class="select-input" aria-label="Filter by media format">
+					<option value="">All formats</option>
+					<option value="png">PNG</option>
+					<option value="gif">GIF</option>
+					<option value="jpg">JPG / JPEG</option>
+					<option value="webp">WebP</option>
+					<option value="svg">SVG</option>
+					<option value="mp4">MP4</option>
+					<option value="webm">WebM</option>
+				</select>
+				<select id="media-sort-select" class="select-input" aria-label="Sort media">
+					<option value="name-asc">Name (A-Z)</option>
+					<option value="name-desc">Name (Z-A)</option>
+					<option value="size-desc">Size (Largest)</option>
+					<option value="res-desc">Resolution (Highest)</option>
+					<option value="ext-asc">Format</option>
+				</select>
+				<select id="media-density-select" class="select-input" aria-label="Grid density">
+					<option value="compact">Compact</option>
+					<option value="standard" selected>Standard</option>
+					<option value="large">Large</option>
+				</select>
+				<button type="button" id="media-gif-toggle-all" class="btn-secondary btn-sm">Play All GIFs</button>
+			</div>
+			<div class="toolbar-stats" id="media-toolbar-stats"></div>
+		</div>
+		<div class="media-scroll-area">
+			<div id="media-loading" class="loading-indicator" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><span>Scanning media assets...</span></div>
+			<div id="media-status-banner" class="media-status-banner" role="status" aria-live="polite" hidden></div>
+			<div id="media-grid" class="media-grid density-standard"></div>
+			<div id="media-pagination" class="media-pagination" hidden>
+				<div class="toolbar-group">
+					<label for="media-page-size" class="toolbar-label">Per page</label>
+					<select id="media-page-size" class="select-input" aria-label="Images per page">
+						<option value="15">15</option>
+						<option value="25" selected>25</option>
+						<option value="50">50</option>
+						<option value="75">75</option>
+					</select>
+				</div>
+				<div class="toolbar-group">
+					<button type="button" id="media-page-prev" class="btn-secondary btn-sm">Prev</button>
+					<label for="media-page-select" class="toolbar-label">Page</label>
+					<select id="media-page-select" class="select-input" aria-label="Select page"></select>
+					<span id="media-page-total" class="toolbar-stats"></span>
+					<button type="button" id="media-page-next" class="btn-secondary btn-sm">Next</button>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<button type="button" id="back-to-top" class="back-to-top" aria-label="Back to top" title="Back to top"><span class="chevron-up" aria-hidden="true"></span></button>
+
+	<div id="media-lightbox" class="media-lightbox" hidden role="dialog" aria-modal="true" aria-label="Media preview">
+		<div class="media-lightbox-bar">
+			<div id="media-lightbox-title" class="media-lightbox-title"></div>
+			<div class="toolbar-group">
+				<span id="media-lightbox-image-controls" class="toolbar-group">
+					<button type="button" id="media-lightbox-zoom-out" class="btn-secondary btn-sm" aria-label="Zoom out">-</button>
+					<button type="button" id="media-lightbox-zoom-reset" class="btn-secondary btn-sm">Fit</button>
+					<button type="button" id="media-lightbox-zoom-in" class="btn-secondary btn-sm" aria-label="Zoom in">+</button>
+					<button type="button" id="media-lightbox-fullscreen" class="btn-secondary btn-sm">Fullscreen</button>
+				</span>
+				<span id="media-lightbox-video-controls" class="toolbar-group" hidden>
+					<button type="button" id="media-lightbox-frame-prev" class="btn-secondary btn-sm" title="Previous frame">-1f</button>
+					<button type="button" id="media-lightbox-frame-next" class="btn-secondary btn-sm" title="Next frame">+1f</button>
+					<select id="media-lightbox-speed" class="select-input" aria-label="Playback speed">
+						<option value="0.25">0.25x</option>
+						<option value="0.5">0.5x</option>
+						<option value="1" selected>1x</option>
+						<option value="1.5">1.5x</option>
+						<option value="2">2x</option>
+					</select>
+				</span>
+				<span class="toolbar-divider"></span>
+				<button type="button" id="media-lightbox-copy-link" class="btn-secondary btn-sm">Copy Link</button>
+				<button type="button" id="media-lightbox-copy" class="btn-secondary btn-sm">Copy Path</button>
+				<a id="media-lightbox-download" class="btn-secondary btn-sm link-btn" download>Download</a>
+				<span class="toolbar-divider"></span>
+				<button type="button" id="media-lightbox-prev" class="btn-secondary btn-sm">Prev</button>
+				<button type="button" id="media-lightbox-next" class="btn-secondary btn-sm">Next</button>
+				<button type="button" id="media-lightbox-close" class="btn-secondary btn-sm">Close</button>
+			</div>
+		</div>
+		<div class="media-lightbox-stage" id="media-lightbox-stage">
+			<img id="media-lightbox-img" alt="" draggable="false">
+			<video id="media-lightbox-video" controls playsinline preload="metadata" hidden></video>
+		</div>
+		<div id="media-lightbox-meta" class="media-lightbox-meta"></div>
+	</div>
+</body>
+</html>

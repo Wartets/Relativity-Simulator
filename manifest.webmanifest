@@ -1,0 +1,27 @@
+{
+	"id": "./",
+	"name": "Project Documentation",
+	"short_name": "Docs",
+	"description": "Project documentation, mathematical reference, media gallery, and interactive dependency graph.",
+	"lang": "en",
+	"dir": "ltr",
+	"start_url": "./",
+	"scope": "./",
+	"display": "standalone",
+	"orientation": "any",
+	"categories": [
+		"documentation",
+		"education",
+		"utilities"
+	],
+	"background_color": "#0d0f12",
+	"theme_color": "#0d0f12",
+	"icons": [
+		{
+			"src": "resources/icon.png",
+			"sizes": "256x256",
+			"type": "image/png",
+			"purpose": "any maskable"
+		}
+	]
+}

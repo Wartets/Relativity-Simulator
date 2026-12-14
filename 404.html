@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Redirecting - Documentation</title>
+	<style>
+		:root {
+			--bg: #0d0f12;
+			--panel: #13161b;
+			--text: #e5e7eb;
+			--muted: #9ca3af;
+			--border: #262b34;
+		}
+		[data-theme="light"] {
+			--bg: #ffffff;
+			--panel: #fafafa;
+			--text: #111111;
+			--muted: #4b5563;
+			--border: #e5e7eb;
+		}
+		html, body {
+			margin: 0;
+			padding: 0;
+			height: 100%;
+			background-color: var(--bg);
+			color: var(--text);
+			font-family: Roboto, Helvetica, Arial, sans-serif;
+			font-size: 14px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+		.box {
+			max-width: 480px;
+			padding: 24px;
+			background-color: var(--panel);
+			border: 1px solid var(--border);
+		}
+		h1 {
+			margin: 0 0 10px 0;
+			font-size: 18px;
+		}
+		p {
+			margin: 0 0 16px 0;
+			color: var(--muted);
+		}
+		a {
+			display: inline-block;
+			padding: 6px 12px;
+			color: var(--text);
+			border: 1px solid var(--border);
+			text-decoration: none;
+		}
+	</style>
+	<script>
+		(function () {
+			try {
+				var theme = localStorage.getItem("site-theme");
+				if (theme === "light" || theme === "dark") {
+					document.documentElement.setAttribute("data-theme", theme);
+				}
+			} catch (e) {}
+
+			var path = window.location.pathname || "/";
+			var hash = window.location.hash ? window.location.hash.replace(/^#/, "") : "";
+			var segments = path.split("/").filter(Boolean);
+			var isGithubPages = window.location.hostname.endsWith(".github.io");
+			var baseSegments = isGithubPages && segments.length > 0 ? [segments[0]] : [];
+			var relSegments = segments.slice(baseSegments.length);
+			var basePath = "/" + (baseSegments.length ? baseSegments.join("/") + "/" : "");
+			var relPath = relSegments.join("/");
+
+			var targetHash = "#doc=README.md";
+			if (relPath) {
+				var lower = relPath.toLowerCase();
+				if (lower.endsWith(".md") || lower.endsWith(".txt") || lower.indexOf("docs/") === 0 || lower === "license" || lower === "licence") {
+					targetHash = "#doc=" + encodeURIComponent(relPath) + (hash ? "&section=" + encodeURIComponent(hash) : "");
+				} else if (lower === "dependencies" || lower === "deps") {
+					targetHash = "#view=dependencies";
+				} else if (lower === "media") {
+					targetHash = "#view=media";
+				} else {
+					targetHash = "#doc=" + encodeURIComponent(relPath + ".md");
+				}
+			}
+
+			var targetUrl = window.location.origin + basePath + targetHash;
+			window.location.replace(targetUrl);
+		})();
+	</script>
+</head>
+<body>
+	<div class="box">
+		<h1>Page Not Found</h1>
+		<p>Redirecting to the documentation viewer.</p>
+		<a id="fallback-link" href="./">Return to Documentation</a>
+	</div>
+	<script>
+		(function () {
+			var link = document.getElementById("fallback-link");
+			var segments = (window.location.pathname || "/").split("/").filter(Boolean);
+			var isGithubPages = window.location.hostname.endsWith(".github.io");
+			var basePath = "/" + (isGithubPages && segments.length > 0 ? segments[0] + "/" : "");
+			if (link) {
+				link.href = basePath + "#doc=README.md";
+			}
+		})();
+	</script>
+</body>
+</html>

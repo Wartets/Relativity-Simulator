@@ -286,6 +286,8 @@ export class MediaController {
 		this.activeLoads = 0;
 		this.loadQueue = [];
 		this.observer = null;
+		this.repoOwnerRepo = null;
+		this.repoBranch = "main";
 
 		this.gridEl = document.getElementById("media-grid");
 		this.scrollAreaEl = document.querySelector(".media-scroll-area");
@@ -328,6 +330,58 @@ export class MediaController {
 
 		this.restorePreferences();
 		this.bindEvents();
+	}
+
+	async ensureRepoInfo() {
+		if (this.repoOwnerRepo) {
+			return this.repoOwnerRepo;
+		}
+		try {
+			const depsJson = await fetchJsonFile("docs/dependencies.json");
+			const git = depsJson && depsJson.metadata && depsJson.metadata.git;
+			if (git) {
+				if (git.branch && git.branch !== "HEAD") {
+					this.repoBranch = git.branch;
+				}
+				if (git.remoteUrl) {
+					const ghMatch = String(git.remoteUrl).match(/github\.com[:/]([^/]+)\/([^/.\s]+)/i);
+					if (ghMatch) {
+						this.repoOwnerRepo = `${ghMatch[1]}/${ghMatch[2].replace(/\.git$/i, "")}`;
+					}
+				}
+			}
+		} catch {}
+		if (!this.repoOwnerRepo && window.location.hostname.endsWith(".github.io")) {
+			const owner = window.location.hostname.split(".")[0];
+			const parts = window.location.pathname.split("/").filter(Boolean);
+			if (owner && parts.length > 0) {
+				this.repoOwnerRepo = `${owner}/${parts[0]}`;
+			}
+		}
+		return this.repoOwnerRepo;
+	}
+
+	resolveLfsUrl(relPath) {
+		if (!this.repoOwnerRepo || !relPath) {
+			return null;
+		}
+		const clean = normalizePath(relPath);
+		const encoded = clean.split("/").map(encodeURIComponent).join("/");
+		return `https://media.githubusercontent.com/media/${this.repoOwnerRepo}/${encodeURIComponent(this.repoBranch)}/${encoded}`;
+	}
+
+	parseLfsPointer(bytes) {
+		if (!bytes || bytes.length === 0 || bytes.length > 512) {
+			return null;
+		}
+		const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+		if (!head.startsWith("version https://git-lfs.github.com/spec/v1")) {
+			return null;
+		}
+		const sizeMatch = head.match(/\bsize\s+(\d+)/);
+		return {
+			size: sizeMatch ? Number(sizeMatch[1]) : 0
+		};
 	}
 
 	restorePreferences() {
@@ -745,25 +799,7 @@ export class MediaController {
 			} catch {}
 		}));
 
-		let remoteRepo = null;
-		try {
-			const depsJson = await fetchJsonFile("docs/dependencies.json");
-			const url = depsJson && depsJson.metadata && depsJson.metadata.git && depsJson.metadata.git.remoteUrl;
-			if (url) {
-				const ghMatch = String(url).match(/github\.com[:/]([^/]+)\/([^/.]+)/i);
-				if (ghMatch) {
-					remoteRepo = `${ghMatch[1]}/${ghMatch[2]}`;
-				}
-			}
-		} catch {}
-
-		if (!remoteRepo && window.location.hostname.endsWith(".github.io")) {
-			const owner = window.location.hostname.split(".")[0];
-			const parts = window.location.pathname.split("/").filter(Boolean);
-			if (owner && parts.length > 0) {
-				remoteRepo = `${owner}/${parts[0]}`;
-			}
-		}
+		const remoteRepo = await this.ensureRepoInfo();
 
 		if (remoteRepo) {
 			const apiCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -1047,7 +1083,19 @@ export class MediaController {
 				video.controls = true;
 				video.playsInline = true;
 				video.preload = "metadata";
-				video.src = item.path;
+				video.src = item.resolvedUrl || item.path;
+				video.addEventListener("error", async () => {
+					if (video.dataset.lfsRetried) {
+						return;
+					}
+					video.dataset.lfsRetried = "1";
+					await this.ensureRepoInfo();
+					const lfsUrl = this.resolveLfsUrl(item.path);
+					if (lfsUrl && video.src !== lfsUrl) {
+						item.resolvedUrl = lfsUrl;
+						video.src = lfsUrl;
+					}
+				});
 				video.addEventListener("loadedmetadata", () => {
 					item.width = video.videoWidth || 0;
 					item.height = video.videoHeight || 0;
@@ -1075,7 +1123,7 @@ export class MediaController {
 		}
 
 		try {
-			const response = await fetch(item.path, {
+			const response = await fetch(item.resolvedUrl || item.path, {
 				signal: thumbCtrl ? thumbCtrl.signal : undefined
 			});
 			if (!response.ok) {
@@ -1086,11 +1134,35 @@ export class MediaController {
 				item.sizeBytes = contentLength;
 			}
 			item.mimeType = response.headers.get("content-type") || "";
-			const buffer = await response.arrayBuffer();
+			let buffer = await response.arrayBuffer();
 			if (buffer.byteLength > 0) {
 				item.sizeBytes = buffer.byteLength;
 			}
-			const bytes = new Uint8Array(buffer);
+			let bytes = new Uint8Array(buffer);
+			const lfsInfo = this.parseLfsPointer(bytes);
+			if (lfsInfo) {
+				if (lfsInfo.size > 0) {
+					item.sizeBytes = lfsInfo.size;
+				}
+				await this.ensureRepoInfo();
+				const lfsUrl = this.resolveLfsUrl(item.path);
+				if (!lfsUrl) {
+					throw new Error("Git LFS pointer detected");
+				}
+				const lfsRes = await fetch(lfsUrl, {
+					signal: thumbCtrl ? thumbCtrl.signal : undefined
+				});
+				if (!lfsRes.ok) {
+					throw new Error(`LFS HTTP ${lfsRes.status}`);
+				}
+				item.resolvedUrl = lfsUrl;
+				item.mimeType = lfsRes.headers.get("content-type") || item.mimeType;
+				buffer = await lfsRes.arrayBuffer();
+				if (buffer.byteLength > 0) {
+					item.sizeBytes = buffer.byteLength;
+				}
+				bytes = new Uint8Array(buffer);
+			}
 			item.meta = parseBinaryMediaMetadata(item.ext, bytes);
 			const blob = new Blob([buffer], { type: item.mimeType || undefined });
 
@@ -1146,7 +1218,7 @@ export class MediaController {
 				img.className = "media-thumb-img";
 				img.decoding = "async";
 				img.alt = item.alt || item.name;
-				img.src = item.path;
+				img.src = item.resolvedUrl || item.path;
 				thumbWrap.appendChild(img);
 			} else {
 				thumbWrap.appendChild(canvas);
@@ -1173,7 +1245,7 @@ export class MediaController {
 			img.className = "media-thumb-img";
 			img.decoding = "async";
 			img.alt = item.alt || item.name;
-			img.src = item.path;
+			img.src = item.resolvedUrl || item.path;
 			thumbWrap.innerHTML = "";
 			thumbWrap.appendChild(img);
 			item.playingGif = true;
@@ -1259,6 +1331,19 @@ export class MediaController {
 		if (this.lightboxImageControls) { this.lightboxImageControls.hidden = false; }
 		this.lightboxImg.hidden = false;
 		this.lightboxImg.alt = altText || cleanName;
+		this.lightboxImg.dataset.lfsRetried = "";
+		this.lightboxImg.onerror = async () => {
+			if (this.lightboxImg.dataset.lfsRetried) {
+				return;
+			}
+			this.lightboxImg.dataset.lfsRetried = "1";
+			await this.ensureRepoInfo();
+			const lfsUrl = this.resolveLfsUrl(srcPath);
+			if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
+				this.lightboxImg.src = lfsUrl;
+				this.lightboxDownload.href = lfsUrl;
+			}
+		};
 		this.lightboxImg.src = srcPath;
 		this.lightboxDownload.href = srcPath;
 		this.lightboxDownload.download = cleanName;
@@ -1297,8 +1382,9 @@ export class MediaController {
 		this.activeIndex = index;
 		const item = this.filteredItems[index];
 		const isVideo = VIDEO_EXTENSIONS.has(item.ext);
+		const mediaSrc = item.resolvedUrl || item.path;
 		this.lightboxTitle.textContent = item.path;
-		this.lightboxDownload.href = item.path;
+		this.lightboxDownload.href = mediaSrc;
 		this.lightboxDownload.download = item.name;
 		if (isVideo && this.lightboxVideo) {
 			this.lightboxImg.hidden = true;
@@ -1306,7 +1392,21 @@ export class MediaController {
 			if (this.lightboxImageControls) { this.lightboxImageControls.hidden = true; }
 			if (this.lightboxVideoControls) { this.lightboxVideoControls.hidden = false; }
 			this.lightboxVideo.hidden = false;
-			this.lightboxVideo.src = item.path;
+			this.lightboxVideo.dataset.lfsRetried = "";
+			this.lightboxVideo.onerror = async () => {
+				if (this.lightboxVideo.dataset.lfsRetried) {
+					return;
+				}
+				this.lightboxVideo.dataset.lfsRetried = "1";
+				await this.ensureRepoInfo();
+				const lfsUrl = this.resolveLfsUrl(item.path);
+				if (lfsUrl && this.lightboxVideo.src !== lfsUrl) {
+					item.resolvedUrl = lfsUrl;
+					this.lightboxVideo.src = lfsUrl;
+					this.lightboxDownload.href = lfsUrl;
+				}
+			};
+			this.lightboxVideo.src = mediaSrc;
 			this.lightboxVideo.playbackRate = this.lightboxSpeed ? (Number(this.lightboxSpeed.value) || 1) : 1;
 		} else {
 			if (this.lightboxVideo) {
@@ -1318,7 +1418,21 @@ export class MediaController {
 			if (this.lightboxImageControls) { this.lightboxImageControls.hidden = false; }
 			this.lightboxImg.hidden = false;
 			this.lightboxImg.alt = item.alt || item.name;
-			this.lightboxImg.src = item.path;
+			this.lightboxImg.dataset.lfsRetried = "";
+			this.lightboxImg.onerror = async () => {
+				if (this.lightboxImg.dataset.lfsRetried) {
+					return;
+				}
+				this.lightboxImg.dataset.lfsRetried = "1";
+				await this.ensureRepoInfo();
+				const lfsUrl = this.resolveLfsUrl(item.path);
+				if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
+					item.resolvedUrl = lfsUrl;
+					this.lightboxImg.src = lfsUrl;
+					this.lightboxDownload.href = lfsUrl;
+				}
+			};
+			this.lightboxImg.src = mediaSrc;
 			this.setLightboxZoom(1);
 		}
 

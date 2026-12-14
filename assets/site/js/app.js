@@ -874,16 +874,18 @@ async function openDocument(docPath, sectionId = "") {
 		const docImages = els.docContent.querySelectorAll("img");
 		for (const img of docImages) {
 			img.addEventListener("error", async () => {
-				if (img.dataset.lfsRetried) {
-					return;
-				}
 				const rawSrc = img.getAttribute("src") || "";
 				if (!rawSrc || /^(?:https?:|data:)/i.test(rawSrc)) {
 					return;
 				}
-				img.dataset.lfsRetried = "1";
 				await mediaController.ensureRepoInfo();
-				const lfsUrl = mediaController.resolveLfsUrl(rawSrc);
+				const urls = mediaController.resolveLfsFallbackUrls(rawSrc);
+				const idx = Number(img.dataset.lfsRetryIndex || 0);
+				if (idx >= urls.length) {
+					return;
+				}
+				img.dataset.lfsRetryIndex = String(idx + 1);
+				const lfsUrl = urls[idx];
 				if (lfsUrl && img.src !== lfsUrl) {
 					img.src = lfsUrl;
 				}
@@ -902,16 +904,18 @@ async function openDocument(docPath, sectionId = "") {
 		const docVideos = els.docContent.querySelectorAll("video");
 		for (const video of docVideos) {
 			video.addEventListener("error", async () => {
-				if (video.dataset.lfsRetried) {
-					return;
-				}
 				const rawSrc = video.getAttribute("src") || "";
 				if (!rawSrc || /^(?:https?:|data:)/i.test(rawSrc)) {
 					return;
 				}
-				video.dataset.lfsRetried = "1";
 				await mediaController.ensureRepoInfo();
-				const lfsUrl = mediaController.resolveLfsUrl(rawSrc);
+				const urls = mediaController.resolveLfsFallbackUrls(rawSrc);
+				const idx = Number(video.dataset.lfsRetryIndex || 0);
+				if (idx >= urls.length) {
+					return;
+				}
+				video.dataset.lfsRetryIndex = String(idx + 1);
+				const lfsUrl = urls[idx];
 				if (lfsUrl && video.src !== lfsUrl) {
 					video.src = lfsUrl;
 				}

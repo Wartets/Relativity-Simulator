@@ -358,16 +358,30 @@ export class MediaController {
 				this.repoOwnerRepo = `${owner}/${parts[0]}`;
 			}
 		}
+		if (!this.repoOwnerRepo) {
+			this.repoOwnerRepo = "Wartets/Relativity-Simulator";
+		}
 		return this.repoOwnerRepo;
 	}
 
-	resolveLfsUrl(relPath) {
-		if (!this.repoOwnerRepo || !relPath) {
-			return null;
+	resolveLfsFallbackUrls(relPath) {
+		if (!relPath) {
+			return [];
 		}
+		const ownerRepo = this.repoOwnerRepo || "Wartets/Relativity-Simulator";
+		const branch = this.repoBranch || "main";
 		const clean = normalizePath(relPath);
 		const encoded = clean.split("/").map(encodeURIComponent).join("/");
-		return `https://media.githubusercontent.com/media/${this.repoOwnerRepo}/${encodeURIComponent(this.repoBranch)}/${encoded}`;
+		const encodedBranch = encodeURIComponent(branch);
+		return [
+			`https://media.githubusercontent.com/media/${ownerRepo}/refs/heads/${encodedBranch}/${encoded}`,
+			`https://media.githubusercontent.com/media/${ownerRepo}/${encodedBranch}/${encoded}`
+		];
+	}
+
+	resolveLfsUrl(relPath) {
+		const urls = this.resolveLfsFallbackUrls(relPath);
+		return urls.length > 0 ? urls[0] : null;
 	}
 
 	parseLfsPointer(bytes) {
@@ -1085,12 +1099,14 @@ export class MediaController {
 				video.preload = "metadata";
 				video.src = item.resolvedUrl || item.path;
 				video.addEventListener("error", async () => {
-					if (video.dataset.lfsRetried) {
+					await this.ensureRepoInfo();
+					const urls = this.resolveLfsFallbackUrls(item.path);
+					const idx = Number(video.dataset.lfsRetryIndex || 0);
+					if (idx >= urls.length) {
 						return;
 					}
-					video.dataset.lfsRetried = "1";
-					await this.ensureRepoInfo();
-					const lfsUrl = this.resolveLfsUrl(item.path);
+					video.dataset.lfsRetryIndex = String(idx + 1);
+					const lfsUrl = urls[idx];
 					if (lfsUrl && video.src !== lfsUrl) {
 						item.resolvedUrl = lfsUrl;
 						video.src = lfsUrl;
@@ -1145,23 +1161,35 @@ export class MediaController {
 					item.sizeBytes = lfsInfo.size;
 				}
 				await this.ensureRepoInfo();
-				const lfsUrl = this.resolveLfsUrl(item.path);
-				if (!lfsUrl) {
-					throw new Error("Git LFS pointer detected");
+				const candidateUrls = this.resolveLfsFallbackUrls(item.path);
+				let fetched = false;
+				let lastStatus = 0;
+				for (const lfsUrl of candidateUrls) {
+					const lfsRes = await fetch(lfsUrl, {
+						signal: thumbCtrl ? thumbCtrl.signal : undefined
+					});
+					lastStatus = lfsRes.status;
+					if (!lfsRes.ok) {
+						continue;
+					}
+					const nextBuf = await lfsRes.arrayBuffer();
+					const nextBytes = new Uint8Array(nextBuf);
+					if (this.parseLfsPointer(nextBytes)) {
+						continue;
+					}
+					item.resolvedUrl = lfsUrl;
+					item.mimeType = lfsRes.headers.get("content-type") || item.mimeType;
+					buffer = nextBuf;
+					if (buffer.byteLength > 0) {
+						item.sizeBytes = buffer.byteLength;
+					}
+					bytes = nextBytes;
+					fetched = true;
+					break;
 				}
-				const lfsRes = await fetch(lfsUrl, {
-					signal: thumbCtrl ? thumbCtrl.signal : undefined
-				});
-				if (!lfsRes.ok) {
-					throw new Error(`LFS HTTP ${lfsRes.status}`);
+				if (!fetched) {
+					throw new Error(lastStatus ? `LFS HTTP ${lastStatus}` : "Git LFS pointer detected");
 				}
-				item.resolvedUrl = lfsUrl;
-				item.mimeType = lfsRes.headers.get("content-type") || item.mimeType;
-				buffer = await lfsRes.arrayBuffer();
-				if (buffer.byteLength > 0) {
-					item.sizeBytes = buffer.byteLength;
-				}
-				bytes = new Uint8Array(buffer);
 			}
 			item.meta = parseBinaryMediaMetadata(item.ext, bytes);
 			const blob = new Blob([buffer], { type: item.mimeType || undefined });
@@ -1331,14 +1359,16 @@ export class MediaController {
 		if (this.lightboxImageControls) { this.lightboxImageControls.hidden = false; }
 		this.lightboxImg.hidden = false;
 		this.lightboxImg.alt = altText || cleanName;
-		this.lightboxImg.dataset.lfsRetried = "";
+		this.lightboxImg.dataset.lfsRetryIndex = "0";
 		this.lightboxImg.onerror = async () => {
-			if (this.lightboxImg.dataset.lfsRetried) {
+			await this.ensureRepoInfo();
+			const urls = this.resolveLfsFallbackUrls(srcPath);
+			const idx = Number(this.lightboxImg.dataset.lfsRetryIndex || 0);
+			if (idx >= urls.length) {
 				return;
 			}
-			this.lightboxImg.dataset.lfsRetried = "1";
-			await this.ensureRepoInfo();
-			const lfsUrl = this.resolveLfsUrl(srcPath);
+			this.lightboxImg.dataset.lfsRetryIndex = String(idx + 1);
+			const lfsUrl = urls[idx];
 			if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
 				this.lightboxImg.src = lfsUrl;
 				this.lightboxDownload.href = lfsUrl;
@@ -1392,14 +1422,16 @@ export class MediaController {
 			if (this.lightboxImageControls) { this.lightboxImageControls.hidden = true; }
 			if (this.lightboxVideoControls) { this.lightboxVideoControls.hidden = false; }
 			this.lightboxVideo.hidden = false;
-			this.lightboxVideo.dataset.lfsRetried = "";
+			this.lightboxVideo.dataset.lfsRetryIndex = "0";
 			this.lightboxVideo.onerror = async () => {
-				if (this.lightboxVideo.dataset.lfsRetried) {
+				await this.ensureRepoInfo();
+				const urls = this.resolveLfsFallbackUrls(item.path);
+				const idx = Number(this.lightboxVideo.dataset.lfsRetryIndex || 0);
+				if (idx >= urls.length) {
 					return;
 				}
-				this.lightboxVideo.dataset.lfsRetried = "1";
-				await this.ensureRepoInfo();
-				const lfsUrl = this.resolveLfsUrl(item.path);
+				this.lightboxVideo.dataset.lfsRetryIndex = String(idx + 1);
+				const lfsUrl = urls[idx];
 				if (lfsUrl && this.lightboxVideo.src !== lfsUrl) {
 					item.resolvedUrl = lfsUrl;
 					this.lightboxVideo.src = lfsUrl;
@@ -1418,14 +1450,16 @@ export class MediaController {
 			if (this.lightboxImageControls) { this.lightboxImageControls.hidden = false; }
 			this.lightboxImg.hidden = false;
 			this.lightboxImg.alt = item.alt || item.name;
-			this.lightboxImg.dataset.lfsRetried = "";
+			this.lightboxImg.dataset.lfsRetryIndex = "0";
 			this.lightboxImg.onerror = async () => {
-				if (this.lightboxImg.dataset.lfsRetried) {
+				await this.ensureRepoInfo();
+				const urls = this.resolveLfsFallbackUrls(item.path);
+				const idx = Number(this.lightboxImg.dataset.lfsRetryIndex || 0);
+				if (idx >= urls.length) {
 					return;
 				}
-				this.lightboxImg.dataset.lfsRetried = "1";
-				await this.ensureRepoInfo();
-				const lfsUrl = this.resolveLfsUrl(item.path);
+				this.lightboxImg.dataset.lfsRetryIndex = String(idx + 1);
+				const lfsUrl = urls[idx];
 				if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
 					item.resolvedUrl = lfsUrl;
 					this.lightboxImg.src = lfsUrl;

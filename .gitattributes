@@ -1,4 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
 assets/** filter=lfs diff=lfs merge=lfs -text
 assets/site/** text=auto !filter !diff !merge
+assets/**/*.txt text=auto !filter !diff !merge

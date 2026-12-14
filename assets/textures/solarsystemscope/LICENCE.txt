@@ -1,3 +1,58 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:cf85cd52266e1c64cb8cb59a96eb6c71a74a22bd2b8c6d453336c2fe0e1f0063
-size 2966
+===============================================================================
+                   Solar System Scope Asset License & Credits
+===============================================================================
+
+The planetary texture assets contained within this directory are sourced 
+from Solar System Scope (https://www.solarsystemscope.com), invented and 
+developed by INOVE.
+
+1. ASSET DESCRIPTION & PROCESSING
+
+These textures represent real planetary maps of the Earth rendered in an 
+equirectangular projection, derived from NASA elevation and imagery data. 
+The colors and shades have been specifically tuned and enhanced by INOVE 
+according to true-color spacecraft photographs.
+
+The original assets were retrieved as high-resolution (2K) JPG files and 
+subsequently processed into the following formats local to this project:
+- Conversion from compressed JPG to lossless PNG format.
+- Generation of two distinct Level-of-Detail (LOD) resolutions: 1K (1024x512) 
+  and 2K (2048x1024) to optimize GPU memory bandwidth and texture cache 
+  locality within the Vulkan raycasting pipeline.
+
+2. TERMS AND CONDITIONS (LICENSE DETAILS)
+
+All planetary textures provided by Solar System Scope are distributed under the 
+Creative Commons Attribution 4.0 International License (CC BY 4.0).
+
+According to the official license terms from Solar System Scope:
+- You may freely use, adapt, modify, and share these textures for any purpose.
+- Commercial usage is explicitly permitted.
+- The user must provide appropriate credit, provide a link to the license, 
+  and indicate if changes were made.
+
+The official Solar System Scope license terms can be verified at:
+https://www.solarsystemscope.com/textures/
+
+The full legal text of the Creative Commons Attribution 4.0 International 
+License is available on the official Creative Commons website:
+https://creativecommons.org/licenses/by/4.0/
+
+3. ASSET CREDITS
+
+In accordance with the attribution requirements of the CC BY 4.0 license, the 
+processed assets included in this directory are all credited as follows : from
+Solar System Scope (INOVE), licensed under the Creative Commons. Attribution
+4.0 International License.
+
+4. SCIENTIFIC & TECHNICAL NOTES (FROM PROVIDER)
+
+- Ground Accuracy: Earth textures represent the most precise portion of the 
+  provider's pack, created by merging large amounts of geographic data and 
+  space photographs from NASA's Blue Marble collection.
+- Lighting Conditions: Textures are designed to be sharp, bright, and colorful. 
+  True colors from space may vary under local atmospheric or exposure conditions.
+- Vegetation & Seasons: Seasonal variations affect the layout. The terrain on 
+  these maps features high vegetation density and reduced snow coverage.
+- The fictionnal textures for other planets are based on scientific data and
+artistic interpretation, as no real photographs exist for these celestial bodies.

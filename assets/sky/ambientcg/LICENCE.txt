@@ -1,3 +1,33 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:56a9df25d982ce1b264bce252de45c567bc6a2985a9dc88403c0f8401d826ea9
-size 1471
+===============================================================================
+                       ambientCG Asset License & Credits
+===============================================================================
+
+The 360-degree panoramic sky assets contained within this directory are 
+sourced from ambientCG (https://ambientcg.com).
+
+1. LICENSE DETAILS
+
+All ambientCG assets are provided under the Creative Commons CC0 1.0 Universal 
+License (CC0 1.0 Universal - Public Domain Dedication). 
+
+According to the official ambientCG license terms:
+- You can copy, modify, distribute and perform the assets, even for commercial 
+  purposes, all without asking permission.
+- You can include the raw files in your project.
+
+The official ambientCG license documentation can be verified at:
+https://docs.ambientcg.com/license/
+
+The full legal text of the Creative Commons CC0 1.0 Universal License is 
+available on the official Creative Commons website:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+2. ASSET CREDITS
+
+In accordance with the attribution formatting guidelines provided by ambientCG, 
+the assets included in this folder are credited as follows:
+
+- Asset 1 (1K to 4K): Created using NightSkyHDRI001 from ambientCG.com, 
+  licensed under the Creative Commons CC0 1.0 Universal License.
+- Asset 2 (1K to 4K): Created using NightSkyHDRI008 from ambientCG.com, 
+  licensed under the Creative Commons CC0 1.0 Universal License.

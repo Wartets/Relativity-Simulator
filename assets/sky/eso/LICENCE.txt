@@ -1,3 +1,33 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:9a0346db64f9e50d74fbad4dff11a7b163f1e0f3b170e6b6c1d951719cab2f2a
-size 1444
+===============================================================================
+                          ESO Asset License & Credits
+===============================================================================
+
+Asset: eso0932a (The Milky Way panorama)
+Source URL: https://www.eso.org/public/images/eso0932a/
+Credit: ESO/Serge Brunier
+
+1. ASSET DESCRIPTION
+
+This 360-degree panoramic image of the celestial sphere is the first high-
+resolution image of the GigaGalaxy Zoom project for the International Year of
+Astronomy 2009 (IYA2009). It features the Milky Way galaxy edge-on, displaying
+its disc, nebulae, central bulge, and satellite galaxies, along with transient
+Solar System objects like Venus and Jupiter. The provided image contains 18
+million pixels, while the full 800-million-pixel version must be requested from
+Serge Brunier.
+
+2. TERMS AND CONDITIONS (ESO COPYRIGHT NOTICE)
+
+Materials are licensed under a Creative Commons Attribution 4.0 International
+License (CC BY 4.0) as detailed in the official policy:
+https://www.eso.org/public/outreach/copyright/
+
+Full license text:
+https://creativecommons.org
+
+3. IMPORTANT LEGAL NOTES
+
+Includes restrictions regarding ESO's logo usage, non-CC materials (such as
+code and scientific papers), user acknowledgment of terms upon reproduction,
+ESO's intergovernmental privileges, vt-2004 educational pages exceptions, and
+the official ESO AI Disclaimer.

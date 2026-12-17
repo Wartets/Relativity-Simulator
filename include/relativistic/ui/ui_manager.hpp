@@ -582,12 +582,12 @@ public:
 		}
 	}
 
-	void trigger_screenshot_capture() noexcept {
+	void trigger_screenshot_capture(std::string_view pattern_override = {}) noexcept {
 		if (!capture_studio_window_) {
 			return;
 		}
 		try {
-			capture_studio_window_->capture_screenshot_now();
+			capture_studio_window_->capture_screenshot_now(pattern_override);
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("Quick screenshot failed: ") + ex.what());
 		} catch (...) {
@@ -868,6 +868,16 @@ public:
 		}
 
 		if (viewport_window_) {
+			std::string requested_screenshot_pattern;
+			if (orchestrator_.consume_screenshot_request(requested_screenshot_pattern)) {
+				trigger_screenshot_capture(requested_screenshot_pattern);
+			}
+			const int seq_action = orchestrator_.consume_sequence_action();
+			if (seq_action == 1) {
+				trigger_sequence_start();
+			} else if (seq_action == 2) {
+				viewport_window_->capture_coordinator().stop_sequence();
+			}
 			viewport_window_->capture_coordinator().update(dt);
 		}
 

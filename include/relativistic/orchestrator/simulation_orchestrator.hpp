@@ -357,6 +357,10 @@ private:
 	std::atomic<bool> is_running_{true};
 	std::atomic<uint64_t> commands_processed_{0};
 	std::atomic<uint64_t> state_version_{1};
+	std::atomic<uint64_t> pending_screenshot_requests_{0};
+	std::atomic<int> pending_sequence_action_{0};
+	std::mutex pending_capture_mutex_{};
+	std::string pending_screenshot_pattern_{};
 
 	void sync_camera_spherical_from_cartesian() noexcept {
 		camera_.synchronize_spherical();
@@ -958,6 +962,11 @@ public:
 				std::strncpy(res.message, "Visual overlay state toggled", sizeof(res.message) - 1);
 				break;
 			case CommandType::CaptureScreenshot:
+				{
+					std::lock_guard<std::mutex> lock(pending_capture_mutex_);
+					pending_screenshot_pattern_ = cmd.text_payload;
+				}
+				pending_screenshot_requests_.fetch_add(1, std::memory_order_release);
 				std::strncpy(res.message, "Screenshot requested", sizeof(res.message) - 1);
 				break;
 			case CommandType::CameraTeleport:
@@ -1124,6 +1133,7 @@ public:
 				std::strncpy(res.message, "Unit preferences reset to SI defaults", sizeof(res.message) - 1);
 				break;
 			case CommandType::TriggerCaptureSequence:
+				pending_sequence_action_.store(cmd.numeric_value > 0.5 ? 1 : 2, std::memory_order_release);
 				std::snprintf(res.message, sizeof(res.message), "Capture sequence command registered (%s)", cmd.numeric_value > 0.5 ? "start" : "stop");
 				break;
 			case CommandType::Shutdown:
@@ -4101,6 +4111,21 @@ public:
 
 	void notify_state_changed() noexcept {
 		state_version_.fetch_add(1, std::memory_order_release);
+	}
+
+	[[nodiscard]] bool consume_screenshot_request(std::string& pattern_out) {
+		if (pending_screenshot_requests_.load(std::memory_order_acquire) == 0U) {
+			return false;
+		}
+		pending_screenshot_requests_.fetch_sub(1, std::memory_order_acq_rel);
+		std::lock_guard<std::mutex> lock(pending_capture_mutex_);
+		pattern_out = std::move(pending_screenshot_pattern_);
+		pending_screenshot_pattern_.clear();
+		return true;
+	}
+
+	[[nodiscard]] int consume_sequence_action() noexcept {
+		return pending_sequence_action_.exchange(0, std::memory_order_acq_rel);
 	}
 
 	[[nodiscard]] static constexpr uint32_t metric_name_to_id(std::string_view name) noexcept {

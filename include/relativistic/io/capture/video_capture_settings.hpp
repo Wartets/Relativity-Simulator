@@ -111,6 +111,7 @@ struct VideoSequenceSettings {
 	double script_speed{1.0};
 	std::string custom_video_filters{};
 	std::string custom_output_arguments{};
+	std::string video_filename_pattern{"%scene%_%res%_%fps%fps"};
 
 	[[nodiscard]] static std::string sanitize_command_fragment(std::string_view text, bool drop_quotes) {
 		std::string result;
@@ -354,6 +355,7 @@ struct VideoSequenceSettings {
 		writer.real("script_speed", script_speed);
 		writer.text("custom_video_filters", custom_video_filters);
 		writer.text("custom_output_arguments", custom_output_arguments);
+		writer.text("video_filename_pattern", video_filename_pattern);
 	}
 
 	void read_settings(const SettingsReader& reader) {
@@ -395,6 +397,7 @@ struct VideoSequenceSettings {
 		script_speed = std::clamp(reader.real("script_speed", script_speed), 0.01, 100.0);
 		custom_video_filters = sanitize_command_fragment(reader.text("custom_video_filters", custom_video_filters), true);
 		custom_output_arguments = sanitize_command_fragment(reader.text("custom_output_arguments", custom_output_arguments), false);
+		video_filename_pattern = reader.text("video_filename_pattern", video_filename_pattern);
 	}
 };
 

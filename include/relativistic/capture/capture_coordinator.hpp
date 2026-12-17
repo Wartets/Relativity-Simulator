@@ -160,6 +160,8 @@ private:
 		SequenceRequest request{};
 		std::filesystem::path directory{};
 		std::string extension{};
+		std::string video_stem{"video"};
+		IO::ScreenshotCaptureContext scene_context{};
 		uint64_t frames_total{0};
 		uint64_t frames_prepared{0};
 		double ticks_per_frame{0.0};
@@ -934,6 +936,12 @@ private:
 			if (!recording_summary_.empty()) {
 				info << "recording=" << recording_summary_ << '\n';
 			}
+			info << "scenario=" << session_.scene_context.scenario_name << '\n';
+			info << "metric=" << session_.scene_context.metric_name << '\n';
+			info << "primary_black_hole=" << (session_.scene_context.has_primary_black_hole ? 1 : 0) << '\n';
+			info << "body_count=" << session_.scene_context.body_count << '\n';
+			info << "dark_matter_halos=" << (session_.scene_context.dark_matter_enabled ? session_.scene_context.dark_matter_halo_count : 0U) << '\n';
+			info << "video_stem=" << session_.video_stem << '\n';
 			if (!session_.realtime) {
 				info << "resolution=" << session_.request.target.width << 'x' << session_.request.target.height << '\n';
 				info << "supersampling=" << session_.request.target.supersampling << '\n';
@@ -954,10 +962,11 @@ private:
 	}
 
 	[[nodiscard]] std::string assembly_command() const {
+		const std::string& stem = session_.video_stem.empty() ? std::string("video") : session_.video_stem;
 		return session_.request.settings.build_ffmpeg_command(
 			session_.directory.string(),
 			session_.extension,
-			(session_.directory / "video").string()
+			(session_.directory / stem).string()
 		);
 	}
 
@@ -968,6 +977,9 @@ private:
 		restore_session_state();
 		write_manifest();
 		const std::string summary = std::to_string(progress_.frames_done()) + " frame(s) written to " + session_.directory.string();
+		if (outcome == CapturePhase::Completed) {
+			Core::log_info("Capture sequence completed: " + summary);
+		}
 		const IO::VideoSequenceSettings& settings = session_.request.settings;
 		const std::string command = assembly_command();
 		const bool assemble = outcome == CapturePhase::Completed && settings.assemble_video_after_capture && !command.empty() && progress_.frames_done() > 0;
@@ -1096,6 +1108,98 @@ public:
 		}
 	}
 
+	[[nodiscard]] IO::ScreenshotCaptureContext build_capture_context(
+		const CaptureTarget& target,
+		std::string_view capture_mode,
+		const IO::VideoSequenceSettings* video = nullptr,
+		const MotionScript* script = nullptr
+	) const {
+		static constexpr std::array<const char*, 8> kProjectionTokens{
+			"pinhole", "autozoom", "stereographic", "equirect360", "equidistant", "orthographic", "panini", "hammer_aitoff"
+		};
+		static constexpr std::array<const char*, 4> kTonemapTokens{
+			"linear", "aces", "log", "reinhard"
+		};
+		static constexpr std::array<const char*, 6> kCameraModeTokens{
+			"freefly", "orbit", "spherical", "rocket", "walk", "planet_orbit"
+		};
+
+		const auto& params = orchestrator_.parameters();
+		const auto& cam = orchestrator_.camera();
+		const auto snap = orchestrator_.scheduler().snapshot();
+
+		IO::ScreenshotCaptureContext ctx;
+		ctx.metric_name = orchestrator_.active_metric_name();
+		ctx.mass = params.mass;
+		ctx.spin = params.spin;
+		ctx.charge = params.charge;
+		ctx.cosmological_lambda = params.cosmological_lambda;
+		ctx.has_primary_black_hole = orchestrator_.has_primary_black_hole();
+		ctx.scenario_name = orchestrator_.active_scenario_name();
+		ctx.width = target.width;
+		ctx.height = target.height;
+		ctx.supersampling = target.supersampling;
+		ctx.tick_index = snap.tick_index;
+		ctx.logical_time = snap.logical_time;
+		ctx.warp_factor = snap.warp_factor;
+		ctx.integrator_name = orchestrator_.active_integrator_name();
+		ctx.capture_mode = std::string(capture_mode);
+		ctx.dark_matter_enabled = params.dark_matter.enabled;
+		if (params.dark_matter.enabled) {
+			uint32_t halos = 0;
+			for (uint32_t i = 0; i < params.dark_matter.count; ++i) {
+				if (params.dark_matter.halos[i].enabled) {
+					++halos;
+				}
+			}
+			ctx.dark_matter_halo_count = halos;
+		}
+		ctx.accretion_disk_enabled = !target.hide_accretion_disk && params.primary_disk.enabled;
+		ctx.jet_enabled = params.jet.enabled;
+
+		const uint32_t proj_idx = (target.projection_override >= 0)
+			? static_cast<uint32_t>(std::clamp<int32_t>(target.projection_override, 0, IO::kMaxProjectionOverride))
+			: std::min<uint32_t>(params.projection_mode, static_cast<uint32_t>(kProjectionTokens.size() - 1U));
+		ctx.projection_name = kProjectionTokens[proj_idx];
+
+		const uint32_t tm_idx = (target.tonemapping_override >= 0)
+			? static_cast<uint32_t>(std::clamp<int32_t>(target.tonemapping_override, 0, IO::kMaxTonemappingOverride))
+			: std::min<uint32_t>(params.tonemapping_mode, static_cast<uint32_t>(kTonemapTokens.size() - 1U));
+		ctx.tonemapper_name = kTonemapTokens[tm_idx];
+
+		const uint32_t cam_idx = std::min<uint32_t>(params.camera_mode, static_cast<uint32_t>(kCameraModeTokens.size() - 1U));
+		ctx.camera_mode_name = kCameraModeTokens[cam_idx];
+		ctx.fov_deg = (target.field_of_view_override_deg > 0.0f) ? static_cast<double>(target.field_of_view_override_deg) : cam.fov_deg;
+		ctx.exposure_ev = params.camera_exposure + static_cast<double>(target.exposure_offset_ev);
+
+		if (video != nullptr) {
+			ctx.frames_per_second = static_cast<double>(video->frames_per_second);
+		}
+		if (script != nullptr && script->is_usable()) {
+			ctx.script_name = script->name;
+		}
+
+		{
+			std::lock_guard<std::recursive_mutex> lock(orchestrator_.nbody_system().bodies_mutex());
+			uint32_t enabled_bodies = 0;
+			double best_mass = -1.0;
+			std::string best_name;
+			for (const auto& body : orchestrator_.nbody_system().bodies()) {
+				if (!body.enabled) {
+					continue;
+				}
+				++enabled_bodies;
+				if (!body.is_spacetime_source && body.has_name() && body.mass > best_mass) {
+					best_mass = body.mass;
+					best_name = std::string(body.name_view());
+				}
+			}
+			ctx.body_count = enabled_bodies;
+			ctx.primary_body_name = std::move(best_name);
+		}
+		return ctx;
+	}
+
 	[[nodiscard]] RequestResult request_screenshot(const ScreenshotRequest& request) {
 		if (is_busy()) {
 			return {false, "A capture is already in progress."};
@@ -1109,14 +1213,9 @@ public:
 			return {false, "No frame has been rendered yet; wait for the first frame and retry."};
 		}
 
-		IO::ScreenshotCaptureContext context;
-		context.metric_name = orchestrator_.active_metric_name();
-		context.mass = orchestrator_.parameters().mass;
-		context.spin = orchestrator_.parameters().spin;
-		context.width = request.target.width;
-		context.height = request.target.height;
-		context.tick_index = orchestrator_.scheduler().snapshot().tick_index;
-		const std::string stem = IO::ScreenshotFilenameBuilder::build(request.filename_pattern, context);
+		const IO::ScreenshotCaptureContext context = build_capture_context(request.target, "still");
+		const std::string& pattern = request.filename_pattern.empty() ? std::string("%auto%_%Y%m%d_%H%M%S") : request.filename_pattern;
+		const std::string stem = IO::ScreenshotFilenameBuilder::build(pattern, context);
 		const auto resolved = IO::ScreenshotExporter::resolve_output_path(request.output_directory, stem, request.format, request.overwrite_policy);
 		if (!resolved.has_value()) {
 			return {false, "The output file already exists or the output directory is not writable."};
@@ -1179,7 +1278,22 @@ public:
 				break;
 		}
 
-		const std::string stem = request.session_name.empty() ? IO::ScreenshotExporter::expand_filename_pattern("sequence_%Y%m%d_%H%M%S") : request.session_name;
+		CaptureTarget context_target = request.target;
+		if (realtime) {
+			context_target.width = 0U;
+			context_target.height = 0U;
+			context_target.supersampling = 1U;
+		}
+		const IO::ScreenshotCaptureContext context = build_capture_context(
+			context_target,
+			realtime ? "realtime" : "deterministic",
+			&settings,
+			(request.use_script && request.script.is_usable()) ? &request.script : nullptr
+		);
+		const std::string session_pattern = request.session_name.empty() ? std::string("seq_%scene%_%Y%m%d_%H%M%S") : request.session_name;
+		const std::string stem = IO::ScreenshotFilenameBuilder::build(session_pattern, context);
+		const std::string video_pattern = settings.video_filename_pattern.empty() ? std::string("video") : settings.video_filename_pattern;
+		const std::string video_stem = IO::ScreenshotFilenameBuilder::build(video_pattern, context);
 		std::filesystem::path dir = std::filesystem::path(request.output_directory) / stem;
 		std::error_code ec;
 		std::filesystem::create_directories(dir, ec);
@@ -1196,6 +1310,8 @@ public:
 		session_.request.use_script = request.use_script && request.script.is_usable();
 		session_.directory = std::move(dir);
 		session_.extension = image_format_descriptor(settings.frame_format).extension;
+		session_.video_stem = video_stem;
+		session_.scene_context = context;
 		session_.frames_total = total_frames;
 		session_.frames_prepared = 0;
 		session_.session_time = 0.0;

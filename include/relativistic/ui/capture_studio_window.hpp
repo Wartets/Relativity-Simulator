@@ -306,18 +306,90 @@ private:
 		published_highlight_ = highlighted;
 	}
 
+	void render_token_picker(const char* popup_id, std::string& pattern, bool include_sequence_tokens) {
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Tokens...")) {
+			ImGui::OpenPopup(popup_id);
+		}
+		render_setting_tooltip("Opens a list of dynamic scene, physics, optics, and timestamp tokens to insert into the naming pattern.");
+		if (!ImGui::BeginPopup(popup_id)) {
+			return;
+		}
+		struct TokenEntry {
+			const char* token;
+			const char* description;
+			bool sequence_only;
+		};
+		static constexpr std::array<TokenEntry, 22> kTokens{{
+			{"%auto%", "Full scene-aware name (scenario/metric, bodies, dark matter, resolution)", false},
+			{"%scene%", "Active scene summary (scenario or metric + bodies + dark matter + disk/jet)", false},
+			{"%scenario%", "Active scenario name", false},
+			{"%metric%", "Active spacetime metric", false},
+			{"%mass%", "Central black hole mass", false},
+			{"%spin%", "Central black hole spin", false},
+			{"%charge%", "Central black hole charge", false},
+			{"%bodies%", "Active N-body count", false},
+			{"%body%", "Primary celestial body name", false},
+			{"%halos%", "Active dark matter halo count", false},
+			{"%dm%", "Dark matter status tag", false},
+			{"%disk%", "Accretion disk status tag", false},
+			{"%jet%", "Relativistic jet status tag", false},
+			{"%proj%", "Camera projection mode", false},
+			{"%tonemap%", "HDR tonemapper", false},
+			{"%res%", "Output resolution (WxH)", false},
+			{"%ss%", "Supersampling factor", false},
+			{"%tick%", "Simulation tick index", false},
+			{"%fps%", "Sequence frame rate", true},
+			{"%mode%", "Capture mode (still/deterministic/realtime)", true},
+			{"%script%", "Motion script name", true},
+			{"%Y%m%d_%H%M%S", "Date and time stamp", false}
+		}};
+
+		ImGui::TextDisabled("Click a token to append it to the pattern:");
+		ImGui::Separator();
+		for (size_t i = 0; i < kTokens.size(); ++i) {
+			if (kTokens[i].sequence_only && !include_sequence_tokens) {
+				continue;
+			}
+			ImGui::PushID(static_cast<int>(i));
+			if (ImGui::SmallButton(kTokens[i].token)) {
+				if (!pattern.empty() && pattern.back() != '_' && pattern.back() != '-' && pattern.back() != '/') {
+					pattern.push_back('_');
+				}
+				pattern += kTokens[i].token;
+			}
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s", kTokens[i].description);
+			ImGui::PopID();
+		}
+		ImGui::EndPopup();
+	}
+
 	void render_override_controls(IO::CaptureTargetSettings& target) {
 		using namespace CaptureWidgets;
 		using namespace CaptureStudioDetail;
 		if (!ImGui::TreeNode("Render Overrides")) {
 			return;
 		}
+		const bool has_bodies = orchestrator_.nbody_system().body_count() > 0;
+		const bool has_primary_bh = orchestrator_.has_primary_black_hole();
+		const bool has_disk = has_primary_bh && orchestrator_.parameters().primary_disk.enabled;
+
+		ImGui::BeginDisabled(!has_bodies);
 		enum_combo("Visible Layers", target.layers, kLayerModeNames);
-		render_setting_tooltip("Chooses whether bodies are rendered. Bodies Only skips lensing, the horizon and the accretion disk and keeps just the sky and the bodies.");
+		ImGui::EndDisabled();
+		render_setting_tooltip(has_bodies ? "Chooses whether bodies are rendered. Bodies Only skips lensing, the horizon and the accretion disk and keeps just the sky and the bodies." : "No celestial bodies are currently in the simulation.");
+
+		ImGui::BeginDisabled(!has_bodies);
 		enum_combo("Body Detail", target.body_quality, kBodyQualityNames);
+		ImGui::EndDisabled();
 		render_setting_tooltip("Raises the procedural noise octaves and lowers the level-of-detail pixel thresholds of every body for this capture only.");
+
+		ImGui::BeginDisabled(!has_disk);
 		ImGui::Checkbox("Hide Primary Accretion Disk", &target.hide_accretion_disk);
-		render_setting_tooltip("Removes the accretion disk of the central object from the capture without changing the live viewport.");
+		ImGui::EndDisabled();
+		render_setting_tooltip(has_disk ? "Removes the accretion disk of the central object from the capture without changing the live viewport." : "No primary accretion disk is currently active.");
+
 		int projection_index = static_cast<int>(target.projection_override) + 1;
 		if (ImGui::Combo("Projection", &projection_index, kProjectionOverrideNames.data(), static_cast<int>(kProjectionOverrideNames.size()))) {
 			target.projection_override = projection_index - 1;
@@ -336,6 +408,15 @@ private:
 		render_setting_tooltip("Applies contrast, saturation, lift, gamma, gain, highlights, shadows and vignette from the Optics and Camera tab to the captured frames.");
 		ImGui::SliderFloat("Dither Strength (8-bit Levels)", &target.dither_strength, 0.0f, 4.0f, "%.2f");
 		render_setting_tooltip("Adds triangular noise before quantization to remove gradient banding in 8-bit outputs.");
+
+		if (ImGui::SmallButton("Sync From Live Viewport")) {
+			const auto& live = orchestrator_.parameters();
+			target.projection_override = static_cast<int32_t>(live.projection_mode);
+			target.tonemapping_override = static_cast<int32_t>(live.tonemapping_mode);
+			target.field_of_view_override_deg = static_cast<float>(orchestrator_.camera().fov_deg);
+		}
+		render_setting_tooltip("Locks the current live viewport projection, tonemapper, and field of view into this capture target.");
+		ImGui::SameLine();
 		if (ImGui::SmallButton("Reset Overrides")) {
 			target.layers = IO::CaptureLayerMode::Live;
 			target.body_quality = IO::CaptureBodyQuality::Live;
@@ -444,6 +525,21 @@ private:
 			stat_cell("Size Per Frame", format_bytes(IO::estimate_image_file_bytes(format, resolved.width, resolved.height)));
 			end_stat_table();
 		}
+		const uint32_t effective_proj = (target.projection_override >= 0)
+			? static_cast<uint32_t>(target.projection_override)
+			: orchestrator_.parameters().projection_mode;
+		if ((effective_proj == 3U || effective_proj == 7U) && resolved.width != resolved.height * 2U) {
+			wrapped_text(kWarningColor, "All-sky projection active: a 2:1 aspect ratio is recommended.");
+			if (target.use_explicit_resolution) {
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Set 2:1 Aspect")) {
+					target.explicit_height = std::max<uint32_t>(16U, (target.explicit_width / 2U) & ~1U);
+					if (target.lock_aspect_ratio) {
+						target.locked_aspect_ratio = 2.0f;
+					}
+				}
+			}
+		}
 		const std::string error = Capture::CaptureCoordinator::validate_target(resolved, format);
 		if (!error.empty()) {
 			wrapped_text(kWarningColor, error);
@@ -458,12 +554,17 @@ private:
 		input_text("Output Directory", user_settings_.screenshot_output_directory);
 		render_setting_tooltip("Folder where screenshots are written. It is created automatically when missing.");
 		input_text("Filename Pattern", user_settings_.screenshot_filename_pattern);
-		render_setting_tooltip("Tokens: %metric%, %mass%, %spin%, %width%, %height%, %tick%, plus any strftime token such as %Y %m %d %H %M %S.");
-		ImGui::SameLine();
-		if (ImGui::SmallButton("Smart Name")) {
-			user_settings_.screenshot_filename_pattern = "%metric%_M%mass%_a%spin%_%width%x%height%_%Y%m%d_%H%M%S";
+		render_setting_tooltip("Supports scene-aware tokens (%auto%, %scene%, %scenario%, %metric%, %bodies%, %halos%, %res%, etc.) and strftime tokens (%Y %m %d %H %M %S).");
+		render_token_picker("##ScreenshotTokens", user_settings_.screenshot_filename_pattern, false);
+		if (ImGui::SmallButton("Auto Scene")) {
+			user_settings_.screenshot_filename_pattern = "%auto%_%Y%m%d_%H%M%S";
 		}
-		render_setting_tooltip("Applies a descriptive pattern containing the metric, its parameters, the resolution and a timestamp.");
+		render_setting_tooltip("Automatically adapts to the active simulation (scenario, black hole or flat spacetime, bodies, dark matter, disk, jet, resolution).");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Compact Scene")) {
+			user_settings_.screenshot_filename_pattern = "%scene%_%width%x%height%_%tick%";
+		}
+		render_setting_tooltip("Uses a concise scene tag with resolution and simulation tick index.");
 
 		int format_index = static_cast<int>(std::min<uint32_t>(user_settings_.screenshot_format, IO::kScreenshotFormatCount - 1U));
 		if (ImGui::Combo("File Format", &format_index, format_names().data(), static_cast<int>(IO::kScreenshotFormatCount))) {
@@ -492,14 +593,8 @@ private:
 		}
 		ImGui::EndDisabled();
 
-		IO::ScreenshotCaptureContext context;
 		const Capture::CaptureTarget resolved = resolve_target(settings_.screenshot_target);
-		context.metric_name = orchestrator_.active_metric_name();
-		context.mass = orchestrator_.parameters().mass;
-		context.spin = orchestrator_.parameters().spin;
-		context.width = resolved.width;
-		context.height = resolved.height;
-		context.tick_index = orchestrator_.scheduler().snapshot().tick_index;
+		const IO::ScreenshotCaptureContext context = viewport_.capture_coordinator().build_capture_context(resolved, "still");
 		ImGui::TextDisabled("Next file: %s%s", IO::ScreenshotFilenameBuilder::build(user_settings_.screenshot_filename_pattern, context).c_str(), IO::ScreenshotExporter::extension_for_format(format).c_str());
 
 		section_header("Quality And Resolution");
@@ -611,7 +706,23 @@ private:
 		input_text("Sequence Directory", settings_.sequence_directory);
 		render_setting_tooltip("Parent folder in which every capture session creates its own sub-folder.");
 		input_text("Session Name (empty = automatic)", settings_.session_name);
-		render_setting_tooltip("Name of the sub-folder created for this capture. strftime tokens are supported; empty generates a timestamped name.");
+		render_setting_tooltip("Name of the sub-folder created for this capture. Scene and strftime tokens are supported; empty uses seq_%scene%_%Y%m%d_%H%M%S.");
+		render_token_picker("##SessionTokens", settings_.session_name, true);
+		{
+			Capture::CaptureTarget preview_target = realtime ? Capture::CaptureTarget{} : resolve_target(settings_.sequence_target);
+			if (realtime) {
+				preview_target.width = 0U;
+				preview_target.height = 0U;
+			}
+			const auto seq_ctx = viewport_.capture_coordinator().build_capture_context(
+				preview_target,
+				realtime ? "realtime" : "deterministic",
+				&video,
+				script_usable() ? &settings_.script : nullptr
+			);
+			const std::string& sess_pat = settings_.session_name.empty() ? std::string("seq_%scene%_%Y%m%d_%H%M%S") : settings_.session_name;
+			ImGui::TextDisabled("Next session folder: %s/%s", settings_.sequence_directory.c_str(), IO::ScreenshotFilenameBuilder::build(sess_pat, seq_ctx).c_str());
+		}
 		int frame_format_index = static_cast<int>(std::min<uint32_t>(static_cast<uint32_t>(video.frame_format), IO::kScreenshotFormatCount - 1U));
 		if (ImGui::Combo("Frame Format", &frame_format_index, format_names().data(), static_cast<int>(IO::kScreenshotFormatCount))) {
 			video.frame_format = static_cast<IO::ScreenshotFormat>(frame_format_index);
@@ -675,6 +786,12 @@ private:
 		}
 		ImGui::Checkbox("Restore Camera After Capture", &video.restore_camera_after_capture);
 		render_setting_tooltip("Puts the live camera, field of view and exposure back where they were before the capture started. A motion script always restores them.");
+		if (!realtime && !video.pause_simulation_during_capture && video.advance_mode == IO::SequenceAdvanceMode::FrozenWorld && !orchestrator_.scheduler().is_paused()) {
+			wrapped_text(kWarningColor, "Live simulation is running while Pause Simulation During Capture is disabled; bodies will continue moving between frames.");
+		}
+		if (orchestrator_.parameters().camera_collision_enabled) {
+			ImGui::TextDisabled("Camera collision avoidance is active (clearance %.3f).", orchestrator_.parameters().camera_collision_clearance);
+		}
 
 		if (!realtime && frames > 0) {
 			const Capture::CaptureTarget resolved = resolve_target(settings_.sequence_target);
@@ -955,10 +1072,31 @@ private:
 		render_setting_tooltip("Comma separated ffmpeg video filters applied before the automatic padding, for example scale=1920:-2,eq=contrast=1.1.");
 		input_text("Extra Output Arguments", video.custom_output_arguments);
 		render_setting_tooltip("Additional ffmpeg arguments inserted right before the output file, for example -movflags +faststart -metadata title=Capture.");
+		input_text("Video Filename Pattern", video.video_filename_pattern);
+		render_setting_tooltip("Naming pattern for the assembled video file inside the session folder. Supports scene, resolution, fps, and timestamp tokens.");
+		render_token_picker("##VideoTokens", video.video_filename_pattern, true);
+		if (ImGui::SmallButton("Reset Video Pattern")) {
+			video.video_filename_pattern = "%scene%_%res%_%fps%fps";
+		}
+		render_setting_tooltip("Restores the default scene-aware video filename pattern.");
 
+		const bool realtime_mode = video.mode == IO::SequenceCaptureMode::RealTime;
+		Capture::CaptureTarget preview_target = realtime_mode ? Capture::CaptureTarget{} : resolve_target(settings_.sequence_target);
+		if (realtime_mode) {
+			preview_target.width = 0U;
+			preview_target.height = 0U;
+		}
+		const auto video_ctx = viewport_.capture_coordinator().build_capture_context(
+			preview_target,
+			realtime_mode ? "realtime" : "deterministic",
+			&video,
+			script_usable() ? &settings_.script : nullptr
+		);
+		const std::string& v_pat = video.video_filename_pattern.empty() ? std::string("video") : video.video_filename_pattern;
+		const std::string video_stem = IO::ScreenshotFilenameBuilder::build(v_pat, video_ctx);
 		const std::string extension(IO::image_format_descriptor(video.frame_format).extension);
 		const std::string directory = settings_.sequence_directory + "/<session>";
-		const std::string command = video.build_ffmpeg_command(directory, extension, directory + "/video");
+		const std::string command = video.build_ffmpeg_command(directory, extension, directory + "/" + video_stem);
 		section_header("Generated Command");
 		if (command.empty()) {
 			ImGui::TextDisabled("Image sequence only: no encoding command is generated.");
@@ -1088,6 +1226,20 @@ private:
 		ImGui::PopStyleVar(2);
 		if (visible) {
 			ImGui::PushTextWrapPos(0.0f);
+			{
+				const auto ctx = viewport_.capture_coordinator().build_capture_context(still, "still");
+				const bool paused = orchestrator_.scheduler().is_paused();
+				const uint32_t workers = viewport_.pipeline_ref().cluster_extension().workers_active();
+				std::string scene_line = "Scene: " + IO::ScreenshotFilenameBuilder::build_scene_tag(ctx);
+				if (ctx.dark_matter_enabled && ctx.dark_matter_halo_count > 0U) {
+					scene_line += " | DM: " + std::to_string(ctx.dark_matter_halo_count) + " halo(s)";
+				}
+				scene_line += paused ? " | Clock: Paused" : " | Clock: Running";
+				if (workers > 0U) {
+					scene_line += " | Cluster: " + std::to_string(workers) + " worker(s)";
+				}
+				ImGui::TextDisabled("%s", scene_line.c_str());
+			}
 			if (begin_stat_table("##SummaryStats", 5)) {
 				stat_cell("Still Output", std::to_string(still.width) + " x " + std::to_string(still.height) + " px");
 				stat_cell("Sequence Output", realtime ? std::string("Live viewport") : (std::to_string(clip.width) + " x " + std::to_string(clip.height) + " px"));
@@ -1150,11 +1302,11 @@ public:
 		settings_.save();
 	}
 
-	void capture_screenshot_now() {
+	void capture_screenshot_now(std::string_view pattern_override = {}) {
 		Capture::ScreenshotRequest request;
 		request.target = resolve_target(settings_.screenshot_target);
 		request.output_directory = user_settings_.screenshot_output_directory;
-		request.filename_pattern = user_settings_.screenshot_filename_pattern;
+		request.filename_pattern = pattern_override.empty() ? user_settings_.screenshot_filename_pattern : std::string(pattern_override);
 		request.format = screenshot_format();
 		request.overwrite_policy = static_cast<IO::ScreenshotOverwritePolicy>(std::min<uint32_t>(user_settings_.screenshot_overwrite_policy, 2U));
 		request.comment = user_settings_.screenshot_watermark_enabled ? user_settings_.screenshot_watermark_text : std::string{};
@@ -1168,7 +1320,7 @@ public:
 		request.target = resolve_target(settings_.sequence_target);
 		request.settings = settings_.video;
 		request.output_directory = settings_.sequence_directory;
-		request.session_name = settings_.session_name.empty() ? std::string{} : IO::ScreenshotExporter::expand_filename_pattern(settings_.session_name);
+		request.session_name = settings_.session_name;
 		request.comment = user_settings_.screenshot_watermark_enabled ? user_settings_.screenshot_watermark_text : std::string{};
 		request.use_script = script_usable();
 		request.script = settings_.script;

@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -44,6 +45,7 @@ struct SpatialReferenceView {
 	std::array<double, 3> right{0.0, -1.0, 0.0};
 	std::array<double, 3> up{0.0, 0.0, 1.0};
 	Observer::ProjectionMode projection_mode{Observer::ProjectionMode::Pinhole};
+	bool allsky_preserve_aspect{false};
 	double fov_rad{1.0471975511965976};
 	ImVec2 rect_min{0.0f, 0.0f};
 	ImVec2 rect_size{0.0f, 0.0f};
@@ -52,6 +54,11 @@ struct SpatialReferenceView {
 	double length_scale_meters{1.0};
 	Units::DistanceUnit distance_unit{};
 	std::optional<std::array<double, 3>> body_center{};
+};
+
+struct SpatialReferenceSink {
+	std::function<void(const std::array<double, 3>&, const std::array<double, 3>&, ImU32, float)> emit_line{};
+	std::function<void(const std::array<double, 3>&, const ImVec2&, const std::string&, ImU32, float, bool, float)> emit_text{};
 };
 
 class SpatialReferenceRenderer {
@@ -74,6 +81,7 @@ private:
 	ImDrawList* list_{nullptr};
 	const SpatialReferenceConfig* cfg_{nullptr};
 	const SpatialReferenceView* view_{nullptr};
+	const SpatialReferenceSink* sink_{nullptr};
 	double aspect_{1.0};
 	bool all_sky_{false};
 	bool clip_front_{false};
@@ -120,10 +128,10 @@ private:
 	}
 
 	[[nodiscard]] uint32_t line_subdivisions(bool needs_gradient) const noexcept {
-		if (!linear_projection_ || lens_active_) {
+		if (!linear_projection_ || lens_active_ || (cfg_->hide_behind_horizon && view_->horizon_radius > 0.0)) {
 			return std::max<uint32_t>(cfg_->curve_subdivisions, 2U);
 		}
-		return needs_gradient ? 16U : 1U;
+		return (needs_gradient || cfg_->depth_fade_enabled) ? 16U : 1U;
 	}
 
 	void prepare() {
@@ -199,14 +207,25 @@ private:
 		if (!uv.has_value()) {
 			return result;
 		}
-		const double u_screen = all_sky_ ? uv->first : (uv->first / std::max(aspect_, 1.0e-6));
-		const double v_screen = uv->second;
+		double u_screen = uv->first;
+		double v_screen = uv->second;
+		if (all_sky_) {
+			if (view.allsky_preserve_aspect) {
+				if (aspect_ < 2.0) {
+					u_screen /= std::max(aspect_ * 0.5, 1.0e-6);
+				} else if (aspect_ > 2.0) {
+					v_screen /= std::max(2.0 / aspect_, 1.0e-6);
+				}
+			}
+		} else {
+			u_screen /= std::max(aspect_, 1.0e-6);
+		}
 		if (!std::isfinite(u_screen) || !std::isfinite(v_screen)) {
 			return result;
 		}
 		constexpr double limit = 1.0e7;
 		const double x = (u_screen * 0.5 + 0.5) * static_cast<double>(view.rect_size.x);
-		const double y = (v_screen * 0.5 + 0.5) * static_cast<double>(view.rect_size.y);
+		const double y = (0.5 - v_screen * 0.5) * static_cast<double>(view.rect_size.y);
 		result.raw_x = static_cast<double>(view.rect_min.x) + x;
 		result.raw_y = static_cast<double>(view.rect_min.y) + y;
 		result.screen = ImVec2(
@@ -329,17 +348,24 @@ private:
 		Projected previous = project(start);
 		for (uint32_t i = 1; i <= pieces; ++i) {
 			const Vec3 current_world = lerp(start, end, static_cast<double>(i) / static_cast<double>(pieces));
-			const Projected current = project(current_world);
-			ImVec2 clipped_from;
-			ImVec2 clipped_to;
-			if (previous.visible && current.visible && !crosses_all_sky_seam(previous, current) && clip_to_view(previous, current, clipped_from, clipped_to)) {
+			if (sink_ != nullptr && sink_->emit_line) {
 				const float alpha = piece_alpha(lerp(previous_world, current_world, 0.5), base_alpha, radial);
 				if (alpha > 0.004f) {
-					list_->AddLine(clipped_from, clipped_to, make_color(color, alpha), thickness);
+					sink_->emit_line(previous_world, current_world, make_color(color, alpha), thickness);
 				}
+			} else {
+				const Projected current = project(current_world);
+				ImVec2 clipped_from;
+				ImVec2 clipped_to;
+				if (previous.visible && current.visible && !crosses_all_sky_seam(previous, current) && clip_to_view(previous, current, clipped_from, clipped_to)) {
+					const float alpha = piece_alpha(lerp(previous_world, current_world, 0.5), base_alpha, radial);
+					if (alpha > 0.004f) {
+						list_->AddLine(clipped_from, clipped_to, make_color(color, alpha), thickness);
+					}
+				}
+				previous = current;
 			}
 			previous_world = current_world;
-			previous = current;
 		}
 	}
 
@@ -453,10 +479,16 @@ private:
 			}
 			if (cfg.ring_labels) {
 				const Vec3 label_point = offset(center_, u, radius);
-				const Projected projected = project(label_point);
-				if (projected.visible) {
-					const float alpha = piece_alpha(label_point, cfg.label_color[3], nullptr);
-					draw_text(ImVec2(projected.screen.x, projected.screen.y - 10.0f * cfg.label_scale), format_length(radius), cfg.label_color, alpha);
+				const float alpha = piece_alpha(label_point, cfg.label_color[3], nullptr);
+				if (sink_ != nullptr && sink_->emit_text) {
+					if (alpha > 0.004f) {
+						sink_->emit_text(label_point, ImVec2(0.0f, -10.0f * cfg.label_scale), format_length(radius), make_color(cfg.label_color, alpha), cfg.label_scale, cfg.label_background, cfg.label_background_opacity * alpha);
+					}
+				} else {
+					const Projected projected = project(label_point);
+					if (projected.visible) {
+						draw_text(ImVec2(projected.screen.x, projected.screen.y - 10.0f * cfg.label_scale), format_length(radius), cfg.label_color, alpha);
+					}
 				}
 			}
 		}
@@ -504,7 +536,14 @@ private:
 			list_->AddLine(ImVec2(here.screen.x - px * half_length, here.screen.y - py * half_length), ImVec2(here.screen.x + px * half_length, here.screen.y + py * half_length), make_color(style.color, alpha), cfg.tick_thickness_px);
 			if (cfg.tick_labels && (k % label_interval == 0)) {
 				const float label_offset = half_length + 9.0f * cfg.label_scale;
-				draw_text(ImVec2(here.screen.x + px * label_offset, here.screen.y + py * label_offset), format_length(static_cast<double>(k) * tick_spacing_), cfg.label_color, alpha * cfg.label_color[3]);
+				if (sink_ != nullptr && sink_->emit_text) {
+					const float text_alpha = alpha * cfg.label_color[3];
+					if (text_alpha > 0.004f) {
+						sink_->emit_text(point, ImVec2(px * label_offset, py * label_offset), format_length(static_cast<double>(k) * tick_spacing_), make_color(cfg.label_color, text_alpha), cfg.label_scale, cfg.label_background, cfg.label_background_opacity * text_alpha);
+					}
+				} else {
+					draw_text(ImVec2(here.screen.x + px * label_offset, here.screen.y + py * label_offset), format_length(static_cast<double>(k) * tick_spacing_), cfg.label_color, alpha * cfg.label_color[3]);
+				}
 			}
 		}
 	}
@@ -544,8 +583,12 @@ private:
 			Vec3 direction{0.0, 0.0, 0.0};
 			direction[axis] = 1.0;
 			const Vec3 positive = offset(center_, direction, axis_length_);
-			const Vec3 negative = cfg.axes_show_negative ? offset(center_, direction, -axis_length_) : center_;
-			draw_segment(negative, positive, style.color, style.opacity, style.thickness, line_subdivisions(false), nullptr);
+			const uint32_t axis_subdivisions = line_subdivisions(false);
+			if (cfg.axes_show_negative) {
+				const Vec3 negative = offset(center_, direction, -axis_length_);
+				draw_segment(center_, negative, style.color, style.opacity, style.thickness, axis_subdivisions, nullptr);
+			}
+			draw_segment(center_, positive, style.color, style.opacity, style.thickness, axis_subdivisions, nullptr);
 			if (cfg.ticks_enabled) {
 				draw_axis_ticks(axis, direction, style);
 			}
@@ -643,13 +686,14 @@ private:
 	}
 
 public:
-	void render(ImDrawList* draw_list, const SpatialReferenceConfig& config, const SpatialReferenceView& view) {
+	void render(ImDrawList* draw_list, const SpatialReferenceConfig& config, const SpatialReferenceView& view, const SpatialReferenceSink* sink = nullptr) {
 		if (draw_list == nullptr || !config.enabled || view.rect_size.x <= 1.0f || view.rect_size.y <= 1.0f) {
 			return;
 		}
 		list_ = draw_list;
 		cfg_ = &config;
 		view_ = &view;
+		sink_ = sink;
 		prepare();
 		draw_grids();
 		draw_rings();
@@ -659,6 +703,7 @@ public:
 		list_ = nullptr;
 		cfg_ = nullptr;
 		view_ = nullptr;
+		sink_ = nullptr;
 	}
 };
 

@@ -123,7 +123,7 @@ private:
 			}
 			return ImVec2(
 				region_.origin.x + static_cast<float>((u * 0.5 + 0.5) * static_cast<double>(region_.size.x)),
-				region_.origin.y + static_cast<float>((uv->second * 0.5 + 0.5) * static_cast<double>(region_.size.y))
+				region_.origin.y + static_cast<float>((0.5 - uv->second * 0.5) * static_cast<double>(region_.size.y))
 			);
 		}
 

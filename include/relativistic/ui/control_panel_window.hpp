@@ -19,14 +19,15 @@
 #include "relativistic/ui/interactive_camera_controller.hpp"
 #include "relativistic/ui/jet_magnetosphere_editor.hpp"
 #include "relativistic/ui/metric_catalog.hpp"
+#include "relativistic/ui/schematic/schematic_panel.hpp"
 #include "relativistic/ui/schematic/schematic_view_config.hpp"
 #include "relativistic/ui/skybox_editor.hpp"
 #include "relativistic/ui/spacetime_source_panel.hpp"
-#include "relativistic/ui/spatial_reference/spatial_reference_editor.hpp"
 #include "relativistic/ui/utils/compatibility_notes.hpp"
 #include "relativistic/ui/utils/coordinate_aware_widgets.hpp"
 #include "relativistic/ui/utils/multi_row_tab_bar.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
+#include "relativistic/ui/utils/panel_text_helpers.hpp"
 #include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/ui/viewport/viewport_display_editor.hpp"
 #include "relativistic/units/unit_aware_widgets.hpp"
@@ -110,6 +111,7 @@ private:
 	MultiRowTabBar tab_bar_{};
 	int active_tab_{0};
 	SpacetimeSourceEditState metric_source_edit_{false, true, 0.0, {}};
+	SchematicPanel schematic_panel_{};
 
 public:
 	explicit ControlPanelWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator, InteractiveCameraController& camera_controller, HudLayoutConfig& hud_layout, SchematicViewConfig& schematic_cfg, SpatialReferenceConfig& spatial_cfg, bool& hud_manager_open, bool& keybind_settings_open, IO::UserSettings* user_settings = nullptr)
@@ -316,16 +318,10 @@ private:
 			.set_compact("HUD")
 			.set_row(1);
 
-		tab_bar_.add_tab(8, "Schematic View", "Non-lensed Euclidean projection, orbital state markers, and trajectory arcs.")
+		tab_bar_.add_tab(8, "Schematic View", "Non-lensed projection, black holes, bodies, vectors, field lines, and spatial reference.")
 			.set_medium("Schematic")
 			.set_short("Schematic")
 			.set_compact("SCH")
-			.set_row(1);
-
-		tab_bar_.add_tab(9, "Spatial Reference", "Cartesian coordinate grids, equatorial planes, and distance reference rings.")
-			.set_medium("Spatial Ref.")
-			.set_short("Spatial")
-			.set_compact("REF")
 			.set_row(1);
 
 		tab_bar_.add_tab(10, "3D Body Render", "Ray-traced celestial spheroid bodies, procedural shading, and atmospheres.")
@@ -375,8 +371,8 @@ private:
 			case 5: render_integrators_tab(); break;
 			case 6: render_execution_tab(); break;
 			case 7: render_hud_tab(); break;
-			case 8: render_schematic_tab(); break;
-			case 9: render_spatial_reference_tab(); break;
+			case 8:
+			case 9: render_schematic_tab(); break;
 			case 10: render_body_3d_render_tab(); break;
 			case 11: render_units_tab(); break;
 			case 12: render_cosmology_tab(); break;
@@ -444,7 +440,7 @@ private:
 				}
 			}
 		} else if (metric_selection_ == 0) {
-			ImGui::TextDisabled("Flat Minkowski background: no primary central black hole. Independent black hole sources added in the Body Manager remain active.");
+			render_hint_text("Flat Minkowski background: no primary central black hole. Independent black hole sources added in the Body Manager remain active.");
 		}
 		source_opts.mass_slider_minimum = 0.0;
 		source_opts.mass_slider_maximum = 1.0e6;
@@ -614,9 +610,9 @@ private:
 			ImGui::BulletText("Effective Central Cosmological Constant Lambda_eff: %.4e", lambda_eff_d);
 		}
 		if (metric_selection_ >= 10 && metric_selection_ <= 12) {
-			ImGui::TextDisabled("Cosmological parameters of this spacetime are edited in the Cosmology & Evaporation tab.");
+			render_hint_text("Cosmological parameters of this spacetime are edited in the Cosmology & Evaporation tab.");
 		} else if (!has_any_param) {
-			ImGui::TextDisabled("This spacetime model exposes no adjustable parameters here.");
+			render_hint_text("This spacetime model exposes no adjustable parameters here.");
 		}
 
 		if (orchestrator_.has_primary_black_hole()) {
@@ -989,7 +985,7 @@ private:
 		}
 
 		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.6f, 1.0f), "Surface Walk Mode:");
-		ImGui::TextDisabled("Walk on the surface of a celestial body. Movement keys walk, the up key jumps, the down key crouches, sprint and crawl modifiers apply. The walker cannot leave the body.");
+		render_hint_text("Walk on the surface of a celestial body. Movement keys walk, the up key jumps, the down key crouches, sprint and crawl modifiers apply. The walker cannot leave the body.");
 
 		int selection = -1;
 		for (size_t i = 0; i < targets.size(); ++i) {
@@ -1000,7 +996,7 @@ private:
 		}
 
 		if (targets.empty()) {
-			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "No celestial body is available. Create a body in the Celestial Body & N-Body Manager first.");
+			render_caution_text("No celestial body is available. Create a body in the Celestial Body & N-Body Manager first.");
 		} else {
 			std::vector<const char*> labels;
 			labels.reserve(targets.size());
@@ -1104,7 +1100,7 @@ private:
 	void render_planet_orbit_section() noexcept {
 		auto& profile = camera_controller_.config().planet_orbit;
 		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.6f, 1.0f), "Planet Orbit Mode:");
-		ImGui::TextDisabled("Simplified navigation on a sphere around the Walk Target Body (or the nearest body). No gravity, falling, bobbing or collisions: arrows or movement keys orbit, mouse drag orbits, wheel or Page Up/Down changes the altitude, Shift sprints, Ctrl crawls.");
+		render_hint_text("Simplified navigation on a sphere around the Walk Target Body (or the nearest body). No gravity, falling, bobbing or collisions: arrows or movement keys orbit, mouse drag orbits, wheel or Page Up/Down changes the altitude, Shift sprints, Ctrl crawls.");
 
 		const bool active = orchestrator_.parameters().camera_mode == Observer::kPlanetOrbitNavigationMode;
 		const bool can_orbit = orchestrator_.has_walkable_bodies();
@@ -1455,180 +1451,6 @@ private:
 			ImGui::EndDisabled();
 			render_setting_tooltip_warning("Simulation clock controls.", "Disabled while Schematic Orbital View is active. Enable 'Allow Simulation Clock To Run In Schematic View' in the Schematic View tab to unlock.");
 		}
-	}
-
-	void render_schematic_object_style(const char* label, SchematicObjectDisplayConfig& style) noexcept {
-		ImGui::PushID(label);
-		if (ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen)) {
-			const char* shapes[] = {"Point Marker", "Sphere (Fixed Radius)", "Sphere (By Parameter)"};
-			int shape_idx = static_cast<int>(style.shape);
-			if (ImGui::Combo("Render Shape", &shape_idx, shapes, IM_ARRAYSIZE(shapes))) {
-				style.shape = static_cast<SchematicObjectShape>(shape_idx);
-			}
-
-			if (style.shape == SchematicObjectShape::Point) {
-				float pr = static_cast<float>(style.point_pixel_radius);
-				if (ImGui::SliderFloat("Marker Pixel Radius", &pr, 1.0f, 20.0f, "%.1f")) style.point_pixel_radius = pr;
-			} else {
-				const char* sphere_styles[] = {"Opaque", "Translucent", "Wireframe Cage", "Realistic Shaded", "Gradient Fill"};
-				int sphere_idx = static_cast<int>(style.sphere_style);
-				if (ImGui::Combo("Sphere Style", &sphere_idx, sphere_styles, IM_ARRAYSIZE(sphere_styles))) {
-					style.sphere_style = static_cast<SchematicSphereStyle>(sphere_idx);
-				}
-				if (style.sphere_style == SchematicSphereStyle::Translucent) {
-					float alpha = static_cast<float>(style.translucency_alpha);
-					if (ImGui::SliderFloat("Translucency Alpha", &alpha, 0.05f, 0.95f, "%.2f")) style.translucency_alpha = alpha;
-				}
-				if (style.sphere_style == SchematicSphereStyle::Wireframe) {
-					int rings = style.wireframe_rings;
-					if (ImGui::SliderInt("Wireframe Rings", &rings, 2, 16)) style.wireframe_rings = rings;
-					int segs = style.wireframe_segments;
-					if (ImGui::SliderInt("Wireframe Segments", &segs, 8, 64)) style.wireframe_segments = segs;
-				}
-				if (style.sphere_style == SchematicSphereStyle::RealisticShaded) {
-					if (ImGui::TreeNode("Shading Pipeline Configuration")) {
-						ImGui::SliderFloat("Ambient Strength", &style.shading.ambient_strength, 0.0f, 1.0f, "%.2f");
-						ImGui::SliderFloat("Diffuse Strength", &style.shading.diffuse_strength, 0.0f, 2.0f, "%.2f");
-						ImGui::SliderFloat("Specular Strength", &style.shading.specular_strength, 0.0f, 2.0f, "%.2f");
-						ImGui::SliderFloat("Specular Shininess", &style.shading.specular_shininess, 1.0f, 128.0f, "%.1f");
-						ImGui::SliderFloat("Limb Darkening Power", &style.shading.limb_darkening_power, 0.0f, 1.0f, "%.2f");
-						ImGui::InputFloat3("Light Direction Vector", style.shading.light_direction.data());
-						ImGui::Checkbox("Use Secondary Color as Shadow Tint", &style.shading.use_secondary_color_as_shadow);
-						ImGui::TreePop();
-					}
-				}
-				if (style.sphere_style == SchematicSphereStyle::GradientFill) {
-					if (ImGui::TreeNode("Gradient Configuration")) {
-						ImGui::Checkbox("Radial Gradient", &style.gradient_radial);
-						if (!style.gradient_radial) {
-							ImGui::SliderFloat("Gradient Angle", &style.gradient_angle_deg, 0.0f, 360.0f, "%.1f deg");
-						}
-						for (size_t s = 0; s < style.gradient_stops.size(); ++s) {
-							ImGui::PushID(static_cast<int>(s));
-							std::string stop_label = "Stop #" + std::to_string(s + 1) + " Pos";
-							ImGui::SliderFloat(stop_label.c_str(), &style.gradient_stops[s].position, 0.0f, 1.0f, "%.2f");
-							std::string col_label = "Stop #" + std::to_string(s + 1) + " Color";
-							ImGui::ColorEdit4(col_label.c_str(), style.gradient_stops[s].color.data());
-							ImGui::PopID();
-						}
-						ImGui::TreePop();
-					}
-				}
-
-				if (style.shape == SchematicObjectShape::SphereFixedRadius) {
-					float rscale = static_cast<float>(style.radius_scale);
-					if (ImGui::SliderFloat("Physical Radius Scale", &rscale, 0.1f, 10.0f, "%.2fx")) style.radius_scale = rscale;
-				} else {
-					const char* sources[] = {"Mass", "Speed", "Kinetic Energy", "Spin Magnitude", "Physical Radius"};
-					int src_idx = static_cast<int>(style.parameter_source);
-					if (ImGui::Combo("Radius Parameter Source", &src_idx, sources, IM_ARRAYSIZE(sources))) {
-						style.parameter_source = static_cast<SchematicSphereParameterSource>(src_idx);
-					}
-					float pscale = static_cast<float>(style.parameter_pixel_scale);
-					if (ImGui::SliderFloat("Parameter Pixel Scale", &pscale, 0.001f, 50.0f, "%.4f", ImGuiSliderFlags_Logarithmic)) style.parameter_pixel_scale = pscale;
-				}
-
-				float min_px = static_cast<float>(style.sphere_min_pixel_radius);
-				if (ImGui::SliderFloat("Min Pixel Radius", &min_px, 1.0f, 50.0f, "%.1f")) style.sphere_min_pixel_radius = min_px;
-				float max_px = static_cast<float>(style.sphere_max_pixel_radius);
-				if (ImGui::SliderFloat("Max Pixel Radius", &max_px, 10.0f, 400.0f, "%.1f")) style.sphere_max_pixel_radius = max_px;
-			}
-
-			if (ImGui::TreeNode("Body Outline & Glow Style")) {
-				ImGui::Checkbox("Enable Perimeter Outline", &style.outline.enabled);
-				if (style.outline.enabled) {
-					ImGui::ColorEdit4("Outline Color", style.outline.color.data());
-					ImGui::SliderFloat("Outline Thickness", &style.outline.thickness, 0.5f, 10.0f, "%.1f px");
-					ImGui::Checkbox("Enable Outer Edge Glow", &style.outline.glow_enabled);
-					if (style.outline.glow_enabled) {
-						ImGui::SliderFloat("Glow Expansion Radius", &style.outline.glow_radius, 1.0f, 30.0f, "%.1f px");
-						ImGui::ColorEdit4("Glow Color", style.outline.glow_color.data());
-						ImGui::SliderFloat("Glow Alpha Multiplier", &style.outline.glow_alpha, 0.05f, 1.0f, "%.2f");
-					}
-				}
-				ImGui::TreePop();
-			}
-
-			if (ImGui::TreeNode("Body Outer Ambient Halo")) {
-				ImGui::SliderFloat("Halo Strength", &style.halo_strength, 0.0f, 2.0f, "%.2f");
-				if (style.halo_strength > 0.0f) {
-					ImGui::ColorEdit4("Halo Color", style.halo_color.data());
-					ImGui::SliderFloat("Halo Radius Multiplier", &style.halo_radius_factor, 1.1f, 5.0f, "%.2fx");
-				}
-				ImGui::TreePop();
-			}
-
-			const char* color_modes[] = {"Body Color", "By Mass", "By Speed", "By Spin Magnitude", "By Distance From Center", "By Kinetic Energy", "Physical: Temperature", "Physical: Charge", "Physical: Density", "Physical: Intelligent Composite"};
-			int color_idx = static_cast<int>(style.color_mode);
-			if (ImGui::Combo("Color Coding", &color_idx, color_modes, IM_ARRAYSIZE(color_modes))) {
-				style.color_mode = static_cast<SchematicColorCodingMode>(color_idx);
-			}
-			ImGui::ColorEdit4("Base / Fallback Color", style.uniform_color.data());
-
-			if (style.color_mode == SchematicColorCodingMode::ByPhysicalIntelligent) {
-				if (ImGui::TreeNode("Physical Intelligence Color Mode Info")) {
-					ImGui::TextWrapped("PhysColorize engine calculates body surface color dynamically from physical attributes:");
-					ImGui::BulletText("Temperature: Blackbody radiation lookup (Wien's law from 800K to 40,000K).");
-					ImGui::BulletText("Composition: Shift based on material type ('H'=cyan, 'C'=reddish, 'R'=ochre, 'M'=silver, 'N'=violet).");
-					ImGui::BulletText("Charge: Positive charge shifts to warm gold; negative charge shifts to cool violet.");
-					ImGui::BulletText("Spin: Relativistic polarization blue boost proportional to angular momentum.");
-					ImGui::BulletText("Density: Scales perceptual brightness (high density = high luminosity).");
-					ImGui::BulletText("Gravitational Redshift: Compactness ratio (2M/r) shifts spectrum towards red.");
-					ImGui::TreePop();
-				}
-			}
-
-			ImGui::Separator();
-			ImGui::Checkbox("Show Tag", &style.show_tag);
-			if (style.show_tag) {
-				ImGui::Checkbox("Tag: Show ID", &style.show_id_in_tag);
-				ImGui::SameLine();
-				ImGui::Checkbox("Tag: Show Mass", &style.show_mass_in_tag);
-				ImGui::SameLine();
-				ImGui::Checkbox("Tag: Show Speed", &style.show_speed_in_tag);
-			}
-		}
-		ImGui::PopID();
-	}
-
-	void render_schematic_vector_style(const char* label, SchematicVectorStyle& style) noexcept {
-		ImGui::PushID(label);
-		if (ImGui::CollapsingHeader(label)) {
-			ImGui::Checkbox("Enabled", &style.enabled);
-			if (style.enabled) {
-				const char* placements[] = {"At Object Center", "At Object Surface"};
-				int p_idx = static_cast<int>(style.placement);
-				if (ImGui::Combo("Placement", &p_idx, placements, IM_ARRAYSIZE(placements))) {
-					style.placement = static_cast<SchematicVectorPlacement>(p_idx);
-				}
-				const char* orient_modes[] = {"From Physical Quantity", "Fixed World Axis"};
-				int o_idx = static_cast<int>(style.orientation_mode);
-				if (ImGui::Combo("Orientation Source", &o_idx, orient_modes, IM_ARRAYSIZE(orient_modes))) {
-					style.orientation_mode = static_cast<SchematicVectorOrientationMode>(o_idx);
-				}
-				if (style.orientation_mode == SchematicVectorOrientationMode::FixedWorldAxis) {
-					float dir[3] = {static_cast<float>(style.fixed_direction[0]), static_cast<float>(style.fixed_direction[1]), static_cast<float>(style.fixed_direction[2])};
-					if (ImGui::InputFloat3("Fixed Direction", dir)) {
-						style.fixed_direction = {dir[0], dir[1], dir[2]};
-					}
-				}
-				float length_scale = static_cast<float>(style.length_scale);
-				if (ImGui::SliderFloat("Length Scale", &length_scale, 0.001f, 20.0f, "%.4f", ImGuiSliderFlags_Logarithmic)) style.length_scale = length_scale;
-				float min_len = static_cast<float>(style.min_pixel_length);
-				if (ImGui::SliderFloat("Min Pixel Length", &min_len, 0.0f, 100.0f, "%.1f")) style.min_pixel_length = min_len;
-				float max_len = static_cast<float>(style.max_pixel_length);
-				if (ImGui::SliderFloat("Max Pixel Length", &max_len, 10.0f, 400.0f, "%.1f")) style.max_pixel_length = max_len;
-				float head_size = static_cast<float>(style.head_size_px);
-				if (ImGui::SliderFloat("Arrowhead Size", &head_size, 2.0f, 24.0f, "%.1f")) style.head_size_px = head_size;
-				float thickness = static_cast<float>(style.line_thickness_px);
-				if (ImGui::SliderFloat("Line Thickness", &thickness, 0.5f, 8.0f, "%.1f")) style.line_thickness_px = thickness;
-				ImGui::Checkbox("Automatic Color (Match Object Coding)", &style.use_automatic_color);
-				if (!style.use_automatic_color) {
-					ImGui::ColorEdit4("Manual Color", style.manual_color.data());
-				}
-			}
-		}
-		ImGui::PopID();
 	}
 
 	void enqueue_lighting_param(Orchestrator::ParameterType type, double value) noexcept {
@@ -2012,233 +1834,7 @@ private:
 	}
 
 	void render_schematic_tab() noexcept {
-		ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "Schematic Orbital View Configuration");
-		ImGui::TextDisabled("Controls the simplified non-lensed projection view used when Schematic Mode is active.");
-		ImGui::Separator();
-
-		bool schematic_mode = orchestrator_.parameters().schematic_mode_enabled;
-		if (ImGui::Checkbox("Enable Schematic Orbital View (No Lensing)", &schematic_mode)) {
-			static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SchematicModeEnabled, schematic_mode ? 1.0 : 0.0)));
-		}
-		render_setting_tooltip("Replaces gravitational ray tracing with a simplified projection showing every body as a plain sphere against a coordinate grid backdrop, with orientation arrows for spin axes.");
-
-		bool allow_sim_in_schematic = orchestrator_.parameters().schematic_allow_simulation;
-		if (ImGui::Checkbox("Allow Simulation Clock To Run In Schematic View", &allow_sim_in_schematic)) {
-			static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::SchematicAllowSimulation, allow_sim_in_schematic ? 1.0 : 0.0)));
-		}
-		render_setting_tooltip("Disabled by default. When left unchecked, entering Schematic View freezes the simulation clock and disables Play, Step, and Reset controls, since the simplified projection is intended as a static structural overview rather than a live playback mode. Enable this to keep bodies orbiting and the clock advancing while viewing the schematic projection.");
-
-		ImGui::Separator();
-		const char* schematic_projections[] = {"Human Perspective", "Auto-Zoom", "Fisheye Stereographic", "Equirectangular 360", "Fisheye Equidistant", "Fisheye Orthographic", "Panini Cylindrical", "Hammer-Aitoff"};
-		int schematic_projection = static_cast<int>(schematic_cfg_.projection_mode);
-		if (ImGui::Combo("Schematic Projection", &schematic_projection, schematic_projections, IM_ARRAYSIZE(schematic_projections))) {
-			schematic_cfg_.projection_mode = static_cast<Observer::ProjectionMode>(schematic_projection);
-		}
-		render_setting_tooltip("Geometric projection method used to project orbital vectors and schematic sphere overlays.");
-		ImGui::Checkbox("Human Perspective Schematic Rendering", &schematic_cfg_.human_perspective_mode);
-		render_setting_tooltip("Forces standard rectilinear perspective projection inside the schematic viewport.");
-		ImGui::Checkbox("Show Body & Orbit Overlays In Raytraced View", &schematic_cfg_.show_overlay_in_raytraced_view);
-		render_setting_tooltip("Renders schematic orbit tracks, vectors, and tags directly over the relativistic raytraced canvas.");
-		ImGui::Checkbox("Apply Lens Approximation To Normal-View Body Overlays", &schematic_cfg_.lens_body_overlays_in_raytraced_view);
-		render_setting_tooltip("Applies gravitational deflection bending to projected 2D overlay positions near the horizon.");
-
-		ImGui::Separator();
-		ImGui::Checkbox("Show Central Object", &schematic_cfg_.show_central_object);
-		render_setting_tooltip("Toggles schematic rendering of the central black hole or compact mass.");
-		ImGui::SameLine();
-		ImGui::Checkbox("Show N-Body Bodies", &schematic_cfg_.show_bodies);
-		render_setting_tooltip("Toggles schematic markers for orbiting N-Body catalog objects.");
-		ImGui::Checkbox("Show Background Grid", &schematic_cfg_.show_background_grid);
-		render_setting_tooltip("Toggles spherical coordinate backdrop grid in schematic mode.");
-		ImGui::SameLine();
-		ImGui::Checkbox("Show Field Lines", &schematic_cfg_.show_field_lines);
-		render_setting_tooltip("Toggles gravitational field line visualizers converging toward the center.");
-		ImGui::Checkbox("Show Trajectory Trails", &schematic_cfg_.show_trails);
-		render_setting_tooltip("Toggles historical position trail lines behind moving bodies.");
-		ImGui::SameLine();
-		ImGui::Checkbox("Show Orbit Predictions", &schematic_cfg_.show_orbit_predictions);
-		render_setting_tooltip("Toggles forward numerical integration orbital arc predictions.");
-		ImGui::Checkbox("Show Vectors", &schematic_cfg_.show_vectors);
-		render_setting_tooltip("Toggles velocity, total force, and angular momentum arrow overlays.");
-		ImGui::SameLine();
-		ImGui::Checkbox("Show Object Tags", &schematic_cfg_.show_tags);
-		render_setting_tooltip("Toggles floating text labels displaying identifier, mass, and velocity.");
-
-		ImGui::Separator();
-		ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "Off-Screen Indicators:");
-		auto& offscreen = schematic_cfg_.offscreen_indicator;
-		ImGui::Checkbox("Enable Off-Screen Indicators", &offscreen.enabled);
-		if (offscreen.enabled) {
-			const char* shapes[] = {"Triangle", "Chevron", "Diamond", "Dot"};
-			int shape_idx = static_cast<int>(offscreen.shape);
-			if (ImGui::Combo("Indicator Shape", &shape_idx, shapes, IM_ARRAYSIZE(shapes))) offscreen.shape = static_cast<OffscreenIndicatorShape>(shape_idx);
-			const char* color_sources[] = {"Fixed Color", "By Mass", "By Distance From Center", "By Speed", "By Temperature"};
-			int color_idx = static_cast<int>(offscreen.color_source);
-			if (ImGui::Combo("Color Source", &color_idx, color_sources, IM_ARRAYSIZE(color_sources))) offscreen.color_source = static_cast<OffscreenIndicatorColorSource>(color_idx);
-			if (offscreen.color_source == OffscreenIndicatorColorSource::Fixed) {
-				ImGui::ColorEdit4("Fixed Indicator Color", offscreen.fixed_color.data());
-			}
-			float base_size = static_cast<float>(offscreen.base_size_px);
-			if (slider_float_with_input("Base Size (px)", &base_size, 2.0f, 40.0f, "%.1f")) offscreen.base_size_px = base_size;
-			ImGui::Checkbox("Scale Size With Distance", &offscreen.scale_with_distance);
-			if (offscreen.scale_with_distance) {
-				float min_size = static_cast<float>(offscreen.min_size_px);
-				if (slider_float_with_input("Min Size (px)", &min_size, 1.0f, 40.0f, "%.1f")) offscreen.min_size_px = min_size;
-				float max_size = static_cast<float>(offscreen.max_size_px);
-				if (slider_float_with_input("Max Size (px)", &max_size, 1.0f, 80.0f, "%.1f")) offscreen.max_size_px = max_size;
-			}
-			ImGui::Checkbox("Fade Opacity With Distance", &offscreen.fade_with_distance);
-			if (offscreen.fade_with_distance) {
-				float fade_ref = static_cast<float>(offscreen.fade_reference_distance);
-				if (slider_float_with_input("Fade Reference Distance", &fade_ref, 1.0f, 2000.0f, "%.1f", nullptr, 1.0f, 2000.0f)) offscreen.fade_reference_distance = fade_ref;
-			}
-			ImGui::Checkbox("Show Label", &offscreen.show_label);
-			if (offscreen.show_label) {
-				ImGui::SameLine();
-				ImGui::Checkbox("Include Distance In Label", &offscreen.show_distance_in_label);
-			}
-			float edge_margin = static_cast<float>(offscreen.edge_margin_px);
-			if (slider_float_with_input("Screen Edge Margin (px)", &edge_margin, 5.0f, 150.0f, "%.1f")) offscreen.edge_margin_px = edge_margin;
-		}
-
-		if (schematic_cfg_.show_background_grid) {
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "Background Grid:");
-			float grid_opacity = static_cast<float>(schematic_cfg_.grid_opacity);
-			if (ImGui::SliderFloat("Grid Opacity", &grid_opacity, 0.0f, 1.0f, "%.2f")) schematic_cfg_.grid_opacity = grid_opacity;
-			int lat = schematic_cfg_.grid_latitude_lines;
-			if (ImGui::SliderInt("Latitude Lines", &lat, 1, 24)) schematic_cfg_.grid_latitude_lines = lat;
-			int lon = schematic_cfg_.grid_longitude_lines;
-			if (ImGui::SliderInt("Longitude Lines", &lon, 1, 36)) schematic_cfg_.grid_longitude_lines = lon;
-			int segs = schematic_cfg_.grid_segments;
-			if (ImGui::SliderInt("Grid Segments", &segs, 8, 128)) schematic_cfg_.grid_segments = segs;
-			float grid_scale = static_cast<float>(schematic_cfg_.grid_radius_scale);
-			if (ImGui::SliderFloat("Grid Radius Scale", &grid_scale, 2.0f, 200.0f, "%.1fx")) schematic_cfg_.grid_radius_scale = grid_scale;
-		}
-
-		if (schematic_cfg_.show_field_lines) {
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "Field Lines:");
-			int fl_count = schematic_cfg_.field_line_count;
-			if (ImGui::SliderInt("Field Line Count", &fl_count, 4, 200)) schematic_cfg_.field_line_count = fl_count;
-			float fl_opacity = static_cast<float>(schematic_cfg_.field_line_opacity);
-			if (ImGui::SliderFloat("Field Line Opacity", &fl_opacity, 0.0f, 1.0f, "%.2f")) schematic_cfg_.field_line_opacity = fl_opacity;
-			float fl_extent = static_cast<float>(schematic_cfg_.field_line_extent_scale);
-			if (ImGui::SliderFloat("Field Line Extent Scale", &fl_extent, 2.0f, 200.0f, "%.1fx")) schematic_cfg_.field_line_extent_scale = fl_extent;
-			ImGui::Checkbox("Inward Direction Arrows", &schematic_cfg_.field_line_inward_arrows);
-		}
-
-		if (schematic_cfg_.show_trails) {
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "Trajectory Trails:");
-			float duration = static_cast<float>(schematic_cfg_.trail_duration_seconds);
-			if (ImGui::SliderFloat("Trail Duration (s)", &duration, 1.0f, 120.0f, "%.1f")) schematic_cfg_.trail_duration_seconds = duration;
-			int max_pts = schematic_cfg_.trail_max_points;
-			if (ImGui::SliderInt("Max Trail Points", &max_pts, 16, 2000)) schematic_cfg_.trail_max_points = max_pts;
-			float interval = static_cast<float>(schematic_cfg_.trail_sample_interval_seconds);
-			if (ImGui::SliderFloat("Sample Interval (s)", &interval, 0.01f, 2.0f, "%.3f")) schematic_cfg_.trail_sample_interval_seconds = interval;
-			float fade_power = static_cast<float>(schematic_cfg_.trail_fade_power);
-			if (ImGui::SliderFloat("Fade Curve Power", &fade_power, 0.2f, 5.0f, "%.2f")) schematic_cfg_.trail_fade_power = fade_power;
-			float thickness = static_cast<float>(schematic_cfg_.trail_line_thickness);
-			if (ImGui::SliderFloat("Trail Thickness", &thickness, 0.5f, 6.0f, "%.1f")) schematic_cfg_.trail_line_thickness = thickness;
-		}
-
-		if (schematic_cfg_.show_orbit_predictions) {
-			ImGui::Separator();
-			ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "Orbit Predictions:");
-			ImGui::Checkbox("Show Uncertainty Band", &schematic_cfg_.show_orbit_prediction_uncertainty);
-			if (schematic_cfg_.show_orbit_prediction_uncertainty) {
-				float uncertainty_growth = static_cast<float>(schematic_cfg_.orbit_prediction_uncertainty_growth);
-				if (slider_float_with_input("Uncertainty Growth Rate", &uncertainty_growth, 0.0f, 0.5f, "%.4f")) schematic_cfg_.orbit_prediction_uncertainty_growth = uncertainty_growth;
-				float uncertainty_opacity = static_cast<float>(schematic_cfg_.orbit_prediction_uncertainty_opacity);
-				if (slider_float_with_input("Uncertainty Band Opacity", &uncertainty_opacity, 0.0f, 1.0f, "%.2f")) schematic_cfg_.orbit_prediction_uncertainty_opacity = uncertainty_opacity;
-			}
-			int segs = schematic_cfg_.orbit_prediction_segments;
-			if (ImGui::SliderInt("Prediction Segments", &segs, 16, 2000)) schematic_cfg_.orbit_prediction_segments = segs;
-			float prediction_duration = static_cast<float>(schematic_cfg_.orbit_prediction_duration);
-			if (ImGui::SliderFloat("Prediction Horizon", &prediction_duration, 1.0f, 3600.0f, "%.1f s", ImGuiSliderFlags_Logarithmic)) schematic_cfg_.orbit_prediction_duration = prediction_duration;
-			int prediction_substeps = schematic_cfg_.orbit_prediction_substeps;
-			if (ImGui::SliderInt("Prediction Substeps", &prediction_substeps, 1, 32)) schematic_cfg_.orbit_prediction_substeps = prediction_substeps;
-			float op_opacity = static_cast<float>(schematic_cfg_.orbit_prediction_opacity);
-			if (ImGui::SliderFloat("Orbit Line Opacity", &op_opacity, 0.05f, 1.0f, "%.2f")) schematic_cfg_.orbit_prediction_opacity = op_opacity;
-			float op_thick = static_cast<float>(schematic_cfg_.orbit_prediction_thickness);
-			if (ImGui::SliderFloat("Orbit Line Thickness", &op_thick, 0.5f, 6.0f, "%.1f")) schematic_cfg_.orbit_prediction_thickness = op_thick;
-			float max_ecc = static_cast<float>(schematic_cfg_.orbit_prediction_max_eccentricity);
-			if (ImGui::SliderFloat("Max Eccentricity Shown", &max_ecc, 0.5f, 0.999f, "%.3f")) schematic_cfg_.orbit_prediction_max_eccentricity = max_ecc;
-		}
-
-		ImGui::Separator();
-		render_schematic_object_style("Central Object Appearance", schematic_cfg_.central_object_style);
-		render_schematic_object_style("Orbiting Bodies Appearance", schematic_cfg_.body_style);
-
-		ImGui::Separator();
-		ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "Vector Overlays:");
-		render_schematic_vector_style("Velocity Vector", schematic_cfg_.vector_style(SchematicVectorKind::Velocity));
-		render_schematic_vector_style("Total Force Vector", schematic_cfg_.vector_style(SchematicVectorKind::TotalForce));
-		render_schematic_vector_style("Spin Vector", schematic_cfg_.vector_style(SchematicVectorKind::Spin));
-		render_schematic_vector_style("Rotation Axis Vector (Surface)", schematic_cfg_.vector_style(SchematicVectorKind::RotationAxis));
-
-		ImGui::Separator();
-		ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.3f, 1.0f), "Per-Body Appearance Overrides:");
-		ImGui::TextDisabled("Assign a distinct display style to any individual body currently present in the N-Body system, overriding the shared 'Orbiting Bodies Appearance' style above for that body only.");
-
-		auto& sys = orchestrator_.nbody_system();
-		std::lock_guard<std::recursive_mutex> schematic_bodies_lock(sys.bodies_mutex());
-		const auto bodies = sys.bodies();
-
-		static int override_target_body_id = -1;
-		std::vector<uint32_t> body_ids;
-		body_ids.reserve(bodies.size());
-		for (const auto& b : bodies) body_ids.push_back(b.id);
-
-		if (body_ids.empty()) {
-			ImGui::TextDisabled("No bodies present in the N-Body system. Add bodies from the Celestial Body & N-Body Manager to enable per-body overrides.");
-		} else {
-			std::vector<std::string> combo_labels;
-			combo_labels.reserve(body_ids.size());
-			for (const uint32_t id : body_ids) {
-				const bool has_override = schematic_cfg_.body_style_overrides.contains(id);
-				combo_labels.push_back("#" + std::to_string(id) + (has_override ? " (overridden)" : ""));
-			}
-
-			int selected_idx = 0;
-			for (size_t i = 0; i < body_ids.size(); ++i) {
-				if (static_cast<int>(body_ids[i]) == override_target_body_id) {
-					selected_idx = static_cast<int>(i);
-					break;
-				}
-			}
-
-			std::vector<const char*> label_ptrs;
-			label_ptrs.reserve(combo_labels.size());
-			for (const auto& s : combo_labels) label_ptrs.push_back(s.c_str());
-
-			if (ImGui::Combo("Target Body", &selected_idx, label_ptrs.data(), static_cast<int>(label_ptrs.size()))) {
-				override_target_body_id = static_cast<int>(body_ids[static_cast<size_t>(selected_idx)]);
-			}
-			if (override_target_body_id < 0 && !body_ids.empty()) {
-				override_target_body_id = static_cast<int>(body_ids.front());
-			}
-
-			const uint32_t target_id = static_cast<uint32_t>(override_target_body_id);
-			const bool has_override = schematic_cfg_.body_style_overrides.contains(target_id);
-
-			if (!has_override) {
-				if (ImGui::Button("Create Override For This Body", ImVec2(240.0f, 26.0f))) {
-					schematic_cfg_.body_style_overrides[target_id] = schematic_cfg_.body_style;
-				}
-			} else {
-				if (ImGui::Button("Remove Override (Use Shared Style)", ImVec2(260.0f, 26.0f))) {
-					schematic_cfg_.body_style_overrides.erase(target_id);
-				}
-				ImGui::Spacing();
-				render_schematic_object_style(("Override Style For Body #" + std::to_string(target_id)).c_str(), schematic_cfg_.body_style_overrides[target_id]);
-			}
-		}
-	}
-
-	void render_spatial_reference_tab() noexcept {
-		static_cast<void>(render_spatial_reference_editor(spatial_cfg_, orchestrator_));
+		schematic_panel_.render(orchestrator_, schematic_cfg_, spatial_cfg_, user_settings_);
 	}
 
 	void render_units_tab() noexcept {

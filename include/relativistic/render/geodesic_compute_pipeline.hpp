@@ -377,6 +377,7 @@ private:
 	VulkanContext context_;
 	std::vector<GpuPixelOutput> front_buffer_;
 	std::vector<GpuPixelOutput> back_buffer_;
+	GpuCameraPushConstants front_constants_{};
 	std::vector<GpuPixelOutput> history_buffer_;
 	uint32_t history_width_{0};
 	uint32_t history_height_{0};
@@ -1812,6 +1813,7 @@ private:
 			{
 				std::lock_guard<std::mutex> lock(mutex_);
 				std::swap(front_buffer_, back_buffer_);
+				front_constants_ = current_job;
 				rendered_width_ = current_job.screen_width;
 				rendered_height_ = current_job.screen_height;
 				telemetry_.execution_time_ms = duration_ms;
@@ -2334,12 +2336,15 @@ public:
 		out_h = rendered_height_;
 	}
 
-	bool swap_display_framebuffer(std::vector<GpuPixelOutput>& consumer, uint32_t& out_w, uint32_t& out_h) noexcept {
+	bool swap_display_framebuffer(std::vector<GpuPixelOutput>& consumer, uint32_t& out_w, uint32_t& out_h, GpuCameraPushConstants* out_constants = nullptr) noexcept {
 		std::lock_guard<std::mutex> lock(mutex_);
 		if (!new_frame_ready_.load(std::memory_order_relaxed)) {
 			return false;
 		}
 		std::swap(consumer, front_buffer_);
+		if (out_constants != nullptr) {
+			*out_constants = front_constants_;
+		}
 		out_w = rendered_width_;
 		out_h = rendered_height_;
 		new_frame_ready_.store(false, std::memory_order_release);
@@ -2578,6 +2583,7 @@ public:
 			{
 				std::lock_guard<std::mutex> lock(mutex_);
 				std::swap(front_buffer_, back_buffer_);
+				front_constants_ = actual_constants;
 				rendered_width_ = actual_constants.screen_width;
 				rendered_height_ = actual_constants.screen_height;
 				telemetry_.total_pixels_processed = front_buffer_.size();

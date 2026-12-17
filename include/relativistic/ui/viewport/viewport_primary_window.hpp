@@ -88,6 +88,8 @@ private:
 	uint32_t allocated_texture_w_{0};
 	uint32_t allocated_texture_h_{0};
 	Render::GpuCameraPushConstants last_camera_constants_{};
+	Render::GpuCameraPushConstants presented_camera_constants_{};
+	bool has_presented_constants_{false};
 	double last_logical_time_{-1.0};
 	double last_precision_selector_{-1.0};
 	uint64_t last_synced_version_{0};
@@ -369,10 +371,9 @@ public:
 	}
 
 	[[nodiscard]] std::optional<Render::GpuCameraPushConstants> build_capture_constants() const {
-		if (!capture_constants_valid_) {
-			return std::nullopt;
-		}
-		Render::GpuCameraPushConstants constants = last_camera_constants_;
+		Render::GpuCameraPushConstants constants = capture_constants_valid_
+			? last_camera_constants_
+			: orchestrator_.build_gpu_push_constants(current_width_, current_height_, orchestrator_.scheduler().snapshot().logical_time);
 		const auto& params = orchestrator_.parameters();
 		const auto& cam = orchestrator_.camera();
 		const auto obs_sph = cam.spherical_coordinates();
@@ -905,19 +906,9 @@ public:
 					: schematic_cfg_.projection_mode;
 				{
 					const auto schematic_stage_timer = orchestrator_.profiler().scoped_stage(Orchestrator::ProfilerTaskStage::SchematicOverlay);
-					schematic_renderer_.configure(cam, schematic_projection_mode, vp_layout.effective_fov_rad, schematic_pos, schematic_size);
-					if (schematic_cfg_.show_central_object) {
-						const double primary_horizon = Observer::CameraCollisionField::primary_horizon_radius(params, orchestrator_.active_metric_name());
-						const SchematicPrimarySourceOverlay::ViewRegion primary_region{schematic_pos, schematic_size, schematic_projection_mode, vp_layout.effective_fov_rad};
-						schematic_renderer_.set_primary_source_painter(primary_horizon, [this, primary_region](ImDrawList* list) {
-							SchematicPrimarySourceOverlay::draw(list, orchestrator_, schematic_cfg_, primary_region);
-						});
-					}
-					schematic_renderer_.render(ImGui::GetWindowDrawList(), orchestrator_, schematic_cfg_);
-					schematic_renderer_.clear_primary_source_painter();
-				}
-				if (spatial_cfg_.show_in_schematic_view) {
-					render_spatial_reference(schematic_pos, schematic_size, schematic_projection_mode, 0.0);
+					const double primary_horizon = Observer::CameraCollisionField::primary_horizon_radius(params, orchestrator_.active_metric_name());
+					schematic_renderer_.configure(cam, schematic_projection_mode, vp_layout.effective_fov_rad, schematic_pos, schematic_size, 0.0, false, primary_horizon, vp_layout.allsky_preserve_aspect);
+					schematic_renderer_.render(ImGui::GetWindowDrawList(), orchestrator_, schematic_cfg_, &spatial_cfg_);
 				}
 				ImGui::Dummy(avail);
 
@@ -925,6 +916,10 @@ public:
 					render_viewport_toolbar(avail);
 				}
 				render_hud_overlay(avail, window);
+				render_loading_indicator(avail);
+				if (capture_coordinator_->is_busy()) {
+					render_capture_overlay(avail);
+				}
 
 				ImGui::End();
 				if (fullscreen_bg) {
@@ -1245,7 +1240,10 @@ public:
 			bool got_new_frame = false;
 			{
 				const auto framebuffer_readback_stage_timer = orchestrator_.profiler().scoped_stage(Orchestrator::ProfilerTaskStage::FramebufferReadback);
-				got_new_frame = pipeline_.swap_display_framebuffer(display_framebuffer_, fb_w, fb_h);
+				got_new_frame = pipeline_.swap_display_framebuffer(display_framebuffer_, fb_w, fb_h, &presented_camera_constants_);
+				if (got_new_frame) {
+					has_presented_constants_ = true;
+				}
 			}
 			if (got_new_frame) {
 				const auto& fb = display_framebuffer_;
@@ -1476,18 +1474,39 @@ public:
 			draw_ray_probe_marker(ImGui::GetWindowDrawList(), viewport_image_pos, display_size, zoom_uv0, zoom_uv1);
 			update_cursor_state(probe_image_hovered, viewport_image_pos, display_size, zoom_uv0, zoom_uv1, cam_consts.escape_radius, cam_consts.primary_disk);
 
+			const double primary_horizon_rt = Observer::CameraCollisionField::primary_horizon_radius(params, orchestrator_.active_metric_name());
 			if (schematic_cfg_.show_overlay_in_raytraced_view) {
 				const auto schematic_stage_timer = orchestrator_.profiler().scoped_stage(Orchestrator::ProfilerTaskStage::SchematicOverlay);
-				const auto proj_mode = static_cast<Observer::ProjectionMode>(params.projection_mode);
-				schematic_renderer_.configure(
-					cam, proj_mode, vp_layout.effective_fov_rad, viewport_image_pos, display_size,
-					params.mass, schematic_cfg_.lens_body_overlays_in_raytraced_view
-				);
-				schematic_renderer_.render_overlay(ImGui::GetWindowDrawList(), orchestrator_, schematic_cfg_);
-			}
-
-			if (spatial_cfg_.show_in_raytraced_view) {
-				render_spatial_reference(viewport_image_pos, display_size, static_cast<Observer::ProjectionMode>(params.projection_mode), params.mass);
+				if (has_presented_constants_) {
+					const double r_p = presented_camera_constants_.observer_position[1];
+					const double th_p = presented_camera_constants_.observer_position[2];
+					const double ph_p = presented_camera_constants_.observer_position[3];
+					const std::array<double, 3> pos_p{
+						r_p * std::sin(th_p) * std::cos(ph_p),
+						r_p * std::sin(th_p) * std::sin(ph_p),
+						r_p * std::cos(th_p)
+					};
+					schematic_renderer_.configure_from_basis(
+						pos_p,
+						{presented_camera_constants_.tetrad_e1[1], presented_camera_constants_.tetrad_e1[2], presented_camera_constants_.tetrad_e1[3]},
+						{presented_camera_constants_.tetrad_e2[1], presented_camera_constants_.tetrad_e2[2], presented_camera_constants_.tetrad_e2[3]},
+						{presented_camera_constants_.tetrad_e3[1], presented_camera_constants_.tetrad_e3[2], presented_camera_constants_.tetrad_e3[3]},
+						static_cast<Observer::ProjectionMode>(presented_camera_constants_.projection_mode),
+						presented_camera_constants_.field_of_view_rad,
+						(presented_camera_constants_.render_flags & Render::RenderFlags::ALLSKY_PRESERVE_ASPECT) != 0U,
+						viewport_image_pos, display_size,
+						presented_camera_constants_.metric_mass,
+						schematic_cfg_.lens_body_overlays_in_raytraced_view,
+						presented_camera_constants_.horizon_radius
+					);
+				} else {
+					schematic_renderer_.configure(
+						cam, static_cast<Observer::ProjectionMode>(params.projection_mode), vp_layout.effective_fov_rad,
+						viewport_image_pos, display_size, params.mass, schematic_cfg_.lens_body_overlays_in_raytraced_view,
+						primary_horizon_rt, vp_layout.allsky_preserve_aspect
+					);
+				}
+				schematic_renderer_.render_overlay(ImGui::GetWindowDrawList(), orchestrator_, schematic_cfg_, &spatial_cfg_);
 			}
 
 			if (hud_layout_.element(HudElementId::ViewportToolbar).enabled) {
@@ -1497,7 +1516,7 @@ public:
 				const auto preview_projection = static_cast<Observer::ProjectionMode>(params.projection_mode);
 				schematic_renderer_.configure(
 					cam, preview_projection, vp_layout.effective_fov_rad, viewport_image_pos, display_size,
-					params.mass, schematic_cfg_.lens_body_overlays_in_raytraced_view
+					params.mass, schematic_cfg_.lens_body_overlays_in_raytraced_view, primary_horizon_rt
 				);
 				schematic_renderer_.render_path_preview_only(ImGui::GetWindowDrawList());
 			}

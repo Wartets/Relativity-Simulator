@@ -630,14 +630,10 @@ public:
 			}
 			if (window->StateStorage.Data.Size > 0) {
 				auto& vec = settings_.widget_states[title];
+				vec.reserve(static_cast<size_t>(window->StateStorage.Data.Size));
 				for (int i = 0; i < window->StateStorage.Data.Size; ++i) {
 					const ImGuiStoragePair& pair = window->StateStorage.Data[i];
-					if (pair.val_i >= -1 && pair.val_i <= 1024) {
-						vec.emplace_back(static_cast<uint32_t>(pair.key), static_cast<int32_t>(pair.val_i));
-					}
-				}
-				if (vec.empty()) {
-					settings_.widget_states.erase(title);
+					vec.emplace_back(static_cast<uint32_t>(pair.key), static_cast<int32_t>(pair.val_i));
 				}
 			}
 		}

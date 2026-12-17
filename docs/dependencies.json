@@ -1,48 +1,51 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 3,
-		"projectVersion": "0.5.4.001",
+		"version": 4,
+		"projectVersion": "0.5.4.002",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2026-12-17T18:55:44.2767617Z",
+		"generatedAtUtc": "2026-12-17T23:49:09.3971325Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "42c88b022a2796139d153030844db60c443fcc2a",
-			"shortCommit": "42c88b0",
-			"tag": "v0.5.3",
+			"commit": "88f828fa96ddf66534e4d7847e0898e6b1bbaea5",
+			"shortCommit": "88f828f",
+			"tag": null,
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
-			"isDirty": true,
-			"modifiedCount": 7
+			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
+			"commonDirectory": "D:\\Documents\\Github\\Relativity-Simulator\\.git",
+			"executable": "C:\\Program Files\\Git\\cmd\\git.exe",
+			"isDirty": false,
+			"modifiedCount": 0
 		},
 		"cmakeProject": {
 			"file": "CMakeLists.txt",
 			"name": "RelativisticEngine",
-			"version": "0.5.4.001",
+			"version": "0.5.4.002",
 			"description": "Relativistic Physics and Raytracing Engine",
 			"cmakeMinimumVersion": "3.25",
 			"cxxStandard": "23"
 		},
 		"scanStats": {
-			"totalFiles": 484,
-			"cachedFiles": 477,
-			"analyzedFiles": 7,
+			"totalFiles": 485,
+			"cachedFiles": 0,
+			"analyzedFiles": 485,
 			"removedFiles": 0,
-			"totalSizeBytes": 8203731,
-			"totalSizeKB": 8011.46,
-			"totalSizeMB": 7.824,
-			"totalLines": 187172,
-			"totalCodeLines": 168597,
-			"totalCommentLines": 61,
-			"totalBlankLines": 18514,
-			"totalCharacters": 8203679,
-			"totalWords": 789517,
-			"totalInternalEdges": 1619,
+			"totalSizeBytes": 8333618,
+			"totalSizeKB": 8138.3,
+			"totalSizeMB": 7.948,
+			"totalLines": 189735,
+			"totalCodeLines": 171079,
+			"totalCommentLines": 59,
+			"totalBlankLines": 18597,
+			"totalCharacters": 8333566,
+			"totalWords": 800693,
+			"totalInternalEdges": 1641,
 			"maxDependencyDepth": 20,
-			"durationMs": 20283
+			"durationMs": 13133
 		}
 	},
 	"summary": {
@@ -66,10 +69,10 @@
 				"codeLines": 1146
 			},
 			"C++ Header": {
-				"files": 342,
-				"sizeBytes": 6495794,
-				"lines": 146050,
-				"codeLines": 131310
+				"files": 343,
+				"sizeBytes": 6625681,
+				"lines": 148613,
+				"codeLines": 133792
 			},
 			"C/C++ Header": {
 				"files": 1,
@@ -94,14 +97,14 @@
 			"source": 110,
 			"javascript": 8,
 			"build": 1,
-			"header": 343,
+			"header": 344,
 			"shader": 22
 		},
 		"byExtension": {
 			".cpp": 110,
 			".js": 8,
 			".txt": 1,
-			".hpp": 342,
+			".hpp": 343,
 			".h": 1,
 			".glsl": 16,
 			".comp": 6
@@ -109,7 +112,7 @@
 		"externalLibrariesCount": 105,
 		"externalLibraries": {
 			"algorithm": {
-				"usageCount": 302,
+				"usageCount": 303,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"apps/engine_cli/main.cpp",
@@ -329,6 +332,7 @@
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
@@ -428,7 +432,7 @@
 				]
 			},
 			"array": {
-				"usageCount": 229,
+				"usageCount": 230,
 				"usedBy": [
 					"include/relativistic/capture/camera_path.hpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -600,6 +604,7 @@
 					"include/relativistic/ui/performance_settings_window.hpp",
 					"include/relativistic/ui/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
@@ -726,7 +731,7 @@
 				]
 			},
 			"cctype": {
-				"usageCount": 24,
+				"usageCount": 25,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"include/relativistic/capture/expression.hpp",
@@ -747,6 +752,7 @@
 					"include/relativistic/ui/log_console_window.hpp",
 					"include/relativistic/ui/performance_analysis_window.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
+					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 					"include/relativistic/ui/utils/interface_persistence.hpp",
 					"include/relativistic/ui/utils/multi_row_tab_bar.hpp",
 					"include/relativistic/units/expression_engine.hpp",
@@ -1558,7 +1564,7 @@
 				]
 			},
 			"cstdio": {
-				"usageCount": 53,
+				"usageCount": 54,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"include/relativistic/core/diagnostics/crash_reporter.hpp",
@@ -1604,6 +1610,7 @@
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
+					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/utils/coordinate_display.hpp",
@@ -1616,7 +1623,7 @@
 				]
 			},
 			"cstdlib": {
-				"usageCount": 33,
+				"usageCount": 34,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"include/relativistic/capture/camera_path.hpp",
@@ -1640,6 +1647,7 @@
 					"include/relativistic/ui/body_manager/body_manager_context.hpp",
 					"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
 					"include/relativistic/ui/performance_settings_window.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/utils/interface_persistence.hpp",
 					"include/relativistic/ui/utils/window_chrome.hpp",
 					"include/relativistic/ui/viewport/secondary_view_roles.hpp",
@@ -1848,7 +1856,7 @@
 				]
 			},
 			"functional": {
-				"usageCount": 25,
+				"usageCount": 26,
 				"usedBy": [
 					"include/relativistic/capture/capture_coordinator.hpp",
 					"include/relativistic/capture/motion_script.hpp",
@@ -1872,6 +1880,7 @@
 					"include/relativistic/ui/performance_tuner_ui.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 					"include/relativistic/ui/utils/multi_row_tab_bar.hpp",
 					"include/relativistic/ui/viewport/viewport_primary_window.hpp"
@@ -1929,7 +1938,7 @@
 				]
 			},
 			"imgui.h": {
-				"usageCount": 58,
+				"usageCount": 59,
 				"usedBy": [
 					"include/relativistic/ui/accretion_disk_editor.hpp",
 					"include/relativistic/ui/auto_tuner_panel.hpp",
@@ -1967,6 +1976,7 @@
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 					"include/relativistic/ui/skybox_editor.hpp",
@@ -2206,7 +2216,7 @@
 				]
 			},
 			"mutex": {
-				"usageCount": 45,
+				"usageCount": 46,
 				"usedBy": [
 					"include/relativistic/capture/capture_coordinator.hpp",
 					"include/relativistic/capture/capture_progress.hpp",
@@ -2245,6 +2255,7 @@
 					"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
 					"include/relativistic/ui/interactive_camera_controller.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 					"include/relativistic/ui/telemetry_window.hpp",
 					"include/relativistic/ui/viewport/secondary_view_window.hpp",
@@ -2673,7 +2684,7 @@
 				]
 			},
 			"string": {
-				"usageCount": 159,
+				"usageCount": 160,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"apps/headless_exporter/main.cpp",
@@ -2786,6 +2797,7 @@
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 					"include/relativistic/ui/spacetime_source_panel.hpp",
@@ -3137,7 +3149,7 @@
 				]
 			},
 			"vector": {
-				"usageCount": 149,
+				"usageCount": 150,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/camera_path.hpp",
@@ -3238,6 +3250,7 @@
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
@@ -3853,6 +3866,7 @@
 			"include/relativistic/ui/async_geodesic_probe.hpp",
 			"include/relativistic/ui/hud/hud_preferences.hpp",
 			"include/relativistic/ui/performance_tuner_ui.hpp",
+			"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 			"shaders/monte_carlo_shadow.comp",
 			"src/distributed/body_catalog.cpp",
 			"src/distributed/cluster_master_service.cpp",
@@ -3898,19 +3912,19 @@
 			"tests/test_eos_tov.cpp",
 			"tests/test_ephemeris_kepler.cpp",
 			"tests/test_exotic_metrics.cpp",
-			"tests/test_f_r_chameleon.cpp",
 			"tests/test_fishbone_moncrief_torus.cpp",
 			"tests/test_fits_exporter.cpp",
 			"tests/test_frame_transforms.cpp",
+			"tests/test_f_r_chameleon.cpp",
 			"tests/test_galaxy_collision_nbody.cpp",
 			"tests/test_geodesic_bundle.cpp",
 			"tests/test_gravitational_waves.cpp",
 			"tests/test_hdf5_serializer.cpp",
 			"tests/test_hermite4_aarseth.cpp",
 			"tests/test_high_order_integrators.cpp",
+			"tests/test_horizons_parser.cpp",
 			"tests/test_horizon_crossing.cpp",
 			"tests/test_horizon_regime.cpp",
-			"tests/test_horizons_parser.cpp",
 			"tests/test_hulse_taylor_orbital_decay.cpp",
 			"tests/test_hyperbolic_motion.cpp",
 			"tests/test_interval_arithmetic.cpp",
@@ -3933,8 +3947,8 @@
 			"tests/test_polynomial_chaos.cpp",
 			"tests/test_projection_modes.cpp",
 			"tests/test_relativistic_hydro.cpp",
-			"tests/test_repl_parser.cpp",
 			"tests/test_replay_loop.cpp",
+			"tests/test_repl_parser.cpp",
 			"tests/test_rocket_dynamics.cpp",
 			"tests/test_scenario_serializer.cpp",
 			"tests/test_scheduler.cpp",
@@ -3954,9 +3968,9 @@
 			"tests/test_thread_pool.cpp",
 			"tests/test_tidal_rotational_gravity.cpp",
 			"tests/test_ui_multi_window.cpp",
-			"tests/test_uncertain_quantity.cpp",
 			"tests/test_uncertainty_metrology.cpp",
 			"tests/test_uncertainty_pce.cpp",
+			"tests/test_uncertain_quantity.cpp",
 			"tests/test_vacuum_cosmo_metrics.cpp",
 			"tests/test_vtk_exporter.cpp",
 			"tests/test_vulkan_compute_pipeline.cpp",
@@ -4073,14 +4087,14 @@
 				"lines": 2101
 			},
 			{
-				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
-				"sizeBytes": 157179,
-				"lines": 2908
+				"path": "include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+				"sizeBytes": 160333,
+				"lines": 3322
 			},
 			{
-				"path": "include/relativistic/ui/control_panel_window.hpp",
-				"sizeBytes": 151822,
-				"lines": 2424
+				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
+				"sizeBytes": 158418,
+				"lines": 2927
 			},
 			{
 				"path": "include/relativistic/io/scenario/scenario_serializer.hpp",
@@ -4088,9 +4102,14 @@
 				"lines": 2301
 			},
 			{
+				"path": "include/relativistic/ui/control_panel_window.hpp",
+				"sizeBytes": 125891,
+				"lines": 2020
+			},
+			{
 				"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
-				"sizeBytes": 119739,
-				"lines": 2634
+				"sizeBytes": 119991,
+				"lines": 2640
 			},
 			{
 				"path": "include/relativistic/capture/motion_script.hpp",
@@ -4106,11 +4125,6 @@
 				"path": "include/relativistic/ui/motion_script_editor.hpp",
 				"sizeBytes": 103479,
 				"lines": 2191
-			},
-			{
-				"path": "include/relativistic/ui/ui_manager.hpp",
-				"sizeBytes": 100654,
-				"lines": 1899
 			}
 		],
 		"topMostIncluded": [
@@ -4124,15 +4138,15 @@
 			},
 			{
 				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"dependentCount": 50
+				"dependentCount": 51
 			},
 			{
 				"path": "include/relativistic/render/gpu_types.hpp",
-				"dependentCount": 49
+				"dependentCount": 50
 			},
 			{
 				"path": "include/relativistic/ui/utils/tooltip_utils.hpp",
-				"dependentCount": 47
+				"dependentCount": 48
 			},
 			{
 				"path": "include/relativistic/core/constants.hpp",
@@ -4144,15 +4158,15 @@
 			},
 			{
 				"path": "include/relativistic/units/unit_system.hpp",
-				"dependentCount": 26
+				"dependentCount": 28
+			},
+			{
+				"path": "include/relativistic/orchestrator/command.hpp",
+				"dependentCount": 22
 			},
 			{
 				"path": "include/relativistic/core/engine_log.hpp",
 				"dependentCount": 22
-			},
-			{
-				"path": "include/relativistic/dynamics/pn/pn_body.hpp",
-				"dependentCount": 21
 			}
 		],
 		"topMostDependencies": [
@@ -4166,7 +4180,7 @@
 			},
 			{
 				"path": "include/relativistic/ui/control_panel_window.hpp",
-				"dependencyCount": 30
+				"dependencyCount": 31
 			},
 			{
 				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
@@ -4185,11 +4199,11 @@
 				"dependencyCount": 17
 			},
 			{
-				"path": "CMakeLists.txt",
-				"dependencyCount": 16
+				"path": "include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+				"dependencyCount": 17
 			},
 			{
-				"path": "src/distributed/worker_service.cpp",
+				"path": "CMakeLists.txt",
 				"dependencyCount": 16
 			},
 			{
@@ -5250,8 +5264,8 @@
 			"codeLines": 1146,
 			"commentLines": 0,
 			"blankLines": 160,
-			"sha256": "efe6b817248807a168306ad16dd5a8dbdb2eef917100e2ff086f1970c9c8c153",
-			"lastModifiedUtc": "2026-12-17T17:44:46.2284954Z",
+			"sha256": "3c8a508178665010851bc94437e8b4e02d0e64f51570d44c4170b8e61519e4f2",
+			"lastModifiedUtc": "2026-12-17T19:02:06.7673612Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -5947,7 +5961,7 @@
 			],
 			"cmakeDetails": {
 				"projectName": "RelativisticEngine",
-				"projectVersion": "0.5.4.001",
+				"projectVersion": "0.5.4.002",
 				"projectDescription": "Relativistic Physics and Raytracing Engine",
 				"cmakeMinimumVersion": "3.25",
 				"cxxStandard": "23",
@@ -14899,12 +14913,13 @@
 			"includedBy": [
 				"apps/headless_exporter/main.cpp",
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"tests/test_hulse_taylor_orbital_decay.cpp",
 				"tests/test_pn_conservative.cpp",
 				"tests/test_pn_radiation_reaction.cpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 5,
+			"dependentCount": 6,
 			"dependencyDepth": 10,
 			"isRoot": false,
 			"isLeaf": false,
@@ -15059,11 +15074,12 @@
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 				"include/relativistic/ui/body_manager/body_manager_context.hpp",
 				"include/relativistic/ui/dark_matter_panel.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"tests/test_pn_conservative.cpp",
 				"tests/test_pn_radiation_reaction.cpp"
 			],
 			"dependencyCount": 8,
-			"dependentCount": 9,
+			"dependentCount": 10,
 			"dependencyDepth": 9,
 			"isRoot": false,
 			"isLeaf": false,
@@ -20179,11 +20195,12 @@
 				"include/relativistic/ui/control_panel_window.hpp",
 				"include/relativistic/ui/performance_settings_window.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/ui_manager.hpp"
 			],
 			"dependencyCount": 15,
-			"dependentCount": 8,
+			"dependentCount": 9,
 			"dependencyDepth": 11,
 			"isRoot": false,
 			"isLeaf": false,
@@ -21995,10 +22012,11 @@
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 				"include/relativistic/render/tracers/exact_geodesic_tracer.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/visual_diagnostics_window.hpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 4,
+			"dependentCount": 5,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -23079,10 +23097,11 @@
 				"include/relativistic/capture/capture_coordinator.hpp",
 				"include/relativistic/ui/interactive_camera_controller.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/utils/coordinate_display.hpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 4,
+			"dependentCount": 5,
 			"dependencyDepth": 12,
 			"isRoot": false,
 			"isLeaf": false,
@@ -23883,10 +23902,11 @@
 				"include/relativistic/capture/motion_script.hpp",
 				"include/relativistic/observer/camera_collision.hpp",
 				"include/relativistic/observer/planet_orbit.hpp",
-				"include/relativistic/observer/surface_walker.hpp"
+				"include/relativistic/observer/surface_walker.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 4,
+			"dependentCount": 5,
 			"dependencyDepth": 8,
 			"isRoot": false,
 			"isLeaf": false,
@@ -24239,11 +24259,12 @@
 				"include/relativistic/optics/tonemapping.hpp",
 				"include/relativistic/render/accretion_disk/accretion_disk_model.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/spectrograph_window.hpp",
 				"tests/test_cie_spectral_pipeline.cpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 5,
+			"dependentCount": 6,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -26271,6 +26292,7 @@
 				"include/relativistic/ui/performance_settings_window.hpp",
 				"include/relativistic/ui/performance_tuner_ui.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"tests/support/engine_scenario.hpp",
 				"tests/test_camera_navigation_modes.cpp",
 				"tests/test_concurrent_command_injection.cpp",
@@ -26278,7 +26300,7 @@
 				"tests/test_ui_multi_window.cpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 21,
+			"dependentCount": 22,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
@@ -27318,6 +27340,7 @@
 				"include/relativistic/ui/polarization_panel.hpp",
 				"include/relativistic/ui/ray_probe_panel.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
@@ -27340,7 +27363,7 @@
 				"tests/test_ui_multi_window.cpp"
 			],
 			"dependencyCount": 29,
-			"dependentCount": 50,
+			"dependentCount": 51,
 			"dependencyDepth": 11,
 			"isRoot": false,
 			"isLeaf": false,
@@ -27941,10 +27964,11 @@
 			"includedBy": [
 				"include/relativistic/orchestrator/session_state.hpp",
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"include/relativistic/render/bodies/body_raytracer.hpp"
+				"include/relativistic/render/bodies/body_raytracer.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 3,
+			"dependentCount": 4,
 			"dependencyDepth": 5,
 			"isRoot": false,
 			"isLeaf": false,
@@ -28784,16 +28808,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 119739,
-			"sizeKB": 116.93,
-			"characters": 119735,
-			"words": 9325,
-			"lines": 2634,
-			"codeLines": 2399,
+			"sizeBytes": 119991,
+			"sizeKB": 117.18,
+			"characters": 119987,
+			"words": 9346,
+			"lines": 2640,
+			"codeLines": 2405,
 			"commentLines": 40,
 			"blankLines": 195,
-			"sha256": "1364ccff2fa92b83ac0201fec88c40c510126b24ea2c6de84d8480b1bdb8df14",
-			"lastModifiedUtc": "2026-12-17T17:01:41.8353165Z",
+			"sha256": "101e7aa226fd4edf0cf2127f2f6a9f3d5d67587f03cf00484c01ef8f5b145096",
+			"lastModifiedUtc": "2026-12-17T22:15:01.6966772Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -29122,6 +29146,7 @@
 				"include/relativistic/ui/performance_analysis_window.hpp",
 				"include/relativistic/ui/performance_settings_window.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/viewport/secondary_view_window.hpp",
 				"include/relativistic/ui/viewport/secondary_viewport_manager.hpp",
 				"tests/benchmark_cluster_throughput.cpp",
@@ -29131,7 +29156,7 @@
 				"tests/test_dark_matter_field.cpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 49,
+			"dependentCount": 50,
 			"dependencyDepth": 4,
 			"isRoot": false,
 			"isLeaf": false,
@@ -35542,20 +35567,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 151822,
-			"sizeKB": 148.26,
-			"characters": 151822,
-			"words": 11780,
-			"lines": 2424,
-			"codeLines": 2182,
+			"sizeBytes": 125891,
+			"sizeKB": 122.94,
+			"characters": 125891,
+			"words": 9822,
+			"lines": 2020,
+			"codeLines": 1810,
 			"commentLines": 0,
-			"blankLines": 242,
-			"sha256": "03a8d4677b8c813de97b83b06096a8bfc569111d7f74db55fd7db158f01c9289",
-			"lastModifiedUtc": "2026-12-12T21:26:33.8126598Z",
+			"blankLines": 210,
+			"sha256": "357b6af051b767ecd326146d1f8a8acab7722de505d9e19ea8993302d8c030fa",
+			"lastModifiedUtc": "2026-12-17T21:33:52.1444770Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 317,
+			"symbolCount": 259,
 			"includes": {
 				"raw": [
 					{
@@ -35635,6 +35660,10 @@
 						"kind": "local"
 					},
 					{
+						"path": "relativistic/ui/schematic/schematic_panel.hpp",
+						"kind": "local"
+					},
+					{
 						"path": "relativistic/ui/schematic/schematic_view_config.hpp",
 						"kind": "local"
 					},
@@ -35644,10 +35673,6 @@
 					},
 					{
 						"path": "relativistic/ui/spacetime_source_panel.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 						"kind": "local"
 					},
 					{
@@ -35664,6 +35689,10 @@
 					},
 					{
 						"path": "relativistic/ui/utils/numeric_slider_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/panel_text_helpers.hpp",
 						"kind": "local"
 					},
 					{
@@ -35734,14 +35763,15 @@
 					"include/relativistic/ui/interactive_camera_controller.hpp",
 					"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 					"include/relativistic/ui/metric_catalog.hpp",
+					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/skybox_editor.hpp",
 					"include/relativistic/ui/spacetime_source_panel.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 					"include/relativistic/ui/utils/compatibility_notes.hpp",
 					"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 					"include/relativistic/ui/utils/multi_row_tab_bar.hpp",
 					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+					"include/relativistic/ui/utils/panel_text_helpers.hpp",
 					"include/relativistic/ui/utils/tooltip_utils.hpp",
 					"include/relativistic/ui/viewport/viewport_display_editor.hpp",
 					"include/relativistic/units/unit_aware_widgets.hpp",
@@ -35794,14 +35824,15 @@
 				"include/relativistic/ui/interactive_camera_controller.hpp",
 				"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 				"include/relativistic/ui/metric_catalog.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/schematic/schematic_view_config.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/utils/compatibility_notes.hpp",
 				"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 				"include/relativistic/ui/utils/multi_row_tab_bar.hpp",
 				"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+				"include/relativistic/ui/utils/panel_text_helpers.hpp",
 				"include/relativistic/ui/utils/tooltip_utils.hpp",
 				"include/relativistic/ui/viewport/viewport_display_editor.hpp",
 				"include/relativistic/units/unit_aware_widgets.hpp",
@@ -35810,7 +35841,7 @@
 			"includedBy": [
 				"include/relativistic/ui/ui_manager.hpp"
 			],
-			"dependencyCount": 30,
+			"dependencyCount": 31,
 			"dependentCount": 1,
 			"dependencyDepth": 16,
 			"isRoot": false,
@@ -38878,6 +38909,163 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
+		"include/relativistic/ui/schematic/schematic_panel.hpp": {
+			"name": "schematic_panel.hpp",
+			"relativePath": "include/relativistic/ui/schematic/schematic_panel.hpp",
+			"directory": "include/relativistic/ui/schematic",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 59010,
+			"sizeKB": 57.63,
+			"characters": 59010,
+			"words": 4403,
+			"lines": 1066,
+			"codeLines": 1010,
+			"commentLines": 0,
+			"blankLines": 56,
+			"sha256": "a56ba3d91090272fa5db29accf5d3bb8ed9ee565bd5af16cae21eca9e9b613a1",
+			"lastModifiedUtc": "2026-12-17T22:24:49.8534702Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 99,
+			"includes": {
+				"raw": [
+					{
+						"path": "imgui.h",
+						"kind": "system"
+					},
+					{
+						"path": "relativistic/io/user_settings.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/orchestrator/command.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/orchestrator/simulation_orchestrator.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/schematic/schematic_view_config.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/coordinate_aware_widgets.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/numeric_slider_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/panel_text_helpers.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/tooltip_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/units/unit_aware_widgets.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/units/unit_system.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "cstdlib",
+						"kind": "system"
+					},
+					{
+						"path": "mutex",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/io/user_settings.hpp",
+					"include/relativistic/orchestrator/command.hpp",
+					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+					"include/relativistic/ui/schematic/schematic_view_config.hpp",
+					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
+					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+					"include/relativistic/ui/utils/panel_text_helpers.hpp",
+					"include/relativistic/ui/utils/tooltip_utils.hpp",
+					"include/relativistic/units/unit_aware_widgets.hpp",
+					"include/relativistic/units/unit_system.hpp"
+				],
+				"external": [
+					"algorithm",
+					"array",
+					"cstdlib",
+					"imgui.h",
+					"mutex",
+					"string",
+					"vector"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"cstdlib",
+				"imgui.h",
+				"mutex",
+				"string",
+				"vector"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/io/user_settings.hpp",
+				"include/relativistic/orchestrator/command.hpp",
+				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"include/relativistic/ui/schematic/schematic_view_config.hpp",
+				"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+				"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
+				"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+				"include/relativistic/ui/utils/panel_text_helpers.hpp",
+				"include/relativistic/ui/utils/tooltip_utils.hpp",
+				"include/relativistic/units/unit_aware_widgets.hpp",
+				"include/relativistic/units/unit_system.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/ui/control_panel_window.hpp"
+			],
+			"dependencyCount": 11,
+			"dependentCount": 1,
+			"dependencyDepth": 15,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
 		"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp": {
 			"name": "schematic_primary_source_overlay.hpp",
 			"relativePath": "include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
@@ -38894,8 +39082,8 @@
 			"codeLines": 280,
 			"commentLines": 0,
 			"blankLines": 31,
-			"sha256": "a89ba5f0d6ec98d9249ced2056b1df64bffcc1d0f587da31a493038d1319e573",
-			"lastModifiedUtc": "2026-10-07T10:57:52.4043125Z",
+			"sha256": "8293b512ad346f461c9a2012cc0fca3533fa6d1922cb7679fefee9c8c7f77454",
+			"lastModifiedUtc": "2026-12-17T20:29:02.2535459Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -39043,20 +39231,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 8774,
-			"sizeKB": 8.57,
-			"characters": 8774,
-			"words": 698,
-			"lines": 272,
-			"codeLines": 237,
-			"commentLines": 1,
-			"blankLines": 34,
-			"sha256": "bf29042ad2c47b997a545c5ec689d3f93a6459886d1910489f8fe6db16d08ed4",
-			"lastModifiedUtc": "2026-09-22T23:59:29.4878793Z",
+			"sizeBytes": 17124,
+			"sizeKB": 16.72,
+			"characters": 17124,
+			"words": 1364,
+			"lines": 524,
+			"codeLines": 470,
+			"commentLines": 0,
+			"blankLines": 54,
+			"sha256": "a7ff2ddd97ce553cf305de90d6b6abc69c77c6d197bc76f3a2d511bd4f09fa48",
+			"lastModifiedUtc": "2026-12-17T22:15:58.0597599Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 101,
+			"symbolCount": 208,
 			"includes": {
 				"raw": [
 					{
@@ -39119,12 +39307,13 @@
 			"includedBy": [
 				"include/relativistic/io/user_settings.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/utils/interface_persistence.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 5,
+			"dependentCount": 6,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -39138,28 +39327,44 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 91507,
-			"sizeKB": 89.36,
-			"characters": 91507,
-			"words": 9400,
-			"lines": 2069,
-			"codeLines": 1862,
-			"commentLines": 1,
-			"blankLines": 206,
-			"sha256": "3b87fd6c0e8b0b37c7789dc89422e7149d2b30a99bc9576057cba20709777c35",
-			"lastModifiedUtc": "2026-10-07T12:46:14.6343296Z",
+			"sizeBytes": 160333,
+			"sizeKB": 156.58,
+			"characters": 160333,
+			"words": 16024,
+			"lines": 3322,
+			"codeLines": 3095,
+			"commentLines": 0,
+			"blankLines": 227,
+			"sha256": "46a3cdbbb8d7bbe555e34861c6fa8ceb8f01f80b5574e62d6833cb7eafeb932c",
+			"lastModifiedUtc": "2026-12-17T22:57:05.9410127Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 407,
+			"symbolCount": 695,
 			"includes": {
 				"raw": [
 					{
-						"path": "relativistic/orchestrator/simulation_orchestrator.hpp",
+						"path": "relativistic/capture/path_preview.hpp",
 						"kind": "local"
 					},
 					{
 						"path": "relativistic/dynamics/pn/pn_body.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/dynamics/pn/pn_integrator.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/dynamics/pn/pn_nbody_system.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/metrics/null_cone_quantum.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/observer/camera_collision.hpp",
 						"kind": "local"
 					},
 					{
@@ -39171,7 +39376,11 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/ui/schematic/schematic_view_config.hpp",
+						"path": "relativistic/observer/surface_geometry.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/optics/cie_observer.hpp",
 						"kind": "local"
 					},
 					{
@@ -39179,7 +39388,27 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/capture/path_preview.hpp",
+						"path": "relativistic/orchestrator/simulation_orchestrator.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/bodies/body_lighting.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/gpu_types.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/schematic/schematic_view_config.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/units/unit_system.hpp",
 						"kind": "local"
 					},
 					{
@@ -39187,31 +39416,15 @@
 						"kind": "system"
 					},
 					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
 						"path": "array",
 						"kind": "system"
 					},
 					{
-						"path": "vector",
-						"kind": "system"
-					},
-					{
-						"path": "deque",
-						"kind": "system"
-					},
-					{
-						"path": "unordered_map",
-						"kind": "system"
-					},
-					{
-						"path": "span",
-						"kind": "system"
-					},
-					{
-						"path": "utility",
-						"kind": "system"
-					},
-					{
-						"path": "optional",
+						"path": "cctype",
 						"kind": "system"
 					},
 					{
@@ -39219,15 +39432,15 @@
 						"kind": "system"
 					},
 					{
-						"path": "numbers",
+						"path": "cstdio",
 						"kind": "system"
 					},
 					{
-						"path": "algorithm",
+						"path": "deque",
 						"kind": "system"
 					},
 					{
-						"path": "string",
+						"path": "functional",
 						"kind": "system"
 					},
 					{
@@ -39235,23 +39448,59 @@
 						"kind": "system"
 					},
 					{
-						"path": "functional",
+						"path": "numbers",
+						"kind": "system"
+					},
+					{
+						"path": "optional",
+						"kind": "system"
+					},
+					{
+						"path": "span",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "unordered_map",
+						"kind": "system"
+					},
+					{
+						"path": "utility",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
 						"kind": "system"
 					}
 				],
 				"internal": [
 					"include/relativistic/capture/path_preview.hpp",
 					"include/relativistic/dynamics/pn/pn_body.hpp",
+					"include/relativistic/dynamics/pn/pn_integrator.hpp",
+					"include/relativistic/dynamics/pn/pn_nbody_system.hpp",
+					"include/relativistic/metrics/null_cone_quantum.hpp",
+					"include/relativistic/observer/camera_collision.hpp",
 					"include/relativistic/observer/camera_projections.hpp",
 					"include/relativistic/observer/direction_projection.hpp",
+					"include/relativistic/observer/surface_geometry.hpp",
+					"include/relativistic/optics/cie_observer.hpp",
 					"include/relativistic/optics/disk_thermal_profile.hpp",
 					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
-					"include/relativistic/ui/schematic/schematic_view_config.hpp"
+					"include/relativistic/render/bodies/body_lighting.hpp",
+					"include/relativistic/render/gpu_types.hpp",
+					"include/relativistic/ui/schematic/schematic_view_config.hpp",
+					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/units/unit_system.hpp"
 				],
 				"external": [
 					"algorithm",
 					"array",
+					"cctype",
 					"cmath",
+					"cstdio",
 					"deque",
 					"functional",
 					"imgui.h",
@@ -39269,7 +39518,9 @@
 			"externalLibraries": [
 				"algorithm",
 				"array",
+				"cctype",
 				"cmath",
+				"cstdio",
 				"deque",
 				"functional",
 				"imgui.h",
@@ -39289,18 +39540,28 @@
 			"dependencies": [
 				"include/relativistic/capture/path_preview.hpp",
 				"include/relativistic/dynamics/pn/pn_body.hpp",
+				"include/relativistic/dynamics/pn/pn_integrator.hpp",
+				"include/relativistic/dynamics/pn/pn_nbody_system.hpp",
+				"include/relativistic/metrics/null_cone_quantum.hpp",
+				"include/relativistic/observer/camera_collision.hpp",
 				"include/relativistic/observer/camera_projections.hpp",
 				"include/relativistic/observer/direction_projection.hpp",
+				"include/relativistic/observer/surface_geometry.hpp",
+				"include/relativistic/optics/cie_observer.hpp",
 				"include/relativistic/optics/disk_thermal_profile.hpp",
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"include/relativistic/ui/schematic/schematic_view_config.hpp"
+				"include/relativistic/render/bodies/body_lighting.hpp",
+				"include/relativistic/render/gpu_types.hpp",
+				"include/relativistic/ui/schematic/schematic_view_config.hpp",
+				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+				"include/relativistic/units/unit_system.hpp"
 			],
 			"includedBy": [
 				"include/relativistic/ui/viewport/viewport_primary_window.hpp"
 			],
-			"dependencyCount": 7,
+			"dependencyCount": 17,
 			"dependentCount": 1,
-			"dependencyDepth": 12,
+			"dependencyDepth": 13,
 			"isRoot": false,
 			"isLeaf": false,
 			"inCycle": false
@@ -39675,11 +39936,12 @@
 			],
 			"includedBy": [
 				"include/relativistic/io/user_settings.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 3,
+			"dependentCount": 4,
 			"dependencyDepth": 1,
 			"isRoot": false,
 			"isLeaf": false,
@@ -39802,13 +40064,11 @@
 				"include/relativistic/units/unit_aware_widgets.hpp",
 				"include/relativistic/units/unit_system.hpp"
 			],
-			"includedBy": [
-				"include/relativistic/ui/control_panel_window.hpp"
-			],
+			"includedBy": [],
 			"dependencyCount": 7,
-			"dependentCount": 1,
+			"dependentCount": 0,
 			"dependencyDepth": 12,
-			"isRoot": false,
+			"isRoot": true,
 			"isLeaf": false,
 			"inCycle": false
 		},
@@ -39820,20 +40080,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 28295,
-			"sizeKB": 27.63,
-			"characters": 28295,
-			"words": 3121,
-			"lines": 666,
-			"codeLines": 622,
+			"sizeBytes": 30302,
+			"sizeKB": 29.59,
+			"characters": 30302,
+			"words": 3317,
+			"lines": 711,
+			"codeLines": 666,
 			"commentLines": 0,
-			"blankLines": 44,
-			"sha256": "50b0d47bfb1c8e2c4d693cfbfab774f2d82a49e67d58435afae5338b1b1e1da5",
-			"lastModifiedUtc": "2026-10-20T12:18:00.3046754Z",
+			"blankLines": 45,
+			"sha256": "a78c84b25bea22db9078d4f3b3bc6b580d52dd79d24fd7b249e128b650110351",
+			"lastModifiedUtc": "2026-12-17T22:26:02.7923881Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 152,
+			"symbolCount": 156,
 			"includes": {
 				"raw": [
 					{
@@ -39881,6 +40141,10 @@
 						"kind": "system"
 					},
 					{
+						"path": "functional",
+						"kind": "system"
+					},
+					{
 						"path": "optional",
 						"kind": "system"
 					},
@@ -39902,6 +40166,7 @@
 					"cstddef",
 					"cstdint",
 					"cstdio",
+					"functional",
 					"imgui.h",
 					"optional",
 					"string"
@@ -39915,6 +40180,7 @@
 				"cstddef",
 				"cstdint",
 				"cstdio",
+				"functional",
 				"imgui.h",
 				"optional",
 				"string"
@@ -39930,11 +40196,12 @@
 				"include/relativistic/units/unit_system.hpp"
 			],
 			"includedBy": [
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/viewport/viewport_primary_window.hpp"
 			],
 			"dependencyCount": 4,
-			"dependentCount": 2,
+			"dependentCount": 3,
 			"dependencyDepth": 3,
 			"isRoot": false,
 			"isLeaf": false,
@@ -40839,10 +41106,11 @@
 				"include/relativistic/ui/body_manager/source_property_editor.hpp",
 				"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
-				"include/relativistic/ui/hud/hud_settings_panel.hpp"
+				"include/relativistic/ui/hud/hud_settings_panel.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp"
 			],
 			"dependencyCount": 5,
-			"dependentCount": 6,
+			"dependentCount": 7,
 			"dependencyDepth": 14,
 			"isRoot": false,
 			"isLeaf": false,
@@ -40966,20 +41234,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 12081,
-			"sizeKB": 11.8,
-			"characters": 12081,
-			"words": 860,
-			"lines": 246,
-			"codeLines": 230,
+			"sizeBytes": 28280,
+			"sizeKB": 27.62,
+			"characters": 28280,
+			"words": 2043,
+			"lines": 576,
+			"codeLines": 542,
 			"commentLines": 0,
-			"blankLines": 16,
-			"sha256": "66d08edfcc4c6741362eaebcaedd8b9bce920dcbb893841297d59aeabe51c1ce",
-			"lastModifiedUtc": "2026-12-09T15:40:48.7120576Z",
+			"blankLines": 34,
+			"sha256": "30535ec4577c123ef64745645f338fd33ca373c303a43542f2887f9ce539dbf7",
+			"lastModifiedUtc": "2026-12-17T22:17:18.3475429Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 15,
+			"symbolCount": 21,
 			"includes": {
 				"raw": [
 					{
@@ -41307,13 +41575,14 @@
 				"include/relativistic/ui/interferometry_panel.hpp",
 				"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 				"include/relativistic/ui/performance_settings_window.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/units/unit_aware_widgets.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 16,
+			"dependentCount": 17,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -41380,11 +41649,13 @@
 				"include/relativistic/ui/body_manager/source_creation_tab.hpp",
 				"include/relativistic/ui/body_manager/source_property_editor.hpp",
 				"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
+				"include/relativistic/ui/control_panel_window.hpp",
 				"include/relativistic/ui/performance_settings_window.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp"
+				"include/relativistic/ui/performance_tuner_ui.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 11,
+			"dependentCount": 13,
 			"dependencyDepth": 1,
 			"isRoot": false,
 			"isLeaf": false,
@@ -41530,6 +41801,7 @@
 				"include/relativistic/ui/polarization_panel.hpp",
 				"include/relativistic/ui/ray_probe_panel.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
@@ -41545,7 +41817,7 @@
 				"include/relativistic/ui/visual_diagnostics_window.hpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 47,
+			"dependentCount": 48,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
@@ -41559,16 +41831,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 24655,
-			"sizeKB": 24.08,
-			"characters": 24655,
-			"words": 2503,
-			"lines": 648,
-			"codeLines": 600,
+			"sizeBytes": 24590,
+			"sizeKB": 24.01,
+			"characters": 24590,
+			"words": 2489,
+			"lines": 644,
+			"codeLines": 596,
 			"commentLines": 0,
 			"blankLines": 48,
-			"sha256": "c9c5f1b42bf692fa3bd20756cff85d984be02db3d007fcd62175774b2fd59f32",
-			"lastModifiedUtc": "2026-12-09T16:47:11.4512663Z",
+			"sha256": "e6b07e851c14f539db0d41b3024e8a473c3bea821dd019e0fac417d9a3c16d5a",
+			"lastModifiedUtc": "2026-12-17T21:35:15.1412420Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -41681,6 +41953,133 @@
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
+			"inCycle": false
+		},
+		"include/relativistic/ui/viewport/secondary_viewport_manager.hpp": {
+			"name": "secondary_viewport_manager.hpp",
+			"relativePath": "include/relativistic/ui/viewport/secondary_viewport_manager.hpp",
+			"directory": "include/relativistic/ui/viewport",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 7380,
+			"sizeKB": 7.21,
+			"characters": 7380,
+			"words": 597,
+			"lines": 183,
+			"codeLines": 157,
+			"commentLines": 0,
+			"blankLines": 26,
+			"sha256": "eb105baeeabe82116ba7952015980f370562d8bf1988909f28abae72e770ed25",
+			"lastModifiedUtc": "2026-12-04T14:35:13.8993040Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 15,
+			"includes": {
+				"raw": [
+					{
+						"path": "relativistic/orchestrator/simulation_orchestrator.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/gpu_types.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/tooltip_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/viewport/secondary_view_roles.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/viewport/secondary_view_window.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "imgui.h",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
+					},
+					{
+						"path": "memory",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "cmath",
+						"kind": "system"
+					},
+					{
+						"path": "cstdio",
+						"kind": "system"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+					"include/relativistic/render/gpu_types.hpp",
+					"include/relativistic/ui/utils/tooltip_utils.hpp",
+					"include/relativistic/ui/viewport/secondary_view_roles.hpp",
+					"include/relativistic/ui/viewport/secondary_view_window.hpp"
+				],
+				"external": [
+					"algorithm",
+					"array",
+					"cmath",
+					"cstdio",
+					"imgui.h",
+					"memory",
+					"string",
+					"vector"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"cmath",
+				"cstdio",
+				"imgui.h",
+				"memory",
+				"string",
+				"vector"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"include/relativistic/render/gpu_types.hpp",
+				"include/relativistic/ui/utils/tooltip_utils.hpp",
+				"include/relativistic/ui/viewport/secondary_view_roles.hpp",
+				"include/relativistic/ui/viewport/secondary_view_window.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/ui/ui_manager.hpp"
+			],
+			"dependencyCount": 5,
+			"dependentCount": 1,
+			"dependencyDepth": 13,
+			"isRoot": false,
+			"isLeaf": false,
 			"inCycle": false
 		},
 		"include/relativistic/ui/viewport/secondary_view_roles.hpp": {
@@ -41943,133 +42342,6 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
-		"include/relativistic/ui/viewport/secondary_viewport_manager.hpp": {
-			"name": "secondary_viewport_manager.hpp",
-			"relativePath": "include/relativistic/ui/viewport/secondary_viewport_manager.hpp",
-			"directory": "include/relativistic/ui/viewport",
-			"extension": ".hpp",
-			"language": "C++ Header",
-			"category": "header",
-			"eol": "CRLF",
-			"sizeBytes": 7380,
-			"sizeKB": 7.21,
-			"characters": 7380,
-			"words": 597,
-			"lines": 183,
-			"codeLines": 157,
-			"commentLines": 0,
-			"blankLines": 26,
-			"sha256": "eb105baeeabe82116ba7952015980f370562d8bf1988909f28abae72e770ed25",
-			"lastModifiedUtc": "2026-12-04T14:35:13.8993040Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": true,
-			"defineCount": 0,
-			"symbolCount": 15,
-			"includes": {
-				"raw": [
-					{
-						"path": "relativistic/orchestrator/simulation_orchestrator.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/render/gpu_types.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/utils/tooltip_utils.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/viewport/secondary_view_roles.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/viewport/secondary_view_window.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "imgui.h",
-						"kind": "system"
-					},
-					{
-						"path": "vector",
-						"kind": "system"
-					},
-					{
-						"path": "memory",
-						"kind": "system"
-					},
-					{
-						"path": "string",
-						"kind": "system"
-					},
-					{
-						"path": "array",
-						"kind": "system"
-					},
-					{
-						"path": "cmath",
-						"kind": "system"
-					},
-					{
-						"path": "cstdio",
-						"kind": "system"
-					},
-					{
-						"path": "algorithm",
-						"kind": "system"
-					}
-				],
-				"internal": [
-					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
-					"include/relativistic/render/gpu_types.hpp",
-					"include/relativistic/ui/utils/tooltip_utils.hpp",
-					"include/relativistic/ui/viewport/secondary_view_roles.hpp",
-					"include/relativistic/ui/viewport/secondary_view_window.hpp"
-				],
-				"external": [
-					"algorithm",
-					"array",
-					"cmath",
-					"cstdio",
-					"imgui.h",
-					"memory",
-					"string",
-					"vector"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"algorithm",
-				"array",
-				"cmath",
-				"cstdio",
-				"imgui.h",
-				"memory",
-				"string",
-				"vector"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"include/relativistic/render/gpu_types.hpp",
-				"include/relativistic/ui/utils/tooltip_utils.hpp",
-				"include/relativistic/ui/viewport/secondary_view_roles.hpp",
-				"include/relativistic/ui/viewport/secondary_view_window.hpp"
-			],
-			"includedBy": [
-				"include/relativistic/ui/ui_manager.hpp"
-			],
-			"dependencyCount": 5,
-			"dependentCount": 1,
-			"dependencyDepth": 13,
-			"isRoot": false,
-			"isLeaf": false,
-			"inCycle": false
-		},
 		"include/relativistic/ui/viewport/viewport_display_editor.hpp": {
 			"name": "viewport_display_editor.hpp",
 			"relativePath": "include/relativistic/ui/viewport/viewport_display_editor.hpp",
@@ -42255,20 +42527,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 157179,
-			"sizeKB": 153.5,
-			"characters": 157179,
-			"words": 12732,
-			"lines": 2908,
-			"codeLines": 2704,
+			"sizeBytes": 158418,
+			"sizeKB": 154.71,
+			"characters": 158418,
+			"words": 12787,
+			"lines": 2927,
+			"codeLines": 2724,
 			"commentLines": 0,
-			"blankLines": 204,
-			"sha256": "2ebbc3dca17a09f608a979601b8db7b10a4a7df2eeadbdd731e649f498d8a6c8",
-			"lastModifiedUtc": "2026-12-13T12:14:31.3314376Z",
+			"blankLines": 203,
+			"sha256": "57e84e44090982e7454b406fe27cad90e98d670b3055d39880cc63d3670c0e9e",
+			"lastModifiedUtc": "2026-12-17T22:36:04.4692944Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 2,
-			"symbolCount": 329,
+			"symbolCount": 334,
 			"includes": {
 				"raw": [
 					{
@@ -43465,6 +43737,80 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
+		"include/relativistic/uncertainty/uncertainty_types.hpp": {
+			"name": "uncertainty_types.hpp",
+			"relativePath": "include/relativistic/uncertainty/uncertainty_types.hpp",
+			"directory": "include/relativistic/uncertainty",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 773,
+			"sizeKB": 0.75,
+			"characters": 773,
+			"words": 87,
+			"lines": 44,
+			"codeLines": 36,
+			"commentLines": 0,
+			"blankLines": 8,
+			"sha256": "152b62f63524f5f822b04db0feab5fa17e2b6f811ee40474e8808a4a0daa013d",
+			"lastModifiedUtc": "2026-09-01T00:31:15.6805971Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 17,
+			"includes": {
+				"raw": [
+					{
+						"path": "cstdint",
+						"kind": "system"
+					},
+					{
+						"path": "cstddef",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "string_view",
+						"kind": "system"
+					}
+				],
+				"internal": [],
+				"external": [
+					"array",
+					"cstddef",
+					"cstdint",
+					"string_view"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"array",
+				"cstddef",
+				"cstdint",
+				"string_view"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [],
+			"includedBy": [
+				"include/relativistic/uncertainty/metrology.hpp",
+				"include/relativistic/uncertainty/monte_carlo_bundle.hpp",
+				"include/relativistic/uncertainty/polynomial_chaos.hpp",
+				"include/relativistic/uncertainty/uncertain_quantity.hpp"
+			],
+			"dependencyCount": 0,
+			"dependentCount": 4,
+			"dependencyDepth": 0,
+			"isRoot": false,
+			"isLeaf": true,
+			"inCycle": false
+		},
 		"include/relativistic/uncertainty/uncertain_quantity.hpp": {
 			"name": "uncertain_quantity.hpp",
 			"relativePath": "include/relativistic/uncertainty/uncertain_quantity.hpp",
@@ -43560,80 +43906,6 @@
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
-			"inCycle": false
-		},
-		"include/relativistic/uncertainty/uncertainty_types.hpp": {
-			"name": "uncertainty_types.hpp",
-			"relativePath": "include/relativistic/uncertainty/uncertainty_types.hpp",
-			"directory": "include/relativistic/uncertainty",
-			"extension": ".hpp",
-			"language": "C++ Header",
-			"category": "header",
-			"eol": "CRLF",
-			"sizeBytes": 773,
-			"sizeKB": 0.75,
-			"characters": 773,
-			"words": 87,
-			"lines": 44,
-			"codeLines": 36,
-			"commentLines": 0,
-			"blankLines": 8,
-			"sha256": "152b62f63524f5f822b04db0feab5fa17e2b6f811ee40474e8808a4a0daa013d",
-			"lastModifiedUtc": "2026-09-01T00:31:15.6805971Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": true,
-			"defineCount": 0,
-			"symbolCount": 17,
-			"includes": {
-				"raw": [
-					{
-						"path": "cstdint",
-						"kind": "system"
-					},
-					{
-						"path": "cstddef",
-						"kind": "system"
-					},
-					{
-						"path": "array",
-						"kind": "system"
-					},
-					{
-						"path": "string_view",
-						"kind": "system"
-					}
-				],
-				"internal": [],
-				"external": [
-					"array",
-					"cstddef",
-					"cstdint",
-					"string_view"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"array",
-				"cstddef",
-				"cstdint",
-				"string_view"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [],
-			"includedBy": [
-				"include/relativistic/uncertainty/metrology.hpp",
-				"include/relativistic/uncertainty/monte_carlo_bundle.hpp",
-				"include/relativistic/uncertainty/polynomial_chaos.hpp",
-				"include/relativistic/uncertainty/uncertain_quantity.hpp"
-			],
-			"dependencyCount": 0,
-			"dependentCount": 4,
-			"dependencyDepth": 0,
-			"isRoot": false,
-			"isLeaf": true,
 			"inCycle": false
 		},
 		"include/relativistic/uncertainty/variational_geodesic.hpp": {
@@ -44090,13 +44362,14 @@
 				"include/relativistic/ui/body_manager/source_property_editor.hpp",
 				"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 				"include/relativistic/ui/viewport/secondary_view_window.hpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 8,
+			"dependentCount": 9,
 			"dependencyDepth": 3,
 			"isRoot": false,
 			"isLeaf": false,
@@ -44191,7 +44464,9 @@
 				"include/relativistic/ui/control_panel_window.hpp",
 				"include/relativistic/ui/dark_matter_panel.hpp",
 				"include/relativistic/ui/ray_probe_panel.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
@@ -44204,7 +44479,7 @@
 				"include/relativistic/units/unit_aware_widgets.hpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 26,
+			"dependentCount": 28,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
@@ -50159,71 +50434,6 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
-		"tests/test_f_r_chameleon.cpp": {
-			"name": "test_f_r_chameleon.cpp",
-			"relativePath": "tests/test_f_r_chameleon.cpp",
-			"directory": "tests",
-			"extension": ".cpp",
-			"language": "C++ Source",
-			"category": "source",
-			"eol": "CRLF",
-			"sizeBytes": 2339,
-			"sizeKB": 2.28,
-			"characters": 2339,
-			"words": 236,
-			"lines": 47,
-			"codeLines": 39,
-			"commentLines": 0,
-			"blankLines": 8,
-			"sha256": "e4c532f800b4d9057f3d50520f0f825ad0310ed6100c664ba3210590592850ef",
-			"lastModifiedUtc": "2026-10-19T19:50:50.4450105Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": false,
-			"defineCount": 0,
-			"symbolCount": 15,
-			"includes": {
-				"raw": [
-					{
-						"path": "support/test_harness.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/modified_gravity/f_r_gravity.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "cmath",
-						"kind": "system"
-					}
-				],
-				"internal": [
-					"include/relativistic/modified_gravity/f_r_gravity.hpp",
-					"tests/support/test_harness.hpp"
-				],
-				"external": [
-					"cmath"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"cmath"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/modified_gravity/f_r_gravity.hpp",
-				"tests/support/test_harness.hpp"
-			],
-			"includedBy": [],
-			"dependencyCount": 2,
-			"dependentCount": 0,
-			"dependencyDepth": 2,
-			"isRoot": true,
-			"isLeaf": false,
-			"inCycle": false
-		},
 		"tests/test_fishbone_moncrief_torus.cpp": {
 			"name": "test_fishbone_moncrief_torus.cpp",
 			"relativePath": "tests/test_fishbone_moncrief_torus.cpp",
@@ -50445,6 +50655,71 @@
 			"dependencyCount": 2,
 			"dependentCount": 0,
 			"dependencyDepth": 4,
+			"isRoot": true,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"tests/test_f_r_chameleon.cpp": {
+			"name": "test_f_r_chameleon.cpp",
+			"relativePath": "tests/test_f_r_chameleon.cpp",
+			"directory": "tests",
+			"extension": ".cpp",
+			"language": "C++ Source",
+			"category": "source",
+			"eol": "CRLF",
+			"sizeBytes": 2339,
+			"sizeKB": 2.28,
+			"characters": 2339,
+			"words": 236,
+			"lines": 47,
+			"codeLines": 39,
+			"commentLines": 0,
+			"blankLines": 8,
+			"sha256": "e4c532f800b4d9057f3d50520f0f825ad0310ed6100c664ba3210590592850ef",
+			"lastModifiedUtc": "2026-10-19T19:50:50.4450105Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 15,
+			"includes": {
+				"raw": [
+					{
+						"path": "support/test_harness.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/modified_gravity/f_r_gravity.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "cmath",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/modified_gravity/f_r_gravity.hpp",
+					"tests/support/test_harness.hpp"
+				],
+				"external": [
+					"cmath"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"cmath"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/modified_gravity/f_r_gravity.hpp",
+				"tests/support/test_harness.hpp"
+			],
+			"includedBy": [],
+			"dependencyCount": 2,
+			"dependentCount": 0,
+			"dependencyDepth": 2,
 			"isRoot": true,
 			"isLeaf": false,
 			"inCycle": false
@@ -50965,6 +51240,83 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
+		"tests/test_horizons_parser.cpp": {
+			"name": "test_horizons_parser.cpp",
+			"relativePath": "tests/test_horizons_parser.cpp",
+			"directory": "tests",
+			"extension": ".cpp",
+			"language": "C++ Source",
+			"category": "source",
+			"eol": "CRLF",
+			"sizeBytes": 2947,
+			"sizeKB": 2.88,
+			"characters": 2947,
+			"words": 237,
+			"lines": 47,
+			"codeLines": 42,
+			"commentLines": 0,
+			"blankLines": 5,
+			"sha256": "a741f6e9d99c26c18daa7bc590f552b5ae173c323a23ea1e26e4fcd47f973524",
+			"lastModifiedUtc": "2026-10-19T19:48:53.6599609Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 2,
+			"includes": {
+				"raw": [
+					{
+						"path": "support/test_harness.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/io/horizons_parser.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "cmath",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "string_view",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/io/horizons_parser.hpp",
+					"tests/support/test_harness.hpp"
+				],
+				"external": [
+					"cmath",
+					"string",
+					"string_view"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"cmath",
+				"string",
+				"string_view"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/io/horizons_parser.hpp",
+				"tests/support/test_harness.hpp"
+			],
+			"includedBy": [],
+			"dependencyCount": 2,
+			"dependentCount": 0,
+			"dependencyDepth": 3,
+			"isRoot": true,
+			"isLeaf": false,
+			"inCycle": false
+		},
 		"tests/test_horizon_crossing.cpp": {
 			"name": "test_horizon_crossing.cpp",
 			"relativePath": "tests/test_horizon_crossing.cpp",
@@ -51139,83 +51491,6 @@
 			"dependencyCount": 2,
 			"dependentCount": 0,
 			"dependencyDepth": 1,
-			"isRoot": true,
-			"isLeaf": false,
-			"inCycle": false
-		},
-		"tests/test_horizons_parser.cpp": {
-			"name": "test_horizons_parser.cpp",
-			"relativePath": "tests/test_horizons_parser.cpp",
-			"directory": "tests",
-			"extension": ".cpp",
-			"language": "C++ Source",
-			"category": "source",
-			"eol": "CRLF",
-			"sizeBytes": 2947,
-			"sizeKB": 2.88,
-			"characters": 2947,
-			"words": 237,
-			"lines": 47,
-			"codeLines": 42,
-			"commentLines": 0,
-			"blankLines": 5,
-			"sha256": "a741f6e9d99c26c18daa7bc590f552b5ae173c323a23ea1e26e4fcd47f973524",
-			"lastModifiedUtc": "2026-10-19T19:48:53.6599609Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": false,
-			"defineCount": 0,
-			"symbolCount": 2,
-			"includes": {
-				"raw": [
-					{
-						"path": "support/test_harness.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/io/horizons_parser.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "cmath",
-						"kind": "system"
-					},
-					{
-						"path": "string",
-						"kind": "system"
-					},
-					{
-						"path": "string_view",
-						"kind": "system"
-					}
-				],
-				"internal": [
-					"include/relativistic/io/horizons_parser.hpp",
-					"tests/support/test_harness.hpp"
-				],
-				"external": [
-					"cmath",
-					"string",
-					"string_view"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"cmath",
-				"string",
-				"string_view"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/io/horizons_parser.hpp",
-				"tests/support/test_harness.hpp"
-			],
-			"includedBy": [],
-			"dependencyCount": 2,
-			"dependentCount": 0,
-			"dependencyDepth": 3,
 			"isRoot": true,
 			"isLeaf": false,
 			"inCycle": false
@@ -53184,95 +53459,6 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
-		"tests/test_repl_parser.cpp": {
-			"name": "test_repl_parser.cpp",
-			"relativePath": "tests/test_repl_parser.cpp",
-			"directory": "tests",
-			"extension": ".cpp",
-			"language": "C++ Source",
-			"category": "source",
-			"eol": "CRLF",
-			"sizeBytes": 10950,
-			"sizeKB": 10.69,
-			"characters": 10950,
-			"words": 925,
-			"lines": 162,
-			"codeLines": 144,
-			"commentLines": 0,
-			"blankLines": 18,
-			"sha256": "14b79c11e15a151f7df5f3358cd82d6b19925643cd8420e7cad8e604dd7d1f13",
-			"lastModifiedUtc": "2026-10-19T13:25:45.5854808Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": false,
-			"defineCount": 0,
-			"symbolCount": 9,
-			"includes": {
-				"raw": [
-					{
-						"path": "support/test_harness.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/orchestrator/command.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "array",
-						"kind": "system"
-					},
-					{
-						"path": "cstring",
-						"kind": "system"
-					},
-					{
-						"path": "optional",
-						"kind": "system"
-					},
-					{
-						"path": "string",
-						"kind": "system"
-					},
-					{
-						"path": "string_view",
-						"kind": "system"
-					}
-				],
-				"internal": [
-					"include/relativistic/orchestrator/command.hpp",
-					"tests/support/test_harness.hpp"
-				],
-				"external": [
-					"array",
-					"cstring",
-					"optional",
-					"string",
-					"string_view"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"array",
-				"cstring",
-				"optional",
-				"string",
-				"string_view"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/orchestrator/command.hpp",
-				"tests/support/test_harness.hpp"
-			],
-			"includedBy": [],
-			"dependencyCount": 2,
-			"dependentCount": 0,
-			"dependencyDepth": 1,
-			"isRoot": true,
-			"isLeaf": false,
-			"inCycle": false
-		},
 		"tests/test_replay_loop.cpp": {
 			"name": "test_replay_loop.cpp",
 			"relativePath": "tests/test_replay_loop.cpp",
@@ -53382,6 +53568,95 @@
 			"dependencyCount": 7,
 			"dependentCount": 0,
 			"dependencyDepth": 4,
+			"isRoot": true,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"tests/test_repl_parser.cpp": {
+			"name": "test_repl_parser.cpp",
+			"relativePath": "tests/test_repl_parser.cpp",
+			"directory": "tests",
+			"extension": ".cpp",
+			"language": "C++ Source",
+			"category": "source",
+			"eol": "CRLF",
+			"sizeBytes": 10950,
+			"sizeKB": 10.69,
+			"characters": 10950,
+			"words": 925,
+			"lines": 162,
+			"codeLines": 144,
+			"commentLines": 0,
+			"blankLines": 18,
+			"sha256": "14b79c11e15a151f7df5f3358cd82d6b19925643cd8420e7cad8e604dd7d1f13",
+			"lastModifiedUtc": "2026-10-19T13:25:45.5854808Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 9,
+			"includes": {
+				"raw": [
+					{
+						"path": "support/test_harness.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/orchestrator/command.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "cstring",
+						"kind": "system"
+					},
+					{
+						"path": "optional",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "string_view",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/orchestrator/command.hpp",
+					"tests/support/test_harness.hpp"
+				],
+				"external": [
+					"array",
+					"cstring",
+					"optional",
+					"string",
+					"string_view"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"array",
+				"cstring",
+				"optional",
+				"string",
+				"string_view"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/orchestrator/command.hpp",
+				"tests/support/test_harness.hpp"
+			],
+			"includedBy": [],
+			"dependencyCount": 2,
+			"dependentCount": 0,
+			"dependencyDepth": 1,
 			"isRoot": true,
 			"isLeaf": false,
 			"inCycle": false
@@ -55053,63 +55328,6 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
-		"tests/test_uncertain_quantity.cpp": {
-			"name": "test_uncertain_quantity.cpp",
-			"relativePath": "tests/test_uncertain_quantity.cpp",
-			"directory": "tests",
-			"extension": ".cpp",
-			"language": "C++ Source",
-			"category": "source",
-			"eol": "CRLF",
-			"sizeBytes": 1682,
-			"sizeKB": 1.64,
-			"characters": 1682,
-			"words": 161,
-			"lines": 31,
-			"codeLines": 26,
-			"commentLines": 0,
-			"blankLines": 5,
-			"sha256": "6fe87dbc6da6d1038e4c0b6355e6a953975f8fc4fc0c689a41641020a49a6a01",
-			"lastModifiedUtc": "2026-10-19T19:48:25.2689939Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": false,
-			"defineCount": 0,
-			"symbolCount": 2,
-			"includes": {
-				"raw": [
-					{
-						"path": "support/test_harness.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/uncertainty/uncertain_quantity.hpp",
-						"kind": "local"
-					}
-				],
-				"internal": [
-					"include/relativistic/uncertainty/uncertain_quantity.hpp",
-					"tests/support/test_harness.hpp"
-				],
-				"external": [],
-				"unresolved": []
-			},
-			"externalLibraries": [],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/uncertainty/uncertain_quantity.hpp",
-				"tests/support/test_harness.hpp"
-			],
-			"includedBy": [],
-			"dependencyCount": 2,
-			"dependentCount": 0,
-			"dependencyDepth": 3,
-			"isRoot": true,
-			"isLeaf": false,
-			"inCycle": false
-		},
 		"tests/test_uncertainty_metrology.cpp": {
 			"name": "test_uncertainty_metrology.cpp",
 			"relativePath": "tests/test_uncertainty_metrology.cpp",
@@ -55258,6 +55476,63 @@
 			"dependencyCount": 4,
 			"dependentCount": 0,
 			"dependencyDepth": 5,
+			"isRoot": true,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"tests/test_uncertain_quantity.cpp": {
+			"name": "test_uncertain_quantity.cpp",
+			"relativePath": "tests/test_uncertain_quantity.cpp",
+			"directory": "tests",
+			"extension": ".cpp",
+			"language": "C++ Source",
+			"category": "source",
+			"eol": "CRLF",
+			"sizeBytes": 1682,
+			"sizeKB": 1.64,
+			"characters": 1682,
+			"words": 161,
+			"lines": 31,
+			"codeLines": 26,
+			"commentLines": 0,
+			"blankLines": 5,
+			"sha256": "6fe87dbc6da6d1038e4c0b6355e6a953975f8fc4fc0c689a41641020a49a6a01",
+			"lastModifiedUtc": "2026-10-19T19:48:25.2689939Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 2,
+			"includes": {
+				"raw": [
+					{
+						"path": "support/test_harness.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/uncertainty/uncertain_quantity.hpp",
+						"kind": "local"
+					}
+				],
+				"internal": [
+					"include/relativistic/uncertainty/uncertain_quantity.hpp",
+					"tests/support/test_harness.hpp"
+				],
+				"external": [],
+				"unresolved": []
+			},
+			"externalLibraries": [],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/uncertainty/uncertain_quantity.hpp",
+				"tests/support/test_harness.hpp"
+			],
+			"includedBy": [],
+			"dependencyCount": 2,
+			"dependentCount": 0,
+			"dependencyDepth": 3,
 			"isRoot": true,
 			"isLeaf": false,
 			"inCycle": false
@@ -55599,12 +55874,12 @@
 		"path": ".",
 		"stats": {
 			"directFiles": 2,
-			"totalFiles": 484,
-			"sizeBytes": 8203731,
-			"sizeKB": 8011.46,
-			"lines": 187172,
-			"codeLines": 168597,
-			"characters": 8203679,
+			"totalFiles": 485,
+			"sizeBytes": 8333618,
+			"sizeKB": 8138.3,
+			"lines": 189735,
+			"codeLines": 171079,
+			"characters": 8333566,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -55918,12 +56193,12 @@
 				"path": "include",
 				"stats": {
 					"directFiles": 0,
-					"totalFiles": 340,
-					"sizeBytes": 6471801,
-					"sizeKB": 6320.12,
-					"lines": 145483,
-					"codeLines": 130800,
-					"characters": 6471749,
+					"totalFiles": 341,
+					"sizeBytes": 6601688,
+					"sizeKB": 6446.96,
+					"lines": 148046,
+					"codeLines": 133282,
+					"characters": 6601636,
 					"languages": [
 						"C/C++ Header",
 						"C++ Header"
@@ -55936,12 +56211,12 @@
 						"path": "include/relativistic",
 						"stats": {
 							"directFiles": 0,
-							"totalFiles": 340,
-							"sizeBytes": 6471801,
-							"sizeKB": 6320.12,
-							"lines": 145483,
-							"codeLines": 130800,
-							"characters": 6471749,
+							"totalFiles": 341,
+							"sizeBytes": 6601688,
+							"sizeKB": 6446.96,
+							"lines": 148046,
+							"codeLines": 133282,
+							"characters": 6601636,
 							"languages": [
 								"C/C++ Header",
 								"C++ Header"
@@ -57072,7 +57347,7 @@
 												"sizeBytes": 10260,
 												"lines": 295,
 												"dependencyCount": 1,
-												"dependentCount": 5,
+												"dependentCount": 6,
 												"dependencyDepth": 10
 											},
 											{
@@ -57084,7 +57359,7 @@
 												"sizeBytes": 23238,
 												"lines": 605,
 												"dependencyCount": 8,
-												"dependentCount": 9,
+												"dependentCount": 10,
 												"dependencyDepth": 9
 											},
 											{
@@ -57845,7 +58120,7 @@
 										"sizeBytes": 163674,
 										"lines": 2101,
 										"dependencyCount": 15,
-										"dependentCount": 8,
+										"dependentCount": 9,
 										"dependencyDepth": 11
 									},
 									{
@@ -58154,7 +58429,7 @@
 										"sizeBytes": 16059,
 										"lines": 392,
 										"dependencyCount": 2,
-										"dependentCount": 4,
+										"dependentCount": 5,
 										"dependencyDepth": 2
 									},
 									{
@@ -58336,7 +58611,7 @@
 										"sizeBytes": 4927,
 										"lines": 129,
 										"dependencyCount": 2,
-										"dependentCount": 4,
+										"dependentCount": 5,
 										"dependencyDepth": 12
 									},
 									{
@@ -58444,7 +58719,7 @@
 										"sizeBytes": 5025,
 										"lines": 118,
 										"dependencyCount": 1,
-										"dependentCount": 4,
+										"dependentCount": 5,
 										"dependencyDepth": 8
 									},
 									{
@@ -58511,7 +58786,7 @@
 										"sizeBytes": 3762,
 										"lines": 120,
 										"dependencyCount": 1,
-										"dependentCount": 5,
+										"dependentCount": 6,
 										"dependencyDepth": 2
 									},
 									{
@@ -58789,7 +59064,7 @@
 										"sizeBytes": 85705,
 										"lines": 1731,
 										"dependencyCount": 0,
-										"dependentCount": 21,
+										"dependentCount": 22,
 										"dependencyDepth": 0
 									},
 									{
@@ -58873,7 +59148,7 @@
 										"sizeBytes": 229793,
 										"lines": 4647,
 										"dependencyCount": 29,
-										"dependentCount": 50,
+										"dependentCount": 51,
 										"dependencyDepth": 11
 									}
 								]
@@ -58885,11 +59160,11 @@
 								"stats": {
 									"directFiles": 9,
 									"totalFiles": 34,
-									"sizeBytes": 977333,
-									"sizeKB": 954.43,
-									"lines": 21921,
-									"codeLines": 19917,
-									"characters": 977327,
+									"sizeBytes": 977585,
+									"sizeKB": 954.67,
+									"lines": 21927,
+									"codeLines": 19923,
+									"characters": 977579,
 									"languages": [
 										"C++ Header"
 									]
@@ -59000,7 +59275,7 @@
 												"sizeBytes": 11495,
 												"lines": 323,
 												"dependencyCount": 1,
-												"dependentCount": 3,
+												"dependentCount": 4,
 												"dependencyDepth": 5
 											},
 											{
@@ -59131,8 +59406,8 @@
 										"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 119739,
-										"lines": 2634,
+										"sizeBytes": 119991,
+										"lines": 2640,
 										"dependencyCount": 17,
 										"dependentCount": 16,
 										"dependencyDepth": 11
@@ -59146,7 +59421,7 @@
 										"sizeBytes": 55289,
 										"lines": 1526,
 										"dependencyCount": 2,
-										"dependentCount": 49,
+										"dependentCount": 50,
 										"dependencyDepth": 4
 									},
 									{
@@ -59591,12 +59866,12 @@
 								"path": "include/relativistic/ui",
 								"stats": {
 									"directFiles": 33,
-									"totalFiles": 80,
-									"sizeBytes": 2486651,
-									"sizeKB": 2428.37,
-									"lines": 51296,
-									"codeLines": 46634,
-									"characters": 2486606,
+									"totalFiles": 81,
+									"sizeBytes": 2616286,
+									"sizeKB": 2554.97,
+									"lines": 53853,
+									"codeLines": 49110,
+									"characters": 2616241,
 									"languages": [
 										"C++ Header"
 									]
@@ -59927,9 +60202,9 @@
 										"path": "include/relativistic/ui/control_panel_window.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 151822,
-										"lines": 2424,
-										"dependencyCount": 30,
+										"sizeBytes": 125891,
+										"lines": 2020,
+										"dependencyCount": 31,
 										"dependentCount": 1,
 										"dependencyDepth": 16
 									},
@@ -60276,18 +60551,30 @@
 										"type": "directory",
 										"path": "include/relativistic/ui/schematic",
 										"stats": {
-											"directFiles": 3,
-											"totalFiles": 3,
-											"sizeBytes": 114442,
-											"sizeKB": 111.76,
-											"lines": 2652,
-											"codeLines": 2379,
-											"characters": 114442,
+											"directFiles": 4,
+											"totalFiles": 4,
+											"sizeBytes": 250628,
+											"sizeKB": 244.75,
+											"lines": 5223,
+											"codeLines": 4855,
+											"characters": 250628,
 											"languages": [
 												"C++ Header"
 											]
 										},
 										"children": [
+											{
+												"name": "schematic_panel.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/schematic/schematic_panel.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 59010,
+												"lines": 1066,
+												"dependencyCount": 11,
+												"dependentCount": 1,
+												"dependencyDepth": 15
+											},
 											{
 												"name": "schematic_primary_source_overlay.hpp",
 												"type": "file",
@@ -60306,10 +60593,10 @@
 												"path": "include/relativistic/ui/schematic/schematic_view_config.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 8774,
-												"lines": 272,
+												"sizeBytes": 17124,
+												"lines": 524,
 												"dependencyCount": 1,
-												"dependentCount": 5,
+												"dependentCount": 6,
 												"dependencyDepth": 2
 											},
 											{
@@ -60318,11 +60605,11 @@
 												"path": "include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 91507,
-												"lines": 2069,
-												"dependencyCount": 7,
+												"sizeBytes": 160333,
+												"lines": 3322,
+												"dependencyCount": 17,
 												"dependentCount": 1,
-												"dependencyDepth": 12
+												"dependencyDepth": 13
 											}
 										]
 									},
@@ -60369,11 +60656,11 @@
 										"stats": {
 											"directFiles": 3,
 											"totalFiles": 3,
-											"sizeBytes": 60015,
-											"sizeKB": 58.61,
-											"lines": 1338,
-											"codeLines": 1243,
-											"characters": 60015,
+											"sizeBytes": 62022,
+											"sizeKB": 60.57,
+											"lines": 1383,
+											"codeLines": 1287,
+											"characters": 62022,
 											"languages": [
 												"C++ Header"
 											]
@@ -60388,7 +60675,7 @@
 												"sizeBytes": 17049,
 												"lines": 361,
 												"dependencyCount": 1,
-												"dependentCount": 3,
+												"dependentCount": 4,
 												"dependencyDepth": 1
 											},
 											{
@@ -60400,7 +60687,7 @@
 												"sizeBytes": 14671,
 												"lines": 311,
 												"dependencyCount": 7,
-												"dependentCount": 1,
+												"dependentCount": 0,
 												"dependencyDepth": 12
 											},
 											{
@@ -60409,10 +60696,10 @@
 												"path": "include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 28295,
-												"lines": 666,
+												"sizeBytes": 30302,
+												"lines": 711,
 												"dependencyCount": 4,
-												"dependentCount": 2,
+												"dependentCount": 3,
 												"dependencyDepth": 3
 											}
 										]
@@ -60460,11 +60747,11 @@
 										"stats": {
 											"directFiles": 10,
 											"totalFiles": 10,
-											"sizeBytes": 104767,
-											"sizeKB": 102.31,
-											"lines": 2744,
-											"codeLines": 2462,
-											"characters": 104767,
+											"sizeBytes": 120901,
+											"sizeKB": 118.07,
+											"lines": 3070,
+											"codeLines": 2770,
+											"characters": 120901,
 											"languages": [
 												"C++ Header"
 											]
@@ -60491,7 +60778,7 @@
 												"sizeBytes": 6148,
 												"lines": 136,
 												"dependencyCount": 5,
-												"dependentCount": 6,
+												"dependentCount": 7,
 												"dependencyDepth": 14
 											},
 											{
@@ -60512,8 +60799,8 @@
 												"path": "include/relativistic/ui/utils/interface_persistence.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 12081,
-												"lines": 246,
+												"sizeBytes": 28280,
+												"lines": 576,
 												"dependencyCount": 4,
 												"dependentCount": 1,
 												"dependencyDepth": 3
@@ -60539,7 +60826,7 @@
 												"sizeBytes": 12535,
 												"lines": 336,
 												"dependencyCount": 1,
-												"dependentCount": 16,
+												"dependentCount": 17,
 												"dependencyDepth": 2
 											},
 											{
@@ -60551,7 +60838,7 @@
 												"sizeBytes": 1235,
 												"lines": 41,
 												"dependencyCount": 1,
-												"dependentCount": 11,
+												"dependentCount": 13,
 												"dependencyDepth": 1
 											},
 											{
@@ -60575,7 +60862,7 @@
 												"sizeBytes": 3426,
 												"lines": 117,
 												"dependencyCount": 0,
-												"dependentCount": 47,
+												"dependentCount": 48,
 												"dependencyDepth": 0
 											},
 											{
@@ -60584,8 +60871,8 @@
 												"path": "include/relativistic/ui/utils/window_chrome.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 24655,
-												"lines": 648,
+												"sizeBytes": 24590,
+												"lines": 644,
 												"dependencyCount": 0,
 												"dependentCount": 2,
 												"dependencyDepth": 0
@@ -60599,16 +60886,28 @@
 										"stats": {
 											"directFiles": 6,
 											"totalFiles": 6,
-											"sizeBytes": 246411,
-											"sizeKB": 240.64,
-											"lines": 4943,
-											"codeLines": 4525,
-											"characters": 246411,
+											"sizeBytes": 247650,
+											"sizeKB": 241.85,
+											"lines": 4962,
+											"codeLines": 4545,
+											"characters": 247650,
 											"languages": [
 												"C++ Header"
 											]
 										},
 										"children": [
+											{
+												"name": "secondary_viewport_manager.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/viewport/secondary_viewport_manager.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 7380,
+												"lines": 183,
+												"dependencyCount": 5,
+												"dependentCount": 1,
+												"dependencyDepth": 13
+											},
 											{
 												"name": "secondary_view_roles.hpp",
 												"type": "file",
@@ -60632,18 +60931,6 @@
 												"dependencyCount": 6,
 												"dependentCount": 2,
 												"dependencyDepth": 12
-											},
-											{
-												"name": "secondary_viewport_manager.hpp",
-												"type": "file",
-												"path": "include/relativistic/ui/viewport/secondary_viewport_manager.hpp",
-												"language": "C++ Header",
-												"category": "header",
-												"sizeBytes": 7380,
-												"lines": 183,
-												"dependencyCount": 5,
-												"dependentCount": 1,
-												"dependencyDepth": 13
 											},
 											{
 												"name": "viewport_display_editor.hpp",
@@ -60675,8 +60962,8 @@
 												"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 157179,
-												"lines": 2908,
+												"sizeBytes": 158418,
+												"lines": 2927,
 												"dependencyCount": 31,
 												"dependentCount": 2,
 												"dependencyDepth": 14
@@ -60799,18 +61086,6 @@
 										"dependencyDepth": 1
 									},
 									{
-										"name": "uncertain_quantity.hpp",
-										"type": "file",
-										"path": "include/relativistic/uncertainty/uncertain_quantity.hpp",
-										"language": "C++ Header",
-										"category": "header",
-										"sizeBytes": 6237,
-										"lines": 158,
-										"dependencyCount": 6,
-										"dependentCount": 1,
-										"dependencyDepth": 2
-									},
-									{
 										"name": "uncertainty_types.hpp",
 										"type": "file",
 										"path": "include/relativistic/uncertainty/uncertainty_types.hpp",
@@ -60821,6 +61096,18 @@
 										"dependencyCount": 0,
 										"dependentCount": 4,
 										"dependencyDepth": 0
+									},
+									{
+										"name": "uncertain_quantity.hpp",
+										"type": "file",
+										"path": "include/relativistic/uncertainty/uncertain_quantity.hpp",
+										"language": "C++ Header",
+										"category": "header",
+										"sizeBytes": 6237,
+										"lines": 158,
+										"dependencyCount": 6,
+										"dependentCount": 1,
+										"dependencyDepth": 2
 									},
 									{
 										"name": "variational_geodesic.hpp",
@@ -60886,7 +61173,7 @@
 										"sizeBytes": 11309,
 										"lines": 246,
 										"dependencyCount": 2,
-										"dependentCount": 8,
+										"dependentCount": 9,
 										"dependencyDepth": 3
 									},
 									{
@@ -60898,7 +61185,7 @@
 										"sizeBytes": 48057,
 										"lines": 1197,
 										"dependencyCount": 0,
-										"dependentCount": 26,
+										"dependentCount": 28,
 										"dependencyDepth": 0
 									}
 								]
@@ -61850,18 +62137,6 @@
 						"dependencyDepth": 4
 					},
 					{
-						"name": "test_f_r_chameleon.cpp",
-						"type": "file",
-						"path": "tests/test_f_r_chameleon.cpp",
-						"language": "C++ Source",
-						"category": "source",
-						"sizeBytes": 2339,
-						"lines": 47,
-						"dependencyCount": 2,
-						"dependentCount": 0,
-						"dependencyDepth": 2
-					},
-					{
 						"name": "test_fishbone_moncrief_torus.cpp",
 						"type": "file",
 						"path": "tests/test_fishbone_moncrief_torus.cpp",
@@ -61896,6 +62171,18 @@
 						"dependencyCount": 2,
 						"dependentCount": 0,
 						"dependencyDepth": 4
+					},
+					{
+						"name": "test_f_r_chameleon.cpp",
+						"type": "file",
+						"path": "tests/test_f_r_chameleon.cpp",
+						"language": "C++ Source",
+						"category": "source",
+						"sizeBytes": 2339,
+						"lines": 47,
+						"dependencyCount": 2,
+						"dependentCount": 0,
+						"dependencyDepth": 2
 					},
 					{
 						"name": "test_galaxy_collision_nbody.cpp",
@@ -61970,6 +62257,18 @@
 						"dependencyDepth": 5
 					},
 					{
+						"name": "test_horizons_parser.cpp",
+						"type": "file",
+						"path": "tests/test_horizons_parser.cpp",
+						"language": "C++ Source",
+						"category": "source",
+						"sizeBytes": 2947,
+						"lines": 47,
+						"dependencyCount": 2,
+						"dependentCount": 0,
+						"dependencyDepth": 3
+					},
+					{
 						"name": "test_horizon_crossing.cpp",
 						"type": "file",
 						"path": "tests/test_horizon_crossing.cpp",
@@ -61992,18 +62291,6 @@
 						"dependencyCount": 2,
 						"dependentCount": 0,
 						"dependencyDepth": 1
-					},
-					{
-						"name": "test_horizons_parser.cpp",
-						"type": "file",
-						"path": "tests/test_horizons_parser.cpp",
-						"language": "C++ Source",
-						"category": "source",
-						"sizeBytes": 2947,
-						"lines": 47,
-						"dependencyCount": 2,
-						"dependentCount": 0,
-						"dependencyDepth": 3
 					},
 					{
 						"name": "test_hulse_taylor_orbital_decay.cpp",
@@ -62270,18 +62557,6 @@
 						"dependencyDepth": 5
 					},
 					{
-						"name": "test_repl_parser.cpp",
-						"type": "file",
-						"path": "tests/test_repl_parser.cpp",
-						"language": "C++ Source",
-						"category": "source",
-						"sizeBytes": 10950,
-						"lines": 162,
-						"dependencyCount": 2,
-						"dependentCount": 0,
-						"dependencyDepth": 1
-					},
-					{
 						"name": "test_replay_loop.cpp",
 						"type": "file",
 						"path": "tests/test_replay_loop.cpp",
@@ -62292,6 +62567,18 @@
 						"dependencyCount": 7,
 						"dependentCount": 0,
 						"dependencyDepth": 4
+					},
+					{
+						"name": "test_repl_parser.cpp",
+						"type": "file",
+						"path": "tests/test_repl_parser.cpp",
+						"language": "C++ Source",
+						"category": "source",
+						"sizeBytes": 10950,
+						"lines": 162,
+						"dependencyCount": 2,
+						"dependentCount": 0,
+						"dependencyDepth": 1
 					},
 					{
 						"name": "test_rocket_dynamics.cpp",
@@ -62522,18 +62809,6 @@
 						"dependencyDepth": 20
 					},
 					{
-						"name": "test_uncertain_quantity.cpp",
-						"type": "file",
-						"path": "tests/test_uncertain_quantity.cpp",
-						"language": "C++ Source",
-						"category": "source",
-						"sizeBytes": 1682,
-						"lines": 31,
-						"dependencyCount": 2,
-						"dependentCount": 0,
-						"dependencyDepth": 3
-					},
-					{
 						"name": "test_uncertainty_metrology.cpp",
 						"type": "file",
 						"path": "tests/test_uncertainty_metrology.cpp",
@@ -62556,6 +62831,18 @@
 						"dependencyCount": 4,
 						"dependentCount": 0,
 						"dependencyDepth": 5
+					},
+					{
+						"name": "test_uncertain_quantity.cpp",
+						"type": "file",
+						"path": "tests/test_uncertain_quantity.cpp",
+						"language": "C++ Source",
+						"category": "source",
+						"sizeBytes": 1682,
+						"lines": 31,
+						"dependencyCount": 2,
+						"dependentCount": 0,
+						"dependencyDepth": 3
 					},
 					{
 						"name": "test_vacuum_cosmo_metrics.cpp",

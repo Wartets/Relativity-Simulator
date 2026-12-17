@@ -1066,7 +1066,9 @@ function normalizeWideTables() {
 	for (const table of tables) {
 		const firstRow = table.rows && table.rows[0];
 		const colCount = firstRow ? firstRow.cells.length : 0;
-		const isWide = colCount >= 4 || table.scrollWidth > els.docContent.clientWidth;
+		const wrap = table.closest(".table-scroll-wrap");
+		const availableWidth = wrap ? wrap.clientWidth : els.docContent.clientWidth;
+		const isWide = colCount >= 4 || table.scrollWidth > availableWidth;
 		table.classList.toggle("is-wide-table", isWide);
 	}
 }

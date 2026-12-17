@@ -1491,12 +1491,21 @@ mark.doc-search-hit.is-current {
 	color: #cf222e;
 }
 
-.markdown-body table {
-	display: block;
-	width: max-content;
+.table-scroll-wrap {
+	width: 100%;
 	max-width: 100%;
 	overflow-x: auto;
 	-webkit-overflow-scrolling: touch;
+	margin: 16px 0;
+}
+
+.table-scroll-wrap > table {
+	margin: 0;
+}
+
+.markdown-body table {
+	display: table;
+	width: auto;
 	border-collapse: collapse;
 	margin: 16px 0;
 	font-size: 13px;
@@ -2160,23 +2169,9 @@ mark.doc-search-hit.is-current {
 	.markdown-body pre {
 		padding: 10px;
 	}
-	.markdown-body table.is-wide-table th:first-child,
-	.markdown-body table.is-wide-table td:first-child {
-		position: sticky;
-		left: 0;
-		z-index: 1;
-		background-color: var(--bg-page);
-		border-right: 1px solid var(--border-strong);
-		max-width: 150px;
-		overflow-wrap: anywhere;
-	}
-	.markdown-body table.is-wide-table th:first-child {
-		background-color: var(--bg-muted);
-		z-index: 2;
-	}
-	.markdown-body table.is-wide-table th:not(:first-child),
-	.markdown-body table.is-wide-table td:not(:first-child) {
-		min-width: 110px;
+	.markdown-body table.is-wide-table th,
+	.markdown-body table.is-wide-table td {
+		min-width: 105px;
 	}
 }
 
@@ -2348,6 +2343,10 @@ mark.doc-search-hit.is-current {
 	.markdown-body code {
 		overflow-wrap: anywhere;
 		word-break: break-word;
+	}
+
+	.table-scroll-wrap {
+		overflow: visible !important;
 	}
 
 	.markdown-body table {

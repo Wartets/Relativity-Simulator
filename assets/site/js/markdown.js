@@ -401,6 +401,14 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 		bq.replaceWith(alertDiv);
 	}
 
+	const tableElements = container.querySelectorAll("table");
+	for (const table of tableElements) {
+		const tableWrap = document.createElement("div");
+		tableWrap.className = "table-scroll-wrap";
+		table.parentNode.insertBefore(tableWrap, table);
+		tableWrap.appendChild(table);
+	}
+
 	const preElements = container.querySelectorAll("pre");
 	for (const pre of preElements) {
 		const codeEl = pre.querySelector("code");

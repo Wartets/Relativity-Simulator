@@ -287,6 +287,7 @@ public:
 				const Scalar v_raw = one_s - ((static_cast<Scalar>(static_cast<double>(y)) + half_s) / height_s) * two_s;
 				const Scalar v_norm = (preserve_allsky && aspect > 2.0) ? (v_raw * (two_s / aspect_s)) : v_raw;
 				for (size_t x = x_start; x < x_end; ++x) {
+					if ((x & size_t{15}) == 0U && cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 					if ((params.render_flags & RenderFlags::CHECKERBOARD_2X) != 0U) {
 						const size_t cb_phase = (params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U ? 1U : 0U;
 						if (((x + y + cb_phase) & size_t{1}) != 0U) continue;
@@ -853,6 +854,7 @@ public:
 				const size_t cb_phase = (params.render_flags & RenderFlags::CHECKERBOARD_PHASE) != 0U ? 1U : 0U;
 
 				for (size_t x = x_start; x < x_end; x += BundleWidth) {
+					if (((x - x_start) & size_t{15}) == 0U && cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
 					Bundle bundle;
 					const size_t lanes = std::min(BundleWidth, x_end - x);
 

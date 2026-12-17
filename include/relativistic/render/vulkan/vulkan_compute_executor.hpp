@@ -92,13 +92,30 @@ private:
 	VkPipeline compute_pipeline_{VK_NULL_HANDLE};
 	VkPipeline tile_prepass_pipeline_{VK_NULL_HANDLE};
 	VulkanPipelineCache pipeline_cache_{};
+	struct SpecSharedState {
+		std::mutex mutex{};
+		std::mutex cache_store_mutex{};
+		std::condition_variable cv{};
+		std::condition_variable done_cv{};
+		std::unordered_map<uint64_t, SpecializedPipelineEntry> pipelines{};
+		std::deque<SpecializationKey> queue{};
+		bool stop{false};
+		bool running{false};
+		bool abandoned_ownership{false};
+		VkDevice device{VK_NULL_HANDLE};
+		VkShaderModule shader_module{VK_NULL_HANDLE};
+		VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
+		VkDescriptorSetLayout descriptor_set_layout{VK_NULL_HANDLE};
+		VkPipelineCache pipeline_cache{VK_NULL_HANDLE};
+		std::string shader_name{};
+		VulkanPipelineCache* cache_ptr{nullptr};
+		std::atomic<uint32_t>* specialized_count_ptr{nullptr};
+		std::shared_ptr<VulkanPipelineCache::CompileTask> abandoned_task{};
+	};
+
 	std::string selected_shader_name_{};
-	std::mutex spec_mutex_{};
-	std::condition_variable spec_cv_{};
-	std::unordered_map<uint64_t, SpecializedPipelineEntry> spec_pipelines_{};
-	std::deque<SpecializationKey> spec_queue_{};
-	bool spec_stop_{false};
-	std::jthread spec_worker_{};
+	std::shared_ptr<SpecSharedState> spec_state_{};
+	std::thread spec_worker_{};
 	std::atomic<SpecializationState> last_spec_state_{SpecializationState::GenericFallback};
 	std::atomic<uint32_t> specialized_pipeline_count_{0};
 	static constexpr uint32_t kMinBandPipelineDepth = 1;
@@ -1042,6 +1059,7 @@ public:
 		bool tile_dispatch{false};
 		bool report_startup_progress{true};
 		std::function<void(const VulkanPipelineCache::CompileProgress&)> progress_callback{};
+		const std::atomic<bool>* abort_flag{nullptr};
 	};
 
 	VulkanComputeExecutor() = default;
@@ -1264,15 +1282,17 @@ public:
 		pipeline_info.stage = stage_info;
 		pipeline_info.layout = pipeline_layout_;
 
-		if (pipeline_cache_.build_compute_pipeline(device_, pipeline_info, compute_pipeline_, report_progress, source.progress_callback) != VK_SUCCESS) {
+		if (pipeline_cache_.build_compute_pipeline(device_, pipeline_info, compute_pipeline_, report_progress, source.progress_callback, source.abort_flag) != VK_SUCCESS) {
 			if (auto abandoned = pipeline_cache_.take_abandoned_task()) {
 				std::lock_guard<std::mutex> task_lock(abandoned->mutex);
 				if (!abandoned->finished) {
 					abandoned->shader_module = shader_module_;
 					abandoned->pipeline_layout = pipeline_layout_;
+					abandoned->descriptor_set_layout = descriptor_set_layout_;
 					abandoned->pipeline_cache = pipeline_cache_.release_handle();
 					shader_module_ = VK_NULL_HANDLE;
 					pipeline_layout_ = VK_NULL_HANDLE;
+					descriptor_set_layout_ = VK_NULL_HANDLE;
 				}
 			}
 			return false;
@@ -1547,13 +1567,17 @@ public:
 		hard_device_lost_ = false;
 		timed_out_ = false;
 		ready_ = true;
-		{
-			std::lock_guard<std::mutex> spec_lock(spec_mutex_);
-			spec_stop_ = false;
-		}
-		spec_worker_ = std::jthread([this](std::stop_token st) {
-			spec_worker_loop(st);
-		});
+		spec_state_ = std::make_shared<SpecSharedState>();
+		spec_state_->device = device_;
+		spec_state_->shader_module = shader_module_;
+		spec_state_->pipeline_layout = pipeline_layout_;
+		spec_state_->descriptor_set_layout = descriptor_set_layout_;
+		spec_state_->pipeline_cache = pipeline_cache_.handle();
+		spec_state_->shader_name = selected_shader_name_;
+		spec_state_->cache_ptr = &pipeline_cache_;
+		spec_state_->specialized_count_ptr = &specialized_pipeline_count_;
+		spec_state_->running = true;
+		spec_worker_ = std::thread(&VulkanComputeExecutor::spec_worker_loop, spec_state_);
 		return true;
 	}
 
@@ -1585,14 +1609,52 @@ public:
 	}
 
 	void shutdown() noexcept {
-		{
-			std::lock_guard<std::mutex> spec_lock(spec_mutex_);
-			spec_stop_ = true;
-		}
-		spec_cv_.notify_all();
-		if (spec_worker_.joinable()) {
-			spec_worker_.request_stop();
-			spec_worker_.join();
+		if (spec_state_ != nullptr) {
+			bool joined = false;
+			std::shared_ptr<VulkanPipelineCache::CompileTask> abandoned_spec_task;
+			{
+				std::unique_lock<std::mutex> spec_lock(spec_state_->mutex);
+				spec_state_->stop = true;
+				spec_state_->queue.clear();
+				spec_state_->cache_ptr = nullptr;
+				spec_state_->specialized_count_ptr = nullptr;
+				spec_state_->cv.notify_all();
+				if (spec_state_->done_cv.wait_for(spec_lock, std::chrono::milliseconds(50), [&]() { return !spec_state_->running; })) {
+					joined = true;
+				} else {
+					spec_state_->abandoned_ownership = true;
+					spec_state_->shader_module = shader_module_;
+					spec_state_->pipeline_layout = pipeline_layout_;
+					spec_state_->descriptor_set_layout = descriptor_set_layout_;
+					spec_state_->pipeline_cache = pipeline_cache_.release_handle();
+					shader_module_ = VK_NULL_HANDLE;
+					pipeline_layout_ = VK_NULL_HANDLE;
+					descriptor_set_layout_ = VK_NULL_HANDLE;
+					abandoned_spec_task = std::make_shared<VulkanPipelineCache::CompileTask>();
+					abandoned_spec_task->device = device_;
+					spec_state_->abandoned_task = abandoned_spec_task;
+				}
+			}
+			if (abandoned_spec_task != nullptr) {
+				VulkanPipelineCache::register_abandoned_task(abandoned_spec_task);
+			}
+			if (joined) {
+				if (spec_worker_.joinable()) {
+					spec_worker_.join();
+				}
+				std::lock_guard<std::mutex> cache_lock(spec_state_->cache_store_mutex);
+				for (auto& [k, entry] : spec_state_->pipelines) {
+					if (entry.pipeline != VK_NULL_HANDLE) {
+						vkDestroyPipeline(device_, entry.pipeline, nullptr);
+						entry.pipeline = VK_NULL_HANDLE;
+					}
+				}
+				spec_state_->pipelines.clear();
+			} else if (spec_worker_.joinable()) {
+				spec_worker_.detach();
+			}
+			spec_state_.reset();
+			specialized_pipeline_count_.store(0U, std::memory_order_relaxed);
 		}
 		if (device_ == VK_NULL_HANDLE) {
 			ready_ = false;
@@ -1672,18 +1734,6 @@ public:
 		panorama_supported_ = false;
 		body_capacity_bytes_ = 0;
 
-		{
-			std::lock_guard<std::mutex> spec_lock(spec_mutex_);
-			for (auto& [k, entry] : spec_pipelines_) {
-				if (entry.pipeline != VK_NULL_HANDLE) {
-					vkDestroyPipeline(device_, entry.pipeline, nullptr);
-					entry.pipeline = VK_NULL_HANDLE;
-				}
-			}
-			spec_pipelines_.clear();
-			spec_queue_.clear();
-			specialized_pipeline_count_.store(0U, std::memory_order_relaxed);
-		}
 		if (descriptor_pool_ != VK_NULL_HANDLE) { vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr); descriptor_pool_ = VK_NULL_HANDLE; }
 		if (tile_prepass_pipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, tile_prepass_pipeline_, nullptr); tile_prepass_pipeline_ = VK_NULL_HANDLE; }
 		if (compute_pipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, compute_pipeline_, nullptr); compute_pipeline_ = VK_NULL_HANDLE; }
@@ -2262,26 +2312,34 @@ private:
 		return true;
 	}
 
-	void spec_worker_loop(std::stop_token st) noexcept {
+	static void spec_worker_loop(std::shared_ptr<SpecSharedState> state) noexcept {
 		Core::Diagnostics::set_thread_name("vk-spec-compile");
-		while (!st.stop_requested()) {
+		for (;;) {
 			SpecializationKey key{};
+			VkDevice device{VK_NULL_HANDLE};
+			VkShaderModule shader_module{VK_NULL_HANDLE};
+			VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
+			VkPipelineCache cache_handle{VK_NULL_HANDLE};
 			{
-				std::unique_lock<std::mutex> lock(spec_mutex_);
-				spec_cv_.wait(lock, [&]() {
-					return st.stop_requested() || spec_stop_ || !spec_queue_.empty();
+				std::unique_lock<std::mutex> lock(state->mutex);
+				state->cv.wait(lock, [&]() {
+					return state->stop || !state->queue.empty();
 				});
-				if (st.stop_requested() || spec_stop_) {
+				if (state->stop) {
 					break;
 				}
-				key = spec_queue_.front();
-				spec_queue_.pop_front();
+				key = state->queue.front();
+				state->queue.pop_front();
+				device = state->device;
+				shader_module = state->shader_module;
+				pipeline_layout = state->pipeline_layout;
+				cache_handle = state->pipeline_cache;
 			}
 
-			if (device_ == VK_NULL_HANDLE || shader_module_ == VK_NULL_HANDLE || pipeline_layout_ == VK_NULL_HANDLE) {
-				std::lock_guard<std::mutex> lock(spec_mutex_);
-				auto it = spec_pipelines_.find(key.hash_key());
-				if (it != spec_pipelines_.end()) {
+			if (device == VK_NULL_HANDLE || shader_module == VK_NULL_HANDLE || pipeline_layout == VK_NULL_HANDLE) {
+				std::lock_guard<std::mutex> lock(state->mutex);
+				auto it = state->pipelines.find(key.hash_key());
+				if (it != state->pipelines.end()) {
 					it->second.compiling = false;
 					it->second.failed = true;
 				}
@@ -2317,54 +2375,107 @@ private:
 			VkPipelineShaderStageCreateInfo stage_info{};
 			stage_info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 			stage_info.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-			stage_info.module = shader_module_;
+			stage_info.module = shader_module;
 			stage_info.pName = "main";
 			stage_info.pSpecializationInfo = &spec_info;
 
 			VkComputePipelineCreateInfo ci{};
 			ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
 			ci.stage = stage_info;
-			ci.layout = pipeline_layout_;
+			ci.layout = pipeline_layout;
 
 			VkPipeline compiled_pipeline{VK_NULL_HANDLE};
-			const VkResult res = vkCreateComputePipelines(device_, pipeline_cache_.handle(), 1, &ci, nullptr, &compiled_pipeline);
+			const VkResult res = vkCreateComputePipelines(device, cache_handle, 1, &ci, nullptr, &compiled_pipeline);
 
 			bool stored_new = false;
+			VulkanPipelineCache* cache_ptr = nullptr;
+			std::string shader_name;
 			{
-				std::lock_guard<std::mutex> lock(spec_mutex_);
-				if (spec_stop_) {
+				std::lock_guard<std::mutex> lock(state->mutex);
+				if (state->stop) {
 					if (res == VK_SUCCESS && compiled_pipeline != VK_NULL_HANDLE) {
-						vkDestroyPipeline(device_, compiled_pipeline, nullptr);
+						vkDestroyPipeline(device, compiled_pipeline, nullptr);
 					}
 					break;
 				}
-				auto it = spec_pipelines_.find(key.hash_key());
-				if (it != spec_pipelines_.end()) {
+				auto it = state->pipelines.find(key.hash_key());
+				if (it != state->pipelines.end()) {
 					it->second.compiling = false;
 					if (res == VK_SUCCESS && compiled_pipeline != VK_NULL_HANDLE) {
 						it->second.pipeline = compiled_pipeline;
 						it->second.failed = false;
-						specialized_pipeline_count_.fetch_add(1U, std::memory_order_relaxed);
+						if (state->specialized_count_ptr != nullptr) {
+							state->specialized_count_ptr->fetch_add(1U, std::memory_order_relaxed);
+						}
 						stored_new = true;
+						cache_ptr = state->cache_ptr;
+						shader_name = state->shader_name;
 					} else {
 						if (compiled_pipeline != VK_NULL_HANDLE) {
-							vkDestroyPipeline(device_, compiled_pipeline, nullptr);
+							vkDestroyPipeline(device, compiled_pipeline, nullptr);
 						}
 						it->second.failed = true;
 					}
 				} else if (compiled_pipeline != VK_NULL_HANDLE) {
-					vkDestroyPipeline(device_, compiled_pipeline, nullptr);
+					vkDestroyPipeline(device, compiled_pipeline, nullptr);
 				}
 			}
 
-			if (stored_new && !selected_shader_name_.empty()) {
-				pipeline_cache_.store(device_, selected_shader_name_, false);
+			if (stored_new && cache_ptr != nullptr && !shader_name.empty()) {
+				std::lock_guard<std::mutex> cache_lock(state->cache_store_mutex);
+				bool still_active = false;
+				{
+					std::lock_guard<std::mutex> lock(state->mutex);
+					still_active = !state->stop && (state->cache_ptr == cache_ptr);
+				}
+				if (still_active) {
+					cache_ptr->store(device, shader_name, false);
+				}
 			}
+		}
+
+		std::shared_ptr<VulkanPipelineCache::CompileTask> abandoned_task;
+		{
+			std::lock_guard<std::mutex> lock(state->mutex);
+			if (state->abandoned_ownership) {
+				const VkDevice dev = state->device;
+				for (auto& [k, entry] : state->pipelines) {
+					if (entry.pipeline != VK_NULL_HANDLE) {
+						vkDestroyPipeline(dev, entry.pipeline, nullptr);
+						entry.pipeline = VK_NULL_HANDLE;
+					}
+				}
+				state->pipelines.clear();
+				if (state->pipeline_layout != VK_NULL_HANDLE) {
+					vkDestroyPipelineLayout(dev, state->pipeline_layout, nullptr);
+					state->pipeline_layout = VK_NULL_HANDLE;
+				}
+				if (state->descriptor_set_layout != VK_NULL_HANDLE) {
+					vkDestroyDescriptorSetLayout(dev, state->descriptor_set_layout, nullptr);
+					state->descriptor_set_layout = VK_NULL_HANDLE;
+				}
+				if (state->shader_module != VK_NULL_HANDLE) {
+					vkDestroyShaderModule(dev, state->shader_module, nullptr);
+					state->shader_module = VK_NULL_HANDLE;
+				}
+				if (state->pipeline_cache != VK_NULL_HANDLE) {
+					vkDestroyPipelineCache(dev, state->pipeline_cache, nullptr);
+					state->pipeline_cache = VK_NULL_HANDLE;
+				}
+			}
+			abandoned_task = state->abandoned_task;
+			state->running = false;
+			state->done_cv.notify_all();
+		}
+		if (abandoned_task != nullptr) {
+			std::lock_guard<std::mutex> task_lock(abandoned_task->mutex);
+			abandoned_task->finished = true;
+			abandoned_task->cv.notify_all();
 		}
 	}
 
 	[[nodiscard]] VkPipeline select_compute_pipeline(const GpuCameraPushConstants& params) noexcept {
-		if (params.gpu_specialized_pipelines == 0U) {
+		if (params.gpu_specialized_pipelines == 0U || spec_state_ == nullptr) {
 			last_spec_state_.store(SpecializationState::Disabled, std::memory_order_relaxed);
 			return compute_pipeline_;
 		}
@@ -2378,9 +2489,9 @@ private:
 		};
 		const uint64_t hk = key.hash_key();
 
-		std::lock_guard<std::mutex> lock(spec_mutex_);
-		auto it = spec_pipelines_.find(hk);
-		if (it != spec_pipelines_.end()) {
+		std::lock_guard<std::mutex> lock(spec_state_->mutex);
+		auto it = spec_state_->pipelines.find(hk);
+		if (it != spec_state_->pipelines.end()) {
 			if (it->second.pipeline != VK_NULL_HANDLE) {
 				last_spec_state_.store(SpecializationState::SpecializedCached, std::memory_order_relaxed);
 				return it->second.pipeline;
@@ -2393,9 +2504,9 @@ private:
 			return compute_pipeline_;
 		}
 
-		spec_pipelines_.emplace(hk, SpecializedPipelineEntry{VK_NULL_HANDLE, true, false});
-		spec_queue_.push_back(key);
-		spec_cv_.notify_one();
+		spec_state_->pipelines.emplace(hk, SpecializedPipelineEntry{VK_NULL_HANDLE, true, false});
+		spec_state_->queue.push_back(key);
+		spec_state_->cv.notify_one();
 		last_spec_state_.store(SpecializationState::Compiling, std::memory_order_relaxed);
 		return compute_pipeline_;
 	}

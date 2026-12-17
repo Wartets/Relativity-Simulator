@@ -437,22 +437,27 @@ private:
 	}
 
 	void shutdown_vulkan_handles() noexcept {
+		bool all_tasks_finished = true;
 		if (device_ != VK_NULL_HANDLE) {
-			VulkanPipelineCache::wait_for_abandoned_tasks(device_);
-			vkDeviceWaitIdle(device_);
+			all_tasks_finished = VulkanPipelineCache::wait_for_abandoned_tasks(device_, std::chrono::milliseconds(100));
+			if (all_tasks_finished) {
+				vkDeviceWaitIdle(device_);
+			}
 		}
-		if (command_pool_ != VK_NULL_HANDLE) {
-			vkDestroyCommandPool(device_, command_pool_, nullptr);
-			command_pool_ = VK_NULL_HANDLE;
+		if (all_tasks_finished) {
+			if (command_pool_ != VK_NULL_HANDLE) {
+				vkDestroyCommandPool(device_, command_pool_, nullptr);
+			}
+			if (device_ != VK_NULL_HANDLE) {
+				vkDestroyDevice(device_, nullptr);
+			}
+			if (instance_ != VK_NULL_HANDLE) {
+				vkDestroyInstance(instance_, nullptr);
+			}
 		}
-		if (device_ != VK_NULL_HANDLE) {
-			vkDestroyDevice(device_, nullptr);
-			device_ = VK_NULL_HANDLE;
-		}
-		if (instance_ != VK_NULL_HANDLE) {
-			vkDestroyInstance(instance_, nullptr);
-			instance_ = VK_NULL_HANDLE;
-		}
+		command_pool_ = VK_NULL_HANDLE;
+		device_ = VK_NULL_HANDLE;
+		instance_ = VK_NULL_HANDLE;
 		physical_device_ = VK_NULL_HANDLE;
 		compute_queue_ = VK_NULL_HANDLE;
 		compute_queue_family_index_ = 0;

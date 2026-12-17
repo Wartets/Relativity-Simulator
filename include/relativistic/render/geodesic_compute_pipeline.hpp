@@ -748,6 +748,7 @@ private:
 			source.embedded = embedded;
 			source.tile_dispatch = false;
 			source.report_startup_progress = false;
+			source.abort_flag = &is_running_;
 			source.progress_callback = [this](const VulkanPipelineCache::CompileProgress& p) noexcept {
 				compile_indeterminate_.store(p.indeterminate, std::memory_order_release);
 				compile_progress_.store(p.fraction, std::memory_order_release);
@@ -853,6 +854,7 @@ private:
 			source.embedded = embedded;
 			source.tile_dispatch = false;
 			source.report_startup_progress = false;
+			source.abort_flag = &is_running_;
 			if (candidate->initialize(secondary_context_, source, &secondary_gpu_mutex_)) {
 				std::lock_guard<std::recursive_mutex> gpu_lock(secondary_gpu_mutex_);
 				auto& target_slot = (mode == PrecisionMode::NativeFloat64)
@@ -1928,15 +1930,23 @@ public:
 
 	~GeodesicComputePipeline() noexcept {
 		unbind_cluster();
-		is_running_.store(false, std::memory_order_release);
-		cancel_render_.store(true, std::memory_order_release);
-		cv_.notify_all();
-		compile_cv_.notify_all();
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			is_running_.store(false, std::memory_order_release);
+			cancel_render_.store(true, std::memory_order_release);
+		}
+		{
+			std::lock_guard<std::mutex> lock(compile_mutex_);
+			requested_compile_mask_.store(0U, std::memory_order_release);
+			secondary_requested_compile_mask_.store(0U, std::memory_order_release);
+		}
 		prewarm_thread_.request_stop();
+		compile_cv_.notify_all();
 		if (prewarm_thread_.joinable()) {
 			prewarm_thread_.join();
 		}
 		worker_thread_.request_stop();
+		cv_.notify_all();
 		if (worker_thread_.joinable()) {
 			worker_thread_.join();
 		}
@@ -2113,7 +2123,7 @@ public:
 			PrecisionMode tile_dispatched = precision_mode_.load(std::memory_order_relaxed);
 			static_cast<void>(select_gpu_executor(tile_dispatched, true, tile_dispatched));
 		}
-		if (nbody_executor_ == nullptr && context_.has_compute_device()) {
+		if (nbody_executor_ == nullptr && context_.has_compute_device() && !startup_gpu_skipped_.load(std::memory_order_acquire)) {
 			auto nbody = std::make_unique<Distributed::GpuNBodyExecutor>();
 			if (nbody->initialize(context_)) {
 				nbody_executor_ = std::move(nbody);

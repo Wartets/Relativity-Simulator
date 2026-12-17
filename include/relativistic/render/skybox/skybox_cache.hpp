@@ -285,10 +285,13 @@ private:
 	}
 
 	~ProceduralSkyCache() noexcept {
-		running_.store(false, std::memory_order_release);
-		request_generation_.fetch_add(1U, std::memory_order_release);
-		cv_.notify_all();
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			running_.store(false, std::memory_order_release);
+			request_generation_.fetch_add(1U, std::memory_order_release);
+		}
 		worker_thread_.request_stop();
+		cv_.notify_all();
 		if (worker_thread_.joinable()) {
 			worker_thread_.join();
 		}

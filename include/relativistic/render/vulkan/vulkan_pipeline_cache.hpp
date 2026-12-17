@@ -4,6 +4,7 @@
 #include "relativistic/startup/startup_progress.hpp"
 #include <vulkan/vulkan.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -46,10 +47,7 @@
 namespace Relativistic::Render {
 
 class VulkanPipelineCache {
-private:
-	static constexpr const char* kCacheDirectory = "cache/shaders";
-	static constexpr std::streamsize kMaxCacheBytes = 256LL * 1024LL * 1024LL;
-
+public:
 	struct CompileTask {
 		std::mutex mutex{};
 		std::condition_variable cv{};
@@ -60,6 +58,7 @@ private:
 		VkDevice device{VK_NULL_HANDLE};
 		VkShaderModule shader_module{VK_NULL_HANDLE};
 		VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
+		VkDescriptorSetLayout descriptor_set_layout{VK_NULL_HANDLE};
 		VkPipelineCache pipeline_cache{VK_NULL_HANDLE};
 #if defined(_WIN32)
 		HANDLE thread_handle{nullptr};
@@ -70,6 +69,10 @@ private:
 		bool has_pthread{false};
 #endif
 	};
+
+private:
+	static constexpr const char* kCacheDirectory = "cache/shaders";
+	static constexpr std::streamsize kMaxCacheBytes = 256LL * 1024LL * 1024LL;
 
 	struct TimingRecord {
 		double cold_seconds{0.0};
@@ -190,7 +193,7 @@ public:
 		}
 	}
 
-	static void wait_for_abandoned_tasks(VkDevice device) noexcept {
+	static bool wait_for_abandoned_tasks(VkDevice device, std::chrono::milliseconds timeout = std::chrono::milliseconds(0)) noexcept {
 		std::vector<std::shared_ptr<CompileTask>> pending;
 		try {
 			std::lock_guard<std::mutex> lock(abandoned_tasks_mutex());
@@ -205,10 +208,32 @@ public:
 			}
 		} catch (...) {
 		}
+		bool all_finished = true;
+		const auto deadline = std::chrono::steady_clock::now() + timeout;
 		for (const auto& task : pending) {
 			std::unique_lock<std::mutex> task_lock(task->mutex);
-			task->cv.wait(task_lock, [&]() { return task->finished; });
+			if (timeout.count() > 0) {
+				if (!task->cv.wait_until(task_lock, deadline, [&]() { return task->finished; })) {
+					all_finished = false;
+				}
+			} else {
+				task->cv.wait(task_lock, [&]() { return task->finished; });
+			}
 		}
+		if (!all_finished) {
+			try {
+				std::lock_guard<std::mutex> lock(abandoned_tasks_mutex());
+				auto& list = abandoned_tasks();
+				for (const auto& task : pending) {
+					std::lock_guard<std::mutex> task_lock(task->mutex);
+					if (!task->finished) {
+						list.push_back(task);
+					}
+				}
+			} catch (...) {
+			}
+		}
+		return all_finished;
 	}
 
 	[[nodiscard]] static std::optional<std::filesystem::path> executable_directory() noexcept {
@@ -563,9 +588,10 @@ public:
 		const VkComputePipelineCreateInfo& pipeline_info,
 		VkPipeline& out_pipeline,
 		bool report_progress = true,
-		const std::function<void(const CompileProgress&)>& progress_callback = {}
+		const std::function<void(const CompileProgress&)>& progress_callback = {},
+		const std::atomic<bool>* abort_flag = nullptr
 	) {
-		if (report_progress && Startup::skip_gpu_requested()) {
+		if ((report_progress && Startup::skip_gpu_requested()) || (abort_flag != nullptr && !abort_flag->load(std::memory_order_acquire))) {
 			return VK_ERROR_INITIALIZATION_FAILED;
 		}
 		const bool warm = loaded_bytes_ > 0U;
@@ -574,9 +600,15 @@ public:
 		const bool has_recorded_timing = warm ? (recorded_seconds > 0.01) : (recorded_seconds > 0.1);
 
 		if (report_progress) {
-			Startup::note(warm
-				? "Submitting compute pipeline to driver (warm pipeline cache)..."
-				: "Compiling compute pipeline from SPIR-V...");
+			if (!active_shader_name_.empty()) {
+				Startup::note(warm
+					? ("Submitting " + active_shader_name_ + " to driver (warm pipeline cache)...")
+					: ("Compiling " + active_shader_name_ + " from SPIR-V..."));
+			} else {
+				Startup::note(warm
+					? "Submitting compute pipeline to driver (warm pipeline cache)..."
+					: "Compiling compute pipeline from SPIR-V...");
+			}
 		}
 
 		const auto started = std::chrono::steady_clock::now();
@@ -625,6 +657,10 @@ public:
 					vkDestroyPipelineLayout(device, task->pipeline_layout, nullptr);
 					task->pipeline_layout = VK_NULL_HANDLE;
 				}
+				if (task->descriptor_set_layout != VK_NULL_HANDLE) {
+					vkDestroyDescriptorSetLayout(device, task->descriptor_set_layout, nullptr);
+					task->descriptor_set_layout = VK_NULL_HANDLE;
+				}
 				if (task->shader_module != VK_NULL_HANDLE) {
 					vkDestroyShaderModule(device, task->shader_module, nullptr);
 					task->shader_module = VK_NULL_HANDLE;
@@ -638,7 +674,10 @@ public:
 			task->cv.notify_all();
 		}).detach();
 
-		const char* initial_stage = warm ? "Validating warm pipeline cache" : "Compiling SPIR-V compute shader";
+		std::string initial_stage = warm ? "Validating warm pipeline cache" : "Compiling SPIR-V compute shader";
+		if (!active_shader_name_.empty()) {
+			initial_stage += ": " + active_shader_name_;
+		}
 		if (report_progress) {
 			Startup::set_compilation_state(true, 0.0f, initial_stage, 0.0, !has_recorded_timing, 0.0);
 		}
@@ -657,13 +696,17 @@ public:
 				cpu_seconds = std::max(last_cpu_seconds, query_compile_cpu_seconds(*task));
 			}
 			const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-			if (report_progress && Startup::skip_gpu_requested()) {
+			const bool skip_requested = report_progress && Startup::skip_gpu_requested();
+			const bool aborted = abort_flag != nullptr && !abort_flag->load(std::memory_order_acquire);
+			if (skip_requested || aborted) {
 				std::lock_guard<std::mutex> lock(task->mutex);
 				if (!task->finished) {
 					task->abandoned = true;
 					abandoned_task_ = task;
 					register_abandoned_task(task);
-					Startup::set_compilation_state(false, 0.0f, "GPU shader compilation skipped", elapsed, false, cpu_seconds);
+					if (skip_requested) {
+						Startup::set_compilation_state(false, 0.0f, "GPU shader compilation skipped", elapsed, false, cpu_seconds);
+					}
 					return VK_ERROR_INITIALIZATION_FAILED;
 				}
 				break;
@@ -678,18 +721,19 @@ public:
 				? std::clamp(static_cast<float>(elapsed / recorded_seconds), 0.01f, 0.98f)
 				: 0.0f;
 
-			char stage_buf[160];
+			const char* shader_label = active_shader_name_.empty() ? "SPIR-V" : active_shader_name_.c_str();
+			char stage_buf[224];
 			if (warm) {
-				std::snprintf(stage_buf, sizeof(stage_buf), "%s (warm cache)", within_recorded ? "Loading cached GPU pipeline" : "Validating cached GPU pipeline");
+				std::snprintf(stage_buf, sizeof(stage_buf), "%s: %s (warm cache)", within_recorded ? "Loading cached GPU pipeline" : "Validating cached GPU pipeline", shader_label);
 			} else if (!has_recorded_timing) {
-				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling SPIR-V to GPU ISA (%s)", cpu_active ? "active CPU work" : "driver compiling");
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s (%s)", shader_label, cpu_active ? "active CPU work" : "driver compiling");
 			} else if (within_recorded) {
-				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling SPIR-V to GPU ISA (%s)", cpu_active ? "active CPU work" : "driver compiling");
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s (%s)", shader_label, cpu_active ? "active CPU work" : "driver compiling");
 			} else {
-				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling SPIR-V to GPU ISA (exceeding prior %.0fs)", recorded_seconds);
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s (exceeding prior %.0fs)", shader_label, recorded_seconds);
 			}
 
-			char detail_buf[224];
+			char detail_buf[288];
 			if (cpu_seconds > 0.05) {
 				if (cpu_seconds >= 60.0) {
 					const int cpu_min = static_cast<int>(cpu_seconds / 60.0);

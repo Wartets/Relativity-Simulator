@@ -25,7 +25,7 @@ units:
   angle: "rad"
 
 spacetime:
-  metric_type: "Schwarzschild | Kerr | FlatMinkowski | Minkowski | KerrSchild | ReissnerNordstrom | KerrNewman | SchwarzschildDeSitter | FLRW | MorrisThorne | Alcubierre | BSSN | NullConeQuantum"
+  metric_type: "Schwarzschild | Kerr | FlatMinkowski | Minkowski | KerrSchild | ReissnerNordstrom | KerrNewman | SchwarzschildDeSitter | FLRW | MorrisThorne | Alcubierre | BSSN | LemaitreTolmanBondi | QuintessenceCosmology | ChaplyginCosmology | EvaporatingBlackHole | EddingtonFinkelstein | PainleveGullstrand | TeVeS | NullConeQuantum"
   central_mass: 1.0                          # Central mass M in geometrized or SI units
   central_spin: 0.0                          # Spin parameter a in [-M, M]
   central_charge: 0.0                        # Electric charge Q
@@ -134,9 +134,13 @@ lighting:
   detail_level: 2                            # 0: Minimal (diffuse/ambient only), 1: Reduced (capped), 2: Full (uncapped)
   shadow_caster_limit: 32                    # Maximum tested shadow occluders per point (1 to 512) in reduced mode
   emission_source_limit: 8                   # Maximum accumulated radiant emitters per point (1 to 512) in reduced mode
-  emission_lighting_enabled: false           # Inter-body radiant transfer toggle (bodies with I_em > 1e-3 illuminate others)
-  emission_lighting_gain: 1.0                # Radiance multiplier for body-to-body emission lighting [0.0, 1e5]
-  emission_lighting_reference: 30.0          # Reference distance for body-to-body emission lighting [1e-3, 1e7]
+  body_emission_lighting_enabled: false      # Inter-body radiant transfer toggle (bodies with I_em > 1e-3 illuminate others)
+  body_emission_lighting_gain: 1.0           # Radiance multiplier for body-to-body emission lighting [0.0, 1e5]
+  body_emission_lighting_reference_distance: 30.0 # Reference distance for body-to-body emission lighting [1e-3, 1e7]
+  body_atmosphere_global_intensity: 1.0      # Global multiplier applied to celestial body atmospheric scattering
+  body_shadows_enabled: true                 # Inter-body shadow occlusion ray toggle
+  body_disk_occlusion_enabled: true          # Accretion disk occlusion testing for 3D bodies
+  bodies_only_render_mode: false             # Suppresses central black hole disk and horizon shading to isolate bodies
 
 primary_disk:
   enabled: false                             # Primary accretion disk master toggle
@@ -228,29 +232,32 @@ integrator:
   absolute_tolerance: 1.0e-14                # Absolute error tolerance (atol)
 
 cosmology:
-  omega_matter: 0.3                          # Dimensionless matter density parameter
-  omega_radiation: 9.0e-5                    # Dimensionless radiation density parameter
-  quintessence_potential: 1                  # 0: Exponential, 1: InversePowerLaw, 2: PseudoNambuGoldstone, 3: Supergravity
-  potential_slope: 2.0                       # Potential slope or exponent parameter (lambda, alpha)
-  potential_scale: 1.0                       # Characteristic potential scale parameter f
-  initial_field: 0.1                         # Initial scalar field value phi_0
-  chaplygin_stiffness: 0.8                   # Chaplygin gas stiffness parameter A_s in [0, 1]
-  chaplygin_exponent: 1.0                    # Chaplygin gas exponent parameter alpha
-  ltb_hubble0: 0.005                         # LTB asymptotic Hubble expansion parameter H_0
-  ltb_void_radius: 60.0                      # LTB void transition radius r_0
-  ltb_void_width: 25.0                       # LTB void wall transition thickness w
-  ltb_omega_inner: 0.2                       # LTB central underdensity fraction Omega_in
-  ltb_omega_outer: 1.0                       # LTB asymptotic boundary density fraction Omega_out
-  evaporation_enabled: false                 # Semiclassical Hawking evaporation master toggle
-  evaporation_spectrum: 0                    # 0: PhotonsOnly, 1: MasslessStandardModel, 2: Custom
-  evaporation_model: 0                       # 0: BlackbodyGreybody, 1: PolyakovSWave
-  custom_degrees_of_freedom: 2.0             # Custom effective radiation degrees of freedom
-  greybody_factor: 1.0                       # Semiclassical greybody transmission factor
-  evaporation_time_acceleration: 1.0         # Evaporation mass loss time acceleration factor
-  spin_down_ratio: 3.0                       # Differential angular momentum loss ratio
-  minimum_mass_kg: 2.176434e-8               # Semiclassical remnant mass threshold (Planck mass)
-  detector_gap_ev: 1.0e-6                    # Unruh-DeWitt detector energy level gap in eV
-  detector_coupling: 1.0                     # Unruh-DeWitt scalar field coupling constant
+  ltb:
+    hubble0: 0.005                           # LTB asymptotic Hubble expansion parameter H_0
+    void_radius: 60.0                        # LTB void transition radius r_0
+    void_width: 25.0                         # LTB void wall transition thickness w
+    omega_inner: 0.2                         # LTB central underdensity fraction Omega_in
+    omega_outer: 1.0                         # LTB asymptotic boundary density fraction Omega_out
+  dark_energy:
+    omega_matter: 0.3                        # Dimensionless matter density parameter
+    omega_radiation: 9.0e-5                  # Dimensionless radiation density parameter
+    potential: 1                             # 0: Exponential, 1: InversePowerLaw, 2: PseudoNambuGoldstone, 3: Supergravity
+    potential_slope: 2.0                     # Potential slope or exponent parameter (lambda, alpha)
+    potential_scale: 1.0                     # Characteristic potential scale parameter f
+    initial_field: 0.1                       # Initial scalar field value phi_0
+    chaplygin_stiffness: 0.8                 # Chaplygin gas stiffness parameter A_s in [0, 1]
+    chaplygin_exponent: 1.0                  # Chaplygin gas exponent parameter alpha
+  evaporation:
+    enabled: false                           # Semiclassical Hawking evaporation master toggle
+    spectrum: 0                              # 0: PhotonsOnly, 1: MasslessStandardModel, 2: Custom
+    custom_degrees_of_freedom: 2.0           # Custom effective radiation degrees of freedom
+    model: 0                                 # 0: BlackbodyGreybody, 1: PolyakovSWave
+    greybody_factor: 1.0                     # Semiclassical greybody transmission factor
+    time_acceleration: 1.0                   # Evaporation mass loss time acceleration factor
+    spin_down_ratio: 3.0                     # Differential angular momentum loss ratio
+    minimum_mass_kg: 2.176434e-8             # Semiclassical remnant mass threshold (Planck mass)
+    detector_gap_ev: 1.0e-6                  # Unruh-DeWitt detector energy level gap in eV
+    detector_coupling: 1.0                   # Unruh-DeWitt scalar field coupling constant
 
 dark_matter:
   enabled: false                             # Dark matter halo field master toggle
@@ -383,11 +390,18 @@ bodies:
     rotation_speed: 0.0                      # Body rotation rate about its spin axis
     friction_coefficient: 0.0                # Surface friction coefficient used in collision resolution
     restitution: 0.5                         # Coefficient of restitution used in elastic collision resolution
+    elasticity: 0.0                          # Body structural elasticity parameter
     integrity: 1.0                           # Structural integrity consumed by collision and tidal-stress damage
     lifetime: 0.0                            # Optional lifetime bookkeeping value
     temperature: 0.0                         # Body temperature in Kelvin, used by the thermodynamics interaction solver
     heat_capacity: 0.0                       # Heat capacity used by the thermodynamics interaction solver
     absorption_factor: 1.0                   # Radiative absorption factor used by the thermodynamics interaction solver
+    transmission_factor: 0.0                 # Radiative transmission factor
+    critical_temperature: 0.0                # Threshold temperature selecting cold vs hot Young's modulus and resistance
+    cold_resistance: 0.0                     # Structural resistance below critical_temperature
+    hot_resistance: 0.0                      # Structural resistance above critical_temperature
+    youngs_modulus_cold: 1.0e9               # Hertzian contact Young's modulus below critical_temperature
+    youngs_modulus_hot: 1.0e9                # Hertzian contact Young's modulus above critical_temperature
     composition: ""                          # Free-form material composition label
     position: [0.0, 10.0, 0.0, 0.0]          # Four-position [t, x, y, z]; components 1 to 3 are Cartesian coordinates, component 0 is ignored
     velocity: [1.0, 0.0, 0.0, 0.1]           # [component 0 (ignored), vx, vy, vz]; components 1 to 3 are the Cartesian velocity
@@ -396,6 +410,66 @@ bodies:
     j3: 0.0                                  # Zonal J3 gravitational harmonic coefficient
     j4: 0.0                                  # Zonal J4 gravitational harmonic coefficient
     reference_radius: 0.0                    # Reference radius at which the zonal harmonics above are defined
+    spin_vector: [0.0, 0.0, 0.0]             # Optional explicit 3D spin angular momentum vector
+    accretion_disk:                          # Optional detailed subsidiary disk block (same keys as primary_disk)
+      enabled: false
+    surface_layers:                          # Optional list of up to 4 procedural surface texture layers
+      - pattern: 0
+        enabled: true
+        blend: 0
+        mask: 0
+        color: [1.0, 1.0, 1.0]
+        opacity: 1.0
+        scale: 4.0
+        contrast: 1.0
+        threshold: 0.5
+        softness: 0.1
+        mask_width: 0.25
+        rotation_factor: 0.0
+        emission: 0.0
+        octaves: 4
+        seed: 0
+    emission_config:                         # Optional self-emission and inter-body illumination config
+      self_glow_multiplier: 1.0
+      color_mode: 0
+      color: [1.0, 1.0, 1.0]
+      illuminates_others: false
+      falloff_exponent: 2.0
+      max_range: 0.0
+    extended_physics:                        # Optional atmosphere, internal structure, thermal inertia, and tidal heating
+      atmo_detail_level: 0
+      atmo_profile_type: 0
+      atmo_scale_height: 0.08
+      atmo_surface_density: 1.0
+      atmo_refractive_index_n0: 0.00029
+      atmo_rayleigh_coefficients: [0.18, 0.42, 1.0]
+      atmo_mie_density: 0.15
+      atmo_mie_anisotropy: 0.76
+      atmo_absorption_coefficients: [0.05, 0.04, 0.01]
+      atmo_adiabatic_index: 1.4
+      internal_structure_enabled: false
+      internal_layers:
+        - enabled: true
+          outer_radius_fraction: 1.0
+          density_kg_m3: 3000.0
+          shear_modulus_pa: 0.0
+          viscosity_pa_s: 0.0
+      thermal_inertia_enabled: false
+      thermal_inertia: 0.3
+      surface_conductivity: 0.5
+      heat_retention_factor: 0.5
+      tidal_geothermal_enabled: false
+      tidal_heating_gain: 1.0
+      tidal_viscosity_dissipation_scale: 1.0
+      tidal_fissure_luminescence_gain: 1.0
+      tidal_fissure_scale: 10.0
+      tidal_manual_internal_heat_flux: 0.0
+    mass_unit: "kg"                          # Per-body unit tags
+    radius_unit: "m"
+    position_unit: "m"
+    velocity_unit: "m/s"
+    temperature_unit: "K"
+    charge_unit: "C"
 
 patterns:
   - pattern_type: "asteroid_belt"            # "asteroid_belt", "debris_swarm", "spherical"
@@ -485,9 +559,10 @@ observers:
 
 **Parsing.** `ScenarioSerializer::from_yaml` (`include/relativistic/io/scenario_serializer.hpp`) is a line-oriented reader, not a complete YAML parser:
 
-- Section keys (`spacetime`, `integrator`, `output`, `interactions`, `bodies`, `patterns`, `observers`) switch the active section; keys outside a section apply to the root.
-- Entries of `bodies` and `observers` start with `-`; only a `name` key is accepted on the same line as the dash.
+- Section keys (`units`, `spacetime`, `time`, `skybox`, `primary_disk`, `primary_jet`, `lighting`, `dark_matter`, `cosmology`, `integrator`, `output`, `interactions`, `bodies`, `sources`, `patterns`, `observers`) switch the active section; keys outside a section apply to the root. Entries in `sources` initialize `is_spacetime_source: true`.
+- Entries of `bodies`, `sources`, and `observers` start with `-`; only a `name` key is accepted on the same line as the dash.
 - Vectors use the inline form `[a, b, c, d]`.
+- Numeric scalar fields and vector components are parsed through `ScenarioValueSampler::sample`, which accepts scalar literals as well as stochastic expressions: `[min, max]`, `[min, max, "log"]`, `[mean, stddev, "gauss"|"norm"]`, `uniform(a, b)`, `range(a, b)`, `log_uniform(a, b)`, `gaussian(mean, std)`, `normal(mean, std)`, and `gauss(mean, std)`.
 - Unknown keys are ignored.
 - Values must not carry trailing comments: a quoted string followed by a comment is not unquoted. The comments in the schema above are descriptive only.
 
@@ -495,16 +570,18 @@ observers:
 
 - `format_version` is 0 or greater than 1.
 - `scenario_name` or `metric_type` is empty.
-- `metric_type` is none of the names listed in the schema and contains none of the substrings `Schwarzschild`, `Kerr`, `Minkowski`, `Wormhole`, `Warp` ([CLI Reference](CLI_REFERENCE.md#23-spacetime-metric--integrator-selection)).
-- A Schwarzschild or Kerr family metric (excluding wormhole and warp names) has `central_mass <= 0` ([MATHEMATICAL_FORMULATION.md Section 1.2](MATHEMATICAL_FORMULATION.md#12-schwarzschild-metric)).
-- A Kerr metric without `Newman` in its name has `|central_spin| > 1.0001 * central_mass` ([Section 1.3](MATHEMATICAL_FORMULATION.md#13-kerr-metric-rotating-black-hole)).
+- `metric_type` is none of the names listed in the schema and contains none of the substrings `Schwarzschild`, `Kerr`, `Minkowski`, `Wormhole`, `Warp`, `Reissner`, `de Sitter`, `DeSitter`, `Lemaitre`, `Quintessence`, `Chaplygin`, `Vaidya`, `Evaporating`, `Eddington`, `Painleve`, `TeVeS`, `Null-Cone`, `Quantum` ([CLI Reference](CLI_REFERENCE.md#23-spacetime-metric--integrator-selection)).
+- A Schwarzschild or Kerr family metric (excluding wormhole, warp, and Minkowski names) has `central_mass <= 0` and `bodies` is empty ([MATHEMATICAL_FORMULATION.md Section 1.2](MATHEMATICAL_FORMULATION.md#12-schwarzschild-metric)).
+- A Kerr metric without `Newman` in its name has `central_mass > 0` and `|central_spin| > 1.0001 * central_mass` ([Section 1.3](MATHEMATICAL_FORMULATION.md#13-kerr-metric-rotating-black-hole)).
 - A Morris-Thorne metric has `wormhole_throat <= 0` ([Section 1.8](MATHEMATICAL_FORMULATION.md#18-morris-thorne-traversable-wormhole)).
 - An Alcubierre metric has `warp_velocity < 0` ([Section 1.9](MATHEMATICAL_FORMULATION.md#19-alcubierre-warp-drive-metric)).
 - `speed_of_light` or `gravitational_constant` is not strictly positive.
 - An observer field of view is outside the open interval (0, 180) degrees.
 - A body has a negative mass or radius.
+- A dark matter halo has a negative mass or non-positive `scale_radius`.
+- `quantum_l_planck` is not strictly positive.
 
-**Application on load** (`SimulationOrchestrator::load_scenario_file` in `include/relativistic/orchestrator/simulation_orchestrator.hpp`). The loader applies the scenario name and path, the metric name, `central_mass`, `central_spin`, `central_charge`, `cosmological_lambda`, `wormhole_throat`, `warp_velocity`, `warp_bubble_radius`, `warp_wall_sharpness`, `wormhole_tidal_potential`, `teves_critical_acceleration`, `pole_guard_precision_scale`, `far_field_step_scale`, the integrator `scheme`, the `time` configuration (warp factor, tick rate, pause state), the `skybox` configuration (master intensity, star density, brightness, size, profile, placement, nebulae, galaxies, clusters, dust, quasars, pulsars, supernova remnants, coordinate grid, and panoramas), the `primary_disk` parameters (temperatures, beaming, rings, spirals, turbulence, and equation of state), the `primary_jet` parameters (geometry, field index, angular velocity, magnetization, opening angle, Lorentz factor, emission model), the complete `interactions` block ([DESCRIPTION.md Section 5.4](DESCRIPTION.md#54-body-interactions--spacetime-source-bodies)), the physical display units, the first observer (position, field of view, orientation, target tracking), and all bodies and geometric patterns, replacing the active catalog. Surface layers are populated from template indices. The fields `speed_of_light`, `gravitational_constant`, numeric integrator tolerance fields, additional observers, and the `output` block are parsed but not applied to the runtime simulation state.
+**Application on load** (`SimulationOrchestrator::load_scenario_file` in `include/relativistic/orchestrator/simulation_orchestrator.hpp`). The loader applies the scenario name and path, the metric name, `central_mass`, `central_spin`, `central_charge`, `cosmological_lambda`, `wormhole_throat`, `warp_velocity`, `warp_bubble_radius`, `warp_wall_sharpness`, `wormhole_tidal_potential`, `teves_critical_acceleration`, `quantum_gamma0`, `quantum_alpha_loop`, `quantum_chi_anom`, `quantum_l_planck`, `pole_guard_precision_scale`, `far_field_step_scale`, `speed_of_light` and `gravitational_constant` (propagated to `ConstantsEngine` and the N-body solver along with the reference mass from `central_mass` and `units.mass_unit`), the integrator `scheme`, the `time` configuration (warp factor, tick rate, pause state), the `skybox` configuration (master intensity, star density, brightness, size, profile, placement, nebulae, galaxies, clusters, dust, quasars, pulsars, supernova remnants, coordinate grid, and panoramas), the `lighting` configuration, the `dark_matter` field and halos, the `cosmology` configuration (LTB void, dark energy, and Hawking evaporation), the `primary_disk` parameters (temperatures, beaming, rings, spirals, turbulence, and equation of state), the `primary_jet` parameters (geometry, field index, angular velocity, magnetization, opening angle, Lorentz factor, emission model), the complete `interactions` block ([DESCRIPTION.md Section 5.4](DESCRIPTION.md#54-body-interactions--spacetime-source-bodies)), the physical display units, the first observer (position, field of view, orientation, target tracking), and all bodies (including surface layers, emission configs, and extended atmosphere/structure/thermal/tidal physics) and geometric patterns, replacing the active catalog. Numeric integrator tolerance fields, additional observers, and the `output` block are parsed but not applied to the runtime simulation state.
 
 **Content of saved files.** `SimulationOrchestrator::save_scenario_file` writes the live central parameters, the integrator name and current `integration_rtol` and `integration_atol`, the `time` scheduler settings, the active `skybox` parameters (procedural generator seed, intensities, stars, nebulae, galaxies, clusters, dust, coordinate grid lines and cell colors), the `primary_disk` parameters, the `primary_jet` parameters, the interaction configuration, physical display units, one observer built from the live camera, and all bodies with their geometric models, surface textures, photographic variants, procedural layers, and subsidiary disks. Rendering and performance settings are never written. Paths are resolved as described in [ARCHITECTURE.md](ARCHITECTURE.md#35-scenario-resolution-and-startup).
 
@@ -882,21 +959,22 @@ Easing blocks (`EasingSpec::write` in `include/relativistic/capture/easing.hpp`)
 
 ### 10.1. Modular Preferences Architecture (`config/preferences/`)
 
-Written by `UserSettings::save` (`include/relativistic/io/user_settings.hpp`), format version 7. Runtime preferences are partitioned into nine modular domain files stored inside the `config/preferences/` directory. Legacy unified `config/user_settings.cfg` files up to version 6 are automatically migrated to `config/preferences/` on startup and purged.
+Written by `UserSettings::save` (`include/relativistic/io/user_settings.hpp`), format version 7. Runtime preferences are partitioned into ten modular domain files stored inside the `config/preferences/` directory. Legacy unified `config/user_settings.cfg` files up to version 6 are automatically migrated to `config/preferences/` on startup and purged.
 
 | Configuration File | Domain Keys | Contents |
 | :--- | :--- | :--- |
 | `general.cfg` | `format_version`, `load_policy`, `default_performance_preset`, `default_use_gpu_compute`, `load_scenario_on_startup`, `default_scenario_path`, `show_system_console`, `last_window_layout`, `multi_window_mode` | Core engine lifecycle, startup scenario resolution, and workspace dock layout. |
 | `camera.cfg` | `default_camera_mode`, `cam_ff_*`, `cam_zoom_*`, `cam_orbit_*`, `cam_rocket_*`, `cam_walk_*`, `cam_planet_*`, `cam_keyboard_layout`, `cam_arrow_keys_mode`, `arrow_look_sensitivity`, `arrow_look_invert_pitch`, `arrow_look_invert_yaw`, `arrow_look_invert_roll`, `gp_enabled`, `gp_selected_joystick`, `gp_deadzone_ls`, `gp_deadzone_rs`, `gp_deadzone_trigger`, `gp_look_sens_x`, `gp_look_sens_y`, `gp_move_sens`, `gp_roll_sens`, `gp_invert_look_y`, `gp_invert_look_x`, `gp_invert_roll`, `gp_invert_vertical`, `gp_bind_*`, `kb_*` | 6-DOF Free-Fly, Orbit, Rocket, Surface Walker, Planet Orbit, Gamepad analog axes, virtual buttons, chords, and rebindable keyboard chords. |
 | `render_sky.cfg` | `sky_rendering_enabled`, `sky_seed_locked`, `sky_seed`, `sky_master_intensity`, `sky_quality_factor`, `sky_star_quality_factor`, `sky_nebula_quality_factor`, `sky_cluster_quality_factor`, `sky_dust_quality_factor`, `sky_quasar_quality_factor`, `sky_pulsar_quality_factor`, `sky_snr_quality_factor`, `sky_stars_enabled`, `sky_star_density`, `sky_star_brightness`, `sky_star_size_scale`, `sky_star_size_min`, `sky_star_size_max`, `sky_star_size_param`, `sky_star_size_distribution`, `sky_star_luminosity_param`, `sky_star_luminosity_distribution`, `sky_star_profile_model`, `sky_star_profile_param`, `sky_star_profile_param2`, `sky_star_profile_softness`, `sky_star_placement_model`, `sky_star_galactic_concentration`, `sky_star_spike_count`, `sky_star_spike_length`, `sky_star_spike_intensity`, `sky_star_spike_angle_deg`, `sky_star_dirac_concentration`, `sky_star_bloom_radius`, `sky_star_bloom_intensity`, `sky_star_color_variation`, `sky_star_temperature_bias`, `sky_star_brightness_variation`, `sky_star_scintillation`, `sky_star_magnitude_limit`, `sky_nebula_enabled`, `sky_nebula_intensity`, `sky_nebula_octaves`, `sky_nebula_roughness`, `sky_nebula_frequency`, `sky_nebula_plane_thickness`, `sky_nebula_plane_falloff`, `sky_nebula_asymmetry`, `sky_nebula_absorption_density`, `sky_nebula_layer_count`, `sky_nebula_layer_spread`, `sky_nebula_core_glow`, `sky_nebula_curl_strength`, `sky_nebula_color_separation`, `sky_nebula_ionization_glow`, `sky_nebula_gas_contrast`, `sky_nebula_plane_normal_*`, `sky_nebula_asymmetry_dir_*`, `sky_nebula_emission_color_*`, `sky_nebula_secondary_color_*`, `sky_nebula_tertiary_color_*`, `sky_galaxies_enabled`, `sky_galaxy_density`, `sky_galaxy_brightness`, `sky_galaxy_size_scale`, `sky_galaxy_size_min`, `sky_galaxy_size_max`, `sky_galaxy_size_param`, `sky_galaxy_size_distribution`, `sky_galaxy_morphology_model`, `sky_galaxy_spiral_arms`, `sky_galaxy_pitch_angle`, `sky_galaxy_core_ratio`, `sky_galaxy_ellipticity_variance`, `sky_galaxy_bar_strength`, `sky_galaxy_dust_lane_opacity`, `sky_galaxy_clumpiness`, `sky_galaxy_disk_thickness`, `sky_galaxy_inclination_variance`, `sky_galaxy_bulge_sersic_index`, `sky_galaxy_weight_*`, `sky_clusters_enabled`, `sky_cluster_density`, `sky_cluster_brightness`, `sky_cluster_size_scale`, `sky_cluster_size_min`, `sky_cluster_size_max`, `sky_cluster_size_distribution`, `sky_cluster_placement_model`, `sky_cluster_concentration`, `sky_cluster_star_density_boost`, `sky_cluster_halo_radius`, `sky_cluster_plane_scale_height`, `sky_cluster_halo_intensity`, `sky_cluster_spread_factor`, `sky_cluster_core_tint_*`, `sky_cluster_stars_enabled`, `sky_cluster_member_count`, `sky_cluster_member_size`, `sky_cluster_member_brightness`, `sky_cluster_star_profile_model`, `sky_cluster_inherit_star_profile`, `sky_dust_enabled`, `sky_dust_density`, `sky_dust_intensity`, `sky_dust_scale`, `sky_dust_absorption_ratio`, `sky_dust_contrast`, `sky_dust_fractal_octaves`, `sky_dust_tint_*`, `sky_quasar_enabled`, `sky_quasar_density`, `sky_quasar_brightness`, `sky_quasar_core_size`, `sky_quasar_jet_length`, `sky_quasar_jet_intensity`, `sky_quasar_jet_opening_angle_deg`, `sky_quasar_jet_lorentz_factor`, `sky_quasar_accretion_disk_glow`, `sky_quasar_precession_angle_deg`, `sky_pulsar_enabled`, `sky_pulsar_density`, `sky_pulsar_brightness`, `sky_pulsar_pulse_rate`, `sky_pulsar_pulse_duty`, `sky_pulsar_beam_width_deg`, `sky_pulsar_magnetic_tilt_deg`, `sky_pulsar_wind_nebula_scale`, `sky_pulsar_wind_nebula_intensity`, `sky_pulsar_frequency_spread`, `sky_snr_enabled`, `sky_snr_density`, `sky_snr_brightness`, `sky_snr_size`, `sky_snr_shell_thickness`, `sky_snr_expansion_age`, `sky_snr_asymmetry`, `sky_snr_filament_scale`, `sky_snr_interior_glow`, `sky_snr_color_variation`, `sky_snr_morphology_variety`, `sky_snr_shell_color_*`, `sky_snr_interior_color_*`, `sky_grid_enabled`, `sky_grid_opacity`, `sky_grid_line_width`, `sky_grid_spacing_deg`, `sky_grid_subdivisions`, `sky_grid_glow`, `sky_grid_tick_interval_deg`, `sky_grid_tick_length`, `sky_grid_tick_width`, `sky_grid_cell_fill_mode`, `sky_grid_cell_opacity`, `sky_grid_cell_color_count`, `sky_grid_cell_color_*`, `sky_grid_equator_width`, `sky_grid_equator_opacity`, `sky_grid_polar_width`, `sky_grid_polar_opacity`, `sky_grid_meridian_width`, `sky_grid_meridian_opacity`, `sky_grid_major_width`, `sky_grid_minor_width`, `sky_grid_major_color_*`, `sky_grid_minor_color_*`, `sky_grid_equator_color_*`, `sky_grid_polar_color_*`, `sky_grid_meridian_color_*`, `sky_grid_tick_color_*`, `sky_grid_show_polar_caps`, `sky_grid_show_equator`, `sky_grid_show_meridians`, `sky_grid_show_ticks`, `sky_dynamic_motion`, `sky_dynamic_rotation`, `sky_motion_speed`, `sky_rotation_rate_deg_s`, `sky_adaptive_fov_lod`, `sky_adaptive_fov_quality`, `sky_adaptive_fov_reference`, `sky_adaptive_fov_sensitivity`, `sky_max_star_octaves`, `sky_background_source`, `sky_panorama_id`, `sky_panorama_quality`, `sky_background_color_*`, `sky_hue_shift_deg`, `sky_saturation`, `sky_orientation_yaw_deg`, `sky_orientation_pitch_deg`, `sky_orientation_roll_deg`, `sky_grid_orientation_yaw_deg`, `sky_grid_orientation_pitch_deg`, `sky_grid_orientation_roll_deg` | Procedural multi-layer celestial skybox (stars, nebulae, clusters, dust, quasars, pulsars, SNR, grids) and spherical panoramas. |
-| `interface.cfg` | `last_active_window`, `window_*_open`, `viewport_resize_mode`, `viewport_fov_scaling`, `viewport_aspect_preset`, `viewport_custom_aspect_w/h`, `viewport_fixed_w/h`, `viewport_fixed_scale_to_fit`, `viewport_pixel_filter`, `viewport_filter_radius`, `viewport_filter_sigma`, `viewport_filter_mitchell_b/c`, `viewport_filter_anti_ringing`, `viewport_letterbox_color_*`, `hud_master_enabled`, `hud_ext_toolbar_padding_scale`, `hud_ext_auto_arrange`, `hud_ext_auto_arrange_spacing`, `hud_coord_primary`, `hud_coord_secondary`, `hud_coord_secondary_enabled`, `hud_coord_axis_labels`, `hud_tb_*` (26 toolbar button toggles), `hud_ex_<i>_*` (34 HUD element styles: anchor, offset_x/y, nudge_x/y, scale, color, show_background, background_opacity, display_mode, decimal_precision, show_label, horizontal_layout, draw_priority, refresh_interval, warn_*, crit_*), `hud_show_gamepad_in_summary`, `hud_kbs_*`, `hud_gp_vis_*`, `schem_*`, `spatial_ref_*` (`enabled`, `show_raytraced`, `show_schematic`, `opacity`, `center_mode`, `custom_center.*`, `center_body`, `hide_horizon`, `lens`, `depth_fade`, `depth_fade_mode`, `depth_fade_reference`, `depth_fade_minimum`, `subdivisions`, `max_lines`, `max_ticks`, `axis<i>.*`, `axis_negative`, `axis_length_mode`, `axis_length`, `axis_arrows`, `axis_arrow_size`, `axis_labels`, `ticks`, `tick_spacing_mode`, `tick_spacing`, `tick_length`, `tick_thickness`, `tick_labels`, `tick_label_interval`, `grid_plane<i>`, `grid_minor.*`, `grid_major.*`, `grid_extent_mode`, `grid_extent`, `grid_spacing_mode`, `grid_spacing`, `grid_major_interval`, `grid_offsets.*`, `grid_radial_fade`, `rings`, `ring_plane`, `ring_spacing_mode`, `ring_spacing`, `ring_count`, `ring_style.*`, `ring_labels`, `origin_marker`, `origin_shape`, `origin_size`, `origin_color.*`, `scale_bar`, `scale_bar_corner`, `scale_bar_margin`, `scale_bar_target`, `scale_bar_thickness`, `scale_bar_color.*`, `scale_bar_label`, `label_scale`, `label_decimals`, `label_unit`, `label_background`, `label_background_opacity`, `label_color.*`), `wchrome_<i>_custom`, `wchrome_<i>_r/g/b`, `wgeo_count`, `wgeo_<i>_*`, `secondary_manager_sync`, `secondary_manager_beacons`, `secondary_manager_target_mode`, `secondary_manager_target_body`, `secondary_manager_target_x/y/z`, `secondary_view_<i>_role`, `secondary_view_<i>_target_mode`, `secondary_view_<i>_target_body`, `secondary_view_<i>_target_x/y/z`, `secondary_view_<i>_use_shared`, `secondary_view_<i>_beacon`, `secondary_view_<i>_probe_inbound`, `secondary_view_<i>_probe_speed`, `secondary_view_<i>_look_yaw`, `secondary_view_<i>_look_pitch`, `secondary_view_<i>_asymptotic_distance`, `secondary_view_<i>_asymptotic_extent` | Window visibility, viewport display layout configuration (5 resize modes, 4 FOV scaling modes, 10 aspect presets, 16 pixel filters), complete HUD layout (34 elements, anchors, offsets, nudges, formats, priorities, warning/critical rules, auto-stacking), 26 toolbar buttons, schematic styles, complete 3D spatial reference system parameters, Window Chrome theming (14 window accent colors and window geometries fitted to monitors), and secondary observer viewport managers, synchronized targets, and per-view kinematic states. |
+| `interface.cfg` | `last_active_window`, `window_*_open`, `vp_*` (viewport display resize, FOV scaling, aspect presets, fixed dimensions, pixel filter, and letterbox color), `hud_master_enabled`, `hud_layout.*` (`toolbar_padding_scale`, `auto_arrange`, `auto_arrange_spacing`), `hud_coordinates.*` (`primary`, `secondary`, `secondary_enabled`, `show_axis_labels`), `hud_toolbar.*` (26 toolbar button toggles), `hud_element.<key>.*` (34 HUD element styles: `enabled`, `anchor`, `offset_x/y`, `nudge_x/y`, `scale`, `color_r/g/b/a`, `show_background`, `background_opacity`, `display_mode`, `decimal_precision`, `show_label`, `horizontal_layout`, `draw_priority`, `refresh_interval`, `warn_*`, `crit_*`; legacy `hud_el_*`, `hud_ex_*`, `hud_tb_*` keys supported on read), `hud_loading_indicator.*` (`show_spinner`, `spinner_radius`, `accent_r/g/b/a`), `hud_summary.*` (`show_gamepad`, `keyboard.<action>`, `gamepad.<action>`), `schem_*`, `spatial_ref_*`, `wchrome_<i>_*`, `wgeo_*`, `wfocus_*`, `wscroll_*`, `wwstate_*`, `session_*`, `secview_<i>_*` | Window visibility, viewport display layout configuration (5 resize modes, 4 FOV scaling modes, 10 aspect presets, 16 pixel filters), complete HUD layout (34 elements, anchors, offsets, nudges, formats, priorities, warning/critical rules, auto-stacking), loading indicator spinner settings, 26 toolbar buttons, schematic styles, complete 3D spatial reference system parameters, Window Chrome theming (14 window accent colors, window geometries fitted to monitors, focus order, scroll positions, widget states), persisted session state (`session_*`), and secondary observer viewports (`secview_<i>_*`, up to 8 slots). |
 | `units.cfg` | `unit_distance`, `unit_velocity`, `unit_mass`, `unit_energy`, `unit_temperature`, `unit_angle`, `unit_charge`, `unit_current`, `unit_time`, `unit_acceleration`, `unit_angular_velocity`, `unit_density`, `unit_pressure`, `unit_power`, `unit_frequency`, `unit_force`, `unit_magnetic_field`, `unit_voltage`, `unit_frame_rate`, `coord_widget_default` | Display unit selections across 19 physical quantities and global default coordinate system. |
 | `physics.cfg` | `constants_preset`, `constants_c`, `constants_g`, `constants_h`, `constants_kb`, `constants_na`, `constants_ke`, `constants_kcd`, `interaction_*`, `cosmo_om`, `cosmo_or`, `cosmo_pot`, `cosmo_slope`, `cosmo_scale`, `cosmo_phi0`, `cosmo_chap_a`, `cosmo_chap_alpha`, `cosmo_ltb_h0`, `cosmo_ltb_r0`, `cosmo_ltb_w`, `cosmo_ltb_in`, `cosmo_ltb_out`, `cosmo_ev_enabled`, `cosmo_ev_spectrum`, `cosmo_ev_model`, `cosmo_ev_dof`, `cosmo_ev_grey`, `cosmo_ev_accel`, `cosmo_ev_spin`, `cosmo_ev_min`, `cosmo_ev_gap`, `cosmo_ev_coupling` | Physical constants engine base values, N-body interaction couplings (Coulomb, dipole, Hertzian, thermo, frag, annihilation), cosmological dark energy and LTB parameters, and semiclassical Hawking evaporation settings. |
 | `celestial_bodies.cfg` | `system_preset_selected`, `body_manager_sort_mode`, `body_manager_sort_descending`, `body_manager_search_filter`, `body_manager_list_pane_width`, `body_manager_source_sort_mode`, `body_manager_source_sort_descending`, `body_manager_source_search_filter`, `body_manager_source_list_pane_width`, `body_manager_bulk_parameter_index`, `body_manager_new_body_mass_log_mode`, `body_manager_new_body_radius_log_mode`, `body_manager_new_source_mass_log_mode`, `body_manager_reference_body_id`, `body_manager_relative_coords_mode`, `light_source_mode`, `light_attenuation_mode`, `light_source_body_id`, `light_intensity`, `light_ambient`, `light_terminator_softness`, `light_specular_scale`, `light_color_r`, `light_color_g`, `light_color_b`, `light_direction_azimuth_deg`, `light_direction_elevation_deg`, `light_position_x`, `light_position_y`, `light_position_z`, `light_reference_distance`, `body_lighting_detail`, `body_shadow_caster_limit`, `body_emission_source_limit`, `body_emission_lighting_enabled`, `body_emission_lighting_gain`, `body_emission_lighting_reference_distance`, `body_sec_*`, `body_creation_sec_*`, `source_creation_sec_*`, `sys_dyn_sec_*`, `interactions_sec_*`, `catalog_filter_ranges_open`, `rnd_*`, `dm_enabled`, `dm_lensing`, `dm_visualization`, `dm_affects_bodies`, `dm_lensing_strength`, `dm_visual_intensity`, `dm_step_fraction`, `dm_count`, `dm_vis_mode`, `dm_pref_*`, `dm_h<i>_*` | Celestial body catalog view options, search filters, hierarchy tree state, 3D body lighting parameters (7 source modes, attenuation, softness, specular), inter-body emission lighting, shadow caster limits, CollapsingHeader fold states, procedural randomizer bounds, and multi-halo dark matter field settings (32 halo slots, profiles, orientations, orbits, and UI preferences). |
 | `capture.cfg` | `screenshot_output_directory`, `screenshot_filename_pattern`, `screenshot_format`, `screenshot_watermark_enabled`, `screenshot_watermark_text`, `screenshot_overwrite_policy` | Offline screenshot output path, naming template, image codec, watermark, and collision overwrite policy. |
 | `cluster.cfg` | `cluster_enabled`, `cluster_node_role`, `cluster_listen_port`, `cluster_discovery_multicast_enabled`, `cluster_dynamic_load_balancing`, `cluster_latency_penalty_alpha`, `cluster_work_stealing_enabled`, `cluster_tile_timeout_ms`, `cluster_compression_mode`, `cluster_require_encryption`, `cluster_shared_token_hex`, `cluster_route_interactive_viewport`, `cluster_route_capture_studio`, `cluster_route_monte_carlo_ensembles`, `cluster_route_nbody_interactions`, `cluster_route_exact_spacetime_metrics` | Distributed cluster network transport, multicast discovery, load balancing parameters, AEAD encryption credentials, and workload task routing matrix. |
+| `performance.cfg` | `tuner_*`, `tuned_*`, `tuned_hist_*` (up to 64 saved presets), `reload_perf_next_session`, `sess_perf_*`, `async_pbo_streaming_enabled`, `async_pbo_ring_depth`, `gpu_band_pipeline_depth`, `multi_gpu_enabled`, `multi_gpu_load_balance_smoothing`, `reconstruction_mode`, `discontinuity_blend_threshold`, `spectral_lut_enabled`, `spectral_lut_size`, `prepass_distance_threshold_rh`, `prepass_impact_margin_rh`, `async_ui_diagnostics`, `diagnostics_update_rate_hz`, `body_bvh_enabled`, `body_bvh_min_bodies`, `cpu_analytic_christoffel`, `gpu_post_processing_enabled`, `cpu_fallback_during_gpu_compile`, `sky_cache_enabled`, `sky_cache_resolution`, `rolling_average_frame_count`, `gpu_persistent_queue_enabled`, `gpu_persistent_tile_size`, `gpu_specialized_pipelines` | Auto-tuner objective weights, search algorithm and constraints, saved auto-tuned preset history, session performance profile recovery, and global rendering/compute performance options. |
 
-**Crash guard & Diagnostics.** `config/.session_active` is created when the session starts and removed upon a clean shutdown. If this marker file exists at startup (indicating an unexpected crash or abort during the preceding run), or if `load_policy` is set to 0 (`AlwaysResetToDefaults`), all settings are restored to clean defaults except the configured screenshot output directory.
+**Crash guard & Diagnostics.** `config/.session_active` is created when the session starts and removed upon a clean shutdown. If this marker file exists at startup (indicating an unexpected crash or abort during the preceding run), `previous_session_crashed_at_load` is set and `reload_performance_on_next_session` is cleared so the crashed performance profile is not automatically re-applied. When `load_policy` is set to 0 (`AlwaysResetToDefaults`), all settings are restored to clean defaults except the configured screenshot output directory.
 
 When an unhandled exception, fatal signal, CRT parameter failure, or watchdog hang occurs, a forensic report directory is generated under `<root>/crashes/`:
 `crash_<YYYY-MM-DD_HH-MM-SS>_<code|signal>_pid<pid>_n<index>/`

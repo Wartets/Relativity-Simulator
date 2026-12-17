@@ -104,9 +104,9 @@ The `set` command updates physical properties, optical settings, & solver tolera
 | `min_step` | Float | Minimum integration step size bound ([MATHEMATICAL_FORMULATION.md Section 8.2](MATHEMATICAL_FORMULATION.md#82-step-control-termination-and-space-skipping)). | `set min_step 1e-10` |
 | `max_step` | Float | Maximum integration step size bound (clamped to 0.01 to 50). | `set max_step 1.0` |
 | `step_factor`, `step_scale` | Float | Step size scaling factor of the adaptive controller (clamped to 0.002 to 0.5; see [MATHEMATICAL_FORMULATION.md Section 8.2](MATHEMATICAL_FORMULATION.md#82-step-control-termination-and-space-skipping)). | `set step_factor 0.45` |
-| `render_scale`, `scale` | Float | Internal raster resolution scaling factor (0.1 to 2.0; see [ARCHITECTURE.md Section 2.9](ARCHITECTURE.md#29-render-pipeline)). | `set scale 1.0` |
-| `ray_steps`, `steps_limit` | Integer | Maximum integration steps per ray (64 to 65536). | `set ray_steps 2048` |
-| `performance`, `perf` | Integer | Performance profile preset (0 to 5; 6 denotes Custom and leaves the current values unchanged). Preset contents are listed in [Section 2.5](#25-command-processing-and-performance-presets). | `set performance 2` |
+| `render_scale`, `scale` | Float | Internal raster resolution scaling factor (0.01 to 2.0; see [ARCHITECTURE.md Section 2.9](ARCHITECTURE.md#29-render-pipeline)). | `set scale 1.0` |
+| `ray_steps`, `steps_limit` | Integer | Maximum integration steps per ray (16 to 65536). | `set ray_steps 2048` |
+| `performance`, `perf` | Integer | Performance profile preset (0 to 5, or 7 for the saved Auto-Tuned hardware preset; 6 denotes Custom and leaves the current values unchanged). Preset contents are listed in [Section 2.5](#25-command-processing-and-performance-presets). | `set performance 2` |
 | `camera_mode`, `cam_mode` | Integer | Mode (0: Free Fly, 1: Orbit Center, 2: Spherical, 3: Rocket Thrust). Behaviors are described in [Section 3.2](#32-navigation-modes). | `set camera_mode 0` |
 | `sky_star_density` | Float | Celestial star density scaling factor. | `set sky_star_density 1.0` |
 | `sky_star_brightness` | Float | Star luminance multiplier. | `set sky_star_brightness 1.0` |
@@ -235,6 +235,28 @@ The `set` command updates physical properties, optical settings, & solver tolera
 | `sky_galaxies` | Boolean (0/1) | Master toggle for background deep-field galaxy rendering. | `set sky_galaxies 1` |
 | `sky_dust` | Boolean (0/1) | Master toggle for interstellar dust extinction lanes. | `set sky_dust 1` |
 | `sky_clusters` | Boolean (0/1) | Master toggle for open and globular star cluster rendering. | `set sky_clusters 1` |
+| `gpu_persistent_queue_enabled` | Boolean (0/1) | Enables the persistent GPU workgroup queue (`PersistentWorkQueue`) for non-tiled Vulkan dispatches. | `set gpu_persistent_queue_enabled 1` |
+| `gpu_persistent_tile_size` | Integer | Pixel chunk dimension (`8` or `16`) fetched per atomic queue increment by persistent GPU workgroups. | `set gpu_persistent_tile_size 16` |
+| `gpu_specialized_pipelines` | Boolean (0/1) | Enables asynchronous compilation and caching of `VkSpecializationConstant` compute pipelines. | `set gpu_specialized_pipelines 1` |
+| `cpu_fallback_during_gpu_compile` | Boolean (0/1) | Allows CPU rendering fallback while GPU compute pipelines are compiling. | `set cpu_fallback_during_gpu_compile 1` |
+| `async_pbo_streaming_enabled` | Boolean (0/1) | Enables asynchronous OpenGL PBO texture uploads. | `set async_pbo_streaming_enabled 1` |
+| `async_pbo_ring_depth` | Integer | Number of PBO buffers in the upload ring (2 or 3). | `set async_pbo_ring_depth 2` |
+| `gpu_band_pipeline_depth` | Integer | Number of overlapping Vulkan command/buffer/fence band slots (1 to 3). | `set gpu_band_pipeline_depth 2` |
+| `multi_gpu_enabled` | Boolean (0/1) | Enables adaptive multi-GPU split rendering when two compatible GPUs are available. | `set multi_gpu_enabled 1` |
+| `multi_gpu_load_balance_smoothing` | Float | Exponential smoothing factor for multi-GPU row split adaptation (0.0 to 0.95). | `set multi_gpu_load_balance_smoothing 0.8` |
+| `reconstruction_mode` | Integer | Checkerboard reconstruction mode (0: Off, 1: Checkerboard 2x, 2: Temporal Reprojection + Checkerboard). | `set reconstruction_mode 1` |
+| `discontinuity_blend_threshold` | Float | Luminance discontinuity threshold for temporal checkerboard blending (0.01 to 2.0). | `set discontinuity_blend_threshold 0.25` |
+| `spectral_lut_enabled` | Boolean (0/1) | Enables precomputed CIE blackbody spectral lookup table sampling. | `set spectral_lut_enabled 1` |
+| `spectral_lut_size` | Integer | Resolution of the 1D blackbody spectral lookup table. | `set spectral_lut_size 1024` |
+| `sky_cache_enabled` | Boolean (0/1) | Enables asynchronous baking of static procedural skies into an HDR texture cache. | `set sky_cache_enabled 1` |
+| `sky_cache_resolution` | Integer | Baked procedural sky texture resolution tier (0 to 3). | `set sky_cache_resolution 1` |
+| `prepass_distance_threshold_rh` | Float | Minimum observer distance in horizon radii $r_h$ for adaptive sky tile prepass (20.0 to 2000.0). | `set prepass_distance_threshold_rh 160.0` |
+| `prepass_impact_margin_rh` | Float | Minimum ray impact parameter margin in $r_h$ for adaptive sky tile prepass (20.0 to 2000.0). | `set prepass_impact_margin_rh 150.0` |
+| `async_ui_diagnostics` | Boolean (0/1) | Offloads UI curvature and ray-probe diagnostics to background worker threads. | `set async_ui_diagnostics 1` |
+| `diagnostics_update_rate_hz` | Float | Background diagnostics refresh rate cap in Hz (0 for unlimited, or 1.0 to 60.0). | `set diagnostics_update_rate_hz 10.0` |
+| `body_bvh_enabled` | Boolean (0/1) | Enables flat AABB BVH acceleration for 3D body intersections and shadow rays. | `set body_bvh_enabled 1` |
+| `body_bvh_min_bodies` | Integer | Minimum active body count required to build and traverse the BVH (2 to 64). | `set body_bvh_min_bodies 8` |
+| `cpu_analytic_christoffel` | Boolean (0/1) | Uses closed-form geodesic accelerations on CPU for Kerr and supported spherical spacetimes. | `set cpu_analytic_christoffel 1` |
 | `<custom_name>` | Float | User-defined custom scalar quantity. Names are truncated to 63 characters and at most 32 distinct names are stored; further names are ignored. | `set dyn_res 1.0` |
 
 ### 2.5. Command Processing and Result Reporting
@@ -306,14 +328,14 @@ Performance presets applied by `SimulationOrchestrator::apply_performance_preset
 
 | Index | Name | Resolution scale | Max ray steps | rtol | atol | Body LOD pixel threshold | Body point pixel threshold | Body noise octaves | Body shadows | Body disk occlusion | Atmosphere intensity | Body low power mode |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 0 | Potato | 0.25 | 512 | 1e-6 | 1e-10 | 24 | 6 | 1 | Off | Off | 0.0 | On |
+| 0 | Potato | 0.25 | 768 | 1e-6 | 1e-10 | 24 | 6 | 1 | Off | Off | 0.0 | On |
 | 1 | Performance | 0.5 | 2048 | 1e-8 | 1e-12 | 16 | 4 | 2 | Off | Off | 0.5 | Off |
-| 2 | Balanced | 1.0 | 4096 | 1e-9 | 1e-13 | 10 | 2 | 4 | Off | Off | 1.0 | Off |
-| 3 | High | 1.25 | 16384 | 1e-10 | 1e-14 | 6 | 1 | 5 | On | On | 1.0 | Off |
-| 4 | Ultra | 1.5 | 8192 | 1e-12 | 1e-15 | 4 | 1 | 6 | On | On | 1.25 | Off |
-| 5 | Extreme | 2.0 | 16384 | 1e-14 | 1e-17 | 4 | 1 | 6 | On | On | 1.5 | Off |
+| 2 | Balanced | 1.0 | 6144 | 1e-9 | 1e-13 | 10 | 2 | 4 | Off | Off | 1.0 | Off |
+| 3 | High | 1.25 | 10240 | 1e-10 | 1e-14 | 6 | 1 | 5 | On | On | 1.0 | Off |
+| 4 | Ultra | 1.5 | 16384 | 1e-12 | 1e-15 | 4 | 1 | 6 | On | On | 1.25 | Off |
+| 5 | Extreme | 2.0 | 24576 | 1e-14 | 1e-17 | 4 | 1 | 6 | On | On | 1.5 | Off |
 
-The captions shown for some presets in the Performance & Engine Optimization window differ from these values; the values above are those applied to the simulation parameters.
+Each preset (0 to 5) also sets `body_lighting_detail` (`0, 1, 2, 2, 2, 2`), `body_shadow_caster_limit` (`4, 8, 16, 32, 64, 128`), and `body_emission_source_limit` (`1, 2, 4, 8, 16, 32`), and resets rendering pipeline options (`precision_mode`, `pixel_filter`, `work_distribution_mode`, `async_pbo_streaming_enabled`, `gpu_band_pipeline_depth`, `space_skipping_enabled`, `lod_enabled`, `dynamic_resolution_enabled`, `reconstruction_mode`, `spectral_lut_enabled`) to their defaults.
 
 ---
 

@@ -1080,7 +1080,7 @@ Horizon radius and disk limits of the fast tracers: $r_h = M + \sqrt{M^2 - a^2}$
 A ray is absorbed when $r \le 1.0001\,r_h$ or $\Delta_{\text{Kerr}} = r^2 - 2Mr + a^2 \le 0$ (when the metric has a horizon), escapes when $r \ge r_{\text{esc}}$, and stops when the throughput falls to 0.01. A ray that has neither been absorbed nor escaped and has $r < 3 r_s$ after the step budget is treated as absorbed. In the viewport, $r_{\text{esc}} = \max(d_{\text{render}} M, 2 r_{\text{obs}})$ with $d_{\text{render}}$ = `render_distance_scale`, or $10^7$ when the render distance is unbounded. The step budget is `max_integration_steps`, replaced by `lod_reduced_steps` when the level of detail is active and $r_{\text{obs}}$ exceeds `lod_distance_threshold`, halved (minimum 256) for the exact tracer, and divided by $\min(n_{\text{src}} + 1, 8)$ (minimum 256) when $n_{\text{src}}$ spacetime sources exist.
 
 Analytic space-skipping applies to a ray at radius $r > r_{\text{skip}}$, with $r_{\text{skip}} = \max(s M, 1.05 \cdot 24 M)$ when the metric has a disk and $\max(s M, 2 r_h)$ otherwise ($s$ = `space_skip_radius_scale`). For the position $\mathbf{p}$ and unit travel direction $\mathbf{d}$, the impact parameter is $b = \lvert \mathbf{p} \times \mathbf{d} \rvert$. When $b > 0.05 M$, the direction is rotated about $\mathbf{n} = (\mathbf{p} \times \mathbf{d}) / \lvert \mathbf{p} \times \mathbf{d} \rvert$ by
-$$\delta = \min\left(\frac{4M}{\max(b, 10^{-6} M)}, 0.6\right), \quad \mathbf{d}' = \mathbf{d} \cos\delta + (\mathbf{n} \times \mathbf{d}) \sin\delta$$
+$$\delta = \min\left(\frac{4M}{\max(b, 10^{-6} M)}\left(1 + \frac{15\pi}{16}\frac{M}{\max(b, 10^{-6} M)}\right), 0.6\right), \quad \mathbf{d}' = \mathbf{d} \cos\delta + (\mathbf{n} \times \mathbf{d}) \sin\delta$$
 and the ray is moved along $\mathbf{d}'$ to the nearest intersection with the spheres of radius $r_{\text{skip}}$ and $r_{\text{esc}}$.
 
 Disk emission. The disk plane is $\theta = \pi/2$. A crossing between two steps is located by $s = \lvert \theta_{\text{prev}} - \pi/2 \rvert / \lvert \theta - \theta_{\text{prev}} \rvert$, $r_c = r_{\text{prev}} + s (r - r_{\text{prev}})$, and is accepted for $r_{\text{ISCO}} \le r_c \le 24 M$. With $v = \sqrt{M / r_c}$, $\Omega = v / r_c$ and $\gamma = (\max(1 - 3M / r_c, 10^{-4}))^{-1/2}$:
@@ -1090,7 +1090,7 @@ $$I = 1.5 \, \max\left(g^{n} \, \tau_n \, E_r \, \mathcal{T}, 0\right), \quad \m
 $$\alpha_{\text{disk}} = \text{clamp}(0.95 \, E_r, 0, 0.98), \quad C \leftarrow C + \beta \, I \, \mathbf{c}(T_{\text{obs}}), \quad \beta \leftarrow \beta (1 - \alpha_{\text{disk}})$$
 where $\beta$ is the throughput, $n$ = `disk_doppler_beaming_exponent` (default 5.32), $T_{\text{scale}}$ = `disk_temperature_scale_k` (default 23796 K), $T_{\text{floor}}$ = `disk_temperature_floor_k` (default 1200 K), and $\epsilon = \text{clamp}\left(\frac{2 r_h / r_{\text{obs}}}{24 \, \text{FOV} / W}, 0, 1\right)$ attenuates the turbulence term when the black hole covers few pixels. The scalar double-precision and the single-precision tracers use $T_{\text{scale}} = 18000$ K, $T_{\text{floor}} = 1200$ K and $n = 4$.
 
-The color $\mathbf{c}(T)$ is the blackbody spectrum at $T \in [800, 60000]$ K integrated against the CIE 1931 matching functions with 24 samples between 380 and 780 nm, converted to linear sRGB and divided by its largest component. The saturation $\varsigma$ (`disk_color_saturation`) is applied about the luminance $Y = 0.2126 R + 0.7152 G + 0.0722 B$ as $c \leftarrow \max(0, Y + \varsigma (c - Y))$.
+The color $\mathbf{c}(T)$ is the blackbody spectrum at $T \in [300, 400000]$ K integrated against the CIE 1931 matching functions with 32 intervals (33 samples) between 380 and 780 nm (or interpolated from the precomputed blackbody LUT of [Section 8.8](#88-multi-gpu-row-balancing-spectral-lut--checkerboard-reconstruction)), converted to linear sRGB and divided by its largest component. The saturation $\varsigma$ (`disk_color_saturation`) is applied about the luminance $Y = 0.2126 R + 0.7152 G + 0.0722 B$ as $c \leftarrow \max(0, Y + \varsigma (c - Y))$.
 
 ### 8.3. Viewport Resizing Transformations & Spatial Reconstruction Filters
 
@@ -1253,6 +1253,20 @@ Actions bound to `GamepadBinding` evaluate according to execution mode $M \in \{
 - *Mode 1 (`Toggle`)*: Flips logical state upon the rising edge $\text{raw} \land \neg\text{prev}$.
 - *Mode 2 (`Tap`)*: Triggers on the falling edge $\neg\text{raw} \land \text{prev}$ if press duration satisfies $t_{\text{release}} - t_{\text{press}} \le \tau_{\text{tap}}$ (default $\tau_{\text{tap}} = 0.25\,\text{s}$).
 - *Mode 3 (`DoubleTap`)*: Triggers if a secondary tap occurs within elapsed interval $t_{\text{press}, 2} - t_{\text{release}, 1} \le \tau_{\text{double}}$ (default $\tau_{\text{double}} = 0.30\,\text{s}$).
+
+### 8.8. Multi-GPU Row Balancing, Spectral LUT & Checkerboard Reconstruction
+
+#### Adaptive Multi-GPU Row Split Ratio
+Given primary and secondary GPU row counts $N_1, N_2$ and measured band execution times $t_1, t_2$ (clamped to at least $0.01\,\text{ms}$), per-row throughputs $\tau_k = N_k / t_k$ determine the target split ratio $r_{\text{target}}$ and smoothed ratio $r_{n+1}$ with smoothing factor $s \in [0, 0.95]$:
+$$r_{\text{target}} = \operatorname{clamp}\left( \frac{\tau_1}{\tau_1 + \tau_2}, \; 0.10, \; 0.90 \right), \quad r_{n+1} = \operatorname{clamp}\left( s \, r_n + (1 - s) \, r_{\text{target}}, \; 0.10, \; 0.90 \right)$$
+
+#### Blackbody Spectral LUT Coordinate Mapping
+For a Doppler-shifted temperature $T$ clamped to $[300, 400000]\,\text{K}$ and lookup table size $N_{\text{LUT}} \ge 2$, the continuous table index $u(T)$ evaluates logarithmically:
+$$u(T) = \operatorname{clamp}\left( \frac{\ln T - \ln 300}{\ln 400000 - \ln 300}, \; 0, \; 1 \right) (N_{\text{LUT}} - 1)$$
+Linear interpolation between adjacent texels $\lfloor u \rfloor$ and $\lfloor u \rfloor + 1$ yields the pre-integrated linear sRGB radiance normalized by the reference luminance.
+
+#### Checkerboard Spatial & Temporal Reconstruction
+For each unrendered pixel at parity $(x + y + p_{\text{cb}}) \bmod 2 \ne 0$, spatial reconstruction compares the four cardinal neighbors (left, right, up, down) using luminance $L = 0.2126 R + 0.7152 G + 0.0722 B$. When neighbor status flags differ or $\max(L) - \min(L) > \tau_{\text{disc}}$, reconstruction selects the two-neighbor average along the axis with smaller gradient ($|L_{\text{left}} - L_{\text{right}}|$ vs $|L_{\text{up}} - L_{\text{down}}|$); otherwise it averages all four neighbors. When temporal reprojection is active and status flags match across the bilinear footprint in the previous frame, the reprojected history color is clamped to the four-neighbor bounding box $[\min, \max]$ per channel and blended with weight $w_t = 0.75$ when $\max(L) - \min(L) \le \tau_{\text{disc}}$ or $w_t = 0.25$ otherwise.
 
 ---
 

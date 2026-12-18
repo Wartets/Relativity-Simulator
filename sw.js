@@ -1,4 +1,4 @@
-const CACHE_NAME = "docs-offline-v1";
+const CACHE_NAME = "docs-offline-v2";
 const SHELL_ASSETS = [
 	"./",
 	"index.html",

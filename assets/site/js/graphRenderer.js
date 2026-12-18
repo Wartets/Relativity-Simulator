@@ -216,6 +216,68 @@ function hashString(str) {
 	return (h >>> 0) / 4294967296;
 }
 
+export const DEFAULT_PHYSICS_CONFIG = {
+	repulsionScale: 90.0,
+	repulsionMin: 0.001,
+	repulsionMax: 200.0,
+	springScale: 0.4,
+	springMin: 0.001,
+	springMax: 50.0,
+	damping: 0.5,
+	dampingMin: 0.001,
+	dampingMax: 0.9999,
+	gravityScale: 0.25,
+	gravityMin: 0.0,
+	gravityMax: 50.0,
+	spacingScale: 1.0,
+	spacingMin: 0.1,
+	spacingMax: 10.0,
+	nodeScale: 2.0,
+	nodeMin: 0.1,
+	nodeMax: 12.0,
+	nodeStep: 0.05,
+	edgeAlpha: 0.07,
+	edgeAlphaMin: 0.005,
+	edgeAlphaMax: 1.0,
+	edgeAlphaStep: 0.005
+};
+
+export function sliderToLogValue(t, minVal, maxVal) {
+	const clamped = Math.min(1, Math.max(0, Number(t) || 0));
+	return minVal * Math.pow(maxVal / minVal, clamped);
+}
+
+export function logValueToSlider(val, minVal, maxVal) {
+	const clamped = Math.min(maxVal, Math.max(minVal, Number(val) || minVal));
+	return Math.min(1, Math.max(0, Math.log(clamped / minVal) / Math.log(maxVal / minVal)));
+}
+
+export function sliderToPowerValue(t, minVal, maxVal, power = 3) {
+	const clamped = Math.min(1, Math.max(0, Number(t) || 0));
+	return minVal + (maxVal - minVal) * Math.pow(clamped, power);
+}
+
+export function powerValueToSlider(val, minVal, maxVal, power = 3) {
+	const clamped = Math.min(maxVal, Math.max(minVal, Number(val) || minVal));
+	return Math.min(1, Math.max(0, Math.pow((clamped - minVal) / Math.max(1e-9, maxVal - minVal), 1 / power)));
+}
+
+export function sliderToDamping(t) {
+	const gammaMax = 1.0 - DEFAULT_PHYSICS_CONFIG.dampingMin;
+	const gammaMin = 1.0 - DEFAULT_PHYSICS_CONFIG.dampingMax;
+	const clamped = Math.min(1, Math.max(0, Number(t) || 0));
+	const gamma = gammaMax * Math.pow(gammaMin / gammaMax, clamped);
+	return Math.min(DEFAULT_PHYSICS_CONFIG.dampingMax, Math.max(DEFAULT_PHYSICS_CONFIG.dampingMin, 1.0 - gamma));
+}
+
+export function dampingToSlider(damping) {
+	const gammaMax = 1.0 - DEFAULT_PHYSICS_CONFIG.dampingMin;
+	const gammaMin = 1.0 - DEFAULT_PHYSICS_CONFIG.dampingMax;
+	const clamped = Math.min(DEFAULT_PHYSICS_CONFIG.dampingMax, Math.max(DEFAULT_PHYSICS_CONFIG.dampingMin, Number(damping) || DEFAULT_PHYSICS_CONFIG.damping));
+	const gamma = 1.0 - clamped;
+	return Math.min(1, Math.max(0, Math.log(gamma / gammaMax) / Math.log(gammaMin / gammaMax)));
+}
+
 export class DependencyGraphRenderer {
 	constructor(glCanvas, labelCanvas, callbacks = {}) {
 		this.glCanvas = glCanvas;
@@ -237,9 +299,9 @@ export class DependencyGraphRenderer {
 		this.isDark = true;
 
 		this.styleOptions = {
-			spacingScale: 1.0,
-			nodeScale: 2.0,
-			edgeAlpha: 0.07,
+			spacingScale: DEFAULT_PHYSICS_CONFIG.spacingScale,
+			nodeScale: DEFAULT_PHYSICS_CONFIG.nodeScale,
+			edgeAlpha: DEFAULT_PHYSICS_CONFIG.edgeAlpha,
 			showLabels: true,
 			showClusters: true,
 			showArrows: true,
@@ -247,6 +309,20 @@ export class DependencyGraphRenderer {
 			nodeColorMode: "depth",
 			edgeColorMode: "source"
 		};
+
+		this.livePhysicsEnabled = true;
+		this.physicsOptions = {
+			repulsionScale: DEFAULT_PHYSICS_CONFIG.repulsionScale,
+			springScale: DEFAULT_PHYSICS_CONFIG.springScale,
+			damping: DEFAULT_PHYSICS_CONFIG.damping,
+			gravityScale: DEFAULT_PHYSICS_CONFIG.gravityScale
+		};
+		this.physicsRafId = 0;
+		this.physicsRunning = false;
+		this.nodeDataBuffer = null;
+		this.edgeDataBuffer = null;
+		this.arrowDataBuffer = null;
+		this.edgeIndexPairs = [];
 
 		this.panX = 0;
 		this.panY = 0;
@@ -257,6 +333,8 @@ export class DependencyGraphRenderer {
 		this.lastMouseY = 0;
 		this.activePointers = new Map();
 		this.pinchDistance = 0;
+		this.pinchCenterX = 0;
+		this.pinchCenterY = 0;
 
 		this.gl = glCanvas.getContext("webgl2", { antialias: true, alpha: false });
 		this.glReady = false;
@@ -289,6 +367,215 @@ export class DependencyGraphRenderer {
 		if (!this.dragNodesEnabled) {
 			this.draggedNode = null;
 		}
+	}
+
+	setLivePhysicsEnabled(enabled) {
+		this.livePhysicsEnabled = Boolean(enabled);
+		if (!this.livePhysicsEnabled) {
+			this.stopPhysicsLoop();
+		} else if (this.nodes.length > 0) {
+			this.wakePhysics();
+		}
+	}
+
+	setPhysicsOptions(partial) {
+		Object.assign(this.physicsOptions, partial);
+		if (this.livePhysicsEnabled && this.nodes.length > 0) {
+			this.wakePhysics();
+		}
+	}
+
+	stopPhysicsLoop() {
+		this.physicsRunning = false;
+		if (this.physicsRafId) {
+			cancelAnimationFrame(this.physicsRafId);
+			this.physicsRafId = 0;
+		}
+	}
+
+	wakePhysics() {
+		if (!this.livePhysicsEnabled || this.nodes.length === 0) {
+			return;
+		}
+		if (this.physicsRunning) {
+			return;
+		}
+		this.physicsRunning = true;
+		const tick = () => {
+			if (!this.physicsRunning || !this.livePhysicsEnabled) {
+				this.physicsRafId = 0;
+				return;
+			}
+			const energy = this.stepPhysics();
+			if (energy < 0.015 && !this.draggedNode) {
+				this.physicsRunning = false;
+				this.physicsRafId = 0;
+				return;
+			}
+			this.physicsRafId = requestAnimationFrame(tick);
+		};
+		this.physicsRafId = requestAnimationFrame(tick);
+	}
+
+	relaunchPhysics() {
+		if (this.nodes.length === 0) {
+			return;
+		}
+		if (this.layoutMode === "force") {
+			for (let i = 0; i < this.nodes.length; i += 1) {
+				const n = this.nodes[i];
+				const h1 = hashString(`${n.path}:relaunchA`);
+				const h2 = hashString(`${n.path}:relaunchB`);
+				const angle = (h1 * 2 - 1) * Math.PI;
+				const impulse = (18 + h2 * 36) * this.styleOptions.spacingScale;
+				n.vx = Math.cos(angle) * impulse;
+				n.vy = Math.sin(angle) * impulse;
+			}
+			if (this.livePhysicsEnabled) {
+				this.wakePhysics();
+			} else {
+				this.applyLayout();
+				this.fitToScreen();
+			}
+		} else {
+			for (let i = 0; i < this.nodes.length; i += 1) {
+				const n = this.nodes[i];
+				const h1 = hashString(`${n.path}:relaunchA`);
+				const angle = (h1 * 2 - 1) * Math.PI;
+				n.vx = Math.cos(angle) * 20;
+				n.vy = Math.sin(angle) * 20;
+			}
+			if (this.livePhysicsEnabled) {
+				this.wakePhysics();
+			} else {
+				this.applyLayout();
+			}
+		}
+	}
+
+	stepPhysics() {
+		const count = this.nodes.length;
+		if (count === 0) {
+			return 0;
+		}
+		const s = this.styleOptions.spacingScale;
+		const kRepel = 11500.0 * s * s * this.physicsOptions.repulsionScale;
+		const kSpringSame = 0.045 * this.physicsOptions.springScale;
+		const kSpringCross = 0.014 * this.physicsOptions.springScale;
+		const restLen = 135.0 * s;
+		const kGravity = 0.028 * this.physicsOptions.gravityScale;
+		const damping = Math.min(0.96, Math.max(0.4, this.physicsOptions.damping));
+		const cutoffDist = Math.sqrt(480000.0) * s;
+		const cutoffSq = cutoffDist * cutoffDist;
+		const invCell = 1.0 / cutoffDist;
+
+		const grid = new Map();
+		for (let i = 0; i < count; i += 1) {
+			const ni = this.nodes[i];
+			const ax = ni.anchorX !== undefined ? ni.anchorX : 0;
+			const ay = ni.anchorY !== undefined ? ni.anchorY : 0;
+			ni.vx += (ax - ni.x) * kGravity;
+			ni.vy += (ay - ni.y) * kGravity;
+
+			const cx = Math.floor(ni.x * invCell);
+			const cy = Math.floor(ni.y * invCell);
+			const key = (cx + 32768) * 65536 + (cy + 32768);
+			let bucket = grid.get(key);
+			if (!bucket) {
+				bucket = [];
+				grid.set(key, bucket);
+			}
+			bucket.push(i);
+		}
+
+		for (let i = 0; i < count; i += 1) {
+			const ni = this.nodes[i];
+			const cx = Math.floor(ni.x * invCell);
+			const cy = Math.floor(ni.y * invCell);
+
+			for (let ox = -1; ox <= 1; ox += 1) {
+				for (let oy = -1; oy <= 1; oy += 1) {
+					const bucket = grid.get((cx + ox + 32768) * 65536 + (cy + oy + 32768));
+					if (!bucket) {
+						continue;
+					}
+					for (let b = 0; b < bucket.length; b += 1) {
+						const j = bucket[b];
+						if (j <= i) {
+							continue;
+						}
+						const nj = this.nodes[j];
+						let dx = ni.x - nj.x;
+						let dy = ni.y - nj.y;
+						let d2 = dx * dx + dy * dy;
+						if (d2 < 1.0) {
+							dx = 1.0;
+							dy = 0.5;
+							d2 = 1.25;
+						}
+						if (d2 > cutoffSq) {
+							continue;
+						}
+						const dist = Math.sqrt(d2);
+						const sameCluster = ni.clusterKey === nj.clusterKey;
+						const minDist = (ni.radius + nj.radius + (sameCluster ? 44.0 : 72.0)) * s;
+						let force = (kRepel / d2) * (sameCluster ? 0.85 : 1.25);
+						if (dist < minDist) {
+							force += (minDist - dist) * 0.65;
+						}
+						const fx = (dx / dist) * force;
+						const fy = (dy / dist) * force;
+						ni.vx += fx;
+						ni.vy += fy;
+						nj.vx -= fx;
+						nj.vy -= fy;
+					}
+				}
+			}
+		}
+
+		for (let i = 0; i < this.edgeIndexPairs.length; i += 2) {
+			const ia = this.edgeIndexPairs[i];
+			const ib = this.edgeIndexPairs[i + 1];
+			const a = this.nodes[ia];
+			const b = this.nodes[ib];
+			const dx = b.x - a.x;
+			const dy = b.y - a.y;
+			const dist = Math.max(1.0, Math.hypot(dx, dy));
+			const k = a.clusterKey === b.clusterKey ? kSpringSame : kSpringCross;
+			const f = (dist - restLen) * k;
+			const fx = (dx / dist) * f;
+			const fy = (dy / dist) * f;
+			a.vx += fx;
+			a.vy += fy;
+			b.vx -= fx;
+			b.vy -= fy;
+		}
+
+		let totalEnergy = 0;
+		const maxMove = 45.0 * s;
+		for (let i = 0; i < count; i += 1) {
+			const n = this.nodes[i];
+			if (n === this.draggedNode) {
+				n.vx = 0;
+				n.vy = 0;
+				continue;
+			}
+			n.vx *= damping;
+			n.vy *= damping;
+			const speed = Math.hypot(n.vx, n.vy);
+			if (speed > maxMove) {
+				n.vx = (n.vx / speed) * maxMove;
+				n.vy = (n.vy / speed) * maxMove;
+			}
+			n.x += n.vx;
+			n.y += n.vy;
+			totalEnergy += n.vx * n.vx + n.vy * n.vy;
+		}
+
+		this.uploadBuffers();
+		this.render();
+		return totalEnergy / count;
 	}
 
 	initWebGL() {
@@ -435,6 +722,11 @@ export class DependencyGraphRenderer {
 				if (this.draggedNode) {
 					this.draggedNode.x += dx / this.zoom;
 					this.draggedNode.y += dy / this.zoom;
+					this.draggedNode.vx = 0;
+					this.draggedNode.vy = 0;
+					if (this.livePhysicsEnabled) {
+						this.wakePhysics();
+					}
 					this.uploadBuffers();
 				} else {
 					this.panX += dx;
@@ -509,12 +801,15 @@ export class DependencyGraphRenderer {
 				this.lastMouseY = e.touches[0].clientY;
 				this.draggedNode = this.dragNodesEnabled ? this.pickNodeAt(sx, sy) : null;
 			} else if (e.touches.length === 2) {
+				const rect = this.glCanvas.getBoundingClientRect();
 				this.isDragging = false;
 				this.draggedNode = null;
 				this.pinchDistance = Math.hypot(
 					e.touches[0].clientX - e.touches[1].clientX,
 					e.touches[0].clientY - e.touches[1].clientY
 				);
+				this.pinchCenterX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left;
+				this.pinchCenterY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5 - rect.top;
 			}
 		}, { passive: true });
 
@@ -529,6 +824,11 @@ export class DependencyGraphRenderer {
 				if (this.draggedNode) {
 					this.draggedNode.x += dx / this.zoom;
 					this.draggedNode.y += dy / this.zoom;
+					this.draggedNode.vx = 0;
+					this.draggedNode.vy = 0;
+					if (this.livePhysicsEnabled) {
+						this.wakePhysics();
+					}
 					this.uploadBuffers();
 				} else {
 					this.panX += dx;
@@ -538,17 +838,23 @@ export class DependencyGraphRenderer {
 				this.lastMouseY = e.touches[0].clientY;
 				this.render();
 			} else if (e.touches.length === 2) {
+				const rect = this.glCanvas.getBoundingClientRect();
+				const cx = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left;
+				const cy = (e.touches[0].clientY + e.touches[1].clientY) * 0.5 - rect.top;
 				const dist = Math.hypot(
 					e.touches[0].clientX - e.touches[1].clientX,
 					e.touches[0].clientY - e.touches[1].clientY
 				);
-				if (this.pinchDistance > 0) {
-					const rect = this.glCanvas.getBoundingClientRect();
-					const cx = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left;
-					const cy = (e.touches[0].clientY + e.touches[1].clientY) * 0.5 - rect.top;
+				this.panX += cx - this.pinchCenterX;
+				this.panY += cy - this.pinchCenterY;
+				if (this.pinchDistance > 0 && dist > 0) {
 					this.zoomAt(cx, cy, this.zoom * (dist / this.pinchDistance));
+				} else {
+					this.render();
 				}
 				this.pinchDistance = dist;
+				this.pinchCenterX = cx;
+				this.pinchCenterY = cy;
 			}
 		}, { passive: false });
 
@@ -562,6 +868,21 @@ export class DependencyGraphRenderer {
 					this.onSelectNode(path);
 				}
 			}
+			if (e.touches.length === 1) {
+				const rect = this.glCanvas.getBoundingClientRect();
+				this.isDragging = true;
+				this.dragMoved = true;
+				this.lastMouseX = e.touches[0].clientX;
+				this.lastMouseY = e.touches[0].clientY;
+				this.draggedNode = this.dragNodesEnabled ? this.pickNodeAt(e.touches[0].clientX - rect.left, e.touches[0].clientY - rect.top) : null;
+			} else {
+				this.isDragging = false;
+				this.draggedNode = null;
+			}
+			this.pinchDistance = 0;
+		}, { passive: true });
+
+		this.glCanvas.addEventListener("touchcancel", () => {
 			this.isDragging = false;
 			this.draggedNode = null;
 			this.pinchDistance = 0;
@@ -610,6 +931,7 @@ export class DependencyGraphRenderer {
 		const dpr = window.devicePixelRatio || 1;
 		const w = Math.max(1, Math.floor(rect.width));
 		const h = Math.max(1, Math.floor(rect.height));
+		const wasUninitialized = !this.width || this.width <= 1 || !this.height || this.height <= 1;
 
 		this.width = w;
 		this.height = h;
@@ -623,7 +945,11 @@ export class DependencyGraphRenderer {
 		if (this.glReady) {
 			this.gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
 		}
-		this.render();
+		if (wasUninitialized && w > 1 && h > 1 && this.nodes.length > 0) {
+			this.fitToScreen();
+		} else {
+			this.render();
+		}
 	}
 
 	setData(filesMap, visiblePathsSet) {
@@ -656,19 +982,30 @@ export class DependencyGraphRenderer {
 				inCycle: Boolean(f.inCycle),
 				radius: Math.min(18, Math.max(6, 5.5 + Math.sqrt(deg) * 1.4)),
 				x: 0,
-				y: 0
+				y: 0,
+				vx: 0,
+				vy: 0,
+				anchorX: 0,
+				anchorY: 0
 			};
 			this.nodes.push(node);
 			this.nodeByPath.set(p, node);
 		}
 
+		const idxByPath = new Map();
+		for (let i = 0; i < this.nodes.length; i += 1) {
+			idxByPath.set(this.nodes[i].path, i);
+		}
+		this.edgeIndexPairs = [];
 		for (const node of this.nodes) {
+			const fromIdx = idxByPath.get(node.path);
 			for (const dep of node.dependencies) {
 				if (this.nodeByPath.has(dep) && dep !== node.path) {
 					this.edges.push({
 						from: node.path,
 						to: dep
 					});
+					this.edgeIndexPairs.push(fromIdx, idxByPath.get(dep));
 				}
 			}
 		}
@@ -690,6 +1027,7 @@ export class DependencyGraphRenderer {
 			return;
 		}
 
+		this.stopPhysicsLoop();
 		if (this.layoutMode === "clustered") {
 			this.computeClusteredGridLayout();
 		} else if (this.layoutMode === "force") {
@@ -700,6 +1038,15 @@ export class DependencyGraphRenderer {
 			this.computeHierarchyLayout();
 		}
 
+		for (let i = 0; i < this.nodes.length; i += 1) {
+			const n = this.nodes[i];
+			if (this.layoutMode !== "force") {
+				n.anchorX = n.x;
+				n.anchorY = n.y;
+			}
+			n.vx = 0;
+			n.vy = 0;
+		}
 		this.uploadBuffers();
 	}
 
@@ -826,13 +1173,19 @@ export class DependencyGraphRenderer {
 			nodeCluster[i] = this.getClusterKey(this.nodes[i].path);
 		}
 
+		for (let i = 0; i < count; i += 1) {
+			const anchor = anchors.get(nodeCluster[i]);
+			this.nodes[i].anchorX = anchor.x;
+			this.nodes[i].anchorY = anchor.y;
+		}
+
 		const iterations = count > 350 ? 110 : 170;
-		const kRepel = 11500.0 * s * s;
-		const kSpringSame = 0.045;
-		const kSpringCross = 0.014;
+		const kRepel = 11500.0 * s * s * this.physicsOptions.repulsionScale;
+		const kSpringSame = 0.045 * this.physicsOptions.springScale;
+		const kSpringCross = 0.014 * this.physicsOptions.springScale;
 		const restLen = 135.0 * s;
-		const kGravity = 0.032;
-		const damping = 0.80;
+		const kGravity = 0.032 * this.physicsOptions.gravityScale;
+		const damping = Math.min(0.96, Math.max(0.4, this.physicsOptions.damping));
 		const cutoffDist = Math.sqrt(480000.0) * s;
 		const cutoffSq = cutoffDist * cutoffDist;
 		const invCell = 1.0 / cutoffDist;
@@ -1029,6 +1382,9 @@ export class DependencyGraphRenderer {
 	}
 
 	fitToScreen() {
+		if (!this.width || this.width <= 1 || !this.height || this.height <= 1) {
+			return;
+		}
 		if (this.nodes.length === 0) {
 			this.panX = this.width / 2;
 			this.panY = this.height / 2;
@@ -1078,7 +1434,7 @@ export class DependencyGraphRenderer {
 		for (const n of this.nodes) {
 			const d = Math.hypot(n.x - wx, n.y - wy);
 			const isCoarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-			const minHitPx = isCoarse ? 18 : 11;
+			const minHitPx = isCoarse ? 24 : 11;
 			const hitRadius = Math.max(n.radius * 1.15, minHitPx / this.zoom);
 			if (d <= hitRadius && d < bestDist) {
 				best = n;
@@ -1244,7 +1600,11 @@ export class DependencyGraphRenderer {
 		const inSet = new Set(focusNode ? focusNode.includedBy : []);
 
 		const nodeScale = this.styleOptions.nodeScale;
-		const nodeData = new Float32Array(this.nodes.length * 12);
+		const neededNodeFloats = this.nodes.length * 12;
+		if (!this.nodeDataBuffer || this.nodeDataBuffer.length !== neededNodeFloats) {
+			this.nodeDataBuffer = new Float32Array(neededNodeFloats);
+		}
+		const nodeData = this.nodeDataBuffer;
 		for (let i = 0; i < this.nodes.length; i += 1) {
 			const n = this.nodes[i];
 			const off = i * 12;
@@ -1298,8 +1658,16 @@ export class DependencyGraphRenderer {
 		const focusEdgesOnly = this.styleOptions.focusEdgesOnly;
 		const edgeMode = this.styleOptions.edgeColorMode || "direction";
 
-		const edgeData = new Float32Array(this.edges.length * 12);
-		const arrowData = new Float32Array(this.edges.length * 9);
+		const neededEdgeFloats = this.edges.length * 12;
+		const neededArrowFloats = this.edges.length * 9;
+		if (!this.edgeDataBuffer || this.edgeDataBuffer.length !== neededEdgeFloats) {
+			this.edgeDataBuffer = new Float32Array(neededEdgeFloats);
+		}
+		if (!this.arrowDataBuffer || this.arrowDataBuffer.length !== neededArrowFloats) {
+			this.arrowDataBuffer = new Float32Array(neededArrowFloats);
+		}
+		const edgeData = this.edgeDataBuffer;
+		const arrowData = this.arrowDataBuffer;
 		let visibleEdgeCount = 0;
 		let arrowCount = 0;
 

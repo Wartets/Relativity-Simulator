@@ -322,6 +322,227 @@ body {
 	padding: 16px;
 }
 
+#view-analysis {
+	grid-template-rows: auto minmax(0, 1fr);
+}
+
+.analysis-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 16px;
+	border-bottom: 1px solid var(--border-color);
+	background-color: var(--bg-panel);
+	flex-wrap: wrap;
+}
+
+.analysis-tabs {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.analysis-tab {
+	background-color: var(--bg-page);
+	color: var(--text-secondary);
+	border: 1px solid var(--border-strong);
+	padding: 4px 10px;
+	font-family: var(--font-sans);
+	font-size: 12px;
+	cursor: pointer;
+	transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.analysis-tab:hover {
+	background-color: var(--bg-hover);
+	color: var(--text-primary);
+}
+
+.analysis-tab.is-active {
+	background-color: var(--bg-active);
+	color: var(--text-inverse);
+	border-color: var(--bg-active);
+}
+
+.analysis-scroll-area {
+	overflow-y: auto;
+	padding: 16px 24px calc(64px + env(safe-area-inset-bottom)) 24px;
+}
+
+.analysis-container {
+	max-width: 1320px;
+	margin: 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.analysis-kpi-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+	gap: 10px;
+}
+
+.analysis-kpi-card {
+	background-color: var(--bg-panel);
+	border: 1px solid var(--border-color);
+	padding: 10px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.analysis-kpi-label {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-muted);
+}
+
+.analysis-kpi-value {
+	font-family: var(--font-mono);
+	font-size: 18px;
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+.analysis-kpi-sub {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-secondary);
+}
+
+.analysis-grid-2 {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+	gap: 14px;
+}
+
+.analysis-panel {
+	background-color: var(--bg-panel);
+	border: 1px solid var(--border-color);
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.analysis-panel-header {
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--border-color);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-secondary);
+}
+
+.analysis-panel-body {
+	padding: 12px;
+	overflow-x: auto;
+}
+
+.analysis-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.analysis-table th,
+.analysis-table td {
+	border-bottom: 1px solid var(--border-color);
+	padding: 6px 8px;
+	text-align: left;
+	vertical-align: top;
+}
+
+.analysis-table th {
+	color: var(--text-secondary);
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.analysis-table td.mono {
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	word-break: break-all;
+}
+
+.analysis-table td.num,
+.analysis-table th.num {
+	text-align: right;
+	font-family: var(--font-mono);
+	white-space: nowrap;
+}
+
+.analysis-badge {
+	display: inline-block;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	padding: 1px 6px;
+	border: 1px solid var(--border-strong);
+	background-color: var(--bg-muted);
+	color: var(--text-primary);
+	white-space: nowrap;
+}
+
+.analysis-badge-error {
+	border-color: #f85149;
+	color: #f85149;
+}
+
+.analysis-badge-warn {
+	border-color: #d29922;
+	color: #d29922;
+}
+
+.analysis-badge-ok {
+	border-color: #3fb950;
+	color: #3fb950;
+}
+
+[data-theme="light"] .analysis-badge-error {
+	border-color: #cf222e;
+	color: #cf222e;
+}
+
+[data-theme="light"] .analysis-badge-warn {
+	border-color: #9a6700;
+	color: #9a6700;
+}
+
+[data-theme="light"] .analysis-badge-ok {
+	border-color: #1a7f37;
+	color: #1a7f37;
+}
+
+.analysis-report-box {
+	width: 100%;
+	min-height: 260px;
+	max-height: 460px;
+	overflow: auto;
+	margin: 0;
+	padding: 12px;
+	background-color: var(--bg-page);
+	border: 1px solid var(--border-color);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--text-primary);
+	white-space: pre;
+}
+
+.analysis-empty {
+	color: var(--text-muted);
+	font-size: 12.5px;
+	padding: 8px 0;
+}
+
 .media-status-banner {
 	padding: 12px 16px;
 	margin-bottom: 16px;
@@ -1703,6 +1924,43 @@ mark.doc-search-hit.is-current {
 	gap: 6px;
 }
 
+.style-control-range {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 1px;
+	min-width: 82px;
+}
+
+.style-control-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 6px;
+	font-size: 11px;
+	line-height: 1.2;
+}
+
+.style-control-value {
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	color: var(--text-primary);
+}
+
+.slider-tooltip {
+	position: fixed;
+	z-index: 60;
+	pointer-events: none;
+	transform: translate(-50%, -100%);
+	padding: 2px 6px;
+	background-color: var(--bg-active);
+	color: var(--text-inverse);
+	border: 1px solid var(--border-strong);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	line-height: 1.3;
+	white-space: nowrap;
+}
+
 .style-control input[type="range"] {
 	-webkit-appearance: none;
 	appearance: none;
@@ -1752,6 +2010,9 @@ mark.doc-search-hit.is-current {
 	overflow: hidden;
 	background-color: var(--bg-page);
 	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 }
 
 .graph-stage canvas {
@@ -2078,6 +2339,8 @@ mark.doc-search-hit.is-current {
 	}
 	.deps-style-bar {
 		display: none;
+		max-height: 44vh;
+		overflow-y: auto;
 	}
 	#view-dependencies.is-controls-open .deps-style-bar {
 		display: flex;
@@ -2240,6 +2503,26 @@ mark.doc-search-hit.is-current {
 	#docs-toc-panel.is-open,
 	.sidebar-right.deps-inspector.is-open {
 		width: 100vw;
+	}
+}
+
+@media (pointer: coarse) {
+	.style-control input[type="range"] {
+		width: 96px;
+		height: 26px;
+	}
+	.style-control input[type="range"]::-webkit-slider-thumb {
+		width: 16px;
+		height: 20px;
+		margin-top: -9px;
+	}
+	.style-control input[type="range"]::-moz-range-thumb {
+		width: 16px;
+		height: 20px;
+	}
+	.btn-sm {
+		min-height: 30px;
+		padding: 5px 10px;
 	}
 }
 

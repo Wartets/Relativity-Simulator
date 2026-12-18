@@ -56,6 +56,7 @@ Relativity-Simulator/
 │   │   │   └── style.css
 │   │   │
 │   │   └── js/
+│   │       ├── analysisView.js
 │   │       ├── app.js
 │   │       ├── dependenciesView.js
 │   │       ├── docsLoader.js

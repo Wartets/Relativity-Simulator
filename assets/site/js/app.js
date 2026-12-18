@@ -2,6 +2,7 @@ import { discoverDocumentation, fetchTextFile, fetchJsonFile, hasCachedTextFile,
 import { renderMarkdownDocument, hydrateDeferredMath, normalizePath, escapeHtml } from "./markdown.js";
 import { DependenciesController } from "./dependenciesView.js";
 import { MediaController } from "./mediaView.js";
+import { AnalysisController } from "./analysisView.js";
 
 const APP_PREFS_KEY = "site-app-state-v1";
 
@@ -31,7 +32,7 @@ const state = {
 function saveAppState() {
 	try {
 		const payload = {
-			activeView: state.activeView,
+			activeView: state.activeView === "analysis" ? "docs" : state.activeView,
 			currentDocPath: state.currentDocPath,
 			currentSectionId: state.currentSectionId,
 			searchQuery: state.searchQuery,
@@ -87,6 +88,7 @@ const els = {
 	viewDocs: document.getElementById("view-docs"),
 	viewMedia: document.getElementById("view-media"),
 	viewDeps: document.getElementById("view-dependencies"),
+	viewAnalysis: document.getElementById("view-analysis"),
 	docsSidebar: document.getElementById("docs-sidebar"),
 	docsTocPanel: document.getElementById("docs-toc-panel"),
 	depsSidebar: document.getElementById("deps-sidebar"),
@@ -148,6 +150,13 @@ const depsController = new DependenciesController((selectedFile) => {
 		if (window.location.hash !== hash) {
 			history.replaceState(null, "", hash);
 		}
+	}
+});
+
+const analysisController = new AnalysisController({
+	onOpenDoc: (docPath) => navigateToDoc(docPath, ""),
+	onOpenDepFile: (filePath) => {
+		window.location.hash = `#view=dependencies&file=${encodeURIComponent(filePath)}`;
 	}
 });
 
@@ -230,9 +239,12 @@ function setActiveView(viewName) {
 	els.viewDocs.hidden = viewName !== "docs";
 	els.viewMedia.hidden = viewName !== "media";
 	els.viewDeps.hidden = viewName !== "dependencies";
+	if (els.viewAnalysis) {
+		els.viewAnalysis.hidden = viewName !== "analysis";
+	}
 
 	if (els.sidebarToggle) {
-		els.sidebarToggle.hidden = viewName === "media";
+		els.sidebarToggle.hidden = viewName === "media" || viewName === "analysis";
 	}
 	if (els.docReadingProgress) {
 		els.docReadingProgress.hidden = viewName !== "docs";
@@ -244,6 +256,8 @@ function setActiveView(viewName) {
 		depsController.load().then(() => {
 			depsController.renderer.resize();
 		});
+	} else if (viewName === "analysis") {
+		analysisController.load(state.docsList);
 	}
 	saveAppState();
 	updateBackToTopPlacement();
@@ -256,6 +270,9 @@ function getActiveScrollContainer() {
 	}
 	if (state.activeView === "media") {
 		return els.mediaScrollArea;
+	}
+	if (state.activeView === "analysis" && els.viewAnalysis) {
+		return els.viewAnalysis.querySelector(".analysis-scroll-area");
 	}
 	return null;
 }
@@ -1052,6 +1069,8 @@ async function handleRoute() {
 				mediaController.openMediaByPath(route.media);
 			});
 		}
+	} else if (route.view === "analysis") {
+		setActiveView("analysis");
 	} else {
 		setActiveView("docs");
 		await openDocument(route.doc, route.section);
@@ -1299,12 +1318,28 @@ async function init() {
 		announce(`${count} documentation files matching filter`);
 	});
 
+	for (const inputEl of [els.depsSearch, els.mediaSearch]) {
+		if (inputEl) {
+			inputEl.addEventListener("keydown", (e) => {
+				if (e.key === "Enter" && inputEl.value.trim().toLowerCase() === "analysis") {
+					e.preventDefault();
+					window.location.hash = "#view=analysis";
+				}
+			});
+		}
+	}
+
 	els.docsSearch.addEventListener("keydown", (e) => {
 		if (e.key !== "Enter") {
 			return;
 		}
 		const val = els.docsSearch.value.trim();
 		if (!val) {
+			return;
+		}
+		if (val.toLowerCase() === "analysis") {
+			e.preventDefault();
+			window.location.hash = "#view=analysis";
 			return;
 		}
 		if (val.startsWith("#")) {
@@ -1479,6 +1514,9 @@ async function init() {
 	}
 	renderDocsSidebar();
 	renderDocFooterNav();
+	if (state.activeView === "analysis") {
+		analysisController.load(state.docsList, true);
+	}
 	scheduleAdjacentDocPrefetch(state.currentDocPath);
 }
 

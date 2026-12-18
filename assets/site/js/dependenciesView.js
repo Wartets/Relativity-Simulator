@@ -1,13 +1,23 @@
 import { escapeHtml } from "./markdown.js";
 import { fetchJsonFile } from "./docsLoader.js";
-import { DependencyGraphRenderer } from "./graphRenderer.js";
+import {
+	DEFAULT_PHYSICS_CONFIG,
+	DependencyGraphRenderer,
+	dampingToSlider,
+	logValueToSlider,
+	powerValueToSlider,
+	sliderToDamping,
+	sliderToLogValue,
+	sliderToPowerValue
+} from "./graphRenderer.js";
 
-const DEPS_PREFS_KEY = "site-deps-prefs-v1";
+const DEPS_PREFS_KEY = "site-deps-prefs-v2";
 
 export class DependenciesController {
 	constructor(onSelectCallback) {
 		this.data = null;
 		this.loaded = false;
+		this.loadingPromise = null;
 		this.selectedPath = null;
 		this.searchQuery = "";
 		this.languageFilter = "";
@@ -41,6 +51,19 @@ export class DependenciesController {
 		this.zoomOutBtn = document.getElementById("deps-zoom-out");
 		this.zoomInBtn = document.getElementById("deps-zoom-in");
 		this.resetBtn = document.getElementById("deps-reset-camera");
+		this.rerunPhysicsBtn = document.getElementById("deps-rerun-physics");
+		this.livePhysicsCheckbox = document.getElementById("deps-live-physics");
+		this.repulsionRange = document.getElementById("deps-repulsion-range");
+		this.springRange = document.getElementById("deps-spring-range");
+		this.dampingRange = document.getElementById("deps-damping-range");
+		this.gravityRange = document.getElementById("deps-gravity-range");
+		this.spacingValEl = document.getElementById("deps-spacing-val");
+		this.nodeSizeValEl = document.getElementById("deps-nodesize-val");
+		this.edgeAlphaValEl = document.getElementById("deps-edgealpha-val");
+		this.repulsionValEl = document.getElementById("deps-repulsion-val");
+		this.springValEl = document.getElementById("deps-spring-val");
+		this.dampingValEl = document.getElementById("deps-damping-val");
+		this.gravityValEl = document.getElementById("deps-gravity-val");
 		this.overviewBtn = document.getElementById("deps-overview-btn");
 		this.toolbarStats = document.getElementById("deps-toolbar-stats");
 		this.versionMeta = document.getElementById("deps-version-meta");
@@ -69,8 +92,157 @@ export class DependenciesController {
 			}
 		);
 
+		this.sliderTooltipEl = document.createElement("div");
+		this.sliderTooltipEl.className = "slider-tooltip";
+		this.sliderTooltipEl.hidden = true;
+		document.body.appendChild(this.sliderTooltipEl);
+		this.activeTooltipSlider = null;
+
+		this.initControlDefaults();
 		this.restorePreferences();
+		this.updateSliderLabels();
 		this.bindControls();
+		this.bindSliderTooltips();
+	}
+
+	formatCompactScale(val) {
+		if (val >= 10) {
+			return `${val.toFixed(1)}x`;
+		}
+		if (val >= 0.1) {
+			return `${val.toFixed(2)}x`;
+		}
+		return `${val.toFixed(3)}x`;
+	}
+
+	getSliderDisplayValue(el) {
+		if (!el) {
+			return "";
+		}
+		if (el === this.spacingRange) {
+			return this.formatCompactScale(sliderToLogValue(el.value, DEFAULT_PHYSICS_CONFIG.spacingMin, DEFAULT_PHYSICS_CONFIG.spacingMax));
+		}
+		if (el === this.nodeSizeRange) {
+			return `${Number(el.value).toFixed(1)}x`;
+		}
+		if (el === this.edgeAlphaRange) {
+			return `${(Number(el.value) * 100).toFixed(1)}%`;
+		}
+		if (el === this.repulsionRange) {
+			return this.formatCompactScale(sliderToLogValue(el.value, DEFAULT_PHYSICS_CONFIG.repulsionMin, DEFAULT_PHYSICS_CONFIG.repulsionMax));
+		}
+		if (el === this.springRange) {
+			return this.formatCompactScale(sliderToLogValue(el.value, DEFAULT_PHYSICS_CONFIG.springMin, DEFAULT_PHYSICS_CONFIG.springMax));
+		}
+		if (el === this.dampingRange) {
+			return sliderToDamping(el.value).toFixed(4);
+		}
+		if (el === this.gravityRange) {
+			return this.formatCompactScale(sliderToPowerValue(el.value, DEFAULT_PHYSICS_CONFIG.gravityMin, DEFAULT_PHYSICS_CONFIG.gravityMax));
+		}
+		return String(el.value);
+	}
+
+	showSliderTooltip(el) {
+		if (!this.sliderTooltipEl || !el) {
+			return;
+		}
+		const rect = el.getBoundingClientRect();
+		if (rect.width <= 0) {
+			return;
+		}
+		const min = Number(el.min || 0);
+		const max = Number(el.max || 1);
+		const ratio = max > min ? (Number(el.value) - min) / (max - min) : 0.5;
+		const thumbX = rect.left + 6 + ratio * Math.max(0, rect.width - 12);
+		this.sliderTooltipEl.textContent = this.getSliderDisplayValue(el);
+		this.sliderTooltipEl.style.left = `${thumbX}px`;
+		this.sliderTooltipEl.style.top = `${rect.top - 6}px`;
+		this.sliderTooltipEl.hidden = false;
+	}
+
+	bindSliderTooltips() {
+		const sliders = [
+			this.spacingRange,
+			this.nodeSizeRange,
+			this.edgeAlphaRange,
+			this.repulsionRange,
+			this.springRange,
+			this.dampingRange,
+			this.gravityRange
+		];
+		for (const el of sliders) {
+			if (!el) {
+				continue;
+			}
+			el.addEventListener("pointerenter", () => this.showSliderTooltip(el));
+			el.addEventListener("pointerdown", () => {
+				this.activeTooltipSlider = el;
+				this.showSliderTooltip(el);
+			});
+			el.addEventListener("input", () => this.showSliderTooltip(el));
+			el.addEventListener("focus", () => this.showSliderTooltip(el));
+			el.addEventListener("pointerleave", () => {
+				if (this.activeTooltipSlider !== el) {
+					this.sliderTooltipEl.hidden = true;
+				}
+			});
+			el.addEventListener("blur", () => {
+				if (this.activeTooltipSlider !== el) {
+					this.sliderTooltipEl.hidden = true;
+				}
+			});
+		}
+		window.addEventListener("pointerup", () => {
+			if (this.activeTooltipSlider) {
+				this.activeTooltipSlider = null;
+				this.sliderTooltipEl.hidden = true;
+			}
+		});
+		window.addEventListener("pointercancel", () => {
+			if (this.activeTooltipSlider) {
+				this.activeTooltipSlider = null;
+				this.sliderTooltipEl.hidden = true;
+			}
+		});
+	}
+
+	initControlDefaults() {
+		const applyRange = (el, min, max, step, val) => {
+			if (!el) {
+				return;
+			}
+			el.min = String(min);
+			el.max = String(max);
+			el.step = String(step);
+			el.value = String(val);
+		};
+		applyRange(this.spacingRange, 0, 1, 0.001, logValueToSlider(DEFAULT_PHYSICS_CONFIG.spacingScale, DEFAULT_PHYSICS_CONFIG.spacingMin, DEFAULT_PHYSICS_CONFIG.spacingMax));
+		applyRange(this.nodeSizeRange, DEFAULT_PHYSICS_CONFIG.nodeMin, DEFAULT_PHYSICS_CONFIG.nodeMax, DEFAULT_PHYSICS_CONFIG.nodeStep, DEFAULT_PHYSICS_CONFIG.nodeScale);
+		applyRange(this.edgeAlphaRange, DEFAULT_PHYSICS_CONFIG.edgeAlphaMin, DEFAULT_PHYSICS_CONFIG.edgeAlphaMax, DEFAULT_PHYSICS_CONFIG.edgeAlphaStep, DEFAULT_PHYSICS_CONFIG.edgeAlpha);
+		applyRange(this.repulsionRange, 0, 1, 0.001, logValueToSlider(DEFAULT_PHYSICS_CONFIG.repulsionScale, DEFAULT_PHYSICS_CONFIG.repulsionMin, DEFAULT_PHYSICS_CONFIG.repulsionMax));
+		applyRange(this.springRange, 0, 1, 0.001, logValueToSlider(DEFAULT_PHYSICS_CONFIG.springScale, DEFAULT_PHYSICS_CONFIG.springMin, DEFAULT_PHYSICS_CONFIG.springMax));
+		applyRange(this.gravityRange, 0, 1, 0.001, powerValueToSlider(DEFAULT_PHYSICS_CONFIG.gravityScale, DEFAULT_PHYSICS_CONFIG.gravityMin, DEFAULT_PHYSICS_CONFIG.gravityMax));
+		applyRange(this.dampingRange, 0, 1, 0.001, dampingToSlider(DEFAULT_PHYSICS_CONFIG.damping));
+	}
+
+	updateSliderLabels() {
+		const pairs = [
+			[this.spacingValEl, this.spacingRange],
+			[this.nodeSizeValEl, this.nodeSizeRange],
+			[this.edgeAlphaValEl, this.edgeAlphaRange],
+			[this.repulsionValEl, this.repulsionRange],
+			[this.springValEl, this.springRange],
+			[this.dampingValEl, this.dampingRange],
+			[this.gravityValEl, this.gravityRange]
+		];
+		for (const [valEl, rangeEl] of pairs) {
+			if (valEl && rangeEl) {
+				const text = this.getSliderDisplayValue(rangeEl);
+				valEl.textContent = text;
+				rangeEl.title = text;
+			}
+		}
 	}
 
 	restorePreferences() {
@@ -113,7 +285,7 @@ export class DependenciesController {
 				this.isolateSelectionCheckbox.checked = p.isolateSelection;
 			}
 			if (Number.isFinite(p.spacingScale) && this.spacingRange) {
-				this.spacingRange.value = String(p.spacingScale);
+				this.spacingRange.value = String(logValueToSlider(p.spacingScale, DEFAULT_PHYSICS_CONFIG.spacingMin, DEFAULT_PHYSICS_CONFIG.spacingMax));
 				this.renderer.styleOptions.spacingScale = p.spacingScale;
 			}
 			if (Number.isFinite(p.nodeScale) && this.nodeSizeRange) {
@@ -140,7 +312,27 @@ export class DependenciesController {
 				this.edgesFocusOnlyCheckbox.checked = p.focusEdgesOnly;
 				this.renderer.styleOptions.focusEdgesOnly = p.focusEdgesOnly;
 			}
-			if (Number.isFinite(p.zoom) && Number.isFinite(p.panX) && Number.isFinite(p.panY)) {
+			if (typeof p.livePhysics === "boolean" && this.livePhysicsCheckbox) {
+				this.livePhysicsCheckbox.checked = p.livePhysics;
+				this.renderer.setLivePhysicsEnabled(p.livePhysics);
+			}
+			if (Number.isFinite(p.repulsionScale) && this.repulsionRange) {
+				this.repulsionRange.value = String(logValueToSlider(p.repulsionScale, DEFAULT_PHYSICS_CONFIG.repulsionMin, DEFAULT_PHYSICS_CONFIG.repulsionMax));
+				this.renderer.physicsOptions.repulsionScale = p.repulsionScale;
+			}
+			if (Number.isFinite(p.springScale) && this.springRange) {
+				this.springRange.value = String(logValueToSlider(p.springScale, DEFAULT_PHYSICS_CONFIG.springMin, DEFAULT_PHYSICS_CONFIG.springMax));
+				this.renderer.physicsOptions.springScale = p.springScale;
+			}
+			if (Number.isFinite(p.damping) && this.dampingRange) {
+				this.dampingRange.value = String(dampingToSlider(p.damping));
+				this.renderer.physicsOptions.damping = p.damping;
+			}
+			if (Number.isFinite(p.gravityScale) && this.gravityRange) {
+				this.gravityRange.value = String(powerValueToSlider(p.gravityScale, DEFAULT_PHYSICS_CONFIG.gravityMin, DEFAULT_PHYSICS_CONFIG.gravityMax));
+				this.renderer.physicsOptions.gravityScale = p.gravityScale;
+			}
+			if (Number.isFinite(p.zoom) && p.zoom > 0.085 && Number.isFinite(p.panX) && Number.isFinite(p.panY)) {
 				this.pendingCameraRestore = { zoom: p.zoom, panX: p.panX, panY: p.panY };
 			}
 		} catch {}
@@ -148,6 +340,7 @@ export class DependenciesController {
 
 	savePreferences() {
 		try {
+			const hasValidViewport = this.renderer.width > 10 && this.renderer.height > 10;
 			const payload = {
 				searchQuery: this.searchQuery,
 				languageFilter: this.languageFilter,
@@ -158,17 +351,22 @@ export class DependenciesController {
 				edgeColorMode: this.edgeColorSelect ? this.edgeColorSelect.value : "source",
 				dragNodes: this.dragNodesCheckbox ? this.dragNodesCheckbox.checked : false,
 				hideIsolated: this.hideIsolatedCheckbox ? this.hideIsolatedCheckbox.checked : false,
-				isolateSelection: this.isolateSelectionCheckbox ? this.isolateSelectionCheckbox.checked : false,
-				spacingScale: this.spacingRange ? Number(this.spacingRange.value) : 1.0,
-				nodeScale: this.nodeSizeRange ? Number(this.nodeSizeRange.value) : 2.0,
-				edgeAlpha: this.edgeAlphaRange ? Number(this.edgeAlphaRange.value) : 0.07,
+				isolateSelection: this.isolateSelectionCheckbox ? this.isolateSelectionCheckbox.checked : true,
+				spacingScale: this.spacingRange ? sliderToLogValue(this.spacingRange.value, DEFAULT_PHYSICS_CONFIG.spacingMin, DEFAULT_PHYSICS_CONFIG.spacingMax) : DEFAULT_PHYSICS_CONFIG.spacingScale,
+				nodeScale: this.nodeSizeRange ? Number(this.nodeSizeRange.value) : DEFAULT_PHYSICS_CONFIG.nodeScale,
+				edgeAlpha: this.edgeAlphaRange ? Number(this.edgeAlphaRange.value) : DEFAULT_PHYSICS_CONFIG.edgeAlpha,
 				showLabels: this.showLabelsCheckbox ? this.showLabelsCheckbox.checked : true,
 				showClusters: this.showClustersCheckbox ? this.showClustersCheckbox.checked : true,
 				showArrows: this.showArrowsCheckbox ? this.showArrowsCheckbox.checked : true,
 				focusEdgesOnly: this.edgesFocusOnlyCheckbox ? this.edgesFocusOnlyCheckbox.checked : false,
-				zoom: this.renderer.zoom,
-				panX: this.renderer.panX,
-				panY: this.renderer.panY
+				livePhysics: this.livePhysicsCheckbox ? this.livePhysicsCheckbox.checked : true,
+				repulsionScale: this.repulsionRange ? sliderToLogValue(this.repulsionRange.value, DEFAULT_PHYSICS_CONFIG.repulsionMin, DEFAULT_PHYSICS_CONFIG.repulsionMax) : DEFAULT_PHYSICS_CONFIG.repulsionScale,
+				springScale: this.springRange ? sliderToLogValue(this.springRange.value, DEFAULT_PHYSICS_CONFIG.springMin, DEFAULT_PHYSICS_CONFIG.springMax) : DEFAULT_PHYSICS_CONFIG.springScale,
+				damping: this.dampingRange ? sliderToDamping(this.dampingRange.value) : DEFAULT_PHYSICS_CONFIG.damping,
+				gravityScale: this.gravityRange ? sliderToPowerValue(this.gravityRange.value, DEFAULT_PHYSICS_CONFIG.gravityMin, DEFAULT_PHYSICS_CONFIG.gravityMax) : DEFAULT_PHYSICS_CONFIG.gravityScale,
+				zoom: hasValidViewport ? this.renderer.zoom : null,
+				panX: hasValidViewport ? this.renderer.panX : null,
+				panY: hasValidViewport ? this.renderer.panY : null
 			};
 			localStorage.setItem(DEPS_PREFS_KEY, JSON.stringify(payload));
 		} catch {}
@@ -272,15 +470,18 @@ export class DependenciesController {
 			this.savePreferences();
 		});
 		this.spacingRange.addEventListener("input", () => {
-			this.renderer.setStyleOptions({ spacingScale: Number(this.spacingRange.value) }, true);
+			this.renderer.setStyleOptions({ spacingScale: sliderToLogValue(this.spacingRange.value, DEFAULT_PHYSICS_CONFIG.spacingMin, DEFAULT_PHYSICS_CONFIG.spacingMax) }, true);
+			this.updateSliderLabels();
 			this.savePreferences();
 		});
 		this.nodeSizeRange.addEventListener("input", () => {
 			this.renderer.setStyleOptions({ nodeScale: Number(this.nodeSizeRange.value) }, false);
+			this.updateSliderLabels();
 			this.savePreferences();
 		});
 		this.edgeAlphaRange.addEventListener("input", () => {
 			this.renderer.setStyleOptions({ edgeAlpha: Number(this.edgeAlphaRange.value) }, false);
+			this.updateSliderLabels();
 			this.savePreferences();
 		});
 		this.showLabelsCheckbox.addEventListener("change", () => {
@@ -308,6 +509,45 @@ export class DependenciesController {
 		this.resetBtn.addEventListener("click", () => {
 			this.renderer.fitToScreen();
 		});
+		if (this.rerunPhysicsBtn) {
+			this.rerunPhysicsBtn.addEventListener("click", () => {
+				this.renderer.relaunchPhysics();
+			});
+		}
+		if (this.livePhysicsCheckbox) {
+			this.livePhysicsCheckbox.addEventListener("change", () => {
+				this.renderer.setLivePhysicsEnabled(this.livePhysicsCheckbox.checked);
+				this.savePreferences();
+			});
+		}
+		if (this.repulsionRange) {
+			this.repulsionRange.addEventListener("input", () => {
+				this.renderer.setPhysicsOptions({ repulsionScale: sliderToLogValue(this.repulsionRange.value, DEFAULT_PHYSICS_CONFIG.repulsionMin, DEFAULT_PHYSICS_CONFIG.repulsionMax) });
+				this.updateSliderLabels();
+				this.savePreferences();
+			});
+		}
+		if (this.springRange) {
+			this.springRange.addEventListener("input", () => {
+				this.renderer.setPhysicsOptions({ springScale: sliderToLogValue(this.springRange.value, DEFAULT_PHYSICS_CONFIG.springMin, DEFAULT_PHYSICS_CONFIG.springMax) });
+				this.updateSliderLabels();
+				this.savePreferences();
+			});
+		}
+		if (this.dampingRange) {
+			this.dampingRange.addEventListener("input", () => {
+				this.renderer.setPhysicsOptions({ damping: sliderToDamping(this.dampingRange.value) });
+				this.updateSliderLabels();
+				this.savePreferences();
+			});
+		}
+		if (this.gravityRange) {
+			this.gravityRange.addEventListener("input", () => {
+				this.renderer.setPhysicsOptions({ gravityScale: sliderToPowerValue(this.gravityRange.value, DEFAULT_PHYSICS_CONFIG.gravityMin, DEFAULT_PHYSICS_CONFIG.gravityMax) });
+				this.updateSliderLabels();
+				this.savePreferences();
+			});
+		}
 		if (this.controlsToggleBtn && this.viewDeps) {
 			this.controlsToggleBtn.addEventListener("click", () => {
 				this.viewDeps.classList.toggle("is-controls-open");
@@ -358,59 +598,70 @@ export class DependenciesController {
 			this.renderer.resize();
 			return this.data;
 		}
-		if (this.loadingOverlay) {
-			this.loadingOverlay.hidden = false;
+		if (this.loadingPromise) {
+			return this.loadingPromise;
 		}
-		try {
-			this.data = await fetchJsonFile(jsonPath);
-			this.loaded = true;
-			this.statusBanner.hidden = true;
-			const git = this.data && this.data.metadata && this.data.metadata.git;
-			if (git) {
-				if (git.remoteUrl) {
-					const m = String(git.remoteUrl).match(/github\.com[:/]([^/]+)\/([^/.\s]+)/i);
-					if (m) {
-						this.repoBaseUrl = `https://github.com/${m[1]}/${m[2].replace(/\.git$/i, "")}`;
+		this.loadingPromise = (async () => {
+			if (this.loadingOverlay) {
+				this.loadingOverlay.hidden = false;
+			}
+			try {
+				this.data = await fetchJsonFile(jsonPath);
+				this.loaded = true;
+				this.statusBanner.hidden = true;
+				const git = this.data && this.data.metadata && this.data.metadata.git;
+				if (git) {
+					if (git.remoteUrl) {
+						const m = String(git.remoteUrl).match(/github\.com[:/]([^/]+)\/([^/.\s]+)/i);
+						if (m) {
+							this.repoBaseUrl = `https://github.com/${m[1]}/${m[2].replace(/\.git$/i, "")}`;
+						}
+					}
+					if (git.branch && git.branch !== "HEAD") {
+						this.repoBranch = git.branch;
 					}
 				}
-				if (git.branch && git.branch !== "HEAD") {
-					this.repoBranch = git.branch;
+				this.populateFilters();
+				this.updateHeaderStats();
+				this.renderer.resize();
+				this.applyFilters();
+				if (this.pendingCameraRestore && this.renderer.width > 10 && this.renderer.height > 10) {
+					this.renderer.zoom = this.pendingCameraRestore.zoom;
+					this.renderer.panX = this.pendingCameraRestore.panX;
+					this.renderer.panY = this.pendingCameraRestore.panY;
+					this.pendingCameraRestore = null;
+					if (this.zoomReadoutEl) {
+						this.zoomReadoutEl.textContent = `${Math.round(this.renderer.zoom * 100)}%`;
+					}
+					this.renderer.render();
+				} else {
+					this.pendingCameraRestore = null;
+					this.renderer.fitToScreen();
+				}
+				this.renderLegend();
+				return this.data;
+			} catch (err) {
+				const netStatus = navigator.onLine ? "Online" : "Offline";
+				this.statusBanner.hidden = false;
+				this.statusBanner.innerHTML = `<div class="load-error-title">Unable to load ${escapeHtml(jsonPath)}</div><div class="load-error-details">Error: ${escapeHtml(err.message)} | Network: ${netStatus}<br>Run scripts/DEPENDENCIES.bat to generate this file if missing.</div><div class="load-error-actions"><button type="button" id="deps-retry-btn" class="btn-secondary btn-sm">Retry</button></div>`;
+				const retryBtn = document.getElementById("deps-retry-btn");
+				if (retryBtn) {
+					retryBtn.addEventListener("click", () => {
+						this.loaded = false;
+						this.load(jsonPath);
+					});
+				}
+				this.inspectorTitle.textContent = "Load Failed";
+				this.inspectorBody.innerHTML = `<div class="load-error-panel"><div class="load-error-title">Diagnostics</div><div class="load-error-details">Target: ${escapeHtml(jsonPath)}<br>Error: ${escapeHtml(err.message)}<br>Network: ${netStatus}</div></div>`;
+				return null;
+			} finally {
+				this.loadingPromise = null;
+				if (this.loadingOverlay) {
+					this.loadingOverlay.hidden = true;
 				}
 			}
-			this.populateFilters();
-			this.updateHeaderStats();
-			this.applyFilters();
-			if (this.pendingCameraRestore) {
-				this.renderer.zoom = this.pendingCameraRestore.zoom;
-				this.renderer.panX = this.pendingCameraRestore.panX;
-				this.renderer.panY = this.pendingCameraRestore.panY;
-				this.pendingCameraRestore = null;
-				if (this.zoomReadoutEl) {
-					this.zoomReadoutEl.textContent = `${Math.round(this.renderer.zoom * 100)}%`;
-				}
-				this.renderer.render();
-			}
-			this.renderLegend();
-			return this.data;
-		} catch (err) {
-			const netStatus = navigator.onLine ? "Online" : "Offline";
-			this.statusBanner.hidden = false;
-			this.statusBanner.innerHTML = `<div class="load-error-title">Unable to load ${escapeHtml(jsonPath)}</div><div class="load-error-details">Error: ${escapeHtml(err.message)} | Network: ${netStatus}<br>Run scripts/DEPENDENCIES.bat to generate this file if missing.</div><div class="load-error-actions"><button type="button" id="deps-retry-btn" class="btn-secondary btn-sm">Retry</button></div>`;
-			const retryBtn = document.getElementById("deps-retry-btn");
-			if (retryBtn) {
-				retryBtn.addEventListener("click", () => {
-					this.loaded = false;
-					this.load(jsonPath);
-				});
-			}
-			this.inspectorTitle.textContent = "Load Failed";
-			this.inspectorBody.innerHTML = `<div class="load-error-panel"><div class="load-error-title">Diagnostics</div><div class="load-error-details">Target: ${escapeHtml(jsonPath)}<br>Error: ${escapeHtml(err.message)}<br>Network: ${netStatus}</div></div>`;
-			return null;
-		} finally {
-			if (this.loadingOverlay) {
-				this.loadingOverlay.hidden = true;
-			}
-		}
+		})();
+		return this.loadingPromise;
 	}
 
 	setSearchQuery(query) {
@@ -549,8 +800,16 @@ export class DependenciesController {
 			return btn;
 		}
 
+		const sortedChildren = (node.children || []).slice().sort((a, b) => {
+			const aIsDir = a.type === "directory" ? 0 : 1;
+			const bIsDir = b.type === "directory" ? 0 : 1;
+			if (aIsDir !== bIsDir) {
+				return aIsDir - bIsDir;
+			}
+			return String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" });
+		});
 		const childrenEls = [];
-		for (const child of (node.children || [])) {
+		for (const child of sortedChildren) {
 			const childEl = this.buildTreeNodeElement(child, visibleSet, depth + 1);
 			if (childEl) {
 				childrenEls.push(childEl);

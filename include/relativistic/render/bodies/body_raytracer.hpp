@@ -1020,7 +1020,8 @@ public:
 		std::span<const GpuBodyData> bodies,
 		const GpuCameraPushConstants& params,
 		std::span<const uint32_t> candidates,
-		const BodyBvh* bvh = nullptr
+		const BodyBvh* bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		const double dx = to[0] - from[0];
 		const double dy = to[1] - from[1];
@@ -1030,7 +1031,7 @@ public:
 			return BodyHitResult{};
 		}
 		const std::array<double, 3> direction{dx / length, dy / length, dz / length};
-		return evaluate_3d_bodies(from, direction, bodies, params, candidates, length + 1e-6, bvh);
+		return evaluate_3d_bodies(from, direction, bodies, params, candidates, length + 1e-6, bvh, complex_scene);
 	}
 
 	[[nodiscard]] static bool ray_occluded_by_horizon(

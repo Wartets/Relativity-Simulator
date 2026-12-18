@@ -64,27 +64,59 @@ float complex_eval_sdf(uint cs_idx, vec3 p) {
 	float crater_density = complex_shapes[cs_idx].crater_density;
 	float crater_depth = complex_shapes[cs_idx].crater_depth;
 
+	vec3 u = (r > 1e-5) ? (p / r) : vec3(0.0, 0.0, 1.0);
+	vec3 fbm_pos = p * freq;
+	uint fbm_seed = seed;
+	bool need_fbm = (formula != 5u && formula != 6u && amp > 1e-5);
+	vec3 vor_pos = u * freq;
+	uint vor_seed = seed;
+	bool need_vor = false;
+
+	vec3 q_twist = p;
+	if (formula == 0u) {
+		fbm_pos = u * freq;
+		vor_pos = u * freq * (1.2 + crater_density);
+		vor_seed = seed + 97u;
+		need_vor = (crater_depth > 1e-5);
+	} else if (formula == 1u) {
+		fbm_pos = u * freq * 1.7;
+		fbm_seed = seed + 17u;
+		vor_pos = u * freq * (1.0 + crater_density);
+		need_vor = (crater_depth > 1e-5);
+	} else if (formula == 4u) {
+		if (r < 1e-5) return -1.0;
+	} else if (formula == 5u) {
+		if (r < 1e-5) return -1.0;
+	} else if (formula == 6u) {
+		need_vor = (amp > 1e-5);
+	} else if (formula == 7u) {
+		float twist = sec_param * p.z;
+		float c = cos(twist);
+		float sn = sin(twist);
+		q_twist = vec3(c * p.x - sn * p.y, sn * p.x + c * p.y, p.z);
+		fbm_pos = q_twist * freq;
+	}
+
+	float fbm_val = need_fbm ? complex_fbm(fbm_pos, oct, roughness, fbm_seed) : 0.0;
+	float vf_val = need_vor ? complex_voronoi_f1(vor_pos, vor_seed) : 0.0;
+
 	if (formula == 1u) {
-		vec3 u = (r > 1e-5) ? (p / r) : vec3(0.0, 0.0, 1.0);
-		float vf = complex_voronoi_f1(u * freq * (1.0 + crater_density), seed);
-		float bowl = clamp(1.0 - vf * 1.8, 0.0, 1.0);
-		float micro = amp * 0.35 * complex_fbm(u * freq * 1.7, oct, roughness, seed + 17u);
-		return r - (1.0 + micro - bowl * bowl * crater_depth);
+		float bowl = clamp(1.0 - vf_val * 1.8, 0.0, 1.0);
+		return r - (1.0 + amp * 0.35 * fbm_val - bowl * bowl * crater_depth);
 	}
 	if (formula == 2u) {
 		float sep = clamp(sec_param, 0.1, 0.85);
 		float d1 = length(p - vec3(sep, 0.0, 0.0)) - 0.65;
 		float d2 = length(p + vec3(sep, 0.0, 0.0)) - (0.65 * clamp(tert_param, 0.35, 1.0));
 		float base = complex_smin(d1, d2, clamp(0.15 * sharpness, 0.02, 0.5));
-		return base - amp * 0.35 * complex_fbm(p * freq, oct, roughness, seed);
+		return base - amp * 0.35 * fbm_val;
 	}
 	if (formula == 3u) {
 		float minor_r = clamp(sec_param, 0.08, 0.48);
 		float d_torus = length(vec2(length(p.xy) - 0.68, p.z)) - minor_r;
-		return d_torus - amp * 0.25 * complex_fbm(p * freq, oct, roughness, seed);
+		return d_torus - amp * 0.25 * fbm_val;
 	}
 	if (formula == 4u) {
-		if (r < 1e-5) return -1.0;
 		float phi = atan(p.y, p.x);
 		float theta = asin(clamp(p.z / r, -1.0, 1.0));
 		float m_fold = max(sec_param * 4.0, 1.0);
@@ -96,11 +128,9 @@ float complex_eval_sdf(uint cs_idx, vec3 p) {
 		float t2 = m_fold * theta * 0.25;
 		float s2 = pow(abs(cos(t2)), n2) + pow(abs(sin(t2)), n2);
 		float r2 = (s2 > 1e-6) ? pow(s2, -1.0 / n1) : 1.0;
-		return r - clamp(r1 * r2, 0.25, 1.5) * (1.0 + amp * 0.2 * complex_fbm(p * freq, oct, roughness, seed));
+		return r - clamp(r1 * r2, 0.25, 1.5) * (1.0 + amp * 0.2 * fbm_val);
 	}
 	if (formula == 5u) {
-		if (r < 1e-5) return -1.0;
-		vec3 u = p / r;
 		float y20 = 0.5 * (3.0 * u.z * u.z - 1.0);
 		float y32 = u.z * (u.x * u.x - u.y * u.y);
 		float uz2 = u.z * u.z;
@@ -108,31 +138,29 @@ float complex_eval_sdf(uint cs_idx, vec3 p) {
 		return r - (1.0 + amp * (sec_param * y20 + tert_param * y32 + 0.3 * y40));
 	}
 	if (formula == 6u) {
-		vec3 u = (r > 1e-5) ? (p / r) : vec3(0.0, 0.0, 1.0);
-		float vf = complex_voronoi_f1(u * freq, seed);
-		return r - max(1.0 - amp * pow(vf, max(sharpness, 0.5)), 0.35);
+		return r - max(1.0 - amp * pow(vf_val, max(sharpness, 0.5)), 0.35);
 	}
 	if (formula == 7u) {
-		float twist = sec_param * p.z;
-		float c = cos(twist);
-		float sn = sin(twist);
-		vec3 q = vec3(c * p.x - sn * p.y, sn * p.x + c * p.y, p.z);
-		vec3 d = abs(q) - vec3(0.55, 0.45, 0.85);
+		vec3 d = abs(q_twist) - vec3(0.55, 0.45, 0.85);
 		float box_sdf = length(max(d, vec3(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
-		return box_sdf - amp * 0.15 * complex_fbm(q * freq, oct, roughness, seed);
+		return box_sdf - amp * 0.15 * fbm_val;
 	}
-	vec3 u = (r > 1e-5) ? (p / r) : vec3(0.0, 0.0, 1.0);
-	float n1 = complex_fbm(u * freq, oct, roughness, seed);
-	float vf = complex_voronoi_f1(u * freq * (1.2 + crater_density), seed + 97u);
-	float crater = pow(clamp(1.0 - vf * 1.9, 0.0, 1.0), 2.5) * crater_depth;
-	return r - max(0.25, 1.0 + amp * n1 - crater);
+	float crater = pow(clamp(1.0 - vf_val * 1.9, 0.0, 1.0), 2.5) * crater_depth;
+	return r - max(0.25, 1.0 + amp * fbm_val - crater);
 }
 
-vec3 complex_sdf_normal(uint cs_idx, vec3 p, uint quality, float hit_eps) {
+vec3 complex_sdf_normal(uint cs_idx, vec3 p, uint quality, float hit_eps, float d_hit) {
 	if (quality == 2u) {
 		return normalize(p);
 	}
 	float e = max(hit_eps * 1.5, 0.002);
+	if (quality == 1u) {
+		return normalize(vec3(
+			complex_eval_sdf(cs_idx, p + vec3(e, 0.0, 0.0)) - d_hit,
+			complex_eval_sdf(cs_idx, p + vec3(0.0, e, 0.0)) - d_hit,
+			complex_eval_sdf(cs_idx, p + vec3(0.0, 0.0, e)) - d_hit
+		));
+	}
 	vec3 k0 = vec3(1.0, -1.0, -1.0);
 	vec3 k1 = vec3(-1.0, -1.0, 1.0);
 	vec3 k2 = vec3(-1.0, 1.0, -1.0);
@@ -246,7 +274,7 @@ bool intersect_complex_body_f(
 		float best_tn = tn_exit;
 		vec3 best_n = vec3(0.0, 0.0, 1.0);
 		bool tri_hit = false;
-		uint stack[8];
+		uint stack[16];
 		int sp = 0;
 		if (mesh_aabb_hit(norm_o, inv_nd, best_tn, s.mesh_bvh_root)) {
 			stack[sp++] = s.mesh_bvh_root;
@@ -261,7 +289,7 @@ bool intersect_complex_body_f(
 					best_n = tri.normal.xyz;
 					tri_hit = true;
 				}
-			} else if (sp < 6) {
+			} else if (sp < 14) {
 				if (mesh_aabb_hit(norm_o, inv_nd, best_tn, node.left_or_first)) {
 					stack[sp++] = node.left_or_first;
 				}
@@ -285,6 +313,7 @@ bool intersect_complex_body_f(
 	float t_curr = tn_enter;
 	float d_prev = complex_eval_sdf(cs_idx, norm_o + t_curr * norm_d);
 	float t_prev = t_curr;
+	float d_hit = d_prev;
 	bool found = (d_prev <= eps);
 
 	if (!found) {
@@ -296,6 +325,7 @@ bool intersect_complex_body_f(
 			float d_curr = complex_eval_sdf(cs_idx, norm_o + t_curr * norm_d);
 			if (d_curr <= eps) {
 				t_curr = mix(t_prev, t_curr, clamp(d_prev / max(d_prev - d_curr, 1e-6), 0.0, 1.0));
+				d_hit = 0.0;
 				found = true;
 				break;
 			}
@@ -305,6 +335,6 @@ bool intersect_complex_body_f(
 	if (!found) return false;
 	out_t = t_curr / d_scale;
 	out_local_pos = local_origin + out_t * local_dir;
-	out_local_nrm = normalize(complex_sdf_normal(cs_idx, norm_o + t_curr * norm_d, n_qual, eps) * inv_scales);
+	out_local_nrm = normalize(complex_sdf_normal(cs_idx, norm_o + t_curr * norm_d, n_qual, eps, d_hit) * inv_scales);
 	return true;
 }

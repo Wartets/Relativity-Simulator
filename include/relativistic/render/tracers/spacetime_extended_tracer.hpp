@@ -402,7 +402,8 @@ public:
 		const GpuCameraPushConstants& params,
 		const std::array<Scalar, 3>& ray_dir,
 		std::span<const GpuBodyData> bodies,
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		using std::sqrt;
 		using std::sin;
@@ -600,7 +601,7 @@ public:
 				const double seg_len = std::sqrt(seg_dx * seg_dx + seg_dy * seg_dy + seg_dz * seg_dz);
 				if (seg_len > 1.0e-12) {
 					const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
-					const auto segment_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, seg_dir, bodies, params, {}, seg_len + 1e-6, body_bvh);
+					const auto segment_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, seg_dir, bodies, params, {}, seg_len + 1e-6, body_bvh, complex_scene);
 					if (segment_hit.atmosphere_limb[3] < 0.9999f) {
 						accum[0] += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
 						accum[1] += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
@@ -672,7 +673,7 @@ public:
 			}
 			bool exit_body_hit = false;
 			if (bodies_traced && (kind != 8U || x[1] > zero_s)) {
-				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, sky_dir, bodies, params, {}, 1e30, body_bvh);
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, sky_dir, bodies, params, {}, 1e30, body_bvh, complex_scene);
 				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 					accum[0] += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 					accum[1] += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
@@ -730,7 +731,8 @@ public:
 		const GpuDiskProfile& disk_profile,
 		const GpuCameraPushConstants& params,
 		std::span<const GpuBodyData> bodies,
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		using Vec3 = std::array<double, 3>;
 		const double pi = std::numbers::pi_v<double>;
@@ -993,7 +995,7 @@ public:
 			}
 
 			if (bodies_traced) {
-				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(prev_cart, cart, bodies, params, std::span<const uint32_t>{}, body_bvh);
+				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(prev_cart, cart, bodies, params, std::span<const uint32_t>{}, body_bvh, complex_scene);
 				if (segment_hit.atmosphere_limb[3] < 0.9999f) {
 					accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
 					accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
@@ -1067,7 +1069,7 @@ public:
 			};
 			bool exit_body_hit = false;
 			if (bodies_traced) {
-				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, sky_direction, bodies, params, {}, 1e30, body_bvh);
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(prev_cart, sky_direction, bodies, params, {}, 1e30, body_bvh, complex_scene);
 				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 					accum_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 					accum_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
@@ -1116,7 +1118,8 @@ public:
 		const std::array<double, 3>& ray_dir,
 		const GpuDiskProfile& disk_profile,
 		std::span<const GpuBodyData> bodies,
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		using ComputeScalar = std::conditional_t<std::is_same_v<Scalar, DoubleSingle>, double, Scalar>;
 		const ComputeScalar mass = static_cast<ComputeScalar>(std::max(params.metric_mass, 1e-4));
@@ -1144,25 +1147,25 @@ public:
 					if (std::abs(update) < static_cast<ComputeScalar>(1e-10) * std::max(comoving, static_cast<ComputeScalar>(1.0))) break;
 				}
 				return trace_spherical_photon<Metrics::LemaitreTolmanBondiMetric<ComputeScalar>, ComputeScalar>(
-					metric, static_cast<double>(present), static_cast<double>(comoving), ray_dir, disk_profile, params, bodies, body_bvh
+					metric, static_cast<double>(present), static_cast<double>(comoving), ray_dir, disk_profile, params, bodies, body_bvh, complex_scene
 				);
 			}
 			case 13U: {
 				const Metrics::VaidyaEvaporatingMetric<ComputeScalar> metric(mass, static_cast<ComputeScalar>(params.cosmology.evaporation_rate));
 				return trace_spherical_photon<Metrics::VaidyaEvaporatingMetric<ComputeScalar>, ComputeScalar>(
-					metric, 0.0, radius, ray_dir, disk_profile, params, bodies, body_bvh
+					metric, 0.0, radius, ray_dir, disk_profile, params, bodies, body_bvh, complex_scene
 				);
 			}
 			case 14U: {
 				const Metrics::EddingtonFinkelsteinMetric<ComputeScalar> metric(mass);
 				return trace_spherical_photon<Metrics::EddingtonFinkelsteinMetric<ComputeScalar>, ComputeScalar>(
-					metric, 0.0, radius, ray_dir, disk_profile, params, bodies, body_bvh
+					metric, 0.0, radius, ray_dir, disk_profile, params, bodies, body_bvh, complex_scene
 				);
 			}
 			case 15U: {
 				const Metrics::PainleveGullstrandMetric<ComputeScalar> metric(mass);
 				return trace_spherical_photon<Metrics::PainleveGullstrandMetric<ComputeScalar>, ComputeScalar>(
-					metric, 0.0, radius, ray_dir, disk_profile, params, bodies, body_bvh
+					metric, 0.0, radius, ray_dir, disk_profile, params, bodies, body_bvh, complex_scene
 				);
 			}
 			case 16U: {
@@ -1182,7 +1185,7 @@ public:
 					if (std::abs(update) < static_cast<ComputeScalar>(1e-12) * std::max(coordinate, static_cast<ComputeScalar>(1.0))) break;
 				}
 				return trace_spherical_photon<ModifiedGravity::TeVeSSpacetimeMetric<ComputeScalar>, ComputeScalar>(
-					metric, 0.0, static_cast<double>(coordinate), ray_dir, disk_profile, params, bodies, body_bvh
+					metric, 0.0, static_cast<double>(coordinate), ray_dir, disk_profile, params, bodies, body_bvh, complex_scene
 				);
 			}
 			default:

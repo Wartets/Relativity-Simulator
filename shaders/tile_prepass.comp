@@ -132,7 +132,12 @@ void main() {
 			float atmo_mult = (bodies[bi].atmosphere_detail_level > 0u && bodies[bi].atmosphere_mode != 2u && BODY_REAL(bi, atmosphere_thickness) > 0.0)
 				? (1.0 + clamp(bodies[bi].atmosphere_scale_height * 5.5, 0.03, 0.75))
 				: 1.0;
-			float bound_r = radius * max(1.0, oblateness) * atmo_mult * 1.25;
+			float complex_mult = 1.0;
+			if (bodies[bi].complex_shape_index != 0xFFFFFFFFu && bodies[bi].complex_render_flags != 0u) {
+				GpuComplexShape cs = complex_shapes[bodies[bi].complex_shape_index];
+				complex_mult = max(cs.axis_scale_x, max(cs.axis_scale_y, cs.axis_scale_z)) * max(cs.bound_radius, 0.2);
+			}
+			float bound_r = radius * max(1.0, oblateness) * atmo_mult * complex_mult * 1.25;
 			vec3 to_body = bpos - obs_cart;
 			float dist = length(to_body);
 			if (dist <= bound_r * 1.05) {

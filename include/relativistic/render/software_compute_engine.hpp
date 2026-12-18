@@ -318,13 +318,13 @@ public:
 
 					if (params.metric_type >= 10U && params.metric_type <= 16U && params.metric_type != 11U && params.metric_type != 12U && (params.render_flags & RenderFlags::BODIES_ONLY_MODE) == 0U) {
 						output_framebuffer[pixel_idx] = SpacetimeExtendedTracer::trace_spherical_spacetime_dispatch<Scalar>(
-							params, {static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z)}, primary_disk, bodies, body_bvh_ptr
+							params, {static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z)}, primary_disk, bodies, body_bvh_ptr, complex_scene
 						);
 						continue;
 					}
 
 					if (((params.metric_type >= 7U && params.metric_type <= 9U) || params.metric_type == 11U || params.metric_type == 12U) && (params.render_flags & RenderFlags::BODIES_ONLY_MODE) == 0U) {
-						output_framebuffer[pixel_idx] = SpacetimeExtendedTracer::trace_extended_photon<Scalar>(params, {ray_dir_x, ray_dir_y, ray_dir_z}, bodies, body_bvh_ptr);
+						output_framebuffer[pixel_idx] = SpacetimeExtendedTracer::trace_extended_photon<Scalar>(params, {ray_dir_x, ray_dir_y, ray_dir_z}, bodies, body_bvh_ptr, complex_scene);
 						continue;
 					}
 
@@ -390,7 +390,7 @@ public:
 							rs, params.escape_radius, effective_max_steps,
 							has_accretion_disk, turbulence_aa_factor, primary_disk, params,
 							bodies_need_curved_path ? bodies : std::span<const GpuBodyData>{}, body_candidates,
-							&multi_source_data, body_bvh_ptr
+							&multi_source_data, body_bvh_ptr, complex_scene
 						);
 						continue;
 					}

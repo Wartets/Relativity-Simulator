@@ -133,7 +133,8 @@ public:
 		const GpuCameraPushConstants& params,
 		std::span<const GpuBodyData> bodies = {},
 		std::span<const uint32_t> body_candidates = {},
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		const ComputeScalar zero_s = static_cast<ComputeScalar>(0.0);
 		const auto tetrad = Observer::ObserverTetrad<ComputeScalar>::make_zamo(metric, Core::FourVector<ComputeScalar>(zero_s, r_obs, theta_obs, phi_obs));
@@ -224,7 +225,7 @@ public:
 							const auto skip_hit = BodyRaytracer::evaluate_3d_body_segment(
 								skip_origin,
 								RaytraceCommon::spherical_to_cartesian(static_cast<double>(x(1)), static_cast<double>(x(2)), static_cast<double>(x(3))),
-								bodies, params, body_candidates, body_bvh
+								bodies, params, body_candidates, body_bvh, complex_scene
 							);
 							if (skip_hit.atmosphere_limb[3] < 0.9999f) {
 								accum_r += throughput * static_cast<double>(skip_hit.atmosphere_limb[0]);
@@ -336,7 +337,7 @@ public:
 				if (seg_len > 1e-12) {
 					const std::array<double, 3> seg_orig{seg_x0, seg_y0, seg_z0};
 					const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
-					const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(seg_orig, seg_dir, bodies, params, body_candidates, 1e30, body_bvh);
+					const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(seg_orig, seg_dir, bodies, params, body_candidates, 1e30, body_bvh, complex_scene);
 					if (seg_hit.atmosphere_limb[3] < 0.9999f) {
 						accum_r += throughput * static_cast<double>(seg_hit.atmosphere_limb[0]);
 						accum_g += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
@@ -424,7 +425,7 @@ public:
 			std::array<double, 3> sky_exit_dir = exit_direction;
 			if (!bodies.empty()) {
 				const auto exit_origin = RaytraceCommon::spherical_to_cartesian(static_cast<double>(x(1)), static_cast<double>(x(2)), static_cast<double>(x(3)));
-				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(exit_origin, exit_direction, bodies, params, body_candidates, 1e30, body_bvh);
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(exit_origin, exit_direction, bodies, params, body_candidates, 1e30, body_bvh, complex_scene);
 				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 					accum_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 					accum_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
@@ -477,7 +478,8 @@ public:
 		const GpuCameraPushConstants& params,
 		std::span<const GpuBodyData> bodies = {},
 		std::span<const uint32_t> body_candidates = {},
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		const ComputeScalar sin_to = std::sin(theta_obs);
 		const ComputeScalar cos_to = std::cos(theta_obs);
@@ -562,7 +564,7 @@ public:
 				const double seg_len = std::sqrt(seg_dx * seg_dx + seg_dy * seg_dy + seg_dz * seg_dz);
 				if (seg_len > 1e-12) {
 					const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
-					const auto segment_hit = BodyRaytracer::evaluate_3d_bodies(seg_from, seg_dir, bodies, params, body_candidates, seg_len + 1e-6, body_bvh);
+					const auto segment_hit = BodyRaytracer::evaluate_3d_bodies(seg_from, seg_dir, bodies, params, body_candidates, seg_len + 1e-6, body_bvh, complex_scene);
 					if (segment_hit.atmosphere_limb[3] < 0.9999f) {
 						accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
 						accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
@@ -631,7 +633,7 @@ public:
 			bool exit_body_hit = false;
 			std::array<double, 3> sky_exit_dir = exit_direction;
 			if (!bodies.empty()) {
-				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(RaytraceCommon::spherical_to_cartesian(static_cast<double>(point.r), static_cast<double>(point.theta), static_cast<double>(point.phi)), exit_direction, bodies, params, body_candidates, 1e30, body_bvh);
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(RaytraceCommon::spherical_to_cartesian(static_cast<double>(point.r), static_cast<double>(point.theta), static_cast<double>(point.phi)), exit_direction, bodies, params, body_candidates, 1e30, body_bvh, complex_scene);
 				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 					accum_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 					accum_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
@@ -686,7 +688,8 @@ public:
 		const GpuCameraPushConstants& params,
 		std::span<const GpuBodyData> bodies = {},
 		std::span<const uint32_t> body_candidates = {},
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		const ComputeScalar zero_s = static_cast<ComputeScalar>(0.0);
 		const ComputeScalar one_s = static_cast<ComputeScalar>(1.0);
@@ -846,7 +849,7 @@ public:
 			const auto to = position_at(cur_r_d, cur_psi_d);
 
 			if (!bodies.empty()) {
-				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(from, to, bodies, params, body_candidates, body_bvh);
+				const auto segment_hit = BodyRaytracer::evaluate_3d_body_segment(from, to, bodies, params, body_candidates, body_bvh, complex_scene);
 				if (segment_hit.atmosphere_limb[3] < 0.9999f) {
 					accum_r += throughput * static_cast<double>(segment_hit.atmosphere_limb[0]);
 					accum_g += throughput * static_cast<double>(segment_hit.atmosphere_limb[1]);
@@ -935,7 +938,7 @@ public:
 			bool exit_body_hit = false;
 			std::array<double, 3> sky_exit_dir = exit_direction;
 			if (!bodies.empty()) {
-				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(position_at(static_cast<double>(state.r), static_cast<double>(state.psi)), exit_direction, bodies, params, body_candidates, 1e30, body_bvh);
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(position_at(static_cast<double>(state.r), static_cast<double>(state.psi)), exit_direction, bodies, params, body_candidates, 1e30, body_bvh, complex_scene);
 				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 					accum_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 					accum_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
@@ -990,7 +993,8 @@ public:
 		std::span<const GpuBodyData> bodies = {},
 		std::span<const uint32_t> body_candidates = {},
 		const MultiSourceData* multi_sources = nullptr,
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		auto run_multi_source = [&](const MultiSourceData& ms) noexcept -> GpuPixelOutput {
 			const double sin_to = std::sin(theta_obs);
@@ -1004,7 +1008,7 @@ public:
 			};
 			return MultiSourceTracer::trace_multi_source<Scalar>(
 				ms, cart_dir, static_cast<Scalar>(r_obs), static_cast<Scalar>(theta_obs), static_cast<Scalar>(phi_obs),
-				params, disk_profile, bodies, body_candidates, body_bvh
+				params, disk_profile, bodies, body_candidates, body_bvh, complex_scene
 			);
 		};
 		if (multi_sources != nullptr) {
@@ -1034,17 +1038,17 @@ public:
 			const Metrics::ReissnerNordstromMetric<ComputeScalar> metric(m_s, c_s, one_s, one_s, one_s);
 			const ComputeScalar rh = metric.outer_horizon_radius();
 			const ComputeScalar isco = static_cast<ComputeScalar>(RaytraceCommon::kerr_isco_radius(m, 0.0));
-			return trace_planar_photon<Metrics::ReissnerNordstromMetric<ComputeScalar>, ComputeScalar>(metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh, isco, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh);
+			return trace_planar_photon<Metrics::ReissnerNordstromMetric<ComputeScalar>, ComputeScalar>(metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh, isco, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh, complex_scene);
 		}
 		if (metric_type == 5U) {
 			const Metrics::KerrNewmanMetric<ComputeScalar> metric(m_s, a_s, c_s, one_s, one_s, one_s);
 			const ComputeScalar rh = metric.outer_horizon_radius();
 			const ComputeScalar isco = static_cast<ComputeScalar>(RaytraceCommon::kerr_isco_radius(m, a_spin));
-			return trace_exact_photon<Metrics::KerrNewmanMetric<ComputeScalar>, ComputeScalar>(metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh, isco, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh);
+			return trace_exact_photon<Metrics::KerrNewmanMetric<ComputeScalar>, ComputeScalar>(metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh, isco, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh, complex_scene);
 		}
 		if (metric_type == 2U || metric_type == 3U) {
 			const ComputeScalar kerr_horizon = m_s + std::sqrt(std::max(m_s * m_s - a_s * a_s, static_cast<ComputeScalar>(0.0)));
-			return trace_kerr_schild_photon<ComputeScalar>(m_s, a_s, n1_s, n2_s, n3_s, r_s, th_s, ph_s, rs_s, kerr_horizon, static_cast<ComputeScalar>(RaytraceCommon::kerr_isco_radius(m, a_spin)), esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh);
+			return trace_kerr_schild_photon<ComputeScalar>(m_s, a_s, n1_s, n2_s, n3_s, r_s, th_s, ph_s, rs_s, kerr_horizon, static_cast<ComputeScalar>(RaytraceCommon::kerr_isco_radius(m, a_spin)), esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh, complex_scene);
 		}
 		if (metric_type == 6U) {
 			const Metrics::SchwarzschildDeSitterMetric<ComputeScalar> de_sitter_metric(m_s, static_cast<ComputeScalar>(params.cosmological_lambda), one_s, one_s);
@@ -1058,7 +1062,7 @@ public:
 			if (!std::isfinite(de_sitter_horizon) || de_sitter_horizon <= static_cast<ComputeScalar>(0.0)) {
 				de_sitter_horizon = rs_s;
 			}
-			return trace_planar_photon<Metrics::SchwarzschildDeSitterMetric<ComputeScalar>, ComputeScalar>(de_sitter_metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, de_sitter_horizon, static_cast<ComputeScalar>(RaytraceCommon::kerr_isco_radius(m, 0.0)), esc_s, max_steps, false, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh);
+			return trace_planar_photon<Metrics::SchwarzschildDeSitterMetric<ComputeScalar>, ComputeScalar>(de_sitter_metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, de_sitter_horizon, static_cast<ComputeScalar>(RaytraceCommon::kerr_isco_radius(m, 0.0)), esc_s, max_steps, false, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh, complex_scene);
 		}
 		if (metric_type == 17U) {
 			const Metrics::NullConeQuantumMetric<ComputeScalar> quantum_metric(
@@ -1073,13 +1077,13 @@ public:
 			);
 			const ComputeScalar rh_quantum = quantum_metric.has_horizon() ? quantum_metric.outer_horizon_radius() : (static_cast<ComputeScalar>(0.1) * quantum_metric.core_radius());
 			const ComputeScalar isco_quantum = quantum_metric.isco_radius();
-			return trace_planar_photon<Metrics::NullConeQuantumMetric<ComputeScalar>, ComputeScalar>(quantum_metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh_quantum, isco_quantum, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh);
+			return trace_planar_photon<Metrics::NullConeQuantumMetric<ComputeScalar>, ComputeScalar>(quantum_metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh_quantum, isco_quantum, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh, complex_scene);
 		}
 		const ComputeScalar effective_spin = (metric_type == 2U || metric_type == 3U || metric_type == 5U) ? a_s : static_cast<ComputeScalar>(0.0);
 		const Metrics::KerrMetric<ComputeScalar> metric(m_s, effective_spin, one_s, one_s);
 		const ComputeScalar rh = metric.outer_horizon_radius();
 		const ComputeScalar isco = static_cast<ComputeScalar>(RaytraceCommon::kerr_isco_radius(m, static_cast<double>(effective_spin)));
-		return trace_exact_photon<Metrics::KerrMetric<ComputeScalar>, ComputeScalar>(metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh, isco, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh);
+		return trace_exact_photon<Metrics::KerrMetric<ComputeScalar>, ComputeScalar>(metric, n1_s, n2_s, n3_s, r_s, th_s, ph_s, m_s, rs_s, rh, isco, esc_s, max_steps, has_accretion_disk, turbulence_aa_factor, disk_profile, params, bodies, body_candidates, body_bvh, complex_scene);
 	}
 };
 

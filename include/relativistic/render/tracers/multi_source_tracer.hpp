@@ -557,7 +557,8 @@ public:
 		const GpuDiskProfile& disk_profile,
 		std::span<const GpuBodyData> bodies,
 		std::span<const uint32_t> body_candidates,
-		const BodyRaytracer::BodyBvh* body_bvh = nullptr
+		const BodyRaytracer::BodyBvh* body_bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		using std::sqrt;
 		using std::isfinite;
@@ -700,7 +701,7 @@ public:
 					static_cast<double>(segment[1]) / seg_len_d,
 					static_cast<double>(segment[2]) / seg_len_d
 				};
-				const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(x_prev_d, seg_dir, bodies, params, body_candidates, seg_len_d + 1e-6, body_bvh);
+				const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(x_prev_d, seg_dir, bodies, params, body_candidates, seg_len_d + 1e-6, body_bvh, complex_scene);
 				if (seg_hit.atmosphere_limb[3] < 0.9999f) {
 					accum[0] += throughput * static_cast<double>(seg_hit.atmosphere_limb[0]);
 					accum[1] += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
@@ -827,7 +828,7 @@ public:
 			std::array<double, 3> sky_exit_dir = dir_out;
 			if (bodies_traced) {
 				const std::array<double, 3> x_d{static_cast<double>(x[0]), static_cast<double>(x[1]), static_cast<double>(x[2])};
-				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(x_d, dir_out, bodies, params, body_candidates, 1e30, body_bvh);
+				const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(x_d, dir_out, bodies, params, body_candidates, 1e30, body_bvh, complex_scene);
 				if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 					accum[0] += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 					accum[1] += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);

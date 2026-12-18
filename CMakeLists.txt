@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.006
+	VERSION 0.5.4.007
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -430,6 +430,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		${CMAKE_CURRENT_SOURCE_DIR}/shaders/camera_projection.glsl
 		${CMAKE_CURRENT_SOURCE_DIR}/shaders/accretion_jet_radiative.glsl
 		${CMAKE_CURRENT_SOURCE_DIR}/shaders/dark_matter_lensing.glsl
+		${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_complex_geometry.glsl
 		${CMAKE_CURRENT_SOURCE_DIR}/shaders/body_intersection_pipeline.glsl
 		${CMAKE_CURRENT_SOURCE_DIR}/shaders/multi_source_tracer.glsl
 		${CMAKE_CURRENT_SOURCE_DIR}/shaders/spacetime_extended_tracer.glsl

@@ -2265,7 +2265,7 @@ public:
 			const auto layouts = build_gpu_body_layouts(bodies);
 			BodyRaytracer::BodyBvh bvh;
 			if (tile_params.body_bvh_enabled != 0U && bodies.size() >= tile_params.body_bvh_min_bodies) {
-				bvh = BodyRaytracer::build_bvh(bodies);
+				bvh = BodyRaytracer::build_bvh(bodies, complex_scene);
 				tile_params.body_radial_min = static_cast<float>(bvh.radial_min);
 				tile_params.body_radial_max = static_cast<float>(bvh.radial_max);
 				tile_params.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());

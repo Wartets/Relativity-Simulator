@@ -312,7 +312,19 @@ enum class ParameterType : uint32_t {
 	BodyBvhMinBodies = 215,
 	CpuAnalyticChristoffel = 216,
 	SimdPipelineEnabled = 217,
-	PersistentThreadPoolEnabled = 218
+	PersistentThreadPoolEnabled = 218,
+	ComplexRenderMode = 219,
+	ComplexNormalQuality = 220,
+	ComplexMaxRaymarchSteps = 221,
+	ComplexStepRelaxation = 222,
+	ComplexHitEpsilon = 223,
+	ComplexLodFullPixelThreshold = 224,
+	ComplexLodProxyPixelThreshold = 225,
+	ComplexCastShadows = 226,
+	InteractionComplexCollisionAutoSimplify = 227,
+	InteractionComplexCollisionAutoThreshold = 228,
+	InteractionComplexCollisionSimplifiedMode = 229,
+	InteractionComplexCollisionManualMode = 230
 };
 
 struct Command {
@@ -1704,6 +1716,18 @@ public:
 			else if (iequals_sv(token2, "cpu_analytic_christoffel") || iequals_sv(token2, "analytic_christoffel")) ptype = ParameterType::CpuAnalyticChristoffel;
 			else if (iequals_sv(token2, "simd_pipeline") || iequals_sv(token2, "simd")) ptype = ParameterType::SimdPipelineEnabled;
 			else if (iequals_sv(token2, "persistent_thread_pool") || iequals_sv(token2, "thread_pool")) ptype = ParameterType::PersistentThreadPoolEnabled;
+			else if (iequals_sv(token2, "complex_render_mode")) ptype = ParameterType::ComplexRenderMode;
+			else if (iequals_sv(token2, "complex_normal_quality")) ptype = ParameterType::ComplexNormalQuality;
+			else if (iequals_sv(token2, "complex_max_raymarch_steps")) ptype = ParameterType::ComplexMaxRaymarchSteps;
+			else if (iequals_sv(token2, "complex_step_relaxation")) ptype = ParameterType::ComplexStepRelaxation;
+			else if (iequals_sv(token2, "complex_hit_epsilon")) ptype = ParameterType::ComplexHitEpsilon;
+			else if (iequals_sv(token2, "complex_lod_full_threshold")) ptype = ParameterType::ComplexLodFullPixelThreshold;
+			else if (iequals_sv(token2, "complex_lod_proxy_threshold")) ptype = ParameterType::ComplexLodProxyPixelThreshold;
+			else if (iequals_sv(token2, "complex_cast_shadows")) ptype = ParameterType::ComplexCastShadows;
+			else if (iequals_sv(token2, "complex_collision_auto_simplify")) ptype = ParameterType::InteractionComplexCollisionAutoSimplify;
+			else if (iequals_sv(token2, "complex_collision_auto_threshold")) ptype = ParameterType::InteractionComplexCollisionAutoThreshold;
+			else if (iequals_sv(token2, "complex_collision_simplified_mode")) ptype = ParameterType::InteractionComplexCollisionSimplifiedMode;
+			else if (iequals_sv(token2, "complex_collision_manual_mode")) ptype = ParameterType::InteractionComplexCollisionManualMode;
 			else if (iequals_sv(token2, "tickrate")) {
 				if (val < 10.0 || val > 1000.0) {
 					set_msg(result_out, false, "Invalid tickrate (must be between 10.0 and 1000.0 Hz)");

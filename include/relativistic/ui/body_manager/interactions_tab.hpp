@@ -183,8 +183,58 @@ public:
 				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InteractionCollisionPositionCorrectionFactor, static_cast<double>(position_correction))));
 			}
 			render_setting_tooltip("Baumgarte-style geometric correction that nudges deeply overlapping bodies apart each step, mass-weighted, preventing residual sinking when the material stiffness above is too soft to fully separate stiff bodies in a single step.");
+			ImGui::Spacing();
+			render_group_title("Complex 3D Body Collision Model", ImVec4(0.4f, 0.9f, 0.7f, 1.0f));
+			auto& ccol = orchestrator.complex_collision_config();
+			const char* ccol_modes[] = {
+				"Exact 3D Shape (SDF / Mesh Surface)",
+				"Simplified: Mean Bounding Sphere",
+				"Simplified: Full Enclosing Sphere"
+			};
+			int man_mode = static_cast<int>(ccol.manual_mode);
+			if (ImGui::Combo("Complex Body Collision Mode", &man_mode, ccol_modes, IM_ARRAYSIZE(ccol_modes))) {
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InteractionComplexCollisionManualMode, static_cast<double>(man_mode))));
+			}
+			render_setting_tooltip("Chooses whether complex 3D bodies collide using their exact procedural or mesh shape or a simplified bounding sphere.");
+
+			bool auto_simp = ccol.auto_simplify_enabled;
+			if (ImGui::Checkbox("Auto-Simplify Complex Collisions Above Body Count", &auto_simp)) {
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InteractionComplexCollisionAutoSimplify, auto_simp ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Automatically switches complex 3D collision detection to a bounding sphere approximation when the active body count reaches the threshold below.");
+
+			if (!auto_simp) {
+				ImGui::BeginDisabled(true);
+			}
+			int thr = static_cast<int>(ccol.auto_simplify_threshold);
+			if (slider_int_with_input("Auto-Simplify Body Threshold", &thr, 2, 512)) {
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InteractionComplexCollisionAutoThreshold, static_cast<double>(thr))));
+			}
+			const char* simp_modes[] = {
+				"Mean Bounding Sphere",
+				"Full Enclosing Sphere"
+			};
+			int simp_idx = (ccol.simplified_mode == Dynamics::ComplexCollisionMode::BoundingSphereFull) ? 1 : 0;
+			if (ImGui::Combo("Simplified Bounding Mode", &simp_idx, simp_modes, IM_ARRAYSIZE(simp_modes))) {
+				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InteractionComplexCollisionSimplifiedMode, static_cast<double>(simp_idx + 1))));
+			}
+			if (!auto_simp) {
+				ImGui::EndDisabled();
+			}
+
+			size_t active_n = 0;
+			for (const auto& b : bodies_span) {
+				if (b.enabled) ++active_n;
+			}
+			const auto effective_ccol = Dynamics::ComplexCollisionSolver::resolve_effective_mode(ccol, active_n);
+			const char* eff_label = (effective_ccol == Dynamics::ComplexCollisionMode::ExactShape)
+				? "Exact 3D Shape"
+				: ((effective_ccol == Dynamics::ComplexCollisionMode::BoundingSphereFull) ? "Full Enclosing Sphere" : "Mean Bounding Sphere");
+			ImGui::TextDisabled("Effective Complex Collision Mode: %s (%zu active bodies)", eff_label, active_n);
+
 			if (ImGui::Button("Reset Collision Defaults", ImVec2(-1.0f, 22.0f))) {
 				cfg.collisions = Dynamics::CollisionInteractionConfig{};
+				ccol = Dynamics::ComplexCollisionConfig{};
 				static_cast<void>(orchestrator.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::InteractionCollisionsEnabled, 0.0)));
 			}
 		}

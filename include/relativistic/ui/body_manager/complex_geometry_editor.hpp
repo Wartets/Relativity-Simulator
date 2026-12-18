@@ -147,45 +147,7 @@ struct ComplexEditorUiState {
 		}
 	}
 
-	render_group_title("Performance, Quality & LOD Controls", ImVec4(0.4f, 0.9f, 0.6f, 1.0f));
-	int rmode_idx = static_cast<int>(def.render_mode);
-	if (ImGui::Combo("Render Mode", &rmode_idx, Dynamics::kComplexRenderModeNames.data(), static_cast<int>(Dynamics::kComplexRenderModeNames.size()))) {
-		def.render_mode = static_cast<Dynamics::ComplexRenderMode>(rmode_idx);
-		changed = true;
-	}
-	render_setting_tooltip("Auto LOD dynamically switches between exact raymarching/BVH, fast proxy, and bounding ellipsoid based on screen pixel size.");
-
-	if (def.source_type == Dynamics::ComplexShapeSourceType::ProceduralFormula) {
-		int nqual_idx = static_cast<int>(def.normal_quality);
-		if (ImGui::Combo("Normal Quality", &nqual_idx, Dynamics::kComplexNormalQualityNames.data(), static_cast<int>(Dynamics::kComplexNormalQualityNames.size()))) {
-			def.normal_quality = static_cast<Dynamics::ComplexNormalQuality>(nqual_idx);
-			changed = true;
-		}
-		int steps_i = static_cast<int>(std::min(def.max_raymarch_steps, 32U));
-		if (ImGui::SliderInt("Max Raymarch Steps", &steps_i, 8, 32)) {
-			def.max_raymarch_steps = static_cast<uint32_t>(steps_i);
-			changed = true;
-		}
-		if (slider_float_with_input("Step Relaxation", &def.step_relaxation, 0.2f, 1.0f, "%.2f")) changed = true;
-		if (slider_float_with_input("Surface Hit Epsilon", &def.hit_epsilon, 0.0002f, 0.02f, "%.4f")) changed = true;
-	}
-
-	if (def.render_mode == Dynamics::ComplexRenderMode::AutoLod) {
-		int full_px = static_cast<int>(def.lod_full_pixel_threshold);
-		int proxy_px = static_cast<int>(def.lod_proxy_pixel_threshold);
-		if (ImGui::SliderInt("Full-Detail LOD Threshold (px)", &full_px, 4, 128)) {
-			def.lod_full_pixel_threshold = static_cast<uint32_t>(full_px);
-			changed = true;
-		}
-		if (ImGui::SliderInt("Ellipsoid Fallback Threshold (px)", &proxy_px, 1, 48)) {
-			def.lod_proxy_pixel_threshold = static_cast<uint32_t>(proxy_px);
-			changed = true;
-		}
-	}
-
-	if (ImGui::Checkbox("Cast Complex Shadows", &def.cast_complex_shadows)) {
-		changed = true;
-	}
+	render_hint_text("Complex 3D raymarching quality, LOD thresholds, and shadow settings are configured globally in Performance Settings -> Traversal & Acceleration.");
 
 	def.sanitize();
 	return changed;

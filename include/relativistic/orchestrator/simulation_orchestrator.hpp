@@ -215,6 +215,14 @@ struct PhysicalParameters {
 	bool body_disk_occlusion_enabled{true};
 	uint32_t body_render_point_pixel_threshold{2};
 	uint32_t body_noise_octaves{4};
+	uint32_t complex_render_mode{0};
+	uint32_t complex_normal_quality{1};
+	uint32_t complex_max_raymarch_steps{24};
+	double complex_step_relaxation{0.75};
+	double complex_hit_epsilon{0.002};
+	uint32_t complex_lod_full_pixel_threshold{24};
+	uint32_t complex_lod_proxy_pixel_threshold{6};
+	bool complex_cast_shadows{true};
 	double disk_temperature_scale_k{12546.0};
 	double disk_temperature_floor_k{1200.0};
 	double disk_doppler_beaming_exponent{0.0};
@@ -338,6 +346,7 @@ private:
 	PerformanceProfiler profiler_{};
 	Core::ConstantsEngine constants_engine_{};
 	Dynamics::InteractionConfig interaction_config_{};
+	Dynamics::ComplexCollisionConfig complex_collision_config_{};
 	Units::UnitDisplayPreferences unit_preferences_{};
 	std::array<CustomParameterEntry, 32> custom_params_{};
 	std::mutex post_command_mutex_{};
@@ -713,6 +722,8 @@ public:
 		advance_evaporation(dt);
 		sync_central_body_with_system();
 		nbody_system_.set_interaction_config(interaction_config_);
+		nbody_system_.set_complex_collision_config(complex_collision_config_);
+		nbody_system_.set_complex_bodies_registry(&complex_bodies_);
 		nbody_system_.set_external_field(resolve_dark_matter_field(nbody_system_.time()));
 
 		if (nbody_system_.body_count() > 0) {
@@ -749,6 +760,8 @@ public:
 		home_camera_ = camera_;
 		sync_central_body_with_system();
 		sync_nbody_constants_with_engine();
+		nbody_system_.set_complex_bodies_registry(&complex_bodies_);
+		nbody_system_.set_complex_collision_config(complex_collision_config_);
 		interaction_config_.electromagnetic.vacuum_permittivity = constants_engine_.sim_vacuum_permittivity();
 		interaction_config_.electromagnetic.vacuum_permeability = constants_engine_.sim_vacuum_permeability();
 	}
@@ -1226,6 +1239,14 @@ public:
 			case ParameterType::CpuAnalyticChristoffel:
 			case ParameterType::SimdPipelineEnabled:
 			case ParameterType::PersistentThreadPoolEnabled:
+			case ParameterType::ComplexRenderMode:
+			case ParameterType::ComplexNormalQuality:
+			case ParameterType::ComplexMaxRaymarchSteps:
+			case ParameterType::ComplexStepRelaxation:
+			case ParameterType::ComplexHitEpsilon:
+			case ParameterType::ComplexLodFullPixelThreshold:
+			case ParameterType::ComplexLodProxyPixelThreshold:
+			case ParameterType::ComplexCastShadows:
 			case ParameterType::DynamicResolutionEnabled:
 			case ParameterType::DynamicResolutionTargetFps:
 			case ParameterType::InterlaceRenderingEnabled:
@@ -3641,6 +3662,46 @@ public:
 					params_.visual_overlays_flags |= Relativistic::Render::RenderFlags::USE_PER_FRAME_THREADS;
 				}
 				break;
+			case ParameterType::ComplexRenderMode:
+				params_.complex_render_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 3.0));
+				break;
+			case ParameterType::ComplexNormalQuality:
+				params_.complex_normal_quality = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
+				break;
+			case ParameterType::ComplexMaxRaymarchSteps:
+				params_.complex_max_raymarch_steps = static_cast<uint32_t>(std::clamp(val, 8.0, 32.0));
+				break;
+			case ParameterType::ComplexStepRelaxation:
+				params_.complex_step_relaxation = std::clamp(val, 0.2, 1.0);
+				break;
+			case ParameterType::ComplexHitEpsilon:
+				params_.complex_hit_epsilon = std::clamp(val, 0.0001, 0.05);
+				break;
+			case ParameterType::ComplexLodFullPixelThreshold:
+				params_.complex_lod_full_pixel_threshold = static_cast<uint32_t>(std::clamp(val, 4.0, 256.0));
+				break;
+			case ParameterType::ComplexLodProxyPixelThreshold:
+				params_.complex_lod_proxy_pixel_threshold = static_cast<uint32_t>(std::clamp(val, 1.0, 64.0));
+				break;
+			case ParameterType::ComplexCastShadows:
+				params_.complex_cast_shadows = (val > 0.5);
+				break;
+			case ParameterType::InteractionComplexCollisionAutoSimplify:
+				complex_collision_config_.auto_simplify_enabled = (val > 0.5);
+				nbody_system_.set_complex_collision_config(complex_collision_config_);
+				break;
+			case ParameterType::InteractionComplexCollisionAutoThreshold:
+				complex_collision_config_.auto_simplify_threshold = static_cast<uint32_t>(std::clamp(val, 2.0, 1024.0));
+				nbody_system_.set_complex_collision_config(complex_collision_config_);
+				break;
+			case ParameterType::InteractionComplexCollisionSimplifiedMode:
+				complex_collision_config_.simplified_mode = static_cast<Dynamics::ComplexCollisionMode>(std::clamp(static_cast<int>(val + 0.5), 1, 2));
+				nbody_system_.set_complex_collision_config(complex_collision_config_);
+				break;
+			case ParameterType::InteractionComplexCollisionManualMode:
+				complex_collision_config_.manual_mode = static_cast<Dynamics::ComplexCollisionMode>(std::clamp(static_cast<int>(val + 0.5), 0, 2));
+				nbody_system_.set_complex_collision_config(complex_collision_config_);
+				break;
 			case ParameterType::Custom:
 				if (custom_name != nullptr && custom_name[0] != '\0') {
 					if (std::strncmp(custom_name, "sky_cache_enabled", sizeof(CustomParameterEntry::name)) == 0) {
@@ -3802,8 +3863,8 @@ public:
 			Render::GpuComplexShape shape{};
 			shape.source_type = static_cast<uint32_t>(def.source_type);
 			shape.formula = static_cast<uint32_t>(def.formula);
-			shape.render_mode = static_cast<uint32_t>(def.render_mode);
-			shape.normal_quality = static_cast<uint32_t>(def.normal_quality);
+			shape.render_mode = std::min(params_.complex_render_mode, 3U);
+			shape.normal_quality = std::min(params_.complex_normal_quality, 2U);
 			shape.axis_scale_x = def.axis_scales[0];
 			shape.axis_scale_y = def.axis_scales[1];
 			shape.axis_scale_z = def.axis_scales[2];
@@ -3817,13 +3878,13 @@ public:
 			shape.secondary_param = def.secondary_param;
 			shape.tertiary_param = def.tertiary_param;
 			shape.seed = def.seed;
-			shape.max_raymarch_steps = def.max_raymarch_steps;
-			shape.step_relaxation = def.step_relaxation;
-			shape.hit_epsilon = def.hit_epsilon;
-			shape.lod_full_pixel_threshold = def.lod_full_pixel_threshold;
-			shape.lod_proxy_pixel_threshold = def.lod_proxy_pixel_threshold;
+			shape.max_raymarch_steps = std::clamp(params_.complex_max_raymarch_steps, 8U, 32U);
+			shape.step_relaxation = static_cast<float>(std::clamp(params_.complex_step_relaxation, 0.2, 1.0));
+			shape.hit_epsilon = static_cast<float>(std::clamp(params_.complex_hit_epsilon, 0.0001, 0.05));
+			shape.lod_full_pixel_threshold = std::clamp(params_.complex_lod_full_pixel_threshold, 4U, 256U);
+			shape.lod_proxy_pixel_threshold = std::clamp(params_.complex_lod_proxy_pixel_threshold, 1U, 64U);
 			shape.bound_radius = def.bounding_radius();
-			shape.cast_complex_shadows = def.cast_complex_shadows ? 1U : 0U;
+			shape.cast_complex_shadows = params_.complex_cast_shadows ? 1U : 0U;
 			if (def.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh && !def.mesh.empty()) {
 				Render::ComplexBodyRaytracer::append_mesh_bvh(
 					def.mesh, scene.triangles, scene.bvh_nodes, shape.mesh_bvh_root, shape.mesh_triangle_count
@@ -3902,6 +3963,21 @@ public:
 		surface_layers_.apply_to(body.id, data);
 		body_emissions_.apply_to(body.id, data);
 		extended_physics_.apply_to(body.id, data);
+		if (body.enabled && !complex_bodies_.empty() && complex_bodies_.get(body.id).enabled) {
+			std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
+			uint32_t idx = 0U;
+			for (const auto& b : nbody_system_.bodies()) {
+				if (!b.enabled) continue;
+				if (b.id == body.id) {
+					data.complex_shape_index = idx;
+					data.complex_render_flags = 1U;
+					break;
+				}
+				if (complex_bodies_.get(b.id).enabled) {
+					++idx;
+				}
+			}
+		}
 		return data;
 	}
 
@@ -3998,6 +4074,14 @@ public:
 		s.gpu_post_processing_enabled = params_.gpu_post_processing_enabled;
 		s.cpu_fallback_during_gpu_compile = params_.cpu_fallback_during_gpu_compile;
 		s.rolling_average_frame_count = params_.rolling_average_frame_count;
+		s.complex_render_mode = params_.complex_render_mode;
+		s.complex_normal_quality = params_.complex_normal_quality;
+		s.complex_max_raymarch_steps = params_.complex_max_raymarch_steps;
+		s.complex_step_relaxation = params_.complex_step_relaxation;
+		s.complex_hit_epsilon = params_.complex_hit_epsilon;
+		s.complex_lod_full_pixel_threshold = params_.complex_lod_full_pixel_threshold;
+		s.complex_lod_proxy_pixel_threshold = params_.complex_lod_proxy_pixel_threshold;
+		s.complex_cast_shadows = params_.complex_cast_shadows;
 		return s;
 	}
 
@@ -4068,6 +4152,14 @@ public:
 		params_.cpu_fallback_during_gpu_compile = s.cpu_fallback_during_gpu_compile;
 		set_physical_param(ParameterType::Custom, params_.cpu_fallback_during_gpu_compile ? 1.0 : 0.0, "cpu_fallback_during_gpu_compile");
 		params_.rolling_average_frame_count = std::clamp(s.rolling_average_frame_count, 2U, 120U);
+		params_.complex_render_mode = std::min(s.complex_render_mode, 3U);
+		params_.complex_normal_quality = std::min(s.complex_normal_quality, 2U);
+		params_.complex_max_raymarch_steps = std::clamp(s.complex_max_raymarch_steps, 8U, 32U);
+		params_.complex_step_relaxation = std::clamp(s.complex_step_relaxation, 0.2, 1.0);
+		params_.complex_hit_epsilon = std::clamp(s.complex_hit_epsilon, 0.0001, 0.05);
+		params_.complex_lod_full_pixel_threshold = std::clamp(s.complex_lod_full_pixel_threshold, 4U, 256U);
+		params_.complex_lod_proxy_pixel_threshold = std::clamp(s.complex_lod_proxy_pixel_threshold, 1U, 64U);
+		params_.complex_cast_shadows = s.complex_cast_shadows;
 		params_.use_gpu_compute = s.use_gpu_compute;
 		params_.motion_quality_mode = std::clamp(s.motion_quality_mode, 0U, 2U);
 		params_.motion_quality_scale = std::clamp(s.motion_quality_scale, 0.05, 2.0);
@@ -4102,6 +4194,14 @@ public:
 
 	[[nodiscard]] const Dynamics::InteractionConfig& interaction_config() const noexcept {
 		return interaction_config_;
+	}
+
+	[[nodiscard]] Dynamics::ComplexCollisionConfig& complex_collision_config() noexcept {
+		return complex_collision_config_;
+	}
+
+	[[nodiscard]] const Dynamics::ComplexCollisionConfig& complex_collision_config() const noexcept {
+		return complex_collision_config_;
 	}
 
 	[[nodiscard]] Units::UnitDisplayPreferences& unit_preferences() noexcept {

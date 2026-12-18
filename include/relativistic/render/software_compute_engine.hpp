@@ -477,7 +477,7 @@ public:
 							const auto skip_origin = RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi));
 							if (RaytraceCommon::attempt_analytic_space_skip(ray_r, ray_theta, ray_phi, ray_pr, ray_ptheta, ray_pphi, effective_space_skip_radius_for_ray, escape_r_s, m_s)) {
 								if (bodies_need_curved_path) {
-									const auto skip_hit = BodyRaytracer::evaluate_3d_body_segment(skip_origin, RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi)), bodies, params, body_candidates, body_bvh_ptr);
+									const auto skip_hit = BodyRaytracer::evaluate_3d_body_segment(skip_origin, RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi)), bodies, params, body_candidates, body_bvh_ptr, complex_scene);
 									if (skip_hit.hit) {
 										accumulated_r += throughput * static_cast<double>(skip_hit.color.r);
 										accumulated_g += throughput * static_cast<double>(skip_hit.color.g);

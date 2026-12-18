@@ -82,6 +82,29 @@ private:
 			}
 			render_setting_tooltip("Places the camera on the surface of this body and switches to Surface Walk navigation.");
 		}
+		if (!b.is_spacetime_source) {
+			const bool is_complex = ctx.orchestrator().complex_bodies().has(body_id) && ctx.orchestrator().complex_bodies().get(body_id).enabled;
+			if (!is_complex) {
+				if (ImGui::Button("Convert To Complex 3D Object", ImVec2(210.0f, 24.0f))) {
+					pending.action = CatalogRowAction::ConvertToComplexShape;
+					pending.action_id = static_cast<int>(body_id);
+				}
+				render_setting_tooltip("Converts this body into a Complex 3D shape and enables procedural SDF or triangle mesh raytracing.");
+			} else {
+				if (ImGui::Button("Open In Complex 3D Catalog", ImVec2(200.0f, 24.0f))) {
+					ctx.request_tab(BodyManagerTab::ComplexCatalog);
+				}
+				render_setting_tooltip("Switches directly to the Complex 3D Catalog tab to edit this body's SDF formula or triangle mesh.");
+				ImGui::SameLine();
+				if (ImGui::Button("Revert To Simple Ellipsoid", ImVec2(190.0f, 24.0f))) {
+					ctx.orchestrator().complex_bodies().erase(body_id);
+					b.geometry_model = Dynamics::Body3DGeometryModel::OblateSpheroid;
+					sys.update_accelerations();
+					ctx.orchestrator().notify_state_changed();
+				}
+				render_setting_tooltip("Removes the complex 3D shape definition and reverts this body to a standard spheroid.");
+			}
+		}
 		ImGui::Separator();
 
 		Dynamics::BodySurfaceLayerSet layers = ctx.orchestrator().surface_layers().get(body_id);

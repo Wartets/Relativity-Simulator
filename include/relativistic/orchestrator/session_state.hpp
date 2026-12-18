@@ -102,11 +102,56 @@ public:
 		out["active_scenario_name"] = orchestrator.active_scenario_name();
 		out["active_scenario_path"] = orchestrator.active_scenario_path();
 
+		out["cpx_coll_auto"] = orchestrator.complex_collision_config().auto_simplify_enabled ? "1" : "0";
+		out["cpx_coll_thr"] = std::to_string(orchestrator.complex_collision_config().auto_simplify_threshold);
+		out["cpx_coll_simp"] = std::to_string(static_cast<uint32_t>(orchestrator.complex_collision_config().simplified_mode));
+		out["cpx_coll_man"] = std::to_string(static_cast<uint32_t>(orchestrator.complex_collision_config().manual_mode));
+
 		for (auto it = out.begin(); it != out.end();) {
-			if (it->first.rfind("ext_phys_", 0) == 0) {
+			if (it->first.rfind("ext_phys_", 0) == 0 || it->first.rfind("cpx_body_", 0) == 0) {
 				it = out.erase(it);
 			} else {
 				++it;
+			}
+		}
+		for (const auto& body : orchestrator.nbody_system().bodies()) {
+			if (!orchestrator.complex_bodies().has(body.id)) continue;
+			const auto cdef = orchestrator.complex_bodies().get(body.id);
+			const std::string pfx = "cpx_body_" + std::to_string(body.id) + "_";
+			out[pfx + "name"] = body.has_name() ? std::string(body.name_view()) : std::string("Body");
+			out[pfx + "en"] = cdef.enabled ? "1" : "0";
+			out[pfx + "src"] = std::to_string(static_cast<uint32_t>(cdef.source_type));
+			out[pfx + "frm"] = std::to_string(static_cast<uint32_t>(cdef.formula));
+			out[pfx + "sx"] = format_real(cdef.axis_scales[0]);
+			out[pfx + "sy"] = format_real(cdef.axis_scales[1]);
+			out[pfx + "sz"] = format_real(cdef.axis_scales[2]);
+			out[pfx + "amp"] = format_real(cdef.displacement_amplitude);
+			out[pfx + "freq"] = format_real(cdef.noise_frequency);
+			out[pfx + "oct"] = std::to_string(cdef.noise_octaves);
+			out[pfx + "rgh"] = format_real(cdef.roughness);
+			out[pfx + "cden"] = format_real(cdef.crater_density);
+			out[pfx + "cdep"] = format_real(cdef.crater_depth);
+			out[pfx + "shp"] = format_real(cdef.sharpness);
+			out[pfx + "sec"] = format_real(cdef.secondary_param);
+			out[pfx + "ter"] = format_real(cdef.tertiary_param);
+			out[pfx + "seed"] = std::to_string(cdef.seed);
+			if (cdef.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh && !cdef.mesh.empty()) {
+				std::string v_str;
+				v_str.reserve(cdef.mesh.vertices.size() * 24);
+				for (size_t vi = 0; vi < cdef.mesh.vertices.size(); ++vi) {
+					if (vi > 0) v_str.push_back(';');
+					const auto& v = cdef.mesh.vertices[vi];
+					v_str += format_real(v[0]) + "," + format_real(v[1]) + "," + format_real(v[2]);
+				}
+				out[pfx + "mv"] = std::move(v_str);
+				std::string i_str;
+				i_str.reserve(cdef.mesh.indices.size() * 12);
+				for (size_t ii = 0; ii < cdef.mesh.indices.size(); ++ii) {
+					if (ii > 0) i_str.push_back(';');
+					const auto& idx = cdef.mesh.indices[ii];
+					i_str += std::to_string(idx[0]) + "," + std::to_string(idx[1]) + "," + std::to_string(idx[2]);
+				}
+				out[pfx + "mi"] = std::move(i_str);
 			}
 		}
 		for (const auto& body : orchestrator.nbody_system().bodies()) {
@@ -352,6 +397,85 @@ public:
 			orchestrator.refresh_body_extended_physics(body, ext);
 			orchestrator.extended_physics().set(body.id, ext);
 		}
+
+		if (const auto it = in.find("cpx_coll_auto"); it != in.end()) {
+			orchestrator.complex_collision_config().auto_simplify_enabled = (it->second == "1");
+		}
+		if (const auto it = in.find("cpx_coll_thr"); it != in.end()) {
+			orchestrator.complex_collision_config().auto_simplify_threshold = static_cast<uint32_t>(std::clamp<unsigned long long>(std::strtoull(it->second.c_str(), nullptr, 10), 2ULL, 1024ULL));
+		}
+		if (const auto it = in.find("cpx_coll_simp"); it != in.end()) {
+			orchestrator.complex_collision_config().simplified_mode = static_cast<Dynamics::ComplexCollisionMode>(std::clamp<unsigned long long>(std::strtoull(it->second.c_str(), nullptr, 10), 1ULL, 2ULL));
+		}
+		if (const auto it = in.find("cpx_coll_man"); it != in.end()) {
+			orchestrator.complex_collision_config().manual_mode = static_cast<Dynamics::ComplexCollisionMode>(std::clamp<unsigned long long>(std::strtoull(it->second.c_str(), nullptr, 10), 0ULL, 2ULL));
+		}
+
+		for (auto& body : orchestrator.nbody_system().bodies()) {
+			const std::string pfx = "cpx_body_" + std::to_string(body.id) + "_";
+			const auto name_it = in.find(pfx + "name");
+			if (name_it == in.end()) continue;
+			const std::string current_name = body.has_name() ? std::string(body.name_view()) : std::string("Body");
+			if (name_it->second != current_name) continue;
+			Dynamics::ComplexBodyDefinition cdef{};
+			if (const auto it = in.find(pfx + "en"); it != in.end()) cdef.enabled = (it->second == "1");
+			if (const auto it = in.find(pfx + "src"); it != in.end()) cdef.source_type = static_cast<Dynamics::ComplexShapeSourceType>(std::min<unsigned long long>(std::strtoull(it->second.c_str(), nullptr, 10), 1ULL));
+			if (const auto it = in.find(pfx + "frm"); it != in.end()) cdef.formula = static_cast<Dynamics::ProceduralShapeFormula>(std::min<unsigned long long>(std::strtoull(it->second.c_str(), nullptr, 10), 7ULL));
+			cdef.axis_scales[0] = read_hydro_value((pfx + "sx").c_str(), cdef.axis_scales[0]);
+			cdef.axis_scales[1] = read_hydro_value((pfx + "sy").c_str(), cdef.axis_scales[1]);
+			cdef.axis_scales[2] = read_hydro_value((pfx + "sz").c_str(), cdef.axis_scales[2]);
+			cdef.displacement_amplitude = read_hydro_value((pfx + "amp").c_str(), cdef.displacement_amplitude);
+			cdef.noise_frequency = read_hydro_value((pfx + "freq").c_str(), cdef.noise_frequency);
+			if (const auto it = in.find(pfx + "oct"); it != in.end()) cdef.noise_octaves = static_cast<uint32_t>(std::strtoul(it->second.c_str(), nullptr, 10));
+			cdef.roughness = read_hydro_value((pfx + "rgh").c_str(), cdef.roughness);
+			cdef.crater_density = read_hydro_value((pfx + "cden").c_str(), cdef.crater_density);
+			cdef.crater_depth = read_hydro_value((pfx + "cdep").c_str(), cdef.crater_depth);
+			cdef.sharpness = read_hydro_value((pfx + "shp").c_str(), cdef.sharpness);
+			cdef.secondary_param = read_hydro_value((pfx + "sec").c_str(), cdef.secondary_param);
+			cdef.tertiary_param = read_hydro_value((pfx + "ter").c_str(), cdef.tertiary_param);
+			if (const auto it = in.find(pfx + "seed"); it != in.end()) cdef.seed = static_cast<uint32_t>(std::strtoul(it->second.c_str(), nullptr, 10));
+			if (const auto it = in.find(pfx + "mv"); it != in.end() && !it->second.empty()) {
+				size_t pos = 0;
+				while (pos < it->second.size()) {
+					const size_t semi = it->second.find(';', pos);
+					const std::string token = (semi == std::string::npos) ? it->second.substr(pos) : it->second.substr(pos, semi - pos);
+					const size_t c1 = token.find(',');
+					const size_t c2 = (c1 != std::string::npos) ? token.find(',', c1 + 1) : std::string::npos;
+					if (c1 != std::string::npos && c2 != std::string::npos) {
+						cdef.mesh.vertices.push_back({
+							std::strtof(token.substr(0, c1).c_str(), nullptr),
+							std::strtof(token.substr(c1 + 1, c2 - c1 - 1).c_str(), nullptr),
+							std::strtof(token.substr(c2 + 1).c_str(), nullptr)
+						});
+					}
+					if (semi == std::string::npos) break;
+					pos = semi + 1;
+				}
+			}
+			if (const auto it = in.find(pfx + "mi"); it != in.end() && !it->second.empty()) {
+				size_t pos = 0;
+				while (pos < it->second.size()) {
+					const size_t semi = it->second.find(';', pos);
+					const std::string token = (semi == std::string::npos) ? it->second.substr(pos) : it->second.substr(pos, semi - pos);
+					const size_t c1 = token.find(',');
+					const size_t c2 = (c1 != std::string::npos) ? token.find(',', c1 + 1) : std::string::npos;
+					if (c1 != std::string::npos && c2 != std::string::npos) {
+						cdef.mesh.indices.push_back({
+							static_cast<uint32_t>(std::strtoul(token.substr(0, c1).c_str(), nullptr, 10)),
+							static_cast<uint32_t>(std::strtoul(token.substr(c1 + 1, c2 - c1 - 1).c_str(), nullptr, 10)),
+							static_cast<uint32_t>(std::strtoul(token.substr(c2 + 1).c_str(), nullptr, 10))
+						});
+					}
+					if (semi == std::string::npos) break;
+					pos = semi + 1;
+				}
+			}
+			cdef.sanitize();
+			orchestrator.complex_bodies().set(body.id, cdef);
+			body.geometry_model = cdef.enabled
+				? ((cdef.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh) ? Dynamics::Body3DGeometryModel::Mesh : Dynamics::Body3DGeometryModel::ProceduralComplex)
+				: Dynamics::Body3DGeometryModel::OblateSpheroid;
+		}
 		orchestrator.notify_state_changed();
 	}
 
@@ -450,7 +574,9 @@ private:
 		{"light_reference_distance", &PhysicalParameters::light_reference_distance, 1.0e-3, 1.0e7},
 		{"body_emission_lighting_gain", &PhysicalParameters::body_emission_lighting_gain, 0.0, 1.0e5},
 		{"body_emission_lighting_reference_distance", &PhysicalParameters::body_emission_lighting_reference_distance, 1.0e-3, 1.0e7},
-		{"body_atmosphere_global_intensity", &PhysicalParameters::body_atmosphere_global_intensity, 0.0, 3.0}
+		{"body_atmosphere_global_intensity", &PhysicalParameters::body_atmosphere_global_intensity, 0.0, 3.0},
+		{"complex_step_relaxation", &PhysicalParameters::complex_step_relaxation, 0.2, 1.0},
+		{"complex_hit_epsilon", &PhysicalParameters::complex_hit_epsilon, 0.0001, 0.05}
 	};
 
 	static inline constexpr UnsignedField kUnsignedFields[] = {
@@ -469,14 +595,20 @@ private:
 		{"rolling_average_frame_count", &PhysicalParameters::rolling_average_frame_count, 2U, 120U},
 		{"body_lighting_detail", &PhysicalParameters::body_lighting_detail, 0U, static_cast<uint32_t>(Render::kBodyLightingDetailCount) - 1U},
 		{"body_shadow_caster_limit", &PhysicalParameters::body_shadow_caster_limit, 1U, 512U},
-		{"body_emission_source_limit", &PhysicalParameters::body_emission_source_limit, 1U, 512U}
+		{"body_emission_source_limit", &PhysicalParameters::body_emission_source_limit, 1U, 512U},
+		{"complex_render_mode", &PhysicalParameters::complex_render_mode, 0U, 3U},
+		{"complex_normal_quality", &PhysicalParameters::complex_normal_quality, 0U, 2U},
+		{"complex_max_raymarch_steps", &PhysicalParameters::complex_max_raymarch_steps, 8U, 32U},
+		{"complex_lod_full_pixel_threshold", &PhysicalParameters::complex_lod_full_pixel_threshold, 4U, 256U},
+		{"complex_lod_proxy_pixel_threshold", &PhysicalParameters::complex_lod_proxy_pixel_threshold, 1U, 64U}
 	};
 
 	static inline constexpr BoolField kBoolFields[] = {
 		{"camera_collision_enabled", &PhysicalParameters::camera_collision_enabled},
 		{"schematic_mode_enabled", &PhysicalParameters::schematic_mode_enabled},
 		{"schematic_allow_simulation", &PhysicalParameters::schematic_allow_simulation},
-		{"body_emission_lighting_enabled", &PhysicalParameters::body_emission_lighting_enabled}
+		{"body_emission_lighting_enabled", &PhysicalParameters::body_emission_lighting_enabled},
+		{"complex_cast_shadows", &PhysicalParameters::complex_cast_shadows}
 	};
 
 	[[nodiscard]] static std::string format_real(double value) {

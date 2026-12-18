@@ -363,6 +363,14 @@ struct PerformanceProfileSettings {
 	bool gpu_post_processing_enabled{true};
 	bool cpu_fallback_during_gpu_compile{true};
 	uint32_t rolling_average_frame_count{10};
+	uint32_t complex_render_mode{0};
+	uint32_t complex_normal_quality{1};
+	uint32_t complex_max_raymarch_steps{24};
+	double complex_step_relaxation{0.75};
+	double complex_hit_epsilon{0.002};
+	uint32_t complex_lod_full_pixel_threshold{24};
+	uint32_t complex_lod_proxy_pixel_threshold{6};
+	bool complex_cast_shadows{true};
 
 	[[nodiscard]] bool operator==(const PerformanceProfileSettings&) const noexcept = default;
 
@@ -433,6 +441,14 @@ struct PerformanceProfileSettings {
 		mix_u64(gpu_post_processing_enabled ? 1ULL : 0ULL);
 		mix_u64(cpu_fallback_during_gpu_compile ? 1ULL : 0ULL);
 		mix_u64(rolling_average_frame_count);
+		mix_u64(complex_render_mode);
+		mix_u64(complex_normal_quality);
+		mix_u64(complex_max_raymarch_steps);
+		mix_dbl(complex_step_relaxation, 100.0);
+		mix_dbl(complex_hit_epsilon, 10000.0);
+		mix_u64(complex_lod_full_pixel_threshold);
+		mix_u64(complex_lod_proxy_pixel_threshold);
+		mix_u64(complex_cast_shadows ? 1ULL : 0ULL);
 		return h;
 	}
 

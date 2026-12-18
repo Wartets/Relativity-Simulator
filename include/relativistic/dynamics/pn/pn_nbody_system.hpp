@@ -5,8 +5,10 @@
 #include "relativistic/dynamics/pn/pn_acceleration.hpp"
 #include "relativistic/dynamics/pn/pn_spin_precession.hpp"
 #include "relativistic/dynamics/pn/pn_gravitational_waves.hpp"
+#include "relativistic/dynamics/complex_body_geometry.hpp"
 #include "relativistic/dynamics/interaction_config.hpp"
 #include "relativistic/dynamics/interaction_solver.hpp"
+#include "relativistic/dynamics/complex_collision_solver.hpp"
 #include "relativistic/dark_matter/dark_matter_field.hpp"
 #include <functional>
 #include <vector>
@@ -29,6 +31,8 @@ private:
 	GravitationalWaveEmission latest_gw_emission_{};
 	std::vector<PostNewtonianAccelerations> accelerations_buffer_{};
 	InteractionConfig interaction_config_{};
+	ComplexCollisionConfig complex_collision_config_{};
+	const ComplexBodyRegistry* complex_bodies_registry_{nullptr};
 	bool has_central_body_{false};
 	bool central_body_stationary_{true};
 	DarkMatter::ResolvedDarkMatterField external_field_{};
@@ -247,6 +251,18 @@ public:
 		interaction_config_ = cfg;
 	}
 
+	void set_complex_collision_config(const ComplexCollisionConfig& cfg) noexcept {
+		complex_collision_config_ = cfg;
+	}
+
+	[[nodiscard]] const ComplexCollisionConfig& complex_collision_config() const noexcept {
+		return complex_collision_config_;
+	}
+
+	void set_complex_bodies_registry(const ComplexBodyRegistry* registry) noexcept {
+		complex_bodies_registry_ = registry;
+	}
+
 	void step_interactions(double dt) noexcept {
 		std::lock_guard<std::recursive_mutex> lock(bodies_mutex_);
 		if (bodies_.empty()) return;
@@ -256,7 +272,57 @@ public:
 		if (has_central_body_) {
 			InteractionSolver::apply_tidal_stress(bodies_, central_body_.mass, interaction_config_.fragmentation, config_.gravitational_constant, dt);
 		}
-		const auto outcome = InteractionSolver::apply_collisions(bodies_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt);
+		using OutcomeType = decltype(InteractionSolver::apply_collisions(
+			bodies_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt
+		));
+		OutcomeType outcome{};
+		if (complex_bodies_registry_ != nullptr && !complex_bodies_registry_->empty()) {
+			size_t active_count = 0;
+			for (const auto& b : bodies_) {
+				if (b.enabled) ++active_count;
+			}
+			const auto effective_mode = ComplexCollisionSolver::resolve_effective_mode(complex_collision_config_, active_count);
+			if (effective_mode == ComplexCollisionMode::ExactShape) {
+				std::vector<PostNewtonianBody> simple_bodies;
+				std::vector<size_t> simple_indices;
+				simple_bodies.reserve(bodies_.size());
+				simple_indices.reserve(bodies_.size());
+				for (size_t idx = 0; idx < bodies_.size(); ++idx) {
+					if (!complex_bodies_registry_->get(bodies_[idx].id).enabled) {
+						simple_bodies.push_back(bodies_[idx]);
+						simple_indices.push_back(idx);
+					}
+				}
+				if (simple_bodies.size() >= 2) {
+					outcome = InteractionSolver::apply_collisions(simple_bodies, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt);
+					for (size_t k = 0; k < simple_indices.size(); ++k) {
+						bodies_[simple_indices[k]] = simple_bodies[k];
+					}
+				}
+				ComplexCollisionSolver::apply_exact_complex_collisions(
+					bodies_, *complex_bodies_registry_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt, outcome
+				);
+			} else {
+				std::vector<std::pair<size_t, double>> saved_radii;
+				saved_radii.reserve(bodies_.size());
+				for (size_t idx = 0; idx < bodies_.size(); ++idx) {
+					if (!bodies_[idx].enabled) continue;
+					const auto def = complex_bodies_registry_->get(bodies_[idx].id);
+					if (def.enabled) {
+						saved_radii.emplace_back(idx, bodies_[idx].radius);
+						bodies_[idx].radius = (effective_mode == ComplexCollisionMode::BoundingSphereFull)
+							? ComplexCollisionSolver::full_bounding_radius(bodies_[idx], def)
+							: ComplexCollisionSolver::mean_bounding_radius(bodies_[idx], def);
+					}
+				}
+				outcome = InteractionSolver::apply_collisions(bodies_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt);
+				for (const auto& [idx, orig_r] : saved_radii) {
+					bodies_[idx].radius = orig_r;
+				}
+			}
+		} else {
+			outcome = InteractionSolver::apply_collisions(bodies_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt);
+		}
 
 		if (outcome.annihilated_body_ids.empty() && outcome.shattered_body_ids.empty()) return;
 

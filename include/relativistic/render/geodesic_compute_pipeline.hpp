@@ -401,6 +401,8 @@ private:
 	GpuCameraPushConstants pending_constants_{};
 	std::vector<GpuBodyData> pending_bodies_{};
 	ComplexSceneGpuData pending_complex_scene_{};
+	ComplexSceneGpuData cached_complex_scene_{};
+	mutable std::mutex cached_complex_mutex_{};
 	std::unique_ptr<Core::ThreadPool, void(*)(Core::ThreadPool*)> thread_pool_{nullptr, [](Core::ThreadPool*) noexcept {}};
 	std::unique_ptr<VulkanComputeExecutor> gpu_executor_{};
 	std::unique_ptr<VulkanComputeExecutor> ds_gpu_executor_{};
@@ -2058,8 +2060,14 @@ public:
 			params.tile_extent_x = static_cast<uint32_t>(std::min<size_t>(run.size() * static_cast<size_t>(edge), static_cast<size_t>(constants.screen_width - params.tile_origin_x)));
 			params.tile_extent_y = std::min(edge, constants.screen_height - params.tile_origin_y);
 
+			ComplexSceneGpuData local_complex;
+			{
+				std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
+				local_complex = cached_complex_scene_;
+			}
+			const ComplexSceneGpuData* complex_ptr = local_complex.empty() ? nullptr : &local_complex;
 			thread_local std::vector<GpuPixelOutput> rectangle;
-			if (!try_gpu_tile_dispatch(params, layouts, rectangle, cancel, bvh_nodes)) {
+			if (!try_gpu_tile_dispatch(params, layouts, rectangle, cancel, bvh_nodes, complex_ptr)) {
 				return false;
 			}
 			thread_local std::array<GpuPixelOutput, Distributed::kTilePixelCapacity> tile_pixels;
@@ -2485,6 +2493,19 @@ public:
 			return false;
 		}
 
+		ComplexSceneGpuData fallback_complex;
+		const ComplexSceneGpuData* active_complex = complex_scene;
+		if (active_complex != nullptr) {
+			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
+			cached_complex_scene_ = *active_complex;
+		} else {
+			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
+			if (!cached_complex_scene_.empty()) {
+				fallback_complex = cached_complex_scene_;
+				active_complex = &fallback_complex;
+			}
+		}
+
 		try {
 			await_earth_textures(bodies);
 			if (camera_constants.sky.enabled != 0U && camera_constants.sky_background_source == 0U && camera_constants.sky_cache_enabled != 0U && camera_constants.sky.dynamic_motion == 0U) {
@@ -2496,7 +2517,7 @@ public:
 					std::chrono::seconds(30)
 				));
 			}
-			return execute_frame(camera_constants, output, bodies, true, 0U, camera_constants.screen_height, nullptr, nullptr, nullptr, complex_scene).completed;
+			return execute_frame(camera_constants, output, bodies, true, 0U, camera_constants.screen_height, nullptr, nullptr, nullptr, active_complex).completed;
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("Capture render failed: ") + ex.what());
 		} catch (...) {
@@ -2535,6 +2556,19 @@ public:
 		band_constants.dispatch_row_offset = first_row;
 		band_constants.dispatch_row_count = rows;
 
+		ComplexSceneGpuData fallback_complex;
+		const ComplexSceneGpuData* active_complex = complex_scene;
+		if (active_complex != nullptr) {
+			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
+			cached_complex_scene_ = *active_complex;
+		} else {
+			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
+			if (!cached_complex_scene_.empty()) {
+				fallback_complex = cached_complex_scene_;
+				active_complex = &fallback_complex;
+			}
+		}
+
 		try {
 			await_earth_textures(bodies);
 			if (band_constants.sky.enabled != 0U && band_constants.sky_background_source == 0U && band_constants.sky_cache_enabled != 0U && band_constants.sky.dynamic_motion == 0U) {
@@ -2546,7 +2580,7 @@ public:
 					std::chrono::seconds(30)
 				));
 			}
-			return execute_frame(band_constants, output, bodies, true, first_row, rows, nullptr, cancel, nullptr, complex_scene).completed;
+			return execute_frame(band_constants, output, bodies, true, first_row, rows, nullptr, cancel, nullptr, active_complex).completed;
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("Capture band render failed: ") + ex.what());
 		} catch (...) {
@@ -2556,6 +2590,14 @@ public:
 	}
 
 	void dispatch(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies = {}, uint32_t total_enabled_bodies = 0, bool preserve_in_flight_render = false, const ComplexSceneGpuData* complex_scene = nullptr) {
+		{
+			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
+			if (complex_scene != nullptr) {
+				cached_complex_scene_ = *complex_scene;
+			} else {
+				cached_complex_scene_ = ComplexSceneGpuData{};
+			}
+		}
 		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
 		const std::span<const GpuBodyData> bodies(guarded_storage);
 		if (config_.headless) {

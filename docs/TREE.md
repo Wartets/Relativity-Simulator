@@ -48,6 +48,7 @@ Relativity-Simulator/
 │   │   ├── schwarzschild_planet_top.png
 │   │   ├── schwarzschild_preview.png
 │   │   ├── schwarzschild_skybox_test.png
+│   │   ├── silicate_asteroid.mp4
 │   │   ├── star.png
 │   │   └── star_planet.png
 │   │
@@ -507,6 +508,7 @@ Relativity-Simulator/
 │       │   ├── body_surface_layers.hpp
 │       │   ├── bulk_body_actions.hpp
 │       │   ├── complex_body_geometry.hpp
+│       │   ├── complex_collision_solver.hpp
 │       │   ├── hulse_taylor_pulsar.hpp
 │       │   ├── interaction_compatibility.hpp
 │       │   ├── interaction_config.hpp

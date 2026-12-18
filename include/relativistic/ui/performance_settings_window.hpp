@@ -1190,6 +1190,74 @@ private:
 				render_setting_tooltip("Uses closed-form analytic Christoffel connections on CPU for Kerr-Newman and spherical spacetimes (LTB, Vaidya, Eddington-Finkelstein, Painleve-Gullstrand, TeVeS) instead of 8th-order finite differences.");
 			}
 		}
+
+		if (ImGui::CollapsingHeader("Complex 3D Geometry Rendering", ImGuiTreeNodeFlags_DefaultOpen)) {
+			const char* complex_modes[] = {
+				"Auto LOD (Distance Adaptive)",
+				"Full Detail Raymarch / BVH",
+				"Fast Proxy",
+				"Bounding Ellipsoid"
+			};
+			int c_mode = static_cast<int>(std::min(p.complex_render_mode, 3U));
+			if (ImGui::Combo("Complex Render Mode", &c_mode, complex_modes, IM_ARRAYSIZE(complex_modes))) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexRenderMode, static_cast<double>(c_mode))));
+			}
+			render_setting_tooltip("Global rendering mode for all complex 3D bodies. Auto LOD switches between full detail, fast proxy, and bounding ellipsoid based on screen pixel coverage.");
+
+			const char* normal_qualities[] = {
+				"High (Central Differences)",
+				"Medium (Tetrahedral)",
+				"Low (Radial Analytic)"
+			};
+			int n_qual = static_cast<int>(std::min(p.complex_normal_quality, 2U));
+			if (ImGui::Combo("Complex Normal Quality", &n_qual, normal_qualities, IM_ARRAYSIZE(normal_qualities))) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexNormalQuality, static_cast<double>(n_qual))));
+			}
+			render_setting_tooltip("Surface normal evaluation quality for procedural complex 3D bodies.");
+
+			int c_steps = static_cast<int>(std::clamp(p.complex_max_raymarch_steps, 8U, 32U));
+			if (ImGui::SliderInt("Complex Max Raymarch Steps", &c_steps, 8, 32)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexMaxRaymarchSteps, static_cast<double>(c_steps))));
+			}
+			render_setting_tooltip("Maximum sphere-tracing iterations per ray for procedural complex 3D bodies.");
+
+			float c_relax = static_cast<float>(p.complex_step_relaxation);
+			if (slider_float_with_input("Complex Step Relaxation", &c_relax, 0.2f, 1.0f, "%.2f")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexStepRelaxation, static_cast<double>(c_relax))));
+			}
+			render_setting_tooltip("Relaxation factor applied to SDF raymarch steps. Lower values prevent overstepping on steep displacements.");
+
+			float c_eps = static_cast<float>(p.complex_hit_epsilon);
+			if (slider_float_with_input("Complex Surface Hit Epsilon", &c_eps, 0.0002f, 0.02f, "%.4f")) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexHitEpsilon, static_cast<double>(c_eps))));
+			}
+			render_setting_tooltip("Surface distance threshold for SDF raymarch termination.");
+
+			if (c_mode == 0) {
+				int full_px = static_cast<int>(p.complex_lod_full_pixel_threshold);
+				if (ImGui::SliderInt("Complex Full-Detail LOD (px)", &full_px, 4, 128)) {
+					preset_idx_ = 6;
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexLodFullPixelThreshold, static_cast<double>(full_px))));
+				}
+				int proxy_px = static_cast<int>(p.complex_lod_proxy_pixel_threshold);
+				if (ImGui::SliderInt("Complex Ellipsoid Fallback (px)", &proxy_px, 1, 48)) {
+					preset_idx_ = 6;
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexLodProxyPixelThreshold, static_cast<double>(proxy_px))));
+				}
+			}
+
+			bool c_shadows = p.complex_cast_shadows;
+			if (ImGui::Checkbox("Cast Complex Shadows", &c_shadows)) {
+				preset_idx_ = 6;
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::ComplexCastShadows, c_shadows ? 1.0 : 0.0)));
+			}
+			render_setting_tooltip("Enables shadow casting for complex 3D bodies.");
+		}
 	}
 
 	void render_display_cpu_tab() noexcept {

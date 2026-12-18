@@ -20,6 +20,7 @@ uint effective_metric_type() {
 #include "camera_projection.glsl"
 #include "accretion_jet_radiative.glsl"
 #include "dark_matter_lensing.glsl"
+#include "body_complex_geometry.glsl"
 #include "body_intersection_pipeline.glsl"
 #include "multi_source_tracer.glsl"
 #include "spacetime_extended_tracer.glsl"

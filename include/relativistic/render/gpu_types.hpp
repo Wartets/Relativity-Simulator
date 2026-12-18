@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <array>
 #include <algorithm>
+#include <vector>
 
 namespace Relativistic::Render {
 
@@ -1301,6 +1302,8 @@ struct alignas(16) GpuBodyData {
 	std::array<double, 4> spin_axis{0.0, 0.0, 1.0, 0.0};
 	std::array<double, 4> orientation{1.0, 0.0, 0.0, 0.0};
 
+	uint32_t complex_shape_index{0xFFFFFFFFU};
+	uint32_t complex_render_flags{0};
 	uint32_t surface_layer_count{0};
 	std::array<GpuSurfaceLayer, kMaxSurfaceLayers> surface_layers{};
 	GpuDiskProfile disk{};
@@ -1375,7 +1378,8 @@ struct alignas(16) GpuBodyGpuLayout {
 	double spin_axis_x{0.0};
 	double spin_axis_y{0.0};
 	double spin_axis_z{1.0};
-	double spin_axis_reserved{0.0};
+	uint32_t complex_shape_index{0xFFFFFFFFU};
+	uint32_t complex_render_flags{0};
 	double orientation_w{1.0};
 	double orientation_x{0.0};
 	double orientation_y{0.0};
@@ -1459,6 +1463,8 @@ struct alignas(16) GpuBodyGpuLayout {
 		g.spin_axis_x = b.spin_axis[0];
 		g.spin_axis_y = b.spin_axis[1];
 		g.spin_axis_z = b.spin_axis[2];
+		g.complex_shape_index = b.complex_shape_index;
+		g.complex_render_flags = b.complex_render_flags;
 		g.orientation_w = b.orientation[0];
 		g.orientation_x = b.orientation[1];
 		g.orientation_y = b.orientation[2];
@@ -1521,5 +1527,70 @@ struct alignas(16) GpuBodyBvhNode {
 };
 
 static_assert(sizeof(GpuBodyBvhNode) == 32);
+
+struct alignas(16) GpuComplexShape {
+	uint32_t source_type{0};
+	uint32_t formula{0};
+	uint32_t render_mode{0};
+	uint32_t normal_quality{0};
+	float axis_scale_x{1.0f};
+	float axis_scale_y{1.0f};
+	float axis_scale_z{1.0f};
+	float displacement_amplitude{0.25f};
+	float noise_frequency{2.5f};
+	uint32_t noise_octaves{4};
+	float roughness{0.55f};
+	float crater_density{0.4f};
+	float crater_depth{0.15f};
+	float sharpness{1.5f};
+	float secondary_param{0.35f};
+	float tertiary_param{0.5f};
+	uint32_t seed{42};
+	uint32_t max_raymarch_steps{48};
+	float step_relaxation{0.75f};
+	float hit_epsilon{0.002f};
+	uint32_t lod_full_pixel_threshold{24};
+	uint32_t lod_proxy_pixel_threshold{6};
+	uint32_t mesh_bvh_root{0};
+	uint32_t mesh_triangle_count{0};
+	float bound_radius{1.5f};
+	uint32_t cast_complex_shadows{1};
+	uint32_t pad0{0};
+	uint32_t pad1{0};
+};
+
+static_assert(sizeof(GpuComplexShape) == 112);
+
+struct alignas(16) GpuMeshTriangle {
+	float v0_x{0.0f};
+	float v0_y{0.0f};
+	float v0_z{0.0f};
+	float pad0{0.0f};
+	float v1_x{0.0f};
+	float v1_y{0.0f};
+	float v1_z{0.0f};
+	float pad1{0.0f};
+	float v2_x{0.0f};
+	float v2_y{0.0f};
+	float v2_z{0.0f};
+	float pad2{0.0f};
+	float n_x{0.0f};
+	float n_y{0.0f};
+	float n_z{1.0f};
+	float pad3{0.0f};
+};
+
+static_assert(sizeof(GpuMeshTriangle) == 64);
+
+struct ComplexSceneGpuData {
+	std::vector<GpuComplexShape> shapes{};
+	std::vector<GpuMeshTriangle> triangles{};
+	std::vector<GpuBodyBvhNode> bvh_nodes{};
+	uint64_t version{0};
+
+	[[nodiscard]] bool empty() const noexcept {
+		return shapes.empty();
+	}
+};
 
 }

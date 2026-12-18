@@ -735,7 +735,8 @@ struct GpuBody {
 	double spin_axis_x;
 	double spin_axis_y;
 	double spin_axis_z;
-	double spin_axis_reserved;
+	uint complex_shape_index;
+	uint complex_render_flags;
 	double orientation_w;
 	double orientation_x;
 	double orientation_y;
@@ -1412,7 +1413,8 @@ struct GpuBody {
 	uvec2 spin_axis_x;
 	uvec2 spin_axis_y;
 	uvec2 spin_axis_z;
-	uvec2 spin_axis_reserved;
+	uint complex_shape_index;
+	uint complex_render_flags;
 	uvec2 orientation_w;
 	uvec2 orientation_x;
 	uvec2 orientation_y;
@@ -1821,4 +1823,54 @@ layout(std430, binding = 7) buffer TilePrepassMask {
 
 layout(std430, binding = 8) readonly buffer BodyBvhBuffer {
 	GpuBodyBvhNode bvh_nodes[];
+};
+
+struct GpuComplexShape {
+	uint source_type;
+	uint formula;
+	uint render_mode;
+	uint normal_quality;
+	float axis_scale_x;
+	float axis_scale_y;
+	float axis_scale_z;
+	float displacement_amplitude;
+	float noise_frequency;
+	uint noise_octaves;
+	float roughness;
+	float crater_density;
+	float crater_depth;
+	float sharpness;
+	float secondary_param;
+	float tertiary_param;
+	uint seed;
+	uint max_raymarch_steps;
+	float step_relaxation;
+	float hit_epsilon;
+	uint lod_full_pixel_threshold;
+	uint lod_proxy_pixel_threshold;
+	uint mesh_bvh_root;
+	uint mesh_triangle_count;
+	float bound_radius;
+	uint cast_complex_shadows;
+	uint pad0;
+	uint pad1;
+};
+
+struct GpuMeshTriangle {
+	vec4 v0;
+	vec4 v1;
+	vec4 v2;
+	vec4 normal;
+};
+
+layout(std430, binding = 9) readonly buffer ComplexShapeBuffer {
+	GpuComplexShape complex_shapes[];
+};
+
+layout(std430, binding = 10) readonly buffer MeshTriangleBuffer {
+	GpuMeshTriangle mesh_triangles[];
+};
+
+layout(std430, binding = 11) readonly buffer MeshBvhBuffer {
+	GpuBodyBvhNode mesh_bvh_nodes[];
 };

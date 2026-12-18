@@ -94,6 +94,8 @@ private:
 	double last_precision_selector_{-1.0};
 	uint64_t last_synced_version_{0};
 	uint64_t last_earth_texture_revision_{0};
+	uint64_t last_complex_scene_version_{0};
+	Render::ComplexSceneGpuData complex_scene_cache_{};
 	double last_scene_snapshot_time_{-1.0};
 	uint32_t proximity_body_id_{0};
 	int proximity_state_{0};
@@ -458,9 +460,10 @@ public:
 		std::lock_guard<std::recursive_mutex> body_lock(orchestrator_.nbody_system().bodies_mutex());
 		const auto& nbody_sys = orchestrator_.nbody_system().bodies();
 		bodies.reserve(nbody_sys.size());
+		uint32_t complex_cursor = 0U;
 		for (const auto& b : nbody_sys) {
 			if (b.enabled) {
-				bodies.push_back(orchestrator_.make_gpu_body_data(b));
+				bodies.push_back(orchestrator_.make_gpu_body_data(b, complex_cursor));
 			}
 		}
 		if (auxiliary_body_provider_) {
@@ -1141,9 +1144,12 @@ public:
 				const bool cone_culling_enabled = perspective_view && !lensing_present && !lighting_needs_all_bodies;
 				const double frame_aspect = static_cast<double>(current_width_) / static_cast<double>(std::max(current_height_, 1U));
 				const double frustum_half_angle = std::atan(std::tan(cam_consts.field_of_view_rad * 0.5) * std::sqrt(1.0 + frame_aspect * frame_aspect));
+				uint32_t complex_cursor = 0U;
 				for (const auto& b : nbody_sys) {
 					if (!b.enabled) continue;
 					++total_enabled_bodies_this_frame;
+					const bool has_complex = orchestrator_.complex_bodies().has(b.id);
+					const uint32_t assigned_complex_idx = has_complex ? complex_cursor++ : 0xFFFFFFFFU;
 					const double dx = b.position[0] - cam.position[0];
 					const double dy = b.position[1] - cam.position[1];
 					const double dz = b.position[2] - cam.position[2];
@@ -1151,10 +1157,15 @@ public:
 					if (dist > cam_consts.escape_radius) continue;
 					if (cone_culling_enabled && dist > 1e-9) {
 						const double cos_angle = std::clamp((dx * cam_consts.tetrad_e1[1] + dy * cam_consts.tetrad_e1[2] + dz * cam_consts.tetrad_e1[3]) / dist, -1.0, 1.0);
-						const double angular_radius = std::asin(std::clamp(b.radius / dist, 0.0, 1.0));
+						const double angular_radius = std::asin(std::clamp((has_complex ? b.radius * 2.5 : b.radius) / dist, 0.0, 1.0));
 						if (std::acos(cos_angle) > frustum_half_angle + angular_radius) continue;
 					}
-					gpu_bodies.push_back(orchestrator_.make_gpu_body_data(b));
+					Render::GpuBodyData bdata = orchestrator_.make_gpu_body_data(b);
+					if (has_complex) {
+						bdata.complex_shape_index = assigned_complex_idx;
+						bdata.complex_render_flags = 1U;
+					}
+					gpu_bodies.push_back(bdata);
 				}
 			}
 			if (auxiliary_body_provider_) {
@@ -1215,13 +1226,20 @@ public:
 				&& (is_navigating || camera_pose_changed || camera_controller_.is_in_motion());
 			const bool is_dirty = (!walk_refresh_suppressed && (force_rerender_ || params_changed)) || precision_changed || time_refresh_due;
 
+			const uint64_t complex_ver = orchestrator_.complex_bodies().version();
+			if (complex_ver != last_complex_scene_version_) {
+				complex_scene_cache_ = orchestrator_.build_gpu_complex_scene();
+				last_complex_scene_version_ = complex_ver;
+				force_rerender_ = true;
+			}
+
 			if (is_dirty && !capture_coordinator_->suppresses_live_render()) {
 				const auto selected_precision = (precision_selector > 1.5)
 					? Render::PrecisionMode::NativeFloat32
 					: ((precision_selector > 0.5) ? Render::PrecisionMode::DoubleSingleEmulation : Render::PrecisionMode::NativeFloat64);
 				pipeline_.set_precision_mode(selected_precision);
 				pipeline_.set_projection_mode(static_cast<Observer::ProjectionMode>(params.projection_mode));
-				pipeline_.dispatch(cam_consts, gpu_bodies, total_enabled_bodies_this_frame, preserve_in_flight_render);
+				pipeline_.dispatch(cam_consts, gpu_bodies, total_enabled_bodies_this_frame, preserve_in_flight_render, &complex_scene_cache_);
 				if (orchestrator_.auto_tuner().is_awaiting_frame()) {
 					tuner_frame_dispatched_ = true;
 				}

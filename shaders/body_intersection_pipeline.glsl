@@ -750,12 +750,19 @@ bool intersect_bodies_ext(rvec3 ray_pos, rvec3 ray_dir, real_t max_dist, out vec
 			scale_c = radius * oblateness;
 		}
 
+		uint cs_idx = bodies[bi].complex_shape_index;
+		bool has_complex = (cs_idx != 0xFFFFFFFFu) && (bodies[bi].complex_render_flags != 0u);
+		real_t complex_mult = 1.0;
+		if (has_complex) {
+			GpuComplexShape cs_info = complex_shapes[cs_idx];
+			complex_mult = real_t(max(cs_info.axis_scale_x, max(cs_info.axis_scale_y, cs_info.axis_scale_z)) * max(cs_info.bound_radius, 0.2));
+		}
 		real_t atmo_thick = BODY_REAL(bi, atmosphere_thickness);
 		bool has_extended_atmo = enable_atmo && (bodies[bi].atmosphere_mode != 2u) && (bodies[bi].atmosphere_detail_level > 0u) && (atmo_thick > 0.0) && (global_atmo > 0.0);
 		real_t atmo_outer_mult = has_extended_atmo ? (1.0 + atmo_shell_fraction(bi)) : 1.0;
 
 		rvec3 o = ray_pos - bpos;
-		real_t bound_radius = max(scale_a, max(scale_b, scale_c)) * atmo_outer_mult;
+		real_t bound_radius = max(scale_a, max(scale_b, scale_c)) * complex_mult * atmo_outer_mult;
 		real_t max_reach = bound_radius + best_t;
 		real_t dist_sq = dot(o, o);
 		if (best_t < 1.0e18 && dist_sq > max_reach * max_reach) continue;
@@ -816,7 +823,22 @@ bool intersect_bodies_ext(rvec3 ray_pos, rvec3 ray_dir, real_t max_dist, out vec
 			}
 		}
 
-		if (!march_handled_atmo) {
+		if (has_complex && !march_handled_atmo) {
+			real_t c_dist_cam = length(o);
+			real_t c_ang_px = fov_r / max(real_t(pc.screen_width), 1.0);
+			real_t c_app_rad = R_ASIN(clamp(bound_radius / max(c_dist_cam, 1e-9), 0.0, 1.0));
+			float c_cov = float(c_app_rad / max(c_ang_px, 1e-12));
+			float ct_hit;
+			vec3 c_pos;
+			vec3 c_nrm;
+			if (!intersect_complex_body_f(cs_idx, vec3(local_o), vec3(local_d), float(scale_a), float(scale_b), float(scale_c), c_cov, float(best_t), ct_hit, c_pos, c_nrm)) {
+				continue;
+			}
+			t = real_t(ct_hit);
+			if (t <= 1e-9 || t >= best_t) continue;
+			local_hit = rvec3(c_pos);
+			local_nrm = rvec3(c_nrm);
+		} else if (!march_handled_atmo) {
 			if (A > 1e-30 && discr >= 0.0) {
 				real_t sqrt_discr = sqrt(discr);
 				real_t t1 = (-B - sqrt_discr) / (2.0 * A);
@@ -1565,12 +1587,19 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 		else if (geom == 2u) scale_c_ds = ds_div(radius_ds, ds_max(oblateness_ds, vec2(0.1, 0.0)));
 		else if (geom == 3u) { scale_b_ds = ds_mul(radius_ds, vec2(0.85, 0.0)); scale_c_ds = ds_mul(radius_ds, oblateness_ds); }
 
+		uint cs_idx = bodies[bi].complex_shape_index;
+		bool has_complex = (cs_idx != 0xFFFFFFFFu) && (bodies[bi].complex_render_flags != 0u);
+		float complex_mult = 1.0;
+		if (has_complex) {
+			GpuComplexShape cs_info = complex_shapes[cs_idx];
+			complex_mult = max(cs_info.axis_scale_x, max(cs_info.axis_scale_y, cs_info.axis_scale_z)) * max(cs_info.bound_radius, 0.2);
+		}
 		float atmo_thick = f64(bodies[bi].atmosphere_thickness);
 		bool has_extended_atmo = enable_atmo && (bodies[bi].atmosphere_mode != 2u) && (bodies[bi].atmosphere_detail_level > 0u) && (atmo_thick > 0.0) && (global_atmo > 0.0);
 		float atmo_outer_mult = has_extended_atmo ? (1.0 + atmo_shell_fraction_f(bi)) : 1.0;
 
 		ds_vec3 o_ds = dsv3_sub(ray_pos_ds, bpos_ds);
-		vec2 bound_radius_ds = ds_mul(ds_max(scale_a_ds, ds_max(scale_b_ds, scale_c_ds)), ds_from_f(atmo_outer_mult));
+		vec2 bound_radius_ds = ds_mul(ds_max(scale_a_ds, ds_max(scale_b_ds, scale_c_ds)), ds_from_f(complex_mult * atmo_outer_mult));
 		vec2 max_reach_ds = ds_add(bound_radius_ds, best_t_ds);
 		vec2 dist_sq_ds = dsv3_len2(o_ds);
 		if (best_t_ds.x < 1.0e18 && ds_gt(dist_sq_ds, ds_mul(max_reach_ds, max_reach_ds))) continue;
@@ -1619,7 +1648,22 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 			}
 		}
 
-		if (!march_handled_atmo) {
+		if (has_complex && !march_handled_atmo) {
+			float c_dist_cam = dsv3_len(o_ds).x;
+			float c_ang_px = fov_f / max(float(pc.screen_width), 1.0);
+			float c_app_rad = asin(clamp(bound_radius_ds.x / max(c_dist_cam, 1e-9), 0.0, 1.0));
+			float c_cov = c_app_rad / max(c_ang_px, 1e-12);
+			float ct_hit;
+			vec3 c_pos;
+			vec3 c_nrm;
+			if (!intersect_complex_body_f(cs_idx, dsv3_to_vec3(local_o_ds), dsv3_to_vec3(local_d_ds), scale_a_ds.x, scale_b_ds.x, scale_c_ds.x, c_cov, best_t_ds.x, ct_hit, c_pos, c_nrm)) {
+				continue;
+			}
+			t_ds = ds_from_f(ct_hit);
+			if (t_ds.x <= 1.0e-6 || ds_ge(t_ds, best_t_ds)) continue;
+			local_hit_ds = dsv3_from_vec3(c_pos);
+			local_nrm_ds = dsv3_from_vec3(c_nrm);
+		} else if (!march_handled_atmo) {
 			if (A_ds.x > 1.0e-30 && discr_ds.x >= 0.0) {
 				vec2 sd_ds = ds_sqrt(discr_ds);
 				vec2 q_ds = (B_ds.x < 0.0)

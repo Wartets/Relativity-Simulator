@@ -55,7 +55,8 @@ public:
 		const TileRegion& region,
 		std::span<GpuPixelOutput> tile_output,
 		std::span<const GpuBodyData> bodies,
-		const std::atomic<bool>* cancel_flag = nullptr
+		const std::atomic<bool>* cancel_flag = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		constexpr size_t TILE = 32;
 		const size_t width = params.screen_width;
@@ -133,24 +134,24 @@ public:
 			BodyTileCullResult cull;
 			bool body_tile = false;
 			if (!scalar_only && !bodies.empty()) {
-				cull = BodyRaytracer::compute_body_screen_tiles(params, bodies);
+				cull = BodyRaytracer::compute_body_screen_tiles(params, bodies, complex_scene);
 				body_tile = tile_slot < cull.tile_mask.size() && cull.tile_mask[tile_slot] != 0U;
 			}
 
 			if (double_single) {
-				dispatch_scalar_impl<DoubleSingle>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, cull.tile_offsets, cull.tile_counts, cull.candidate_pool);
+				dispatch_scalar_impl<DoubleSingle>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, nullptr, complex_scene);
 			} else if (fp32) {
 				if (scalar_only) {
-					dispatch_scalar_impl<float>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected);
+					dispatch_scalar_impl<float>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, {}, {}, {}, nullptr, complex_scene);
 				} else if (body_tile) {
-					dispatch_scalar_impl<float>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, cull.tile_offsets, cull.tile_counts, cull.candidate_pool);
+					dispatch_scalar_impl<float>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, nullptr, complex_scene);
 				} else {
 					dispatch_fp32_simd(simd_window, strip_span, &inline_pool, cancel_flag, nullptr, all_but_selected);
 				}
 			} else if (scalar_only) {
-				dispatch_scalar_impl<double>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected);
+				dispatch_scalar_impl<double>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, {}, {}, {}, nullptr, complex_scene);
 			} else if (body_tile) {
-				dispatch_scalar_impl<double>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, cull.tile_offsets, cull.tile_counts, cull.candidate_pool);
+				dispatch_scalar_impl<double>(scalar_window, strip_span, bodies, &inline_pool, cancel_flag, only_selected, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, nullptr, complex_scene);
 			} else {
 				dispatch_fp64_simd(simd_window, strip_span, &inline_pool, cancel_flag, nullptr, all_but_selected);
 			}
@@ -183,7 +184,8 @@ public:
 		std::span<const uint32_t> tile_offsets = {},
 		std::span<const uint32_t> tile_counts = {},
 		std::span<const uint32_t> candidate_pool = {},
-		RenderStageStats* stage_stats = nullptr
+		RenderStageStats* stage_stats = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		using std::sin;
 		using std::cos;
@@ -205,7 +207,7 @@ public:
 
 		BodyRaytracer::BodyBvh body_bvh{};
 		if (params.body_bvh_enabled != 0U && bodies.size() >= params.body_bvh_min_bodies) {
-			body_bvh = BodyRaytracer::build_bvh(bodies);
+			body_bvh = BodyRaytracer::build_bvh(bodies, complex_scene);
 		}
 		const BodyRaytracer::BodyBvh* body_bvh_ptr = !body_bvh.nodes.empty() ? &body_bvh : nullptr;
 
@@ -341,7 +343,7 @@ public:
 							params.observer_position[1] * std::cos(params.observer_position[2])
 						};
 						const std::array<double, 3> ray_direction{static_cast<double>(ray_dir_x), static_cast<double>(ray_dir_y), static_cast<double>(ray_dir_z)};
-						const auto body_hit = BodyRaytracer::evaluate_3d_bodies(ray_orig, ray_direction, bodies, params, body_candidates, 1e30, body_bvh_ptr);
+						const auto body_hit = BodyRaytracer::evaluate_3d_bodies(ray_orig, ray_direction, bodies, params, body_candidates, 1e30, body_bvh_ptr, complex_scene);
 						if (body_hit.hit && (!has_event_horizon || !BodyRaytracer::ray_occluded_by_horizon(ray_orig, ray_direction, rh, body_hit.t_hit))) {
 							output_framebuffer[pixel_idx] = body_hit.color;
 							continue;
@@ -575,7 +577,7 @@ public:
 								}
 								const std::array<double, 3> seg_orig{seg_x0, seg_y0, seg_z0};
 								const std::array<double, 3> seg_dir{seg_dx / seg_len, seg_dy / seg_len, seg_dz / seg_len};
-								const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(seg_orig, seg_dir, bodies, params, body_candidates, 1e30, body_bvh_ptr);
+								const auto seg_hit = BodyRaytracer::evaluate_3d_bodies(seg_orig, seg_dir, bodies, params, body_candidates, 1e30, body_bvh_ptr, complex_scene);
 								if (seg_hit.atmosphere_limb[3] < 0.9999f) {
 									accumulated_r += throughput * static_cast<double>(seg_hit.atmosphere_limb[0]);
 									accumulated_g += throughput * static_cast<double>(seg_hit.atmosphere_limb[1]);
@@ -643,7 +645,7 @@ public:
 						std::array<double, 3> sky_exit_dir = exit_direction;
 						if (bodies_need_curved_path) {
 							const auto exit_origin = RaytraceCommon::spherical_to_cartesian(static_cast<double>(ray_r), static_cast<double>(ray_theta), static_cast<double>(ray_phi));
-							const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(exit_origin, exit_direction, bodies, params, body_candidates, 1e30, body_bvh_ptr);
+							const auto exit_hit = BodyRaytracer::evaluate_3d_bodies(exit_origin, exit_direction, bodies, params, body_candidates, 1e30, body_bvh_ptr, complex_scene);
 							if (exit_hit.atmosphere_limb[3] < 0.9999f) {
 								accumulated_r += throughput * static_cast<double>(exit_hit.atmosphere_limb[0]);
 								accumulated_g += throughput * static_cast<double>(exit_hit.atmosphere_limb[1]);
@@ -1194,7 +1196,8 @@ public:
 		std::span<const GpuBodyData> bodies,
 		Core::ThreadPool* pool = nullptr,
 		const std::atomic<bool>* cancel_flag = nullptr,
-		RenderStageStats* stage_stats = nullptr
+		RenderStageStats* stage_stats = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		Optics::EarthTextureLoader::instance().trim_when_idle(EarthTextureRequirements::gather(bodies).any());
 		const bool requires_exact_kerr = requires_exact_metric_path(params);
@@ -1206,14 +1209,14 @@ public:
 			}
 		}
 		if (has_spacetime_sources || HydroDiskShader::requires_scalar_pipeline(params.hydro_disk) || params.jet.enabled > 0.5f || DarkMatter::DarkMatterLensing::is_active(params.dark_matter) || params.metric_type >= 7U || requires_exact_kerr || Observer::has_observer_boost(params.observer_boost) || (params.render_flags & RenderFlags::USE_SCALAR_PIPELINE)) {
-			dispatch_scalar_impl<float>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats);
+			dispatch_scalar_impl<float>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats, complex_scene);
 			return;
 		}
 		if (bodies.empty()) {
 			dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag, stage_stats);
 			return;
 		}
-		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies);
+		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies, complex_scene);
 		if (stage_stats != nullptr) {
 			stage_stats->body_tile_count.store(cull.marked_tile_count, std::memory_order_relaxed);
 			stage_stats->total_tile_count.store(cull.total_tile_count, std::memory_order_relaxed);
@@ -1224,7 +1227,7 @@ public:
 		}
 		dispatch_fp32_simd(params, output_framebuffer, pool, cancel_flag, stage_stats, cull.tile_mask);
 		if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
-		dispatch_scalar_impl<float>(params, output_framebuffer, bodies, pool, cancel_flag, cull.tile_mask, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, stage_stats);
+		dispatch_scalar_impl<float>(params, output_framebuffer, bodies, pool, cancel_flag, cull.tile_mask, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, stage_stats, complex_scene);
 	}
 
 	static void dispatch_fp64(
@@ -1243,7 +1246,8 @@ public:
 		std::span<const GpuBodyData> bodies,
 		Core::ThreadPool* pool = nullptr,
 		const std::atomic<bool>* cancel_flag = nullptr,
-		RenderStageStats* stage_stats = nullptr
+		RenderStageStats* stage_stats = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		Optics::EarthTextureLoader::instance().trim_when_idle(EarthTextureRequirements::gather(bodies).any());
 		if (params.sky.enabled != 0U && params.sky_background_source == 0U && params.sky_cache_enabled != 0U && params.sky.dynamic_motion == 0U) {
@@ -1258,18 +1262,18 @@ public:
 			}
 		}
 		if (has_spacetime_sources || HydroDiskShader::requires_scalar_pipeline(params.hydro_disk) || params.jet.enabled > 0.5f || DarkMatter::DarkMatterLensing::is_active(params.dark_matter) || params.metric_type >= 7U) {
-			dispatch_scalar_impl<double>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats);
+			dispatch_scalar_impl<double>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats, complex_scene);
 			return;
 		}
 		if (requires_exact_kerr || Observer::has_observer_boost(params.observer_boost) || (params.render_flags & RenderFlags::USE_SCALAR_PIPELINE)) {
-			dispatch_scalar_impl<double>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats);
+			dispatch_scalar_impl<double>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats, complex_scene);
 			return;
 		}
 		if (bodies.empty()) {
 			dispatch_fp64_simd(params, output_framebuffer, pool, cancel_flag, stage_stats);
 			return;
 		}
-		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies);
+		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies, complex_scene);
 		if (stage_stats != nullptr) {
 			stage_stats->body_tile_count.store(cull.marked_tile_count, std::memory_order_relaxed);
 			stage_stats->total_tile_count.store(cull.total_tile_count, std::memory_order_relaxed);
@@ -1280,7 +1284,7 @@ public:
 		}
 		dispatch_fp64_simd(params, output_framebuffer, pool, cancel_flag, stage_stats, cull.tile_mask);
 		if (cancel_flag && cancel_flag->load(std::memory_order_relaxed)) return;
-		dispatch_scalar_impl<double>(params, output_framebuffer, bodies, pool, cancel_flag, cull.tile_mask, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, stage_stats);
+		dispatch_scalar_impl<double>(params, output_framebuffer, bodies, pool, cancel_flag, cull.tile_mask, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, stage_stats, complex_scene);
 	}
 
 	static void dispatch_double_single(
@@ -1299,22 +1303,23 @@ public:
 		std::span<const GpuBodyData> bodies,
 		Core::ThreadPool* pool = nullptr,
 		const std::atomic<bool>* cancel_flag = nullptr,
-		RenderStageStats* stage_stats = nullptr
+		RenderStageStats* stage_stats = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		Optics::EarthTextureLoader::instance().trim_when_idle(EarthTextureRequirements::gather(bodies).any());
 		if (params.sky.enabled != 0U && params.sky_background_source == 0U && params.sky_cache_enabled != 0U && params.sky.dynamic_motion == 0U) {
 			static_cast<void>(ProceduralSkyCache::instance().try_acquire(params.sky.to_settings(), params.sky_cache_resolution));
 		}
 		if (bodies.empty()) {
-			dispatch_scalar_impl<DoubleSingle>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats);
+			dispatch_scalar_impl<DoubleSingle>(params, output_framebuffer, bodies, pool, cancel_flag, {}, {}, {}, {}, stage_stats, complex_scene);
 			return;
 		}
-		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies);
+		const auto cull = BodyRaytracer::compute_body_screen_tiles(params, bodies, complex_scene);
 		if (stage_stats != nullptr) {
 			stage_stats->body_tile_count.store(cull.marked_tile_count, std::memory_order_relaxed);
 			stage_stats->total_tile_count.store(cull.total_tile_count, std::memory_order_relaxed);
 		}
-		dispatch_scalar_impl<DoubleSingle>(params, output_framebuffer, bodies, pool, cancel_flag, {}, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, stage_stats);
+		dispatch_scalar_impl<DoubleSingle>(params, output_framebuffer, bodies, pool, cancel_flag, {}, cull.tile_offsets, cull.tile_counts, cull.candidate_pool, stage_stats, complex_scene);
 	}
 };
 

@@ -9,6 +9,7 @@
 #include "relativistic/dark_matter/dark_matter_field.hpp"
 #include "relativistic/dynamics/body_surface_layers.hpp"
 #include "relativistic/dynamics/bulk_body_actions.hpp"
+#include "relativistic/dynamics/complex_body_geometry.hpp"
 #include "relativistic/dynamics/pn/pn_integrator.hpp"
 #include "relativistic/dynamics/pn/pn_nbody_system.hpp"
 #include "relativistic/io/scenario/scenario_locator.hpp"
@@ -24,6 +25,7 @@
 #include "relativistic/render/accretion_disk/hydro_disk_shading.hpp"
 #include "relativistic/render/bodies/atmosphere_physics.hpp"
 #include "relativistic/render/bodies/body_lighting.hpp"
+#include "relativistic/render/bodies/complex_body_raytracer.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/jet/jet_settings.hpp"
 #include "relativistic/render/skybox/skybox_renderer.hpp"
@@ -332,6 +334,7 @@ private:
 	Dynamics::BodySurfaceLayerRegistry surface_layers_{};
 	Render::BodyEmissionRegistry body_emissions_{};
 	Render::BodyExtendedPhysicsRegistry extended_physics_{};
+	Dynamics::ComplexBodyRegistry complex_bodies_{};
 	PerformanceProfiler profiler_{};
 	Core::ConstantsEngine constants_engine_{};
 	Dynamics::InteractionConfig interaction_config_{};
@@ -685,6 +688,7 @@ private:
 							surface_layers_.erase(b.id);
 							body_emissions_.erase(b.id);
 							extended_physics_.erase(b.id);
+							complex_bodies_.erase(b.id);
 						}
 					}
 					nbody_system_.clear_bodies();
@@ -1769,6 +1773,7 @@ public:
 		surface_layers_.clear();
 		body_emissions_.clear();
 		extended_physics_.clear();
+		complex_bodies_.clear();
 
 		std::vector<std::array<double, 3>> resolved_positions(s.bodies.size());
 		std::vector<std::array<double, 3>> resolved_velocities(s.bodies.size());
@@ -3751,6 +3756,60 @@ public:
 		return extended_physics_;
 	}
 
+	[[nodiscard]] Dynamics::ComplexBodyRegistry& complex_bodies() noexcept {
+		return complex_bodies_;
+	}
+
+	[[nodiscard]] const Dynamics::ComplexBodyRegistry& complex_bodies() const noexcept {
+		return complex_bodies_;
+	}
+
+	[[nodiscard]] Render::ComplexSceneGpuData build_gpu_complex_scene() const {
+		Render::ComplexSceneGpuData scene;
+		scene.version = complex_bodies_.version();
+		if (complex_bodies_.empty()) {
+			return scene;
+		}
+		std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
+		for (const auto& b : nbody_system_.bodies()) {
+			if (!b.enabled) continue;
+			const auto def = complex_bodies_.get(b.id);
+			if (!def.enabled) continue;
+			Render::GpuComplexShape shape{};
+			shape.source_type = static_cast<uint32_t>(def.source_type);
+			shape.formula = static_cast<uint32_t>(def.formula);
+			shape.render_mode = static_cast<uint32_t>(def.render_mode);
+			shape.normal_quality = static_cast<uint32_t>(def.normal_quality);
+			shape.axis_scale_x = def.axis_scales[0];
+			shape.axis_scale_y = def.axis_scales[1];
+			shape.axis_scale_z = def.axis_scales[2];
+			shape.displacement_amplitude = def.displacement_amplitude;
+			shape.noise_frequency = def.noise_frequency;
+			shape.noise_octaves = def.noise_octaves;
+			shape.roughness = def.roughness;
+			shape.crater_density = def.crater_density;
+			shape.crater_depth = def.crater_depth;
+			shape.sharpness = def.sharpness;
+			shape.secondary_param = def.secondary_param;
+			shape.tertiary_param = def.tertiary_param;
+			shape.seed = def.seed;
+			shape.max_raymarch_steps = def.max_raymarch_steps;
+			shape.step_relaxation = def.step_relaxation;
+			shape.hit_epsilon = def.hit_epsilon;
+			shape.lod_full_pixel_threshold = def.lod_full_pixel_threshold;
+			shape.lod_proxy_pixel_threshold = def.lod_proxy_pixel_threshold;
+			shape.bound_radius = def.bounding_radius();
+			shape.cast_complex_shadows = def.cast_complex_shadows ? 1U : 0U;
+			if (def.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh && !def.mesh.empty()) {
+				Render::ComplexBodyRaytracer::append_mesh_bvh(
+					def.mesh, scene.triangles, scene.bvh_nodes, shape.mesh_bvh_root, shape.mesh_triangle_count
+				);
+			}
+			scene.shapes.push_back(shape);
+		}
+		return scene;
+	}
+
 	void refresh_body_extended_physics(const Dynamics::PostNewtonianBody& b, Render::BodyExtendedPhysicsConfig& ext) const noexcept {
 		const double g_sim = constants_engine_.sim_gravitational_constant();
 		const double m_scale = constants_engine_.mass_scale();
@@ -3819,6 +3878,15 @@ public:
 		surface_layers_.apply_to(body.id, data);
 		body_emissions_.apply_to(body.id, data);
 		extended_physics_.apply_to(body.id, data);
+		return data;
+	}
+
+	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data(const Dynamics::PostNewtonianBody& body, uint32_t& complex_cursor) const {
+		Relativistic::Render::GpuBodyData data = make_gpu_body_data(body);
+		if (body.enabled && complex_bodies_.has(body.id)) {
+			data.complex_shape_index = complex_cursor++;
+			data.complex_render_flags = 1U;
+		}
 		return data;
 	}
 

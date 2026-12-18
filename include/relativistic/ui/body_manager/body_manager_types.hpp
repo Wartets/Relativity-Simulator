@@ -155,7 +155,9 @@ enum class BodyManagerTab : uint32_t {
 	SourceCreation = 3,
 	SystemDynamics = 4,
 	Interactions = 5,
-	RandomizerSettings = 6
+	RandomizerSettings = 6,
+	ComplexCatalog = 7,
+	ComplexCreation = 8
 };
 
 namespace BodyEditorSection {

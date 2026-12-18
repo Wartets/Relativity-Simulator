@@ -16,11 +16,12 @@ namespace Relativistic::Dynamics {
 enum class Body3DGeometryModel : uint32_t {
 	OblateSpheroid    = 0,
 	RigidSphere       = 1,
-	Sphere            = 1, // alias
+	Sphere            = 1,
 	ProlateSpheroid   = 2,
 	TriaxialEllipsoid = 3,
 	Toroid            = 4,
-	Mesh              = 5
+	Mesh              = 5,
+	ProceduralComplex = 6
 };
 
 enum class Body3DSurfaceTextureMode : uint32_t {

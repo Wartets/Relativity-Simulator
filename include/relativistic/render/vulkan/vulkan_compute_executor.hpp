@@ -162,6 +162,21 @@ private:
 	void* bvh_mapped_{nullptr};
 	VkDeviceSize bvh_capacity_bytes_{0};
 
+	VkBuffer complex_shape_buffer_{VK_NULL_HANDLE};
+	VkDeviceMemory complex_shape_memory_{VK_NULL_HANDLE};
+	void* complex_shape_mapped_{nullptr};
+	VkDeviceSize complex_shape_capacity_bytes_{0};
+
+	VkBuffer mesh_triangle_buffer_{VK_NULL_HANDLE};
+	VkDeviceMemory mesh_triangle_memory_{VK_NULL_HANDLE};
+	void* mesh_triangle_mapped_{nullptr};
+	VkDeviceSize mesh_triangle_capacity_bytes_{0};
+
+	VkBuffer mesh_bvh_buffer_{VK_NULL_HANDLE};
+	VkDeviceMemory mesh_bvh_memory_{VK_NULL_HANDLE};
+	void* mesh_bvh_mapped_{nullptr};
+	VkDeviceSize mesh_bvh_capacity_bytes_{0};
+
 	VkImage panorama_texture_image_{VK_NULL_HANDLE};
 	VkDeviceMemory panorama_texture_memory_{VK_NULL_HANDLE};
 	VkImageView panorama_texture_view_{VK_NULL_HANDLE};
@@ -1191,7 +1206,7 @@ public:
 			Startup::update_subtask("shader.spirv", 0.66f, "Creating descriptor set layout", 2, 3);
 			Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
 		}
-		std::array<VkDescriptorSetLayoutBinding, 9> bindings{};
+		std::array<VkDescriptorSetLayoutBinding, 12> bindings{};
 		bindings[0].binding = 0;
 		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		bindings[0].descriptorCount = 1;
@@ -1236,6 +1251,21 @@ public:
 		bindings[8].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 		bindings[8].descriptorCount = 1;
 		bindings[8].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+		bindings[9].binding = 9;
+		bindings[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		bindings[9].descriptorCount = 1;
+		bindings[9].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+		bindings[10].binding = 10;
+		bindings[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		bindings[10].descriptorCount = 1;
+		bindings[10].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+		bindings[11].binding = 11;
+		bindings[11].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		bindings[11].descriptorCount = 1;
+		bindings[11].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
 		VkDescriptorSetLayoutCreateInfo layout_info{};
 		layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1338,7 +1368,7 @@ public:
 		}
 		std::array<VkDescriptorPoolSize, 3> pool_sizes{};
 		pool_sizes[0] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxBandPipelineDepth};
-		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5U * kMaxBandPipelineDepth};
+		pool_sizes[1] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8U * kMaxBandPipelineDepth};
 		pool_sizes[2] = VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(kBodyTextureDescriptorCount + 2U) * kMaxBandPipelineDepth};
 
 		VkDescriptorPoolCreateInfo pool_info{};
@@ -1408,9 +1438,9 @@ public:
 			VkPhysicalDeviceProperties queue_dev_props{};
 			vkGetPhysicalDeviceProperties(physical_device_, &queue_dev_props);
 			if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-				persistent_workgroup_count_ = 256U;
+				persistent_workgroup_count_ = (selected_shader_name.find("fp64") != std::string::npos) ? 64U : 128U;
 			} else if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
-				persistent_workgroup_count_ = 96U;
+				persistent_workgroup_count_ = 48U;
 			} else {
 				persistent_workgroup_count_ = 32U;
 			}
@@ -1464,6 +1494,15 @@ public:
 			return false;
 		}
 		if (!ensure_bvh_capacity(1)) {
+			return false;
+		}
+		if (!ensure_complex_shape_capacity(1)) {
+			return false;
+		}
+		if (!ensure_mesh_triangle_capacity(1)) {
+			return false;
+		}
+		if (!ensure_mesh_bvh_capacity(1)) {
 			return false;
 		}
 
@@ -1706,6 +1745,12 @@ public:
 		destroy_buffer(body_buffer_, body_memory_, &body_mapped_);
 		destroy_buffer(bvh_buffer_, bvh_memory_, &bvh_mapped_);
 		bvh_capacity_bytes_ = 0;
+		destroy_buffer(complex_shape_buffer_, complex_shape_memory_, &complex_shape_mapped_);
+		complex_shape_capacity_bytes_ = 0;
+		destroy_buffer(mesh_triangle_buffer_, mesh_triangle_memory_, &mesh_triangle_mapped_);
+		mesh_triangle_capacity_bytes_ = 0;
+		destroy_buffer(mesh_bvh_buffer_, mesh_bvh_memory_, &mesh_bvh_mapped_);
+		mesh_bvh_capacity_bytes_ = 0;
 		destroy_panorama_texture();
 		for (auto& earth_slot : earth_slots_) {
 			destroy_earth_texture(earth_slot);
@@ -1840,11 +1885,99 @@ public:
 		return true;
 	}
 
+	[[nodiscard]] bool ensure_complex_shape_capacity(size_t shape_count) {
+		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(std::max<size_t>(shape_count, 1)) * sizeof(GpuComplexShape);
+		if (required_bytes <= complex_shape_capacity_bytes_ && complex_shape_buffer_ != VK_NULL_HANDLE) {
+			return true;
+		}
+		destroy_buffer(complex_shape_buffer_, complex_shape_memory_, &complex_shape_mapped_);
+		complex_shape_capacity_bytes_ = 0;
+		if (!create_buffer(required_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, complex_shape_buffer_, complex_shape_memory_)) {
+			return false;
+		}
+		if (vkMapMemory(device_, complex_shape_memory_, 0, required_bytes, 0, &complex_shape_mapped_) != VK_SUCCESS) {
+			destroy_buffer(complex_shape_buffer_, complex_shape_memory_);
+			return false;
+		}
+		complex_shape_capacity_bytes_ = required_bytes;
+		VkDescriptorBufferInfo info{complex_shape_buffer_, 0, VK_WHOLE_SIZE};
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = 9;
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			writes[i].pBufferInfo = &info;
+		}
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
+		return true;
+	}
+
+	[[nodiscard]] bool ensure_mesh_triangle_capacity(size_t tri_count) {
+		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(std::max<size_t>(tri_count, 1)) * sizeof(GpuMeshTriangle);
+		if (required_bytes <= mesh_triangle_capacity_bytes_ && mesh_triangle_buffer_ != VK_NULL_HANDLE) {
+			return true;
+		}
+		destroy_buffer(mesh_triangle_buffer_, mesh_triangle_memory_, &mesh_triangle_mapped_);
+		mesh_triangle_capacity_bytes_ = 0;
+		if (!create_buffer(required_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, mesh_triangle_buffer_, mesh_triangle_memory_)) {
+			return false;
+		}
+		if (vkMapMemory(device_, mesh_triangle_memory_, 0, required_bytes, 0, &mesh_triangle_mapped_) != VK_SUCCESS) {
+			destroy_buffer(mesh_triangle_buffer_, mesh_triangle_memory_);
+			return false;
+		}
+		mesh_triangle_capacity_bytes_ = required_bytes;
+		VkDescriptorBufferInfo info{mesh_triangle_buffer_, 0, VK_WHOLE_SIZE};
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = 10;
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			writes[i].pBufferInfo = &info;
+		}
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
+		return true;
+	}
+
+	[[nodiscard]] bool ensure_mesh_bvh_capacity(size_t node_count) {
+		const VkDeviceSize required_bytes = static_cast<VkDeviceSize>(std::max<size_t>(node_count, 1)) * sizeof(GpuBodyBvhNode);
+		if (required_bytes <= mesh_bvh_capacity_bytes_ && mesh_bvh_buffer_ != VK_NULL_HANDLE) {
+			return true;
+		}
+		destroy_buffer(mesh_bvh_buffer_, mesh_bvh_memory_, &mesh_bvh_mapped_);
+		mesh_bvh_capacity_bytes_ = 0;
+		if (!create_buffer(required_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, mesh_bvh_buffer_, mesh_bvh_memory_)) {
+			return false;
+		}
+		if (vkMapMemory(device_, mesh_bvh_memory_, 0, required_bytes, 0, &mesh_bvh_mapped_) != VK_SUCCESS) {
+			destroy_buffer(mesh_bvh_buffer_, mesh_bvh_memory_);
+			return false;
+		}
+		mesh_bvh_capacity_bytes_ = required_bytes;
+		VkDescriptorBufferInfo info{mesh_bvh_buffer_, 0, VK_WHOLE_SIZE};
+		std::array<VkWriteDescriptorSet, kMaxBandPipelineDepth> writes{};
+		for (uint32_t i = 0; i < kMaxBandPipelineDepth; ++i) {
+			writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			writes[i].dstSet = slots_[i].descriptor_set;
+			writes[i].dstBinding = 11;
+			writes[i].descriptorCount = 1;
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			writes[i].pBufferInfo = &info;
+		}
+		vkUpdateDescriptorSets(device_, kMaxBandPipelineDepth, writes.data(), 0, nullptr);
+		return true;
+	}
+
 	[[nodiscard]] bool dispatch_tile_and_readback(
 		const GpuCameraPushConstants& params,
 		std::vector<GpuPixelOutput>& output,
 		std::span<const GpuBodyGpuLayout> bodies,
-		std::span<const GpuBodyBvhNode> bvh_nodes = {}
+		std::span<const GpuBodyBvhNode> bvh_nodes = {},
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) {
 		if (!tile_dispatch_ || !is_ready()) {
 			return false;
@@ -1860,7 +1993,7 @@ public:
 			output.resize(tile_pixels);
 		}
 		GpuCameraPushConstants prepared_params{};
-		if (!prepare_frame_resources(params, bodies, bvh_nodes, prepared_params)) {
+		if (!prepare_frame_resources(params, bodies, bvh_nodes, prepared_params, complex_scene)) {
 			return false;
 		}
 		if (slots_[0].in_flight) {
@@ -1887,7 +2020,8 @@ public:
 		std::vector<GpuPixelOutput>& output,
 		std::span<const GpuBodyGpuLayout> bodies = {},
 		const std::atomic<bool>* cancel_flag = nullptr,
-		std::span<const GpuBodyBvhNode> bvh_nodes = {}
+		std::span<const GpuBodyBvhNode> bvh_nodes = {},
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) {
 		if (!is_ready()) {
 			return false;
@@ -1913,7 +2047,7 @@ public:
 		}
 
 		GpuCameraPushConstants prepared_params{};
-		if (!prepare_frame_resources(params, bodies, bvh_nodes, prepared_params)) {
+		if (!prepare_frame_resources(params, bodies, bvh_nodes, prepared_params, complex_scene)) {
 			return false;
 		}
 
@@ -1995,7 +2129,8 @@ private:
 		const GpuCameraPushConstants& params,
 		std::span<const GpuBodyGpuLayout> bodies,
 		std::span<const GpuBodyBvhNode> bvh_nodes,
-		GpuCameraPushConstants& out_params
+		GpuCameraPushConstants& out_params,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) {
 		if (!is_ready()) {
 			return false;
@@ -2008,6 +2143,11 @@ private:
 		}
 		if (!ensure_bvh_capacity(bvh_nodes.size())) {
 			return false;
+		}
+		if (complex_scene != nullptr) {
+			if (!ensure_complex_shape_capacity(complex_scene->shapes.size())) return false;
+			if (!ensure_mesh_triangle_capacity(complex_scene->triangles.size())) return false;
+			if (!ensure_mesh_bvh_capacity(complex_scene->bvh_nodes.size())) return false;
 		}
 
 		out_params = params;
@@ -2087,6 +2227,17 @@ private:
 		}
 		if (!bvh_nodes.empty() && bvh_mapped_ != nullptr && bvh_nodes.size() * sizeof(GpuBodyBvhNode) <= static_cast<size_t>(bvh_capacity_bytes_)) {
 			std::memcpy(bvh_mapped_, bvh_nodes.data(), bvh_nodes.size() * sizeof(GpuBodyBvhNode));
+		}
+		if (complex_scene != nullptr) {
+			if (!complex_scene->shapes.empty() && complex_shape_mapped_ != nullptr && complex_scene->shapes.size() * sizeof(GpuComplexShape) <= static_cast<size_t>(complex_shape_capacity_bytes_)) {
+				std::memcpy(complex_shape_mapped_, complex_scene->shapes.data(), complex_scene->shapes.size() * sizeof(GpuComplexShape));
+			}
+			if (!complex_scene->triangles.empty() && mesh_triangle_mapped_ != nullptr && complex_scene->triangles.size() * sizeof(GpuMeshTriangle) <= static_cast<size_t>(mesh_triangle_capacity_bytes_)) {
+				std::memcpy(mesh_triangle_mapped_, complex_scene->triangles.data(), complex_scene->triangles.size() * sizeof(GpuMeshTriangle));
+			}
+			if (!complex_scene->bvh_nodes.empty() && mesh_bvh_mapped_ != nullptr && complex_scene->bvh_nodes.size() * sizeof(GpuBodyBvhNode) <= static_cast<size_t>(mesh_bvh_capacity_bytes_)) {
+				std::memcpy(mesh_bvh_mapped_, complex_scene->bvh_nodes.data(), complex_scene->bvh_nodes.size() * sizeof(GpuBodyBvhNode));
+			}
 		}
 		return true;
 	}

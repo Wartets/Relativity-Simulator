@@ -400,6 +400,7 @@ private:
 
 	GpuCameraPushConstants pending_constants_{};
 	std::vector<GpuBodyData> pending_bodies_{};
+	ComplexSceneGpuData pending_complex_scene_{};
 	std::unique_ptr<Core::ThreadPool, void(*)(Core::ThreadPool*)> thread_pool_{nullptr, [](Core::ThreadPool*) noexcept {}};
 	std::unique_ptr<VulkanComputeExecutor> gpu_executor_{};
 	std::unique_ptr<VulkanComputeExecutor> ds_gpu_executor_{};
@@ -588,15 +589,16 @@ private:
 		std::span<const GpuBodyData> bodies,
 		Core::ThreadPool* pool,
 		const std::atomic<bool>* cancel,
-		SoftwareComputeEngine::RenderStageStats* stats
+		SoftwareComputeEngine::RenderStageStats* stats,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) const {
 		const PrecisionMode mode = resolve_precision_mode(constants);
 		if (mode == PrecisionMode::DoubleSingleEmulation) {
-			SoftwareComputeEngine::dispatch_double_single(constants, output, bodies, pool, cancel, stats);
+			SoftwareComputeEngine::dispatch_double_single(constants, output, bodies, pool, cancel, stats, complex_scene);
 		} else if (mode == PrecisionMode::NativeFloat32) {
-			SoftwareComputeEngine::dispatch_fp32(constants, output, bodies, pool, cancel, stats);
+			SoftwareComputeEngine::dispatch_fp32(constants, output, bodies, pool, cancel, stats, complex_scene);
 		} else {
-			SoftwareComputeEngine::dispatch_fp64(constants, output, bodies, pool, cancel, stats);
+			SoftwareComputeEngine::dispatch_fp64(constants, output, bodies, pool, cancel, stats, complex_scene);
 		}
 	}
 
@@ -1070,7 +1072,8 @@ private:
 		const GpuCameraPushConstants& params,
 		std::vector<GpuPixelOutput>& output,
 		std::span<const GpuBodyData> bodies,
-		const std::atomic<bool>* cancel = nullptr
+		const std::atomic<bool>* cancel = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		if (!multi_gpu_enabled_.load(std::memory_order_relaxed) || startup_gpu_skipped_.load(std::memory_order_acquire)) {
 			return false;
@@ -1151,7 +1154,7 @@ private:
 		try {
 			gpu_bodies_layout = build_gpu_body_layouts(bodies);
 			if (gpu_params.body_bvh_enabled != 0U && bodies.size() >= gpu_params.body_bvh_min_bodies) {
-				bvh = BodyRaytracer::build_bvh(bodies);
+				bvh = BodyRaytracer::build_bvh(bodies, complex_scene);
 				primary_params.body_radial_min = static_cast<float>(bvh.radial_min);
 				primary_params.body_radial_max = static_cast<float>(bvh.radial_max);
 				primary_params.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());
@@ -1178,7 +1181,7 @@ private:
 				const auto t0 = std::chrono::steady_clock::now();
 				try {
 					std::lock_guard<std::recursive_mutex> sec_lock(secondary_gpu_mutex_);
-					secondary_ok = secondary_executor->dispatch_and_readback(secondary_params, secondary_band_buf, gpu_bodies_layout, cancel, bvh.nodes);
+					secondary_ok = secondary_executor->dispatch_and_readback(secondary_params, secondary_band_buf, gpu_bodies_layout, cancel, bvh.nodes, complex_scene);
 				} catch (...) {
 					secondary_ok = false;
 				}
@@ -1188,7 +1191,7 @@ private:
 			const auto t0 = std::chrono::steady_clock::now();
 			try {
 				std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
-				primary_ok = primary_executor->dispatch_and_readback(primary_params, primary_band_buf, gpu_bodies_layout, cancel, bvh.nodes);
+				primary_ok = primary_executor->dispatch_and_readback(primary_params, primary_band_buf, gpu_bodies_layout, cancel, bvh.nodes, complex_scene);
 			} catch (...) {
 				primary_ok = false;
 			}
@@ -1238,7 +1241,7 @@ private:
 		return true;
 	}
 
-	[[nodiscard]] bool try_gpu_dispatch(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyData> bodies, const std::atomic<bool>* cancel = nullptr) noexcept {
+	[[nodiscard]] bool try_gpu_dispatch(const GpuCameraPushConstants& params, std::vector<GpuPixelOutput>& output, std::span<const GpuBodyData> bodies, const std::atomic<bool>* cancel = nullptr, const ComplexSceneGpuData* complex_scene = nullptr) noexcept {
 		if (startup_gpu_skipped_.load(std::memory_order_acquire)) {
 			return false;
 		}
@@ -1277,14 +1280,14 @@ private:
 			const auto gpu_bodies_layout = build_gpu_body_layouts(bodies);
 			BodyRaytracer::BodyBvh bvh;
 			if (gpu_params.body_bvh_enabled != 0U && bodies.size() >= gpu_params.body_bvh_min_bodies) {
-				bvh = BodyRaytracer::build_bvh(bodies);
+				bvh = BodyRaytracer::build_bvh(bodies, complex_scene);
 				gpu_params.body_radial_min = static_cast<float>(bvh.radial_min);
 				gpu_params.body_radial_max = static_cast<float>(bvh.radial_max);
 				gpu_params.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());
 			} else {
 				gpu_params.body_bvh_node_count = 0U;
 			}
-			dispatched = active_executor->dispatch_and_readback(gpu_params, output, gpu_bodies_layout, cancel, bvh.nodes);
+			dispatched = active_executor->dispatch_and_readback(gpu_params, output, gpu_bodies_layout, cancel, bvh.nodes, complex_scene);
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("GPU dispatch threw an exception and was aborted: ") + ex.what());
 		} catch (...) {
@@ -1305,7 +1308,8 @@ private:
 		std::span<const GpuBodyGpuLayout> layouts,
 		std::vector<GpuPixelOutput>& output,
 		const std::atomic<bool>* cancel = nullptr,
-		std::span<const GpuBodyBvhNode> bvh_nodes = {}
+		std::span<const GpuBodyBvhNode> bvh_nodes = {},
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		try {
 			std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
@@ -1320,7 +1324,7 @@ private:
 			}
 			GpuCameraPushConstants gpu_params = tile_params;
 			gpu_params.precision_mode = static_cast<uint32_t>(dispatched_mode);
-			if (!executor->dispatch_tile_and_readback(gpu_params, output, layouts, bvh_nodes)) {
+			if (!executor->dispatch_tile_and_readback(gpu_params, output, layouts, bvh_nodes, complex_scene)) {
 				if (!executor->is_ready()) {
 					failed_precision_mask_.fetch_or(precision_mask_bit(dispatched_mode), std::memory_order_release);
 					if (executor->is_hard_device_lost()) {
@@ -1545,7 +1549,8 @@ private:
 		uint32_t row_count,
 		Core::ThreadPool* pool,
 		const std::atomic<bool>* cancel,
-		SoftwareComputeEngine::RenderStageStats* stage_stats
+		SoftwareComputeEngine::RenderStageStats* stage_stats,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) {
 		GpuCameraPushConstants effective_constants = base_constants;
 		const PrecisionMode active_precision = resolve_precision_mode(effective_constants);
@@ -1593,12 +1598,12 @@ private:
 
 		last_frame_used_multi_gpu_.store(false, std::memory_order_relaxed);
 		if (!result.completed && use_gpu_compute_.load(std::memory_order_relaxed)) {
-			if (try_multi_gpu_dispatch(effective_constants, output, bodies, cancel)) {
+			if (try_multi_gpu_dispatch(effective_constants, output, bodies, cancel, complex_scene)) {
 				if (output.size() == static_cast<size_t>(effective_constants.screen_width) * static_cast<size_t>(offline_capture ? row_count : effective_constants.screen_height)) {
 					result.route = ExecutionRoute::VulkanGpu;
 					result.completed = true;
 				}
-			} else if (try_gpu_dispatch(effective_constants, output, bodies, cancel)) {
+			} else if (try_gpu_dispatch(effective_constants, output, bodies, cancel, complex_scene)) {
 				if (output.size() == static_cast<size_t>(effective_constants.screen_width) * static_cast<size_t>(offline_capture ? row_count : effective_constants.screen_height)) {
 					result.route = ExecutionRoute::VulkanGpu;
 					result.completed = true;
@@ -1619,7 +1624,7 @@ private:
 			if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
 				return result;
 			}
-			dispatch_software(effective_constants, output, bodies, pool, cancel, stage_stats);
+			dispatch_software(effective_constants, output, bodies, pool, cancel, stage_stats, complex_scene);
 			result.route = ExecutionRoute::Software;
 			result.completed = (cancel == nullptr) || !cancel->load(std::memory_order_relaxed);
 		}
@@ -1649,6 +1654,7 @@ private:
 		while (!st.stop_requested() && is_running_.load(std::memory_order_relaxed)) {
 			GpuCameraPushConstants current_job;
 			std::vector<GpuBodyData> current_bodies;
+			ComplexSceneGpuData current_complex_scene;
 			PrecisionMode current_precision = PrecisionMode::NativeFloat64;
 			{
 				std::unique_lock<std::mutex> lock(mutex_);
@@ -1662,6 +1668,7 @@ private:
 
 				current_job = pending_constants_;
 				current_bodies = pending_bodies_;
+				current_complex_scene = pending_complex_scene_;
 				request_pending_.store(false, std::memory_order_relaxed);
 				is_rendering_.store(true, std::memory_order_relaxed);
 			}
@@ -1699,7 +1706,7 @@ private:
 			const RenderTelemetrySnapshot in_flight_snap = build_render_telemetry_snapshot(current_job, nullptr);
 			RenderDiagnostics::publish(current_job, current_bodies, gpu_background_eligible ? "vulkan compute preferred" : "cpu software", DispatchState::InFlight, 0.0, &in_flight_snap);
 			try {
-				exec_result = execute_frame(current_job, back_buffer_, current_bodies, false, 0U, 0U, thread_pool_.get(), &cancel_render_, &stage_stats);
+				exec_result = execute_frame(current_job, back_buffer_, current_bodies, false, 0U, 0U, thread_pool_.get(), &cancel_render_, &stage_stats, &current_complex_scene);
 			} catch (const std::exception& ex) {
 				Core::log_error(std::string("Render dispatch threw an exception, frame skipped: ") + ex.what());
 				dispatch_failed = true;
@@ -2237,7 +2244,8 @@ public:
 		const SoftwareComputeEngine::TileRegion& region,
 		std::span<const GpuBodyData> requested_bodies,
 		std::span<GpuPixelOutput> output,
-		const std::atomic<bool>* cancel = nullptr
+		const std::atomic<bool>* cancel = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) {
 		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
 		const std::span<const GpuBodyData> bodies(guarded_storage);
@@ -2265,13 +2273,13 @@ public:
 				tile_params.body_bvh_node_count = 0U;
 			}
 			std::vector<GpuPixelOutput> gpu_pixels;
-			if (try_gpu_tile_dispatch(tile_params, layouts, gpu_pixels, cancel, bvh.nodes)) {
+			if (try_gpu_tile_dispatch(tile_params, layouts, gpu_pixels, cancel, bvh.nodes, complex_scene)) {
 				const size_t copy_count = std::min(gpu_pixels.size(), output.size());
 				std::copy_n(gpu_pixels.begin(), copy_count, output.begin());
 				return true;
 			}
 		}
-		return SoftwareComputeEngine::dispatch_tile(effective_constants, region, output, bodies, cancel);
+		return SoftwareComputeEngine::dispatch_tile(effective_constants, region, output, bodies, cancel, complex_scene);
 	}
 
 	[[nodiscard]] const GeodesicPipelineConfig& config() const noexcept {
@@ -2462,7 +2470,7 @@ public:
 		return slot->specialized_pipeline_count();
 	}
 
-	[[nodiscard]] bool render_capture(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies, std::vector<GpuPixelOutput>& output) {
+	[[nodiscard]] bool render_capture(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies, std::vector<GpuPixelOutput>& output, const ComplexSceneGpuData* complex_scene = nullptr) {
 		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
 		const std::span<const GpuBodyData> bodies(guarded_storage);
 		const size_t pixel_count = static_cast<size_t>(camera_constants.screen_width) * static_cast<size_t>(camera_constants.screen_height);
@@ -2488,7 +2496,7 @@ public:
 					std::chrono::seconds(30)
 				));
 			}
-			return execute_frame(camera_constants, output, bodies, true, 0U, camera_constants.screen_height, nullptr, nullptr, nullptr).completed;
+			return execute_frame(camera_constants, output, bodies, true, 0U, camera_constants.screen_height, nullptr, nullptr, nullptr, complex_scene).completed;
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("Capture render failed: ") + ex.what());
 		} catch (...) {
@@ -2503,7 +2511,8 @@ public:
 		uint32_t first_row,
 		uint32_t row_count,
 		std::vector<GpuPixelOutput>& output,
-		const std::atomic<bool>* cancel
+		const std::atomic<bool>* cancel,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) {
 		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
 		const std::span<const GpuBodyData> bodies(guarded_storage);
@@ -2537,7 +2546,7 @@ public:
 					std::chrono::seconds(30)
 				));
 			}
-			return execute_frame(band_constants, output, bodies, true, first_row, rows, nullptr, cancel, nullptr).completed;
+			return execute_frame(band_constants, output, bodies, true, first_row, rows, nullptr, cancel, nullptr, complex_scene).completed;
 		} catch (const std::exception& ex) {
 			Core::log_error(std::string("Capture band render failed: ") + ex.what());
 		} catch (...) {
@@ -2546,7 +2555,7 @@ public:
 		return false;
 	}
 
-	void dispatch(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies = {}, uint32_t total_enabled_bodies = 0, bool preserve_in_flight_render = false) {
+	void dispatch(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies = {}, uint32_t total_enabled_bodies = 0, bool preserve_in_flight_render = false, const ComplexSceneGpuData* complex_scene = nullptr) {
 		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
 		const std::span<const GpuBodyData> bodies(guarded_storage);
 		if (config_.headless) {
@@ -2568,7 +2577,7 @@ public:
 			SoftwareComputeEngine::RenderStageStats headless_stage_stats{};
 			FrameExecutionResult exec_result{};
 			try {
-				exec_result = execute_frame(actual_constants, back_buffer_, bodies, false, 0U, 0U, thread_pool_.get(), nullptr, &headless_stage_stats);
+				exec_result = execute_frame(actual_constants, back_buffer_, bodies, false, 0U, 0U, thread_pool_.get(), nullptr, &headless_stage_stats, complex_scene);
 			} catch (const std::exception& ex) {
 				Core::log_error(std::string("Headless render dispatch threw an exception, frame skipped: ") + ex.what());
 				new_frame_ready_.store(true, std::memory_order_release);
@@ -2641,6 +2650,11 @@ public:
 			pending_constants_ = camera_constants;
 			pending_constants_.projection_mode = static_cast<uint32_t>(config_.projection_mode);
 			pending_bodies_.assign(bodies.begin(), bodies.end());
+			if (complex_scene != nullptr) {
+				pending_complex_scene_ = *complex_scene;
+			} else {
+				pending_complex_scene_ = ComplexSceneGpuData{};
+			}
 			pending_total_enabled_bodies_.store(total_enabled_bodies, std::memory_order_relaxed);
 			request_pending_.store(true, std::memory_order_release);
 		}

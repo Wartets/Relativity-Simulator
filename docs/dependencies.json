@@ -1,18 +1,18 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 6,
-		"projectVersion": "0.5.4.004",
+		"version": 7,
+		"projectVersion": "0.5.4.005",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2026-12-18T10:26:29.6193266Z",
+		"generatedAtUtc": "2026-12-18T17:46:12.9479166Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "a143b3141e16704901a9fd9c49793273d1c18b8f",
-			"shortCommit": "a143b31",
+			"commit": "1472f7b68301d45af506771965593fdd7e50e8f0",
+			"shortCommit": "1472f7b",
 			"tag": null,
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
 			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
@@ -24,28 +24,28 @@
 		"cmakeProject": {
 			"file": "CMakeLists.txt",
 			"name": "RelativisticEngine",
-			"version": "0.5.4.004",
+			"version": "0.5.4.005",
 			"description": "Relativistic Physics and Raytracing Engine",
 			"cmakeMinimumVersion": "3.25",
 			"cxxStandard": "23"
 		},
 		"scanStats": {
-			"totalFiles": 485,
-			"cachedFiles": 482,
-			"analyzedFiles": 3,
+			"totalFiles": 491,
+			"cachedFiles": 469,
+			"analyzedFiles": 22,
 			"removedFiles": 0,
-			"totalSizeBytes": 8340727,
-			"totalSizeKB": 8145.24,
-			"totalSizeMB": 7.954,
-			"totalLines": 189892,
-			"totalCodeLines": 171230,
+			"totalSizeBytes": 8439898,
+			"totalSizeKB": 8242.09,
+			"totalSizeMB": 8.049,
+			"totalLines": 192280,
+			"totalCodeLines": 173456,
 			"totalCommentLines": 59,
-			"totalBlankLines": 18603,
-			"totalCharacters": 8340675,
-			"totalWords": 801415,
-			"totalInternalEdges": 1641,
+			"totalBlankLines": 18765,
+			"totalCharacters": 8439846,
+			"totalWords": 812565,
+			"totalInternalEdges": 1666,
 			"maxDependencyDepth": 20,
-			"durationMs": 14064
+			"durationMs": 26840
 		}
 	},
 	"summary": {
@@ -69,10 +69,10 @@
 				"codeLines": 1146
 			},
 			"C++ Header": {
-				"files": 343,
-				"sizeBytes": 6630381,
-				"lines": 148710,
-				"codeLines": 133885
+				"files": 348,
+				"sizeBytes": 6715168,
+				"lines": 150699,
+				"codeLines": 135737
 			},
 			"C/C++ Header": {
 				"files": 1,
@@ -81,10 +81,10 @@
 				"codeLines": 4
 			},
 			"GLSL Shader": {
-				"files": 16,
-				"sizeBytes": 570461,
-				"lines": 13385,
-				"codeLines": 12267
+				"files": 17,
+				"sizeBytes": 584845,
+				"lines": 13784,
+				"codeLines": 12641
 			},
 			"Compute Shader": {
 				"files": 6,
@@ -97,22 +97,22 @@
 			"source": 110,
 			"javascript": 8,
 			"build": 1,
-			"header": 344,
-			"shader": 22
+			"header": 349,
+			"shader": 23
 		},
 		"byExtension": {
 			".cpp": 110,
 			".js": 8,
 			".txt": 1,
-			".hpp": 343,
+			".hpp": 348,
 			".h": 1,
-			".glsl": 16,
+			".glsl": 17,
 			".comp": 6
 		},
 		"externalLibrariesCount": 105,
 		"externalLibraries": {
 			"algorithm": {
-				"usageCount": 303,
+				"usageCount": 308,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"apps/engine_cli/main.cpp",
@@ -149,6 +149,7 @@
 					"include/relativistic/distributed/packet_protocol.hpp",
 					"include/relativistic/dynamics/body_surface_layers.hpp",
 					"include/relativistic/dynamics/bulk_body_actions.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/hulse_taylor_pulsar.hpp",
 					"include/relativistic/dynamics/interaction_solver.hpp",
 					"include/relativistic/dynamics/internal_structure.hpp",
@@ -267,6 +268,7 @@
 					"include/relativistic/render/bodies/body_raytracer.hpp",
 					"include/relativistic/render/bodies/body_render_guard.hpp",
 					"include/relativistic/render/bodies/body_surface_shading.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/bodies/earth_surface_shading.hpp",
 					"include/relativistic/render/bodies/earth_terminator.hpp",
 					"include/relativistic/render/bodies/earth_texture_requirements.hpp",
@@ -303,6 +305,9 @@
 					"include/relativistic/ui/body_manager/body_preset_library.hpp",
 					"include/relativistic/ui/body_manager/body_property_editor.hpp",
 					"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
+					"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+					"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+					"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 					"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 					"include/relativistic/ui/body_manager/source_creation_tab.hpp",
 					"include/relativistic/ui/body_manager/source_property_editor.hpp",
@@ -432,7 +437,7 @@
 				]
 			},
 			"array": {
-				"usageCount": 230,
+				"usageCount": 233,
 				"usedBy": [
 					"include/relativistic/capture/camera_path.hpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -473,6 +478,7 @@
 					"include/relativistic/distributed/worker_options.hpp",
 					"include/relativistic/dynamics/body_surface_layers.hpp",
 					"include/relativistic/dynamics/bulk_body_actions.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/interaction_solver.hpp",
 					"include/relativistic/dynamics/internal_structure.hpp",
 					"include/relativistic/dynamics/pn/pn_acceleration.hpp",
@@ -557,6 +563,7 @@
 					"include/relativistic/render/bodies/body_raytracer.hpp",
 					"include/relativistic/render/bodies/body_render_guard.hpp",
 					"include/relativistic/render/bodies/body_surface_shading.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/bodies/earth_surface_shading.hpp",
 					"include/relativistic/render/color_tonemapping.hpp",
 					"include/relativistic/render/gpu_types.hpp",
@@ -583,6 +590,7 @@
 					"include/relativistic/ui/body_manager/body_preset_library.hpp",
 					"include/relativistic/ui/body_manager/body_property_editor.hpp",
 					"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
+					"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 					"include/relativistic/ui/body_manager/source_property_editor.hpp",
 					"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
 					"include/relativistic/ui/body_manager/system_presets.hpp",
@@ -667,7 +675,7 @@
 				]
 			},
 			"atomic": {
-				"usageCount": 38,
+				"usageCount": 39,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -683,6 +691,7 @@
 					"include/relativistic/distributed/distribution_scheduler.hpp",
 					"include/relativistic/distributed/tile_renderer.hpp",
 					"include/relativistic/distributed/worker_service.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/interferometry/visibility_synthesis.hpp",
 					"include/relativistic/optics/textures/earth_texture_image.hpp",
 					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
@@ -731,7 +740,7 @@
 				]
 			},
 			"cctype": {
-				"usageCount": 25,
+				"usageCount": 26,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"include/relativistic/capture/expression.hpp",
@@ -745,6 +754,7 @@
 					"include/relativistic/ui/benchmark_workbench.hpp",
 					"include/relativistic/ui/body_manager/body_catalog_list.hpp",
 					"include/relativistic/ui/body_manager/body_manager_context.hpp",
+					"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
 					"include/relativistic/ui/control_panel_window.hpp",
 					"include/relativistic/ui/hud/hud_settings_panel.hpp",
 					"include/relativistic/ui/input/gamepad_input.hpp",
@@ -861,7 +871,7 @@
 				]
 			},
 			"cmath": {
-				"usageCount": 296,
+				"usageCount": 299,
 				"usedBy": [
 					"include/relativistic/capture/camera_path.hpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -890,6 +900,7 @@
 					"include/relativistic/distributed/cluster_config.hpp",
 					"include/relativistic/distributed/cluster_node.hpp",
 					"include/relativistic/dynamics/bulk_body_actions.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/hulse_taylor_pulsar.hpp",
 					"include/relativistic/dynamics/interaction_solver.hpp",
 					"include/relativistic/dynamics/internal_structure.hpp",
@@ -1004,6 +1015,7 @@
 					"include/relativistic/render/bodies/body_raytracer.hpp",
 					"include/relativistic/render/bodies/body_render_guard.hpp",
 					"include/relativistic/render/bodies/body_surface_shading.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/color_tonemapping.hpp",
 					"include/relativistic/render/double_single.hpp",
 					"include/relativistic/render/geodesic_compute_pipeline.hpp",
@@ -1030,6 +1042,7 @@
 					"include/relativistic/ui/body_manager/body_preset_library.hpp",
 					"include/relativistic/ui/body_manager/body_property_editor.hpp",
 					"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
+					"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
 					"include/relativistic/ui/body_manager/source_creation_tab.hpp",
 					"include/relativistic/ui/body_manager/source_property_editor.hpp",
 					"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
@@ -1351,7 +1364,7 @@
 				]
 			},
 			"cstdint": {
-				"usageCount": 208,
+				"usageCount": 210,
 				"usedBy": [
 					"include/relativistic/capture/camera_path.hpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -1402,6 +1415,7 @@
 					"include/relativistic/distributed/worker_options.hpp",
 					"include/relativistic/distributed/worker_service.hpp",
 					"include/relativistic/dynamics/body_surface_layers.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/interaction_config.hpp",
 					"include/relativistic/dynamics/interaction_solver.hpp",
 					"include/relativistic/dynamics/internal_structure.hpp",
@@ -1487,6 +1501,7 @@
 					"include/relativistic/render/bodies/body_raytracer.hpp",
 					"include/relativistic/render/bodies/body_render_guard.hpp",
 					"include/relativistic/render/bodies/body_surface_shading.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/bodies/earth_texture_requirements.hpp",
 					"include/relativistic/render/color_tonemapping.hpp",
 					"include/relativistic/render/double_single.hpp",
@@ -1662,7 +1677,7 @@
 				]
 			},
 			"cstring": {
-				"usageCount": 48,
+				"usageCount": 49,
 				"usedBy": [
 					"include/relativistic/core/diagnostics/crash_reporter.hpp",
 					"include/relativistic/core/diagnostics/diagnostics_registry.hpp",
@@ -1687,6 +1702,7 @@
 					"include/relativistic/ui/auto_tuner_panel.hpp",
 					"include/relativistic/ui/body_manager/body_manager_window.hpp",
 					"include/relativistic/ui/body_manager/body_property_editor.hpp",
+					"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 					"include/relativistic/ui/capture_studio_window.hpp",
 					"include/relativistic/ui/input/gamepad_input.hpp",
 					"include/relativistic/ui/input/keybind_settings_window.hpp",
@@ -1938,7 +1954,7 @@
 				]
 			},
 			"imgui.h": {
-				"usageCount": 59,
+				"usageCount": 62,
 				"usedBy": [
 					"include/relativistic/ui/accretion_disk_editor.hpp",
 					"include/relativistic/ui/auto_tuner_panel.hpp",
@@ -1949,6 +1965,9 @@
 					"include/relativistic/ui/body_manager/body_manager_window.hpp",
 					"include/relativistic/ui/body_manager/body_physics_extensions.hpp",
 					"include/relativistic/ui/body_manager/body_property_editor.hpp",
+					"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+					"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+					"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 					"include/relativistic/ui/body_manager/interactions_tab.hpp",
 					"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 					"include/relativistic/ui/body_manager/source_creation_tab.hpp",
@@ -2216,7 +2235,7 @@
 				]
 			},
 			"mutex": {
-				"usageCount": 46,
+				"usageCount": 48,
 				"usedBy": [
 					"include/relativistic/capture/capture_coordinator.hpp",
 					"include/relativistic/capture/capture_progress.hpp",
@@ -2232,6 +2251,7 @@
 					"include/relativistic/distributed/node_registry.hpp",
 					"include/relativistic/distributed/tile_renderer.hpp",
 					"include/relativistic/dynamics/body_surface_layers.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/pn/pn_nbody_system.hpp",
 					"include/relativistic/observer/camera_collision.hpp",
 					"include/relativistic/optics/textures/earth_texture_image.hpp",
@@ -2250,6 +2270,7 @@
 					"include/relativistic/ui/async_geodesic_probe.hpp",
 					"include/relativistic/ui/body_manager/body_catalog_tab.hpp",
 					"include/relativistic/ui/body_manager/body_manager_context.hpp",
+					"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
 					"include/relativistic/ui/body_manager/interactions_tab.hpp",
 					"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 					"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
@@ -2283,7 +2304,7 @@
 				]
 			},
 			"numbers": {
-				"usageCount": 150,
+				"usageCount": 153,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/camera_path.hpp",
@@ -2305,6 +2326,7 @@
 					"include/relativistic/dark_matter/dark_matter_field.hpp",
 					"include/relativistic/dark_matter/dark_matter_profiles.hpp",
 					"include/relativistic/dark_matter/galaxy_model.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/hulse_taylor_pulsar.hpp",
 					"include/relativistic/dynamics/interaction_solver.hpp",
 					"include/relativistic/dynamics/internal_structure.hpp",
@@ -2362,6 +2384,7 @@
 					"include/relativistic/render/accretion_disk/accretion_disk_model.hpp",
 					"include/relativistic/render/accretion_disk/hydro_disk_shading.hpp",
 					"include/relativistic/render/bodies/body_raytracer.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/color_tonemapping.hpp",
 					"include/relativistic/render/jet/jet_settings.hpp",
 					"include/relativistic/render/skybox/skybox_cache.hpp",
@@ -2376,6 +2399,7 @@
 					"include/relativistic/ui/body_manager/body_manager_context.hpp",
 					"include/relativistic/ui/body_manager/body_manager_types.hpp",
 					"include/relativistic/ui/body_manager/body_property_editor.hpp",
+					"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
 					"include/relativistic/ui/body_manager/source_creation_tab.hpp",
 					"include/relativistic/ui/body_manager/source_property_editor.hpp",
 					"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
@@ -2571,7 +2595,7 @@
 				]
 			},
 			"span": {
-				"usageCount": 68,
+				"usageCount": 69,
 				"usedBy": [
 					"include/relativistic/capture/capture_coordinator.hpp",
 					"include/relativistic/capture/capture_post_process.hpp",
@@ -2617,6 +2641,7 @@
 					"include/relativistic/render/bodies/body_lighting.hpp",
 					"include/relativistic/render/bodies/body_raytracer.hpp",
 					"include/relativistic/render/bodies/body_render_guard.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/bodies/earth_texture_requirements.hpp",
 					"include/relativistic/render/embedded_shaders.hpp",
 					"include/relativistic/render/geodesic_compute_pipeline.hpp",
@@ -2644,13 +2669,14 @@
 				]
 			},
 			"sstream": {
-				"usageCount": 18,
+				"usageCount": 19,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/camera_path.hpp",
 					"include/relativistic/capture/motion_script.hpp",
 					"include/relativistic/capture/motion_script_file.hpp",
 					"include/relativistic/distributed/cluster_config.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/io/capture/capture_studio_settings.hpp",
 					"include/relativistic/io/capture/screenshot_capture_settings.hpp",
 					"include/relativistic/io/capture/screenshot_exporter.hpp",
@@ -2684,7 +2710,7 @@
 				]
 			},
 			"string": {
-				"usageCount": 160,
+				"usageCount": 164,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"apps/headless_exporter/main.cpp",
@@ -2717,6 +2743,7 @@
 					"include/relativistic/distributed/tile_renderer.hpp",
 					"include/relativistic/distributed/worker_options.hpp",
 					"include/relativistic/distributed/worker_service.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/hydro/eos.hpp",
 					"include/relativistic/interferometry/fits_table.hpp",
 					"include/relativistic/interferometry/oifits_writer.hpp",
@@ -2771,6 +2798,9 @@
 					"include/relativistic/ui/body_manager/body_physics_extensions.hpp",
 					"include/relativistic/ui/body_manager/body_property_editor.hpp",
 					"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
+					"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+					"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+					"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 					"include/relativistic/ui/body_manager/interactions_tab.hpp",
 					"include/relativistic/ui/body_manager/source_creation_tab.hpp",
 					"include/relativistic/ui/body_manager/source_property_editor.hpp",
@@ -2849,7 +2879,7 @@
 				]
 			},
 			"string_view": {
-				"usageCount": 85,
+				"usageCount": 86,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"apps/headless_exporter/main.cpp",
@@ -2867,6 +2897,7 @@
 					"include/relativistic/distributed/packet_protocol.hpp",
 					"include/relativistic/distributed/slurm_interface.hpp",
 					"include/relativistic/dynamics/bulk_body_actions.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/interaction_compatibility.hpp",
 					"include/relativistic/dynamics/pn/pn_body.hpp",
 					"include/relativistic/gravimetry/spherical_harmonics.hpp",
@@ -3076,7 +3107,7 @@
 				]
 			},
 			"unordered_map": {
-				"usageCount": 24,
+				"usageCount": 25,
 				"usedBy": [
 					"include/relativistic/capture/motion_script.hpp",
 					"include/relativistic/capture/motion_script_file.hpp",
@@ -3085,6 +3116,7 @@
 					"include/relativistic/distributed/cluster_orchestrator.hpp",
 					"include/relativistic/distributed/node_registry.hpp",
 					"include/relativistic/dynamics/body_surface_layers.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/io/capture/capture_settings_io.hpp",
 					"include/relativistic/io/capture/capture_studio_settings.hpp",
 					"include/relativistic/io/scenario/scenario_diff.hpp",
@@ -3149,7 +3181,7 @@
 				]
 			},
 			"vector": {
-				"usageCount": 150,
+				"usageCount": 154,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/camera_path.hpp",
@@ -3177,6 +3209,7 @@
 					"include/relativistic/distributed/slurm_interface.hpp",
 					"include/relativistic/distributed/tile_renderer.hpp",
 					"include/relativistic/dynamics/bulk_body_actions.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/interaction_solver.hpp",
 					"include/relativistic/dynamics/pn/pn_acceleration.hpp",
 					"include/relativistic/dynamics/pn/pn_gravitational_waves.hpp",
@@ -3220,7 +3253,9 @@
 					"include/relativistic/render/accretion_disk/accretion_disk_model.hpp",
 					"include/relativistic/render/bodies/body_raytracer.hpp",
 					"include/relativistic/render/bodies/body_render_guard.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/geodesic_compute_pipeline.hpp",
+					"include/relativistic/render/gpu_types.hpp",
 					"include/relativistic/render/skybox/skybox_cache.hpp",
 					"include/relativistic/render/software_compute_engine.hpp",
 					"include/relativistic/render/tracers/multi_source_tracer.hpp",
@@ -3236,6 +3271,7 @@
 					"include/relativistic/ui/benchmark_workbench.hpp",
 					"include/relativistic/ui/body_manager/body_catalog_list.hpp",
 					"include/relativistic/ui/body_manager/body_manager_types.hpp",
+					"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
 					"include/relativistic/ui/body_manager/system_presets.hpp",
 					"include/relativistic/ui/control_panel_window.hpp",
 					"include/relativistic/ui/dark_matter_panel.hpp",
@@ -3999,6 +4035,7 @@
 			"include/relativistic/distributed/crypto_channel.hpp",
 			"include/relativistic/distributed/network_transport.hpp",
 			"include/relativistic/distributed/packet_protocol.hpp",
+			"include/relativistic/dynamics/complex_body_geometry.hpp",
 			"include/relativistic/dynamics/interaction_config.hpp",
 			"include/relativistic/dynamics/internal_structure.hpp",
 			"include/relativistic/gravimetry/legendre_table.hpp",
@@ -4049,6 +4086,7 @@
 			"include/relativistic/uncertainty/uncertainty_types.hpp",
 			"include/relativistic/units/unit_system.hpp",
 			"shaders/accretion_jet_radiative.glsl",
+			"shaders/body_complex_geometry.glsl",
 			"shaders/body_intersection_pipeline.glsl",
 			"shaders/body_shading_common.glsl",
 			"shaders/camera_projection.glsl",
@@ -4078,8 +4116,8 @@
 		"topLargestFiles": [
 			{
 				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"sizeBytes": 230208,
-				"lines": 4657
+				"sizeBytes": 233114,
+				"lines": 4725
 			},
 			{
 				"path": "include/relativistic/io/user_settings.hpp",
@@ -4093,8 +4131,8 @@
 			},
 			{
 				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
-				"sizeBytes": 158418,
-				"lines": 2927
+				"sizeBytes": 159272,
+				"lines": 2945
 			},
 			{
 				"path": "include/relativistic/io/scenario/scenario_serializer.hpp",
@@ -4108,8 +4146,8 @@
 			},
 			{
 				"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
-				"sizeBytes": 120725,
-				"lines": 2652
+				"sizeBytes": 121792,
+				"lines": 2666
 			},
 			{
 				"path": "include/relativistic/capture/motion_script.hpp",
@@ -4118,13 +4156,13 @@
 			},
 			{
 				"path": "include/relativistic/ui/body_manager/body_manager_context.hpp",
-				"sizeBytes": 111743,
-				"lines": 2631
+				"sizeBytes": 111831,
+				"lines": 2633
 			},
 			{
-				"path": "include/relativistic/ui/motion_script_editor.hpp",
-				"sizeBytes": 103479,
-				"lines": 2191
+				"path": "include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
+				"sizeBytes": 107307,
+				"lines": 2687
 			}
 		],
 		"topMostIncluded": [
@@ -4137,16 +4175,16 @@
 				"dependentCount": 66
 			},
 			{
-				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"path": "include/relativistic/ui/utils/tooltip_utils.hpp",
 				"dependentCount": 51
 			},
 			{
 				"path": "include/relativistic/render/gpu_types.hpp",
-				"dependentCount": 50
+				"dependentCount": 51
 			},
 			{
-				"path": "include/relativistic/ui/utils/tooltip_utils.hpp",
-				"dependentCount": 48
+				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"dependentCount": 51
 			},
 			{
 				"path": "include/relativistic/core/constants.hpp",
@@ -4161,11 +4199,11 @@
 				"dependentCount": 28
 			},
 			{
-				"path": "include/relativistic/orchestrator/command.hpp",
+				"path": "include/relativistic/core/engine_log.hpp",
 				"dependentCount": 22
 			},
 			{
-				"path": "include/relativistic/core/engine_log.hpp",
+				"path": "include/relativistic/orchestrator/command.hpp",
 				"dependentCount": 22
 			}
 		],
@@ -4179,12 +4217,12 @@
 				"dependencyCount": 31
 			},
 			{
-				"path": "include/relativistic/ui/control_panel_window.hpp",
+				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
 				"dependencyCount": 31
 			},
 			{
-				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"dependencyCount": 29
+				"path": "include/relativistic/ui/control_panel_window.hpp",
+				"dependencyCount": 31
 			},
 			{
 				"path": "include/relativistic/render/software_compute_engine.hpp",
@@ -4203,11 +4241,11 @@
 				"dependencyCount": 17
 			},
 			{
-				"path": "CMakeLists.txt",
+				"path": "include/relativistic/capture/capture_coordinator.hpp",
 				"dependencyCount": 16
 			},
 			{
-				"path": "include/relativistic/capture/capture_coordinator.hpp",
+				"path": "include/relativistic/distributed/cluster_orchestrator.hpp",
 				"dependencyCount": 16
 			}
 		]
@@ -5264,8 +5302,8 @@
 			"codeLines": 1146,
 			"commentLines": 0,
 			"blankLines": 160,
-			"sha256": "7b706ea690a4e82a0d9d49cdb426621b973225439edddcd349fa26d0244168e6",
-			"lastModifiedUtc": "2026-12-18T10:17:26.1862550Z",
+			"sha256": "52e480abedf1bf9f8bbb80f45e54059c566920ff43cabad477a13e4febaee724",
+			"lastModifiedUtc": "2026-12-18T10:57:38.2589540Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -5961,7 +5999,7 @@
 			],
 			"cmakeDetails": {
 				"projectName": "RelativisticEngine",
-				"projectVersion": "0.5.4.004",
+				"projectVersion": "0.5.4.005",
 				"projectDescription": "Relativistic Physics and Raytracing Engine",
 				"cmakeMinimumVersion": "3.25",
 				"cxxStandard": "23",
@@ -14109,6 +14147,127 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
+		"include/relativistic/dynamics/complex_body_geometry.hpp": {
+			"name": "complex_body_geometry.hpp",
+			"relativePath": "include/relativistic/dynamics/complex_body_geometry.hpp",
+			"directory": "include/relativistic/dynamics",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 17102,
+			"sizeKB": 16.7,
+			"characters": 17102,
+			"words": 2143,
+			"lines": 488,
+			"codeLines": 450,
+			"commentLines": 0,
+			"blankLines": 38,
+			"sha256": "b179d11aa48ced586ee56806c413ac0e59172d2d3561a29bf0bfb343ff7f5dd9",
+			"lastModifiedUtc": "2026-12-18T11:47:28.5861110Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 124,
+			"includes": {
+				"raw": [
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "atomic",
+						"kind": "system"
+					},
+					{
+						"path": "cmath",
+						"kind": "system"
+					},
+					{
+						"path": "cstdint",
+						"kind": "system"
+					},
+					{
+						"path": "mutex",
+						"kind": "system"
+					},
+					{
+						"path": "numbers",
+						"kind": "system"
+					},
+					{
+						"path": "sstream",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "string_view",
+						"kind": "system"
+					},
+					{
+						"path": "unordered_map",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
+					}
+				],
+				"internal": [],
+				"external": [
+					"algorithm",
+					"array",
+					"atomic",
+					"cmath",
+					"cstdint",
+					"mutex",
+					"numbers",
+					"sstream",
+					"string",
+					"string_view",
+					"unordered_map",
+					"vector"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"atomic",
+				"cmath",
+				"cstdint",
+				"mutex",
+				"numbers",
+				"sstream",
+				"string",
+				"string_view",
+				"unordered_map",
+				"vector"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [],
+			"includedBy": [
+				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"include/relativistic/render/bodies/complex_body_raytracer.hpp",
+				"include/relativistic/ui/body_manager/complex_geometry_editor.hpp"
+			],
+			"dependencyCount": 0,
+			"dependentCount": 3,
+			"dependencyDepth": 0,
+			"isRoot": false,
+			"isLeaf": true,
+			"inCycle": false
+		},
 		"include/relativistic/dynamics/hulse_taylor_pulsar.hpp": {
 			"name": "hulse_taylor_pulsar.hpp",
 			"relativePath": "include/relativistic/dynamics/hulse_taylor_pulsar.hpp",
@@ -14622,16 +14781,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 14824,
-			"sizeKB": 14.48,
-			"characters": 14824,
-			"words": 1542,
-			"lines": 386,
-			"codeLines": 351,
+			"sizeBytes": 14840,
+			"sizeKB": 14.49,
+			"characters": 14840,
+			"words": 1543,
+			"lines": 387,
+			"codeLines": 352,
 			"commentLines": 0,
 			"blankLines": 35,
-			"sha256": "d82b68945d53a7c8ab06ad576de41d04c15f9265cff426105af215d0b85f1063",
-			"lastModifiedUtc": "2026-11-22T19:58:32.0361237Z",
+			"sha256": "3984ebac21fa926d6aaf96be2fc80f4b037c547a8aae3082ea38f6b7f5c05be4",
+			"lastModifiedUtc": "2026-12-18T11:18:55.9145631Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -27014,16 +27173,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 230208,
-			"sizeKB": 224.81,
-			"characters": 230208,
-			"words": 15459,
-			"lines": 4657,
-			"codeLines": 4442,
+			"sizeBytes": 233114,
+			"sizeKB": 227.65,
+			"characters": 233114,
+			"words": 15647,
+			"lines": 4725,
+			"codeLines": 4506,
 			"commentLines": 0,
-			"blankLines": 215,
-			"sha256": "0826d0f509915e292ca3792f8684ca05e1a2d1792ba5a58e11d735e85f07142c",
-			"lastModifiedUtc": "2026-12-18T00:15:52.7230260Z",
+			"blankLines": 219,
+			"sha256": "03d0ec009c31b84b92497d42f3c596d444cba46fd3074ee6efecb2223b01e36e",
+			"lastModifiedUtc": "2026-12-18T11:22:14.6009589Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -27064,6 +27223,10 @@
 					},
 					{
 						"path": "relativistic/dynamics/bulk_body_actions.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/dynamics/complex_body_geometry.hpp",
 						"kind": "local"
 					},
 					{
@@ -27124,6 +27287,10 @@
 					},
 					{
 						"path": "relativistic/render/bodies/body_lighting.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/bodies/complex_body_raytracer.hpp",
 						"kind": "local"
 					},
 					{
@@ -27217,6 +27384,7 @@
 					"include/relativistic/dark_matter/dark_matter_field.hpp",
 					"include/relativistic/dynamics/body_surface_layers.hpp",
 					"include/relativistic/dynamics/bulk_body_actions.hpp",
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
 					"include/relativistic/dynamics/pn/pn_integrator.hpp",
 					"include/relativistic/dynamics/pn/pn_nbody_system.hpp",
 					"include/relativistic/io/scenario/scenario_locator.hpp",
@@ -27232,6 +27400,7 @@
 					"include/relativistic/render/accretion_disk/hydro_disk_shading.hpp",
 					"include/relativistic/render/bodies/atmosphere_physics.hpp",
 					"include/relativistic/render/bodies/body_lighting.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/gpu_types.hpp",
 					"include/relativistic/render/jet/jet_settings.hpp",
 					"include/relativistic/render/skybox/skybox_renderer.hpp",
@@ -27288,6 +27457,7 @@
 				"include/relativistic/dark_matter/dark_matter_field.hpp",
 				"include/relativistic/dynamics/body_surface_layers.hpp",
 				"include/relativistic/dynamics/bulk_body_actions.hpp",
+				"include/relativistic/dynamics/complex_body_geometry.hpp",
 				"include/relativistic/dynamics/pn/pn_integrator.hpp",
 				"include/relativistic/dynamics/pn/pn_nbody_system.hpp",
 				"include/relativistic/io/scenario/scenario_locator.hpp",
@@ -27303,6 +27473,7 @@
 				"include/relativistic/render/accretion_disk/hydro_disk_shading.hpp",
 				"include/relativistic/render/bodies/atmosphere_physics.hpp",
 				"include/relativistic/render/bodies/body_lighting.hpp",
+				"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 				"include/relativistic/render/gpu_types.hpp",
 				"include/relativistic/render/jet/jet_settings.hpp",
 				"include/relativistic/render/skybox/skybox_renderer.hpp",
@@ -27362,7 +27533,7 @@
 				"tests/test_default_startup_scenario.cpp",
 				"tests/test_ui_multi_window.cpp"
 			],
-			"dependencyCount": 29,
+			"dependencyCount": 31,
 			"dependentCount": 51,
 			"dependencyDepth": 11,
 			"isRoot": false,
@@ -28041,20 +28212,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 57686,
-			"sizeKB": 56.33,
-			"characters": 57686,
-			"words": 6914,
-			"lines": 1190,
-			"codeLines": 1095,
+			"sizeBytes": 60717,
+			"sizeKB": 59.29,
+			"characters": 60717,
+			"words": 7184,
+			"lines": 1246,
+			"codeLines": 1151,
 			"commentLines": 0,
 			"blankLines": 95,
-			"sha256": "e700304bdc1cce4ddff813ec29f66648e767f82fda6794c826cad5b834566d68",
-			"lastModifiedUtc": "2026-12-12T18:43:50.4285964Z",
+			"sha256": "39a4645a240cc0527f0b571c666e88403208ffa9977fbf3d8299b2d0a52b186c",
+			"lastModifiedUtc": "2026-12-18T11:47:53.9227264Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 345,
+			"symbolCount": 357,
 			"includes": {
 				"raw": [
 					{
@@ -28079,6 +28250,10 @@
 					},
 					{
 						"path": "relativistic/render/bodies/body_surface_shading.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/bodies/complex_body_raytracer.hpp",
 						"kind": "local"
 					},
 					{
@@ -28129,6 +28304,7 @@
 					"include/relativistic/render/bodies/body_lighting.hpp",
 					"include/relativistic/render/bodies/body_orientation.hpp",
 					"include/relativistic/render/bodies/body_surface_shading.hpp",
+					"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 					"include/relativistic/render/bodies/earth_surface_shading.hpp",
 					"include/relativistic/render/bodies/earth_terminator.hpp",
 					"include/relativistic/render/gpu_types.hpp"
@@ -28164,6 +28340,7 @@
 				"include/relativistic/render/bodies/body_lighting.hpp",
 				"include/relativistic/render/bodies/body_orientation.hpp",
 				"include/relativistic/render/bodies/body_surface_shading.hpp",
+				"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 				"include/relativistic/render/bodies/earth_surface_shading.hpp",
 				"include/relativistic/render/bodies/earth_terminator.hpp",
 				"include/relativistic/render/gpu_types.hpp"
@@ -28174,7 +28351,7 @@
 				"include/relativistic/render/tracers/multi_source_tracer.hpp",
 				"include/relativistic/render/tracers/spacetime_extended_tracer.hpp"
 			],
-			"dependencyCount": 9,
+			"dependencyCount": 10,
 			"dependentCount": 4,
 			"dependencyDepth": 6,
 			"isRoot": false,
@@ -28197,8 +28374,8 @@
 			"codeLines": 221,
 			"commentLines": 0,
 			"blankLines": 22,
-			"sha256": "7b8ad068e2e6edd5ddb058b929fd56f74018b2995dd2b3bd1d1413245b76d1f8",
-			"lastModifiedUtc": "2026-12-06T10:57:42.9770417Z",
+			"sha256": "afb0be38befab31e390c6a5d367d573cd79e49ac1a9ebe332069315791f44b3a",
+			"lastModifiedUtc": "2026-12-18T11:20:35.8839864Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -28371,6 +28548,110 @@
 			],
 			"dependencyCount": 2,
 			"dependentCount": 1,
+			"dependencyDepth": 5,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"include/relativistic/render/bodies/complex_body_raytracer.hpp": {
+			"name": "complex_body_raytracer.hpp",
+			"relativePath": "include/relativistic/render/bodies/complex_body_raytracer.hpp",
+			"directory": "include/relativistic/render/bodies",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 24234,
+			"sizeKB": 23.67,
+			"characters": 24234,
+			"words": 3672,
+			"lines": 557,
+			"codeLines": 527,
+			"commentLines": 0,
+			"blankLines": 30,
+			"sha256": "3d8c6df5532e0c1ee5920160414cdc0fcdda688af19f32de963394f2c0cbbe82",
+			"lastModifiedUtc": "2026-12-18T11:21:05.0964279Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 217,
+			"includes": {
+				"raw": [
+					{
+						"path": "relativistic/dynamics/complex_body_geometry.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/gpu_types.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "cmath",
+						"kind": "system"
+					},
+					{
+						"path": "cstdint",
+						"kind": "system"
+					},
+					{
+						"path": "numbers",
+						"kind": "system"
+					},
+					{
+						"path": "span",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
+					"include/relativistic/render/gpu_types.hpp"
+				],
+				"external": [
+					"algorithm",
+					"array",
+					"cmath",
+					"cstdint",
+					"numbers",
+					"span",
+					"vector"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"cmath",
+				"cstdint",
+				"numbers",
+				"span",
+				"vector"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/dynamics/complex_body_geometry.hpp",
+				"include/relativistic/render/gpu_types.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"include/relativistic/render/bodies/body_raytracer.hpp"
+			],
+			"dependencyCount": 2,
+			"dependentCount": 2,
 			"dependencyDepth": 5,
 			"isRoot": false,
 			"isLeaf": false,
@@ -28808,16 +29089,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 120725,
-			"sizeKB": 117.9,
-			"characters": 120721,
-			"words": 9378,
-			"lines": 2652,
-			"codeLines": 2417,
+			"sizeBytes": 121792,
+			"sizeKB": 118.94,
+			"characters": 121788,
+			"words": 9463,
+			"lines": 2666,
+			"codeLines": 2431,
 			"commentLines": 40,
 			"blankLines": 195,
-			"sha256": "69265fc256f721693c2eb27d297236b7164a3d9fc66fab72e9d01d973e1301a6",
-			"lastModifiedUtc": "2026-12-18T00:16:17.1631115Z",
+			"sha256": "472cc46f42c1db68753b8c00b091ba871a5728c40fe6df88e44ec34ef0d1e26e",
+			"lastModifiedUtc": "2026-12-18T16:34:13.0244134Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -29036,20 +29317,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 55289,
-			"sizeKB": 53.99,
-			"characters": 55289,
-			"words": 4046,
-			"lines": 1526,
-			"codeLines": 1395,
+			"sizeBytes": 57136,
+			"sizeKB": 55.8,
+			"characters": 57136,
+			"words": 4185,
+			"lines": 1597,
+			"codeLines": 1460,
 			"commentLines": 0,
-			"blankLines": 131,
-			"sha256": "ce9aefafc670aeba6735a95906af0bdadfb10f29a3477a09e875dfd4330cab4f",
-			"lastModifiedUtc": "2026-12-13T12:10:54.6252639Z",
+			"blankLines": 137,
+			"sha256": "9263f1fc9a824414b2799c9b044db03e54a3ca94ae5af854dcfa51a3f0e6f9f7",
+			"lastModifiedUtc": "2026-12-18T11:20:20.3924547Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 551,
+			"symbolCount": 584,
 			"includes": {
 				"raw": [
 					{
@@ -29075,6 +29356,10 @@
 					{
 						"path": "algorithm",
 						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
 					}
 				],
 				"internal": [
@@ -29085,7 +29370,8 @@
 					"algorithm",
 					"array",
 					"cstddef",
-					"cstdint"
+					"cstdint",
+					"vector"
 				],
 				"unresolved": []
 			},
@@ -29093,7 +29379,8 @@
 				"algorithm",
 				"array",
 				"cstddef",
-				"cstdint"
+				"cstdint",
+				"vector"
 			],
 			"shaderReferences": [],
 			"resolvedShaders": [],
@@ -29133,6 +29420,7 @@
 				"include/relativistic/render/bodies/body_raytracer.hpp",
 				"include/relativistic/render/bodies/body_render_guard.hpp",
 				"include/relativistic/render/bodies/body_surface_shading.hpp",
+				"include/relativistic/render/bodies/complex_body_raytracer.hpp",
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"include/relativistic/render/jet/jet_settings.hpp",
 				"include/relativistic/render/render_diagnostics.hpp",
@@ -29156,7 +29444,7 @@
 				"tests/test_dark_matter_field.cpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 50,
+			"dependentCount": 51,
 			"dependencyDepth": 4,
 			"isRoot": false,
 			"isLeaf": false,
@@ -29814,16 +30102,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 72259,
-			"sizeKB": 70.57,
-			"characters": 72259,
-			"words": 6367,
-			"lines": 1322,
-			"codeLines": 1193,
+			"sizeBytes": 72903,
+			"sizeKB": 71.19,
+			"characters": 72903,
+			"words": 6423,
+			"lines": 1327,
+			"codeLines": 1198,
 			"commentLines": 0,
 			"blankLines": 129,
-			"sha256": "74da10df6aab9997366098acf71b642107f8b33390ceafca815796a0ecf74a65",
-			"lastModifiedUtc": "2026-12-17T17:18:26.2009574Z",
+			"sha256": "579af1bb250fdc5d580c3e9ee2d5214ebf3e278cc8c8c70b8e2f62800d7b1e77",
+			"lastModifiedUtc": "2026-12-18T11:25:30.0081001Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -30811,20 +31099,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 99564,
-			"sizeKB": 97.23,
-			"characters": 99564,
-			"words": 7481,
-			"lines": 2536,
-			"codeLines": 2275,
+			"sizeBytes": 107307,
+			"sizeKB": 104.79,
+			"characters": 107307,
+			"words": 7996,
+			"lines": 2687,
+			"codeLines": 2417,
 			"commentLines": 0,
-			"blankLines": 261,
-			"sha256": "de719f2cd1a302a007280ac44be20a97434b156020fe5d2b9b96a67b9498b74b",
-			"lastModifiedUtc": "2026-12-17T17:20:13.5768704Z",
+			"blankLines": 270,
+			"sha256": "d880fbb7ae15600489e2f50fe397a0f6e13afcbe8db567322d0dfe02127e9d0a",
+			"lastModifiedUtc": "2026-12-18T16:32:14.7395037Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 94,
+			"symbolCount": 97,
 			"includes": {
 				"raw": [
 					{
@@ -33264,16 +33552,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 111743,
-			"sizeKB": 109.12,
-			"characters": 111743,
-			"words": 11688,
-			"lines": 2631,
-			"codeLines": 2369,
+			"sizeBytes": 111831,
+			"sizeKB": 109.21,
+			"characters": 111831,
+			"words": 11690,
+			"lines": 2633,
+			"codeLines": 2371,
 			"commentLines": 0,
 			"blankLines": 262,
-			"sha256": "0be7bc2ec6b60ecb1e77da69a091b07fc457b160beea152ef9009c8b28ce1d80",
-			"lastModifiedUtc": "2026-12-05T15:48:51.6083354Z",
+			"sha256": "9f3dd75ba8b3fec4f9dab6b3c83b0e3f6b56c3291f758a8623bd4ca495062914",
+			"lastModifiedUtc": "2026-12-18T11:34:23.3689075Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -33434,6 +33722,9 @@
 				"include/relativistic/ui/body_manager/body_manager_window.hpp",
 				"include/relativistic/ui/body_manager/body_physics_extensions.hpp",
 				"include/relativistic/ui/body_manager/body_property_editor.hpp",
+				"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 				"include/relativistic/ui/body_manager/interactions_tab.hpp",
 				"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/source_creation_tab.hpp",
@@ -33442,7 +33733,7 @@
 				"include/relativistic/ui/body_manager/system_presets.hpp"
 			],
 			"dependencyCount": 9,
-			"dependentCount": 12,
+			"dependentCount": 15,
 			"dependencyDepth": 12,
 			"isRoot": false,
 			"isLeaf": false,
@@ -33456,16 +33747,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 35521,
-			"sizeKB": 34.69,
-			"characters": 35521,
-			"words": 3207,
-			"lines": 909,
-			"codeLines": 844,
+			"sizeBytes": 35566,
+			"sizeKB": 34.73,
+			"characters": 35566,
+			"words": 3213,
+			"lines": 911,
+			"codeLines": 846,
 			"commentLines": 0,
 			"blankLines": 65,
-			"sha256": "bdcaa71cb40d6581db329d7443dae84a09fcc53ed8443ff3d2f470639a4da925",
-			"lastModifiedUtc": "2026-12-05T15:47:34.7535923Z",
+			"sha256": "29f870e96cc58a6253cb9d8f2e10c88ce7f3e55c9b5bcf1f82b9fe43e21e71a2",
+			"lastModifiedUtc": "2026-12-18T11:34:36.1280976Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -33566,16 +33857,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 30962,
-			"sizeKB": 30.24,
-			"characters": 30962,
-			"words": 1903,
-			"lines": 554,
-			"codeLines": 508,
+			"sizeBytes": 31727,
+			"sizeKB": 30.98,
+			"characters": 31727,
+			"words": 1940,
+			"lines": 569,
+			"codeLines": 523,
 			"commentLines": 0,
 			"blankLines": 46,
-			"sha256": "bf8996b5f7d4eb2badb90e7635aea139672292853400f309b6030d6d32128edc",
-			"lastModifiedUtc": "2026-12-09T16:49:07.3311297Z",
+			"sha256": "9315cc8ddfc39ac640ea78f0f348e7162f352ea37be0847a72d9c0dbd621d235",
+			"lastModifiedUtc": "2026-12-18T11:39:18.5231923Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -33612,6 +33903,14 @@
 					},
 					{
 						"path": "relativistic/ui/body_manager/body_randomizer_config.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/body_manager/complex_catalog_tab.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/body_manager/complex_creation_tab.hpp",
 						"kind": "local"
 					},
 					{
@@ -33667,6 +33966,8 @@
 					"include/relativistic/ui/body_manager/body_manager_context.hpp",
 					"include/relativistic/ui/body_manager/body_manager_types.hpp",
 					"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
+					"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+					"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
 					"include/relativistic/ui/body_manager/interactions_tab.hpp",
 					"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 					"include/relativistic/ui/body_manager/source_creation_tab.hpp",
@@ -33704,6 +34005,8 @@
 				"include/relativistic/ui/body_manager/body_manager_context.hpp",
 				"include/relativistic/ui/body_manager/body_manager_types.hpp",
 				"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
+				"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
 				"include/relativistic/ui/body_manager/interactions_tab.hpp",
 				"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/source_creation_tab.hpp",
@@ -33714,7 +34017,7 @@
 			"includedBy": [
 				"include/relativistic/ui/ui_manager.hpp"
 			],
-			"dependencyCount": 13,
+			"dependencyCount": 15,
 			"dependentCount": 1,
 			"dependencyDepth": 18,
 			"isRoot": false,
@@ -34054,11 +34357,13 @@
 			"includedBy": [
 				"include/relativistic/ui/body_manager/body_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/body_creation_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
 				"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/source_creation_tab.hpp"
 			],
 			"dependencyCount": 10,
-			"dependentCount": 4,
+			"dependentCount": 6,
 			"dependencyDepth": 16,
 			"isRoot": false,
 			"isLeaf": false,
@@ -34165,6 +34470,352 @@
 			"dependencyCount": 1,
 			"dependentCount": 3,
 			"dependencyDepth": 8,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"include/relativistic/ui/body_manager/complex_catalog_tab.hpp": {
+			"name": "complex_catalog_tab.hpp",
+			"relativePath": "include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+			"directory": "include/relativistic/ui/body_manager",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 6480,
+			"sizeKB": 6.33,
+			"characters": 6480,
+			"words": 486,
+			"lines": 156,
+			"codeLines": 140,
+			"commentLines": 0,
+			"blankLines": 16,
+			"sha256": "76594dbf9aa2a95f22d34e7baa021d1bcffa5dcb67eb59cda87a41aea234f69c",
+			"lastModifiedUtc": "2026-12-18T11:37:50.4212568Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 9,
+			"includes": {
+				"raw": [
+					{
+						"path": "imgui.h",
+						"kind": "system"
+					},
+					{
+						"path": "relativistic/ui/body_manager/body_manager_context.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/body_manager/body_property_editor.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/body_manager/complex_geometry_editor.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/panel_text_helpers.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/split_pane_layout.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/tooltip_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "cctype",
+						"kind": "system"
+					},
+					{
+						"path": "mutex",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/ui/body_manager/body_manager_context.hpp",
+					"include/relativistic/ui/body_manager/body_property_editor.hpp",
+					"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
+					"include/relativistic/ui/utils/panel_text_helpers.hpp",
+					"include/relativistic/ui/utils/split_pane_layout.hpp",
+					"include/relativistic/ui/utils/tooltip_utils.hpp"
+				],
+				"external": [
+					"algorithm",
+					"cctype",
+					"imgui.h",
+					"mutex",
+					"string",
+					"vector"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"cctype",
+				"imgui.h",
+				"mutex",
+				"string",
+				"vector"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/ui/body_manager/body_manager_context.hpp",
+				"include/relativistic/ui/body_manager/body_property_editor.hpp",
+				"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
+				"include/relativistic/ui/utils/panel_text_helpers.hpp",
+				"include/relativistic/ui/utils/split_pane_layout.hpp",
+				"include/relativistic/ui/utils/tooltip_utils.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/ui/body_manager/body_manager_window.hpp"
+			],
+			"dependencyCount": 6,
+			"dependentCount": 1,
+			"dependencyDepth": 17,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"include/relativistic/ui/body_manager/complex_creation_tab.hpp": {
+			"name": "complex_creation_tab.hpp",
+			"relativePath": "include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+			"directory": "include/relativistic/ui/body_manager",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 8288,
+			"sizeKB": 8.09,
+			"characters": 8288,
+			"words": 542,
+			"lines": 190,
+			"codeLines": 174,
+			"commentLines": 0,
+			"blankLines": 16,
+			"sha256": "92b760c3a438cf487d4b7bb064c35c0bd32d7b967af4cd3b72912f35f49a5f0e",
+			"lastModifiedUtc": "2026-12-18T11:38:08.3223983Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 12,
+			"includes": {
+				"raw": [
+					{
+						"path": "imgui.h",
+						"kind": "system"
+					},
+					{
+						"path": "relativistic/ui/body_manager/body_manager_context.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/body_manager/body_property_editor.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/body_manager/complex_geometry_editor.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/panel_text_helpers.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/split_pane_layout.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/tooltip_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "cmath",
+						"kind": "system"
+					},
+					{
+						"path": "numbers",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/ui/body_manager/body_manager_context.hpp",
+					"include/relativistic/ui/body_manager/body_property_editor.hpp",
+					"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
+					"include/relativistic/ui/utils/panel_text_helpers.hpp",
+					"include/relativistic/ui/utils/split_pane_layout.hpp",
+					"include/relativistic/ui/utils/tooltip_utils.hpp"
+				],
+				"external": [
+					"algorithm",
+					"cmath",
+					"imgui.h",
+					"numbers",
+					"string"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"cmath",
+				"imgui.h",
+				"numbers",
+				"string"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/ui/body_manager/body_manager_context.hpp",
+				"include/relativistic/ui/body_manager/body_property_editor.hpp",
+				"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
+				"include/relativistic/ui/utils/panel_text_helpers.hpp",
+				"include/relativistic/ui/utils/split_pane_layout.hpp",
+				"include/relativistic/ui/utils/tooltip_utils.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/ui/body_manager/body_manager_window.hpp"
+			],
+			"dependencyCount": 6,
+			"dependentCount": 1,
+			"dependencyDepth": 17,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"include/relativistic/ui/body_manager/complex_geometry_editor.hpp": {
+			"name": "complex_geometry_editor.hpp",
+			"relativePath": "include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
+			"directory": "include/relativistic/ui/body_manager",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 9677,
+			"sizeKB": 9.45,
+			"characters": 9677,
+			"words": 818,
+			"lines": 195,
+			"codeLines": 178,
+			"commentLines": 0,
+			"blankLines": 17,
+			"sha256": "0d853027d3814ffe895dfee598b4da9055fccb94709a20e6e38b6216ee523728",
+			"lastModifiedUtc": "2026-12-18T16:33:12.9415370Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 25,
+			"includes": {
+				"raw": [
+					{
+						"path": "imgui.h",
+						"kind": "system"
+					},
+					{
+						"path": "relativistic/dynamics/complex_body_geometry.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/body_manager/body_manager_context.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/numeric_slider_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/panel_text_helpers.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/tooltip_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "cstring",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/dynamics/complex_body_geometry.hpp",
+					"include/relativistic/ui/body_manager/body_manager_context.hpp",
+					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+					"include/relativistic/ui/utils/panel_text_helpers.hpp",
+					"include/relativistic/ui/utils/tooltip_utils.hpp"
+				],
+				"external": [
+					"algorithm",
+					"array",
+					"cstring",
+					"imgui.h",
+					"string"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"cstring",
+				"imgui.h",
+				"string"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/dynamics/complex_body_geometry.hpp",
+				"include/relativistic/ui/body_manager/body_manager_context.hpp",
+				"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+				"include/relativistic/ui/utils/panel_text_helpers.hpp",
+				"include/relativistic/ui/utils/tooltip_utils.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_creation_tab.hpp"
+			],
+			"dependencyCount": 5,
+			"dependentCount": 2,
+			"dependencyDepth": 13,
 			"isRoot": false,
 			"isLeaf": false,
 			"inCycle": false
@@ -41567,6 +42218,7 @@
 				"include/relativistic/ui/body_manager/body_manager_context.hpp",
 				"include/relativistic/ui/body_manager/body_physics_extensions.hpp",
 				"include/relativistic/ui/body_manager/body_property_editor.hpp",
+				"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 				"include/relativistic/ui/body_manager/interactions_tab.hpp",
 				"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
 				"include/relativistic/ui/constants_window.hpp",
@@ -41582,7 +42234,7 @@
 				"include/relativistic/units/unit_aware_widgets.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 17,
+			"dependentCount": 18,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -41644,6 +42296,9 @@
 				"include/relativistic/ui/body_manager/body_creation_tab.hpp",
 				"include/relativistic/ui/body_manager/body_physics_extensions.hpp",
 				"include/relativistic/ui/body_manager/body_property_editor.hpp",
+				"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 				"include/relativistic/ui/body_manager/interactions_tab.hpp",
 				"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/source_creation_tab.hpp",
@@ -41655,7 +42310,7 @@
 				"include/relativistic/ui/schematic/schematic_panel.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 13,
+			"dependentCount": 16,
 			"dependencyDepth": 1,
 			"isRoot": false,
 			"isLeaf": false,
@@ -41713,11 +42368,13 @@
 			"includedBy": [
 				"include/relativistic/ui/body_manager/body_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/body_creation_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
 				"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/source_creation_tab.hpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 4,
+			"dependentCount": 6,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
@@ -41777,6 +42434,9 @@
 				"include/relativistic/ui/body_manager/body_manager_window.hpp",
 				"include/relativistic/ui/body_manager/body_physics_extensions.hpp",
 				"include/relativistic/ui/body_manager/body_property_editor.hpp",
+				"include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+				"include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
 				"include/relativistic/ui/body_manager/interactions_tab.hpp",
 				"include/relativistic/ui/body_manager/source_catalog_tab.hpp",
 				"include/relativistic/ui/body_manager/source_creation_tab.hpp",
@@ -41817,7 +42477,7 @@
 				"include/relativistic/ui/visual_diagnostics_window.hpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 48,
+			"dependentCount": 51,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
@@ -42527,20 +43187,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 158418,
-			"sizeKB": 154.71,
-			"characters": 158418,
-			"words": 12787,
-			"lines": 2927,
-			"codeLines": 2724,
+			"sizeBytes": 159272,
+			"sizeKB": 155.54,
+			"characters": 159272,
+			"words": 12855,
+			"lines": 2945,
+			"codeLines": 2741,
 			"commentLines": 0,
-			"blankLines": 203,
-			"sha256": "57e84e44090982e7454b406fe27cad90e98d670b3055d39880cc63d3670c0e9e",
-			"lastModifiedUtc": "2026-12-17T22:36:04.4692944Z",
+			"blankLines": 204,
+			"sha256": "2f61bbf44f1dc0ceaefd4e4be04c4207c1ed948aee7aa5ddce2b2be713307d99",
+			"lastModifiedUtc": "2026-12-18T11:33:55.7726509Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 2,
-			"symbolCount": 334,
+			"symbolCount": 335,
 			"includes": {
 				"raw": [
 					{
@@ -44530,6 +45190,50 @@
 			"isLeaf": true,
 			"inCycle": false
 		},
+		"shaders/body_complex_geometry.glsl": {
+			"name": "body_complex_geometry.glsl",
+			"relativePath": "shaders/body_complex_geometry.glsl",
+			"directory": "shaders",
+			"extension": ".glsl",
+			"language": "GLSL Shader",
+			"category": "shader",
+			"eol": "CRLF",
+			"sizeBytes": 11039,
+			"sizeKB": 10.78,
+			"characters": 11039,
+			"words": 1794,
+			"lines": 302,
+			"codeLines": 282,
+			"commentLines": 0,
+			"blankLines": 20,
+			"sha256": "57fefb542f8f767fab036e03f28a6396d0e50725b1b68963af3a871c8db5e675",
+			"lastModifiedUtc": "2026-12-18T17:32:38.6181085Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 148,
+			"includes": {
+				"raw": [],
+				"internal": [],
+				"external": [],
+				"unresolved": []
+			},
+			"externalLibraries": [],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [],
+			"includedBy": [
+				"shaders/geodesic_tracer_main.glsl"
+			],
+			"dependencyCount": 0,
+			"dependentCount": 1,
+			"dependencyDepth": 0,
+			"isRoot": false,
+			"isLeaf": true,
+			"inCycle": false
+		},
 		"shaders/body_intersection_pipeline.glsl": {
 			"name": "body_intersection_pipeline.glsl",
 			"relativePath": "shaders/body_intersection_pipeline.glsl",
@@ -44538,20 +45242,20 @@
 			"language": "GLSL Shader",
 			"category": "shader",
 			"eol": "CRLF",
-			"sizeBytes": 89402,
-			"sizeKB": 87.31,
-			"characters": 89402,
-			"words": 11168,
-			"lines": 1807,
-			"codeLines": 1669,
+			"sizeBytes": 91582,
+			"sizeKB": 89.44,
+			"characters": 91582,
+			"words": 11385,
+			"lines": 1851,
+			"codeLines": 1713,
 			"commentLines": 0,
 			"blankLines": 138,
-			"sha256": "0e4a29fb1eb22e95eb12966fa8153ebc8f53ced0e26d6bb905c01a6aab8f843e",
-			"lastModifiedUtc": "2026-12-12T18:45:23.2219356Z",
+			"sha256": "c6ea68e106ca58bc2b408697b19898017cbb91386f6c0db820e9299ce80e5bef",
+			"lastModifiedUtc": "2026-12-18T16:31:58.2608524Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 569,
+			"symbolCount": 583,
 			"includes": {
 				"raw": [],
 				"internal": [],
@@ -44719,20 +45423,20 @@
 			"language": "GLSL Shader",
 			"category": "shader",
 			"eol": "CRLF",
-			"sizeBytes": 54415,
-			"sizeKB": 53.14,
-			"characters": 54415,
-			"words": 5137,
-			"lines": 1825,
-			"codeLines": 1707,
+			"sizeBytes": 55541,
+			"sizeKB": 54.24,
+			"characters": 55541,
+			"words": 5246,
+			"lines": 1877,
+			"codeLines": 1754,
 			"commentLines": 0,
-			"blankLines": 118,
-			"sha256": "22182a4661de5091eec423104c2011b436ac088b15abfaa38661abcd4b4e0e8c",
-			"lastModifiedUtc": "2026-12-13T12:06:23.8539111Z",
+			"blankLines": 123,
+			"sha256": "75ceb43a5acfd49ebdb3fdaa60dfd8ab68e947299db66f90994ff830dfb3ddab",
+			"lastModifiedUtc": "2026-12-18T11:31:40.8490744Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 481,
-			"symbolCount": 636,
+			"symbolCount": 655,
 			"includes": {
 				"raw": [],
 				"internal": [],
@@ -45019,16 +45723,16 @@
 			"language": "GLSL Shader",
 			"category": "shader",
 			"eol": "CRLF",
-			"sizeBytes": 49771,
-			"sizeKB": 48.6,
-			"characters": 49771,
-			"words": 5045,
-			"lines": 1064,
-			"codeLines": 991,
+			"sizeBytes": 49810,
+			"sizeKB": 48.64,
+			"characters": 49810,
+			"words": 5047,
+			"lines": 1065,
+			"codeLines": 992,
 			"commentLines": 0,
 			"blankLines": 73,
-			"sha256": "a1e299f84d20e97aea15df4d0b2939eb3500de1a76e4f3507478e01889f239ec",
-			"lastModifiedUtc": "2026-12-13T12:10:38.3091656Z",
+			"sha256": "c92e72a1b14a5d28c26b45dcf394db5e77bc7ed60827399f930db6706a84e585",
+			"lastModifiedUtc": "2026-12-18T11:32:25.2965439Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 181,
@@ -45072,6 +45776,10 @@
 						"kind": "local"
 					},
 					{
+						"path": "body_complex_geometry.glsl",
+						"kind": "local"
+					},
+					{
 						"path": "body_intersection_pipeline.glsl",
 						"kind": "local"
 					},
@@ -45098,6 +45806,7 @@
 				],
 				"internal": [
 					"shaders/accretion_jet_radiative.glsl",
+					"shaders/body_complex_geometry.glsl",
 					"shaders/body_intersection_pipeline.glsl",
 					"shaders/body_shading_common.glsl",
 					"shaders/camera_projection.glsl",
@@ -45123,6 +45832,7 @@
 			"cmakeDetails": null,
 			"dependencies": [
 				"shaders/accretion_jet_radiative.glsl",
+				"shaders/body_complex_geometry.glsl",
 				"shaders/body_intersection_pipeline.glsl",
 				"shaders/body_shading_common.glsl",
 				"shaders/camera_projection.glsl",
@@ -45144,7 +45854,7 @@
 				"shaders/geodesic_tracer_fp32.comp",
 				"shaders/geodesic_tracer_fp64.comp"
 			],
-			"dependencyCount": 15,
+			"dependencyCount": 16,
 			"dependentCount": 4,
 			"dependencyDepth": 1,
 			"isRoot": false,
@@ -55874,12 +56584,12 @@
 		"path": ".",
 		"stats": {
 			"directFiles": 2,
-			"totalFiles": 485,
-			"sizeBytes": 8340727,
-			"sizeKB": 8145.24,
-			"lines": 189892,
-			"codeLines": 171230,
-			"characters": 8340675,
+			"totalFiles": 491,
+			"sizeBytes": 8439898,
+			"sizeKB": 8242.09,
+			"lines": 192280,
+			"codeLines": 173456,
+			"characters": 8439846,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -56193,12 +56903,12 @@
 				"path": "include",
 				"stats": {
 					"directFiles": 0,
-					"totalFiles": 341,
-					"sizeBytes": 6606388,
-					"sizeKB": 6451.55,
-					"lines": 148143,
-					"codeLines": 133375,
-					"characters": 6606336,
+					"totalFiles": 346,
+					"sizeBytes": 6691175,
+					"sizeKB": 6534.35,
+					"lines": 150132,
+					"codeLines": 135227,
+					"characters": 6691123,
 					"languages": [
 						"C/C++ Header",
 						"C++ Header"
@@ -56211,12 +56921,12 @@
 						"path": "include/relativistic",
 						"stats": {
 							"directFiles": 0,
-							"totalFiles": 341,
-							"sizeBytes": 6606388,
-							"sizeKB": 6451.55,
-							"lines": 148143,
-							"codeLines": 133375,
-							"characters": 6606336,
+							"totalFiles": 346,
+							"sizeBytes": 6691175,
+							"sizeKB": 6534.35,
+							"lines": 150132,
+							"codeLines": 135227,
+							"characters": 6691123,
 							"languages": [
 								"C/C++ Header",
 								"C++ Header"
@@ -57189,13 +57899,13 @@
 								"type": "directory",
 								"path": "include/relativistic/dynamics",
 								"stats": {
-									"directFiles": 7,
-									"totalFiles": 14,
-									"sizeBytes": 120712,
-									"sizeKB": 117.88,
-									"lines": 3193,
-									"codeLines": 2779,
-									"characters": 120712,
+									"directFiles": 8,
+									"totalFiles": 15,
+									"sizeBytes": 137830,
+									"sizeKB": 134.6,
+									"lines": 3682,
+									"codeLines": 3230,
+									"characters": 137830,
 									"languages": [
 										"C++ Header"
 									]
@@ -57224,6 +57934,18 @@
 										"dependencyCount": 1,
 										"dependentCount": 3,
 										"dependencyDepth": 10
+									},
+									{
+										"name": "complex_body_geometry.hpp",
+										"type": "file",
+										"path": "include/relativistic/dynamics/complex_body_geometry.hpp",
+										"language": "C++ Header",
+										"category": "header",
+										"sizeBytes": 17102,
+										"lines": 488,
+										"dependencyCount": 0,
+										"dependentCount": 3,
+										"dependencyDepth": 0
 									},
 									{
 										"name": "hulse_taylor_pulsar.hpp",
@@ -57292,11 +58014,11 @@
 										"stats": {
 											"directFiles": 7,
 											"totalFiles": 7,
-											"sizeBytes": 77380,
-											"sizeKB": 75.57,
-											"lines": 2039,
-											"codeLines": 1758,
-											"characters": 77380,
+											"sizeBytes": 77396,
+											"sizeKB": 75.58,
+											"lines": 2040,
+											"codeLines": 1759,
+											"characters": 77396,
 											"languages": [
 												"C++ Header"
 											]
@@ -57320,8 +58042,8 @@
 												"path": "include/relativistic/dynamics/pn/pn_body.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 14824,
-												"lines": 386,
+												"sizeBytes": 14840,
+												"lines": 387,
 												"dependencyCount": 3,
 												"dependentCount": 21,
 												"dependencyDepth": 7
@@ -59033,11 +59755,11 @@
 								"stats": {
 									"directFiles": 9,
 									"totalFiles": 9,
-									"sizeBytes": 575799,
-									"sizeKB": 562.3,
-									"lines": 11255,
-									"codeLines": 10541,
-									"characters": 575799,
+									"sizeBytes": 578705,
+									"sizeKB": 565.14,
+									"lines": 11323,
+									"codeLines": 10605,
+									"characters": 578705,
 									"languages": [
 										"C++ Header"
 									]
@@ -59145,9 +59867,9 @@
 										"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 230208,
-										"lines": 4657,
-										"dependencyCount": 29,
+										"sizeBytes": 233114,
+										"lines": 4725,
+										"dependencyCount": 31,
 										"dependentCount": 51,
 										"dependencyDepth": 11
 									}
@@ -59159,12 +59881,12 @@
 								"path": "include/relativistic/render",
 								"stats": {
 									"directFiles": 9,
-									"totalFiles": 34,
-									"sizeBytes": 979536,
-									"sizeKB": 956.58,
-									"lines": 21963,
-									"codeLines": 19959,
-									"characters": 979530,
+									"totalFiles": 35,
+									"sizeBytes": 1018102,
+									"sizeKB": 994.24,
+									"lines": 22817,
+									"codeLines": 20768,
+									"characters": 1018096,
 									"languages": [
 										"C++ Header"
 									]
@@ -59242,13 +59964,13 @@
 										"type": "directory",
 										"path": "include/relativistic/render/bodies",
 										"stats": {
-											"directFiles": 9,
-											"totalFiles": 9,
-											"sizeBytes": 130949,
-											"sizeKB": 127.88,
-											"lines": 2948,
-											"codeLines": 2676,
-											"characters": 130949,
+											"directFiles": 10,
+											"totalFiles": 10,
+											"sizeBytes": 158214,
+											"sizeKB": 154.51,
+											"lines": 3561,
+											"codeLines": 3259,
+											"characters": 158214,
 											"languages": [
 												"C++ Header"
 											]
@@ -59296,9 +60018,9 @@
 												"path": "include/relativistic/render/bodies/body_raytracer.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 57686,
-												"lines": 1190,
-												"dependencyCount": 9,
+												"sizeBytes": 60717,
+												"lines": 1246,
+												"dependencyCount": 10,
 												"dependentCount": 4,
 												"dependencyDepth": 6
 											},
@@ -59324,6 +60046,18 @@
 												"lines": 354,
 												"dependencyCount": 2,
 												"dependentCount": 1,
+												"dependencyDepth": 5
+											},
+											{
+												"name": "complex_body_raytracer.hpp",
+												"type": "file",
+												"path": "include/relativistic/render/bodies/complex_body_raytracer.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 24234,
+												"lines": 557,
+												"dependencyCount": 2,
+												"dependentCount": 2,
 												"dependencyDepth": 5
 											},
 											{
@@ -59406,8 +60140,8 @@
 										"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 120725,
-										"lines": 2652,
+										"sizeBytes": 121792,
+										"lines": 2666,
 										"dependencyCount": 17,
 										"dependentCount": 16,
 										"dependencyDepth": 11
@@ -59418,10 +60152,10 @@
 										"path": "include/relativistic/render/gpu_types.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 55289,
-										"lines": 1526,
+										"sizeBytes": 57136,
+										"lines": 1597,
 										"dependencyCount": 2,
-										"dependentCount": 50,
+										"dependentCount": 51,
 										"dependencyDepth": 4
 									},
 									{
@@ -59540,8 +60274,8 @@
 										"path": "include/relativistic/render/software_compute_engine.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 72259,
-										"lines": 1322,
+										"sizeBytes": 72903,
+										"lines": 1327,
 										"dependencyCount": 19,
 										"dependentCount": 7,
 										"dependencyDepth": 10
@@ -59632,11 +60366,11 @@
 										"stats": {
 											"directFiles": 4,
 											"totalFiles": 4,
-											"sizeBytes": 161411,
-											"sizeKB": 157.63,
-											"lines": 4094,
-											"codeLines": 3690,
-											"characters": 161409,
+											"sizeBytes": 169154,
+											"sizeKB": 165.19,
+											"lines": 4245,
+											"codeLines": 3832,
+											"characters": 169152,
 											"languages": [
 												"C++ Header"
 											]
@@ -59648,8 +60382,8 @@
 												"path": "include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 99564,
-												"lines": 2536,
+												"sizeBytes": 107307,
+												"lines": 2687,
 												"dependencyCount": 15,
 												"dependentCount": 2,
 												"dependencyDepth": 6
@@ -59866,12 +60600,12 @@
 								"path": "include/relativistic/ui",
 								"stats": {
 									"directFiles": 33,
-									"totalFiles": 81,
-									"sizeBytes": 2616745,
-									"sizeKB": 2555.42,
-									"lines": 53859,
-									"codeLines": 49116,
-									"characters": 2616700,
+									"totalFiles": 84,
+									"sizeBytes": 2642942,
+									"sizeKB": 2581,
+									"lines": 54437,
+									"codeLines": 49644,
+									"characters": 2642897,
 									"languages": [
 										"C++ Header"
 									]
@@ -59930,13 +60664,13 @@
 										"type": "directory",
 										"path": "include/relativistic/ui/body_manager",
 										"stats": {
-											"directFiles": 16,
-											"totalFiles": 16,
-											"sizeBytes": 614088,
-											"sizeKB": 599.7,
-											"lines": 12729,
-											"codeLines": 11599,
-											"characters": 614050,
+											"directFiles": 19,
+											"totalFiles": 19,
+											"sizeBytes": 639431,
+											"sizeKB": 624.44,
+											"lines": 13289,
+											"codeLines": 12110,
+											"characters": 639393,
 											"languages": [
 												"C++ Header"
 											]
@@ -59984,10 +60718,10 @@
 												"path": "include/relativistic/ui/body_manager/body_manager_context.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 111743,
-												"lines": 2631,
+												"sizeBytes": 111831,
+												"lines": 2633,
 												"dependencyCount": 9,
-												"dependentCount": 12,
+												"dependentCount": 15,
 												"dependencyDepth": 12
 											},
 											{
@@ -59996,8 +60730,8 @@
 												"path": "include/relativistic/ui/body_manager/body_manager_types.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 35521,
-												"lines": 909,
+												"sizeBytes": 35566,
+												"lines": 911,
 												"dependencyCount": 2,
 												"dependentCount": 2,
 												"dependencyDepth": 8
@@ -60008,9 +60742,9 @@
 												"path": "include/relativistic/ui/body_manager/body_manager_window.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 30962,
-												"lines": 554,
-												"dependencyCount": 13,
+												"sizeBytes": 31727,
+												"lines": 569,
+												"dependencyCount": 15,
 												"dependentCount": 1,
 												"dependencyDepth": 18
 											},
@@ -60047,7 +60781,7 @@
 												"sizeBytes": 82301,
 												"lines": 1475,
 												"dependencyCount": 10,
-												"dependentCount": 4,
+												"dependentCount": 6,
 												"dependencyDepth": 16
 											},
 											{
@@ -60061,6 +60795,42 @@
 												"dependencyCount": 1,
 												"dependentCount": 3,
 												"dependencyDepth": 8
+											},
+											{
+												"name": "complex_catalog_tab.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/body_manager/complex_catalog_tab.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 6480,
+												"lines": 156,
+												"dependencyCount": 6,
+												"dependentCount": 1,
+												"dependencyDepth": 17
+											},
+											{
+												"name": "complex_creation_tab.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/body_manager/complex_creation_tab.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 8288,
+												"lines": 190,
+												"dependencyCount": 6,
+												"dependentCount": 1,
+												"dependencyDepth": 17
+											},
+											{
+												"name": "complex_geometry_editor.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/body_manager/complex_geometry_editor.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 9677,
+												"lines": 195,
+												"dependencyCount": 5,
+												"dependentCount": 2,
+												"dependencyDepth": 13
 											},
 											{
 												"name": "interactions_tab.hpp",
@@ -60826,7 +61596,7 @@
 												"sizeBytes": 12535,
 												"lines": 336,
 												"dependencyCount": 1,
-												"dependentCount": 17,
+												"dependentCount": 18,
 												"dependencyDepth": 2
 											},
 											{
@@ -60838,7 +61608,7 @@
 												"sizeBytes": 1235,
 												"lines": 41,
 												"dependencyCount": 1,
-												"dependentCount": 13,
+												"dependentCount": 16,
 												"dependencyDepth": 1
 											},
 											{
@@ -60850,7 +61620,7 @@
 												"sizeBytes": 2150,
 												"lines": 58,
 												"dependencyCount": 0,
-												"dependentCount": 4,
+												"dependentCount": 6,
 												"dependencyDepth": 0
 											},
 											{
@@ -60862,7 +61632,7 @@
 												"sizeBytes": 3426,
 												"lines": 117,
 												"dependencyCount": 0,
-												"dependentCount": 48,
+												"dependentCount": 51,
 												"dependencyDepth": 0
 											},
 											{
@@ -60886,11 +61656,11 @@
 										"stats": {
 											"directFiles": 6,
 											"totalFiles": 6,
-											"sizeBytes": 247650,
-											"sizeKB": 241.85,
-											"lines": 4962,
-											"codeLines": 4545,
-											"characters": 247650,
+											"sizeBytes": 248504,
+											"sizeKB": 242.68,
+											"lines": 4980,
+											"codeLines": 4562,
+											"characters": 248504,
 											"languages": [
 												"C++ Header"
 											]
@@ -60962,8 +61732,8 @@
 												"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 158418,
-												"lines": 2927,
+												"sizeBytes": 159272,
+												"lines": 2945,
 												"dependencyCount": 31,
 												"dependentCount": 2,
 												"dependencyDepth": 14
@@ -61199,13 +61969,13 @@
 				"type": "directory",
 				"path": "shaders",
 				"stats": {
-					"directFiles": 22,
-					"totalFiles": 22,
-					"sizeBytes": 587241,
-					"sizeKB": 573.48,
-					"lines": 13841,
-					"codeLines": 12659,
-					"characters": 587241,
+					"directFiles": 23,
+					"totalFiles": 23,
+					"sizeBytes": 601625,
+					"sizeKB": 587.52,
+					"lines": 14240,
+					"codeLines": 13033,
+					"characters": 601625,
 					"languages": [
 						"Compute Shader",
 						"GLSL Shader"
@@ -61225,13 +61995,25 @@
 						"dependencyDepth": 0
 					},
 					{
+						"name": "body_complex_geometry.glsl",
+						"type": "file",
+						"path": "shaders/body_complex_geometry.glsl",
+						"language": "GLSL Shader",
+						"category": "shader",
+						"sizeBytes": 11039,
+						"lines": 302,
+						"dependencyCount": 0,
+						"dependentCount": 1,
+						"dependencyDepth": 0
+					},
+					{
 						"name": "body_intersection_pipeline.glsl",
 						"type": "file",
 						"path": "shaders/body_intersection_pipeline.glsl",
 						"language": "GLSL Shader",
 						"category": "shader",
-						"sizeBytes": 89402,
-						"lines": 1807,
+						"sizeBytes": 91582,
+						"lines": 1851,
 						"dependencyCount": 0,
 						"dependentCount": 2,
 						"dependencyDepth": 0
@@ -61278,8 +62060,8 @@
 						"path": "shaders/common_bindings.glsl",
 						"language": "GLSL Shader",
 						"category": "shader",
-						"sizeBytes": 54415,
-						"lines": 1825,
+						"sizeBytes": 55541,
+						"lines": 1877,
 						"dependencyCount": 0,
 						"dependentCount": 3,
 						"dependencyDepth": 0
@@ -61350,9 +62132,9 @@
 						"path": "shaders/geodesic_tracer_main.glsl",
 						"language": "GLSL Shader",
 						"category": "shader",
-						"sizeBytes": 49771,
-						"lines": 1064,
-						"dependencyCount": 15,
+						"sizeBytes": 49810,
+						"lines": 1065,
+						"dependencyCount": 16,
 						"dependentCount": 4,
 						"dependencyDepth": 1
 					},

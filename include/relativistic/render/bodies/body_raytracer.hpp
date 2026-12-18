@@ -6,6 +6,7 @@
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/bodies/body_orientation.hpp"
 #include "relativistic/render/bodies/body_surface_shading.hpp"
+#include "relativistic/render/bodies/complex_body_raytracer.hpp"
 #include "relativistic/render/bodies/earth_surface_shading.hpp"
 #include "relativistic/render/bodies/earth_terminator.hpp"
 #include "relativistic/render/gpu_types.hpp"
@@ -128,7 +129,7 @@ public:
 		return t_exit >= t_enter;
 	}
 
-	[[nodiscard]] static BodyBvh build_bvh(std::span<const GpuBodyData> bodies) {
+	[[nodiscard]] static BodyBvh build_bvh(std::span<const GpuBodyData> bodies, const ComplexSceneGpuData* complex_scene = nullptr) {
 		BodyBvh result;
 		if (bodies.empty()) {
 			return result;
@@ -158,6 +159,13 @@ public:
 			} else if (b.geometry_model == 3U) {
 				scale_b = radius * 0.85;
 				scale_c = radius * oblateness;
+			}
+			if (complex_scene != nullptr && b.complex_shape_index < complex_scene->shapes.size()) {
+				const auto& cs = complex_scene->shapes[b.complex_shape_index];
+				const double br = static_cast<double>(std::max(cs.bound_radius, 0.2f));
+				scale_a *= static_cast<double>(cs.axis_scale_x) * br;
+				scale_b *= static_cast<double>(cs.axis_scale_y) * br;
+				scale_c *= static_cast<double>(cs.axis_scale_z) * br;
 			}
 			const bool has_atmo = (b.atmosphere_mode != 2U) && (b.atmosphere_detail_level > 0U) && (b.atmosphere_thickness > 0.0);
 			const double atmo_mult = has_atmo ? (1.0 + AtmospherePhysicsEvaluator::shell_fraction(b)) : 1.0;
@@ -258,7 +266,8 @@ public:
 		const GpuCameraPushConstants& params,
 		std::span<const uint32_t> candidate_indices = {},
 		double max_distance = 1e30,
-		const BodyBvh* bvh = nullptr
+		const BodyBvh* bvh = nullptr,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		BodyHitResult best_result{};
 		if (bodies.empty()) return best_result;
@@ -315,9 +324,19 @@ public:
 				scale_c = radius * oblateness;
 			}
 
+			const bool has_complex_shape = (complex_scene != nullptr) && (body.complex_shape_index < complex_scene->shapes.size());
+			double complex_bound = 1.0;
+			if (has_complex_shape) {
+				const auto& cs = complex_scene->shapes[body.complex_shape_index];
+				complex_bound = static_cast<double>(std::max(cs.bound_radius, 0.2f));
+			}
 			const bool has_extended_atmo = enable_atmo && (body.atmosphere_mode != 2U) && (body.atmosphere_detail_level > 0U) && (body.atmosphere_thickness > 0.0) && (params.body_atmosphere_global_intensity > 0.0);
 			const double atmo_outer_mult = has_extended_atmo ? (1.0 + AtmospherePhysicsEvaluator::shell_fraction(body)) : 1.0;
-			const double max_axis = std::max({scale_a, scale_b, scale_c}) * atmo_outer_mult;
+			double max_axis = std::max({scale_a, scale_b, scale_c}) * atmo_outer_mult;
+			if (has_complex_shape) {
+				const auto& cs = complex_scene->shapes[body.complex_shape_index];
+				max_axis = std::max({scale_a * static_cast<double>(cs.axis_scale_x), scale_b * static_cast<double>(cs.axis_scale_y), scale_c * static_cast<double>(cs.axis_scale_z)}) * complex_bound * atmo_outer_mult;
+			}
 			const double dist_center_sq = ox * ox + oy * oy + oz * oz;
 			const double b_proj = ox * ray_dir[0] + oy * ray_dir[1] + oz * ray_dir[2];
 			const double c_sph = dist_center_sq - max_axis * max_axis;
@@ -376,7 +395,34 @@ public:
 				}
 			}
 
-			if (!march_handled_atmo) {
+			if (has_complex_shape && !march_handled_atmo) {
+				const double dist_cam_c = std::sqrt(ox * ox + oy * oy + oz * oz);
+				const double ang_px_c = params.field_of_view_rad / std::max(static_cast<double>(params.screen_width), 1.0);
+				const double app_rad_c = std::asin(std::clamp(max_axis / std::max(dist_cam_c, 1e-9), 0.0, 1.0));
+				const double cov_c = app_rad_c / std::max(ang_px_c, 1e-12);
+				const auto complex_hit = ComplexBodyRaytracer::intersect_complex_body(
+					complex_scene->shapes[body.complex_shape_index],
+					*complex_scene,
+					local_origin,
+					local_dir,
+					scale_a,
+					scale_b,
+					scale_c,
+					cov_c,
+					params.body_render_low_power_mode != 0U,
+					best_result.t_hit
+				);
+				if (!complex_hit.hit || complex_hit.t <= 1e-9 || complex_hit.t >= best_result.t_hit) {
+					return;
+				}
+				t = complex_hit.t;
+				lx = complex_hit.local_pos[0];
+				ly = complex_hit.local_pos[1];
+				lz = complex_hit.local_pos[2];
+				lnx = complex_hit.local_normal[0];
+				lny = complex_hit.local_normal[1];
+				lnz = complex_hit.local_normal[2];
+			} else if (!march_handled_atmo) {
 				if (A > 1e-300 && discr >= 0.0) {
 					const double sqrt_discr = std::sqrt(discr);
 					const double t1 = (-B - sqrt_discr) / (2.0 * A);
@@ -445,9 +491,13 @@ public:
 			const bool shade_surface = !lod_simple || is_photo_mode;
 			std::array<float, 3> photo_emissive{0.0f, 0.0f, 0.0f};
 
-			const double norm_lz = std::clamp(lz / scale_c, -1.0, 1.0);
+			const double norm_lx = lx / scale_a;
+			const double norm_ly = ly / scale_b;
+			const double norm_lz_raw = lz / scale_c;
+			const double norm_len = std::max(std::sqrt(norm_lx * norm_lx + norm_ly * norm_ly + norm_lz_raw * norm_lz_raw), 1e-12);
+			const double norm_lz = std::clamp(norm_lz_raw / norm_len, -1.0, 1.0);
 			const double theta = std::acos(norm_lz);
-			const double phi = std::atan2(ly, lx);
+			const double phi = std::atan2(norm_ly, norm_lx);
 
 			const double view_dot_n = std::max(0.0, -(ray_dir[0] * nx + ray_dir[1] * ny + ray_dir[2] * nz));
 
@@ -1006,7 +1056,8 @@ public:
 
 	[[nodiscard]] static BodyTileCullResult compute_body_screen_tiles(
 		const GpuCameraPushConstants& params,
-		std::span<const GpuBodyData> bodies
+		std::span<const GpuBodyData> bodies,
+		const ComplexSceneGpuData* complex_scene = nullptr
 	) noexcept {
 		BodyTileCullResult result;
 		const size_t width = params.screen_width;
@@ -1053,7 +1104,12 @@ public:
 			const double atmo_scale = (b.atmosphere_detail_level > 0U && b.atmosphere_mode != 2U && b.atmosphere_thickness > 0.0)
 				? (1.0 + std::clamp(static_cast<double>(b.atmosphere_scale_height) * 5.5, 0.03, 0.75))
 				: 1.0;
-			const double bounding_radius = radius * std::max(1.0, oblateness) * atmo_scale * 1.2;
+			double complex_scale_mult = 1.0;
+			if (complex_scene != nullptr && b.complex_shape_index < complex_scene->shapes.size()) {
+				const auto& cs = complex_scene->shapes[b.complex_shape_index];
+				complex_scale_mult = static_cast<double>(std::max({cs.axis_scale_x, cs.axis_scale_y, cs.axis_scale_z}) * std::max(cs.bound_radius, 0.2f));
+			}
+			const double bounding_radius = radius * std::max(1.0, oblateness) * atmo_scale * complex_scale_mult * 1.2;
 
 			const double cx = b.position[0] - obs_pos[0];
 			const double cy = b.position[1] - obs_pos[1];

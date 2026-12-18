@@ -65,34 +65,34 @@ Relativity-Simulator/
 │   │       └── syntaxHighlighter.js
 │   │   
 │   │
-│   ├── sky/
-│   │   ├── ambientcg/
-│   │   │   ├── NightSkyHDRI001_1K/
-│   │   │   │   └── NightSkyHDRI001_1K_TONEMAPPED.jpg
-│   │   │   │
-│   │   │   ├── NightSkyHDRI001_2K/
-│   │   │   │   └── NightSkyHDRI001_2K_TONEMAPPED.jpg
-│   │   │   │
-│   │   │   ├── NightSkyHDRI001_4K/
-│   │   │   │   └── NightSkyHDRI001_4K_TONEMAPPED.jpg
-│   │   │   │
-│   │   │   ├── NightSkyHDRI008_1K/
-│   │   │   │   └── NightSkyHDRI008_1K_TONEMAPPED.jpg
-│   │   │   │
-│   │   │   ├── NightSkyHDRI008_2K/
-│   │   │   │   └── NightSkyHDRI008_2K_TONEMAPPED.jpg
-│   │   │   │
-│   │   │   ├── NightSkyHDRI008_4K/
-│   │   │   │   └── NightSkyHDRI008_4K_TONEMAPPED.jpg
-│   │   │   │
-│   │   │   └── LICENCE.txt
-│   │   │
-│   │   └── eso/
-│   │       ├── eso0932a.tif
-│   │       └── LICENCE.txt
-│   │   
-│   │
 │   └── textures/
+│       ├── sky/
+│       │   ├── ambientcg/
+│       │   │   ├── NightSkyHDRI001_1K/
+│       │   │   │   └── NightSkyHDRI001_1K_TONEMAPPED.jpg
+│       │   │   │
+│       │   │   ├── NightSkyHDRI001_2K/
+│       │   │   │   └── NightSkyHDRI001_2K_TONEMAPPED.jpg
+│       │   │   │
+│       │   │   ├── NightSkyHDRI001_4K/
+│       │   │   │   └── NightSkyHDRI001_4K_TONEMAPPED.jpg
+│       │   │   │
+│       │   │   ├── NightSkyHDRI008_1K/
+│       │   │   │   └── NightSkyHDRI008_1K_TONEMAPPED.jpg
+│       │   │   │
+│       │   │   ├── NightSkyHDRI008_2K/
+│       │   │   │   └── NightSkyHDRI008_2K_TONEMAPPED.jpg
+│       │   │   │
+│       │   │   ├── NightSkyHDRI008_4K/
+│       │   │   │   └── NightSkyHDRI008_4K_TONEMAPPED.jpg
+│       │   │   │
+│       │   │   └── LICENCE.txt
+│       │   │
+│       │   └── eso/
+│       │       ├── eso0932a.tif
+│       │       └── LICENCE.txt
+│       │   
+│       │
 │       └── solarsystemscope/
 │           ├── 1k_ceres_fictional.png
 │           ├── 1k_earth_daymap.png
@@ -505,6 +505,7 @@ Relativity-Simulator/
 │       │   │
 │       │   ├── body_surface_layers.hpp
 │       │   ├── bulk_body_actions.hpp
+│       │   ├── complex_body_geometry.hpp
 │       │   ├── hulse_taylor_pulsar.hpp
 │       │   ├── interaction_compatibility.hpp
 │       │   ├── interaction_config.hpp
@@ -679,6 +680,7 @@ Relativity-Simulator/
 │       │   │   ├── body_raytracer.hpp
 │       │   │   ├── body_render_guard.hpp
 │       │   │   ├── body_surface_shading.hpp
+│       │   │   ├── complex_body_raytracer.hpp
 │       │   │   ├── earth_surface_shading.hpp
 │       │   │   ├── earth_terminator.hpp
 │       │   │   └── earth_texture_requirements.hpp
@@ -741,6 +743,9 @@ Relativity-Simulator/
 │       │   │   ├── body_preset_library.hpp
 │       │   │   ├── body_property_editor.hpp
 │       │   │   ├── body_randomizer_config.hpp
+│       │   │   ├── complex_catalog_tab.hpp
+│       │   │   ├── complex_creation_tab.hpp
+│       │   │   ├── complex_geometry_editor.hpp
 │       │   │   ├── interactions_tab.hpp
 │       │   │   ├── source_catalog_tab.hpp
 │       │   │   ├── source_creation_tab.hpp
@@ -762,6 +767,7 @@ Relativity-Simulator/
 │       │   │   └── keybind_settings_window.hpp
 │       │   │
 │       │   ├── schematic/
+│       │   │   ├── schematic_panel.hpp
 │       │   │   ├── schematic_primary_source_overlay.hpp
 │       │   │   ├── schematic_view_config.hpp
 │       │   │   └── schematic_view_renderer.hpp
@@ -879,6 +885,7 @@ Relativity-Simulator/
 │
 ├── shaders/
 │   ├── accretion_jet_radiative.glsl
+│   ├── body_complex_geometry.glsl
 │   ├── body_intersection_pipeline.glsl
 │   ├── body_shading_common.glsl
 │   ├── camera_projection.glsl

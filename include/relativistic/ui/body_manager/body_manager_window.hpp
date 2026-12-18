@@ -8,6 +8,8 @@
 #include "relativistic/ui/body_manager/body_manager_context.hpp"
 #include "relativistic/ui/body_manager/body_manager_types.hpp"
 #include "relativistic/ui/body_manager/body_randomizer_config.hpp"
+#include "relativistic/ui/body_manager/complex_catalog_tab.hpp"
+#include "relativistic/ui/body_manager/complex_creation_tab.hpp"
 #include "relativistic/ui/body_manager/interactions_tab.hpp"
 #include "relativistic/ui/body_manager/source_catalog_tab.hpp"
 #include "relativistic/ui/body_manager/source_creation_tab.hpp"
@@ -32,6 +34,8 @@ private:
 	SourceCatalogTab source_catalog_tab_{};
 	BodyCreationTab object_creation_tab_{};
 	SourceCreationTab source_creation_tab_{};
+	ComplexCatalogTab complex_catalog_tab_{};
+	ComplexCreationTab complex_creation_tab_{};
 	SystemDynamicsTab system_dynamics_tab_{};
 	InteractionsTab interactions_tab_{};
 	BodyManagerTab active_tab_{BodyManagerTab::ObjectCatalog};
@@ -46,6 +50,7 @@ public:
 		: orchestrator_(orchestrator), context_(orchestrator) {
 		object_creation_tab_.reset_draft(context_);
 		source_creation_tab_.reset_draft(context_);
+		complex_creation_tab_.reset_draft(context_);
 	}
 
 	void attach_persisted_settings(IO::UserSettings& settings) noexcept {
@@ -114,7 +119,7 @@ public:
 			return (it != sv.end()) ? static_cast<int>(std::strtol(it->second.c_str(), nullptr, 10)) : fallback;
 		};
 		if (sv.contains("ui_bm_active_tab")) {
-			active_tab_ = static_cast<BodyManagerTab>(std::clamp(get_sv_int("ui_bm_active_tab", 0), 0, 6));
+			active_tab_ = static_cast<BodyManagerTab>(std::clamp(get_sv_int("ui_bm_active_tab", 0), 0, 8));
 			restore_active_tab_ = true;
 		}
 		filter.enabled_filter = get_sv_int("ui_bm_obj_en_filter", filter.enabled_filter);
@@ -292,6 +297,11 @@ public:
 				object_catalog_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
+			if (ImGui::BeginTabItem("Complex 3D Catalog", nullptr, tab_flags(requested_tab, BodyManagerTab::ComplexCatalog))) {
+				active_tab_ = BodyManagerTab::ComplexCatalog;
+				complex_catalog_tab_.render(context_);
+				ImGui::EndTabItem();
+			}
 			if (ImGui::BeginTabItem("Source Catalog", nullptr, tab_flags(requested_tab, BodyManagerTab::SourceCatalog))) {
 				active_tab_ = BodyManagerTab::SourceCatalog;
 				source_catalog_tab_.render(context_);
@@ -300,6 +310,11 @@ public:
 			if (ImGui::BeginTabItem("Create Object", nullptr, tab_flags(requested_tab, BodyManagerTab::ObjectCreation))) {
 				active_tab_ = BodyManagerTab::ObjectCreation;
 				object_creation_tab_.render(context_);
+				ImGui::EndTabItem();
+			}
+			if (ImGui::BeginTabItem("Create Complex 3D", nullptr, tab_flags(requested_tab, BodyManagerTab::ComplexCreation))) {
+				active_tab_ = BodyManagerTab::ComplexCreation;
+				complex_creation_tab_.render(context_);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Create Source", nullptr, tab_flags(requested_tab, BodyManagerTab::SourceCreation))) {

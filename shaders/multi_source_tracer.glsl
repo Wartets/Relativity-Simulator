@@ -534,6 +534,11 @@ void ks_rk4_step(inout rvec3 x, inout rvec3 p, real_t dt, real_t mass, real_t a)
 	rvec3 k4x;
 	rvec3 k4p;
 	ks_rhs(x, p, mass, a, k1x, k1p);
+	real_t p_mag = length(p);
+	real_t dp_mag = length(k1p);
+	if (abs(dt) * dp_mag > 0.35 * max(p_mag, real_t(1.0))) {
+		dt = sign(dt) * (0.35 * max(p_mag, real_t(1.0)) / max(dp_mag, real_t(1e-30)));
+	}
 	ks_rhs(x + 0.5 * dt * k1x, p + 0.5 * dt * k1p, mass, a, k2x, k2p);
 	ks_rhs(x + 0.5 * dt * k2x, p + 0.5 * dt * k2p, mass, a, k3x, k3p);
 	ks_rhs(x + dt * k3x, p + dt * k3p, mass, a, k4x, k4p);
@@ -660,7 +665,9 @@ void ms_rhs(rvec3 x, rvec3 p, out rvec3 dx, out rvec3 dp) {
 	}
 }
 
-void ms_rk4_step(inout rvec3 x, inout rvec3 p, real_t dt) {
+bool ms_inside_horizon(rvec3 x);
+
+bool ms_rk4_step(inout rvec3 x, inout rvec3 p, inout real_t dt) {
 	rvec3 k1x;
 	rvec3 k1p;
 	rvec3 k2x;
@@ -670,12 +677,27 @@ void ms_rk4_step(inout rvec3 x, inout rvec3 p, real_t dt) {
 	rvec3 k4x;
 	rvec3 k4p;
 	ms_rhs(x, p, k1x, k1p);
-	ms_rhs(x + 0.5 * dt * k1x, p + 0.5 * dt * k1p, k2x, k2p);
-	ms_rhs(x + 0.5 * dt * k2x, p + 0.5 * dt * k2p, k3x, k3p);
-	ms_rhs(x + dt * k3x, p + dt * k3p, k4x, k4p);
+	real_t p_mag = length(p);
+	real_t dp_mag = length(k1p);
+	if (abs(dt) * dp_mag > 0.35 * max(p_mag, real_t(1.0))) {
+		dt = sign(dt) * (0.35 * max(p_mag, real_t(1.0)) / max(dp_mag, real_t(1e-30)));
+	}
+	rvec3 x2 = x + 0.5 * dt * k1x;
+	rvec3 p2 = p + 0.5 * dt * k1p;
+	if (any(isnan(x2)) || any(isinf(x2)) || ms_inside_horizon(x2)) return false;
+	ms_rhs(x2, p2, k2x, k2p);
+	rvec3 x3 = x + 0.5 * dt * k2x;
+	rvec3 p3 = p + 0.5 * dt * k2p;
+	if (any(isnan(x3)) || any(isinf(x3)) || ms_inside_horizon(x3)) return false;
+	ms_rhs(x3, p3, k3x, k3p);
+	rvec3 x4 = x + dt * k3x;
+	rvec3 p4 = p + dt * k3p;
+	if (any(isnan(x4)) || any(isinf(x4)) || ms_inside_horizon(x4)) return false;
+	ms_rhs(x4, p4, k4x, k4p);
 	real_t sixth = dt / 6.0;
 	x += sixth * (k1x + 2.0 * k2x + 2.0 * k3x + k4x);
 	p += sixth * (k1p + 2.0 * k2p + 2.0 * k3p + k4p);
+	return true;
 }
 
 real_t ms_metric_dot(rvec4 a, rvec4 b, uint count) {
@@ -742,7 +764,7 @@ bool ms_inside_horizon(rvec3 x) {
 		real_t r2 = max(r2_raw, real_t(1e-24));
 		real_t r = sqrt(r2);
 		real_t rh = ms_frame_x_horizon[i].w;
-		if (r <= rh * 1.0001 || (r2 - 2.0 * ms_position_mass[i].w * r + a2) <= 0.0) return true;
+		if (r <= rh * 1.0005 || (r2 - 2.0 * ms_position_mass[i].w * r + a2) <= 0.0) return true;
 	}
 	return false;
 }
@@ -750,8 +772,8 @@ bool ms_inside_horizon(rvec3 x) {
 bool ms_horizon_entry(uint i, rvec3 from, rvec3 to, out real_t t) {
 	t = 2.0;
 	rvec3 origin = ms_position_mass[i].xyz;
-	real_t inverse_eq = 1.0 / max(ms_frame_y_equatorial[i].w * 1.0001, 1e-12);
-	real_t inverse_pol = 1.0 / max(ms_frame_x_horizon[i].w * 1.0001, 1e-12);
+	real_t inverse_eq = 1.0 / max(ms_frame_y_equatorial[i].w * 1.0005, 1e-12);
+	real_t inverse_pol = 1.0 / max(ms_frame_x_horizon[i].w * 1.0005, 1e-12);
 	rvec3 ls = ms_to_local(i, from - origin);
 	rvec3 le = ms_to_local(i, to - origin);
 	rvec3 s = rvec3(ls.x * inverse_eq, ls.y * inverse_eq, ls.z * inverse_pol);
@@ -874,6 +896,7 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 		}
 
 		real_t scale = 1.0e30;
+		real_t min_r_dist = 1.0e30;
 		real_t far_blend = 1.0;
 		for (uint i = 0u; i < ms_source_count; ++i) {
 			rvec4 pm_i = ms_position_mass[i];
@@ -887,13 +910,15 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 			real_t r2_raw = (diff >= 0.0) ? (0.5 * (diff + disc)) : (2.0 * a2 * z2 / max(disc - diff, real_t(1e-30)));
 			real_t r2 = max(r2_raw, real_t(1e-24));
 			real_t r = sqrt(r2);
-			real_t r_dist = max(r - rh_i, 0.005 * pm_i.w);
+			real_t r_dist = max(r - rh_i, 1.0e-5 * pm_i.w);
+			min_r_dist = min(min_r_dist, r_dist);
 			scale = min(scale, sqrt(r * r_dist));
-			scale = min(scale, max(0.35 * r_dist, min_step));
+			scale = min(scale, 0.35 * r_dist);
 			far_blend = min(far_blend, clamp((r - 20.0 * rh_i) / max(80.0 * rh_i, 1e-9), real_t(0.0), real_t(1.0)));
 		}
 		real_t far_factor = 1.0 + (far_scale - 1.0) * far_blend;
-		real_t dt_mag = clamp(step_factor * scale * far_factor, min_step, max_step * far_factor);
+		real_t local_min_step = min(min_step, 0.15 * min_r_dist);
+		real_t dt_mag = clamp(step_factor * scale * far_factor, local_min_step, max_step * far_factor);
 		if (dark_matter_enabled) {
 			dt_mag = min(dt_mag, dark_matter_step_limit(x));
 		}
@@ -901,7 +926,11 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 
 		rvec3 x_prev = x;
 		rvec3 p_prev = p;
-		ms_rk4_step(x, p, dt);
+		if (!ms_rk4_step(x, p, dt)) {
+			status |= 1u;
+			throughput = 0.0;
+			break;
+		}
 
 		if (any(isnan(x)) || any(isinf(x)) || any(isnan(p)) || any(isinf(p))) {
 			status |= 1u;
@@ -1489,9 +1518,16 @@ void ks_rhs_ds(ds_vec3 x, ds_vec3 p, vec2 mass, vec2 a, out ds_vec3 dx, out ds_v
 }
 
 void ks_rk4_step_ds(inout ds_vec3 x, inout ds_vec3 p, vec2 dt, vec2 mass, vec2 a) {
-	vec2 hdt = ds_mul(DS_HALF, dt);
 	ds_vec3 k1x, k1p, k2x, k2p, k3x, k3p, k4x, k4p;
 	ks_rhs_ds(x, p, mass, a, k1x, k1p);
+	vec2 p_mag = dsv3_len(p);
+	vec2 dp_mag = dsv3_len(k1p);
+	vec2 p_bound = ds_mul(vec2(0.35, 0.0), ds_max(p_mag, DS_ONE));
+	if (ds_gt(ds_mul(ds_abs(dt), dp_mag), p_bound)) {
+		vec2 lim = ds_div(p_bound, ds_max(dp_mag, vec2(1e-30, 0.0)));
+		dt = (dt.x < 0.0) ? ds_neg(lim) : lim;
+	}
+	vec2 hdt = ds_mul(DS_HALF, dt);
 	ks_rhs_ds(dsv3_add(x, dsv3_scale(k1x, hdt)), dsv3_add(p, dsv3_scale(k1p, hdt)), mass, a, k2x, k2p);
 	ks_rhs_ds(dsv3_add(x, dsv3_scale(k2x, hdt)), dsv3_add(p, dsv3_scale(k2p, hdt)), mass, a, k3x, k3p);
 	ks_rhs_ds(dsv3_add(x, dsv3_scale(k3x, dt)), dsv3_add(p, dsv3_scale(k3p, dt)), mass, a, k4x, k4p);
@@ -1683,16 +1719,35 @@ void ms_rhs_ds(ds_vec3 x, ds_vec3 p, out ds_vec3 dx, out ds_vec3 dp) {
 	}
 }
 
-void ms_rk4_step_ds(inout ds_vec3 x, inout ds_vec3 p, vec2 dt) {
-	vec2 hdt = ds_mul(DS_HALF, dt);
+bool ms_inside_horizon_ds(ds_vec3 x);
+
+bool ms_rk4_step_ds(inout ds_vec3 x, inout ds_vec3 p, inout vec2 dt) {
 	ds_vec3 k1x, k1p, k2x, k2p, k3x, k3p, k4x, k4p;
 	ms_rhs_ds(x, p, k1x, k1p);
-	ms_rhs_ds(dsv3_add(x, dsv3_scale(k1x, hdt)), dsv3_add(p, dsv3_scale(k1p, hdt)), k2x, k2p);
-	ms_rhs_ds(dsv3_add(x, dsv3_scale(k2x, hdt)), dsv3_add(p, dsv3_scale(k2p, hdt)), k3x, k3p);
-	ms_rhs_ds(dsv3_add(x, dsv3_scale(k3x, dt)), dsv3_add(p, dsv3_scale(k3p, dt)), k4x, k4p);
+	vec2 p_mag = dsv3_len(p);
+	vec2 dp_mag = dsv3_len(k1p);
+	vec2 p_bound = ds_mul(vec2(0.35, 0.0), ds_max(p_mag, DS_ONE));
+	if (ds_gt(ds_mul(ds_abs(dt), dp_mag), p_bound)) {
+		vec2 lim = ds_div(p_bound, ds_max(dp_mag, vec2(1e-30, 0.0)));
+		dt = (dt.x < 0.0) ? ds_neg(lim) : lim;
+	}
+	vec2 hdt = ds_mul(DS_HALF, dt);
+	ds_vec3 x2 = dsv3_add(x, dsv3_scale(k1x, hdt));
+	ds_vec3 p2 = dsv3_add(p, dsv3_scale(k1p, hdt));
+	if (dsv3_bad(x2) || ms_inside_horizon_ds(x2)) return false;
+	ms_rhs_ds(x2, p2, k2x, k2p);
+	ds_vec3 x3 = dsv3_add(x, dsv3_scale(k2x, hdt));
+	ds_vec3 p3 = dsv3_add(p, dsv3_scale(k2p, hdt));
+	if (dsv3_bad(x3) || ms_inside_horizon_ds(x3)) return false;
+	ms_rhs_ds(x3, p3, k3x, k3p);
+	ds_vec3 x4 = dsv3_add(x, dsv3_scale(k3x, dt));
+	ds_vec3 p4 = dsv3_add(p, dsv3_scale(k3p, dt));
+	if (dsv3_bad(x4) || ms_inside_horizon_ds(x4)) return false;
+	ms_rhs_ds(x4, p4, k4x, k4p);
 	vec2 sixth = ds_div(dt, vec2(6.0, 0.0));
 	x = dsv3_add(x, dsv3_scale(dsv3_add(dsv3_add(k1x, k4x), dsv3_scale(dsv3_add(k2x, k3x), DS_TWO)), sixth));
 	p = dsv3_add(p, dsv3_scale(dsv3_add(dsv3_add(k1p, k4p), dsv3_scale(dsv3_add(k2p, k3p), DS_TWO)), sixth));
+	return true;
 }
 
 vec2 ms_metric_dot_ds(ds_vec4 a, ds_vec4 b, uint count) {
@@ -1758,7 +1813,7 @@ bool ms_inside_horizon_ds(ds_vec3 x) {
 		vec2 r2_raw = (diff.x >= 0.0) ? ds_mul(DS_HALF, ds_add(diff, disc)) : ds_div(ds_mul(DS_TWO, ds_mul(a2, z2)), ds_max(ds_sub(disc, diff), vec2(1e-30, 0.0)));
 		vec2 r2 = ds_max(r2_raw, vec2(1e-24, 0.0));
 		vec2 r = ds_sqrt(r2), rh = ms_frame_x_horizon[i].w;
-		if (r.x <= rh.x * 1.0001 || (ds_add(ds_sub(r2, ds_mul(DS_TWO, ds_mul(pm.w, r))), a2)).x <= 0.0) return true;
+		if (r.x <= rh.x * 1.0005 || (ds_add(ds_sub(r2, ds_mul(DS_TWO, ds_mul(pm.w, r))), a2)).x <= 0.0) return true;
 	}
 	return false;
 }
@@ -1767,8 +1822,8 @@ bool ms_horizon_entry_ds(uint i, ds_vec3 from, ds_vec3 to, out vec2 t) {
 	t = vec2(2.0, 0.0);
 	ds_vec4 pm = ms_position_mass[i];
 	ds_vec3 orig = dsv3(pm.x, pm.y, pm.z);
-	vec2 inv_eq = ds_div(DS_ONE, ds_max(ds_mul(ms_frame_y_equatorial[i].w, vec2(1.0001, 0.0)), vec2(1.0e-12, 0.0)));
-	vec2 inv_pol = ds_div(DS_ONE, ds_max(ds_mul(ms_frame_x_horizon[i].w, vec2(1.0001, 0.0)), vec2(1.0e-12, 0.0)));
+	vec2 inv_eq = ds_div(DS_ONE, ds_max(ds_mul(ms_frame_y_equatorial[i].w, vec2(1.0005, 0.0)), vec2(1.0e-12, 0.0)));
+	vec2 inv_pol = ds_div(DS_ONE, ds_max(ds_mul(ms_frame_x_horizon[i].w, vec2(1.0005, 0.0)), vec2(1.0e-12, 0.0)));
 	ds_vec3 ls = ms_to_local(i, dsv3_sub(from, orig));
 	ds_vec3 le = ms_to_local(i, dsv3_sub(to, orig));
 	ds_vec3 s = dsv3(ds_mul(ls.x, inv_eq), ds_mul(ls.y, inv_eq), ds_mul(ls.z, inv_pol));
@@ -1847,31 +1902,34 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 		if (ms_inside_horizon_ds(x)) { status |= 1u; throughput = 0.0; break; }
 
 		vec2 scale_ds = vec2(1.0e30, 0.0);
+		vec2 min_r_dist_ds = vec2(1.0e30, 0.0);
 		vec2 far_blend_ds = DS_ONE;
 		for (uint i = 0u; i < ms_source_count; ++i) {
 			ds_vec4 pm_i = ms_position_mass[i];
 			vec2 rh_i = ms_frame_x_horizon[i].w;
 			vec2 a = ms_axis_spin[i].w;
 			vec2 a2 = ds_mul(a, a);
-						ds_vec3 l = ms_to_local(i, dsv3_sub(x, dsv3(pm_i.x, pm_i.y, pm_i.z)));
+			ds_vec3 l = ms_to_local(i, dsv3_sub(x, dsv3(pm_i.x, pm_i.y, pm_i.z)));
 			vec2 z2 = ds_mul(l.z, l.z);
 			vec2 diff = ds_sub(dsv3_len2(l), a2);
 			vec2 disc = ds_sqrt(ds_add(ds_mul(diff, diff), ds_mul(vec2(4.0, 0.0), ds_mul(a2, z2))));
 			vec2 r2_raw = (diff.x >= 0.0) ? ds_mul(DS_HALF, ds_add(diff, disc)) : ds_div(ds_mul(DS_TWO, ds_mul(a2, z2)), ds_max(ds_sub(disc, diff), vec2(1.0e-30, 0.0)));
 			vec2 r2 = ds_max(r2_raw, vec2(1.0e-24, 0.0));
 			vec2 r = ds_sqrt(r2);
-			vec2 r_dist = ds_max(ds_sub(r, rh_i), ds_mul(vec2(0.005, 0.0), pm_i.w));
-			scale_ds = ds_min(scale_ds, ds_min(ds_sqrt(ds_mul(r, r_dist)), ds_max(ds_mul(vec2(0.35, 0.0), r_dist), min_st_ds)));
+			vec2 r_dist = ds_max(ds_sub(r, rh_i), ds_mul(vec2(1.0e-5, 0.0), pm_i.w));
+			min_r_dist_ds = ds_min(min_r_dist_ds, r_dist);
+			scale_ds = ds_min(scale_ds, ds_min(ds_sqrt(ds_mul(r, r_dist)), ds_mul(vec2(0.35, 0.0), r_dist)));
 			vec2 far_denom = ds_max(ds_mul(vec2(80.0, 0.0), rh_i), vec2(1.0e-9, 0.0));
 			far_blend_ds = ds_min(far_blend_ds, ds_clamp(ds_div(ds_sub(r, ds_mul(vec2(20.0, 0.0), rh_i)), far_denom), DS_ZERO, DS_ONE));
 		}
 		vec2 far_factor_ds = ds_add(DS_ONE, ds_mul(ds_sub(far_sc_ds, DS_ONE), far_blend_ds));
-		vec2 dt_mag_ds = ds_clamp(ds_mul(ds_mul(step_f_ds, scale_ds), far_factor_ds), min_st_ds, ds_mul(max_st_ds, far_factor_ds));
+		vec2 local_min_st_ds = ds_min(min_st_ds, ds_mul(vec2(0.15, 0.0), min_r_dist_ds));
+		vec2 dt_mag_ds = ds_clamp(ds_mul(ds_mul(step_f_ds, scale_ds), far_factor_ds), local_min_st_ds, ds_mul(max_st_ds, far_factor_ds));
 		if (dm_on) dt_mag_ds = ds_min(dt_mag_ds, ds_from_f(dark_matter_step_limit(dsv3_to_vec3(x))));
 		vec2 dt = ds_neg(dt_mag_ds);
 
 		ds_vec3 x_prev = x, p_prev = p;
-		ms_rk4_step_ds(x, p, dt);
+		if (!ms_rk4_step_ds(x, p, dt)) { status |= 1u; throughput = 0.0; break; }
 		if (dsv3_bad(x) || dsv3_bad(p)) { status |= 1u; throughput = 0.0; break; }
 		if (dm_on) {
 			ds_vec3 mid = dsv3_scale(dsv3_add(x_prev, x), DS_HALF);

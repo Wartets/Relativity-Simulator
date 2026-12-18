@@ -314,19 +314,36 @@ public:
 	}
 
 	template <typename Scalar = double>
-	static void ms_rk4_step(const MultiSourceData& ms, std::array<Scalar, 3>& x, std::array<Scalar, 3>& p, const Scalar& dt) noexcept {
-		const Scalar half_dt = static_cast<Scalar>(0.5) * dt;
+	[[nodiscard]] static bool ms_rk4_step(const MultiSourceData& ms, std::array<Scalar, 3>& x, std::array<Scalar, 3>& p, Scalar& dt) noexcept {
+		using std::abs;
+		using std::isfinite;
+		using std::sqrt;
 		const Scalar two_s = static_cast<Scalar>(2.0);
 		std::array<Scalar, 3> k1x{}, k1p{}, k2x{}, k2p{}, k3x{}, k3p{}, k4x{}, k4p{};
 		ms_rhs<Scalar>(ms, x, p, k1x, k1p);
-		ms_rhs<Scalar>(ms, {x[0] + half_dt * k1x[0], x[1] + half_dt * k1x[1], x[2] + half_dt * k1x[2]}, {p[0] + half_dt * k1p[0], p[1] + half_dt * k1p[1], p[2] + half_dt * k1p[2]}, k2x, k2p);
-		ms_rhs<Scalar>(ms, {x[0] + half_dt * k2x[0], x[1] + half_dt * k2x[1], x[2] + half_dt * k2x[2]}, {p[0] + half_dt * k2p[0], p[1] + half_dt * k2p[1], p[2] + half_dt * k2p[2]}, k3x, k3p);
-		ms_rhs<Scalar>(ms, {x[0] + dt * k3x[0], x[1] + dt * k3x[1], x[2] + dt * k3x[2]}, {p[0] + dt * k3p[0], p[1] + dt * k3p[1], p[2] + dt * k3p[2]}, k4x, k4p);
+		const Scalar p_mag = sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+		const Scalar dp_mag = sqrt(k1p[0] * k1p[0] + k1p[1] * k1p[1] + k1p[2] * k1p[2]);
+		const Scalar p_bound = static_cast<Scalar>(0.35) * std::max(p_mag, static_cast<Scalar>(1.0));
+		if (abs(dt) * dp_mag > p_bound) {
+			const Scalar lim = p_bound / std::max(dp_mag, static_cast<Scalar>(1.0e-30));
+			dt = (dt < static_cast<Scalar>(0.0)) ? -lim : lim;
+		}
+		const Scalar half_dt = static_cast<Scalar>(0.5) * dt;
+		const std::array<Scalar, 3> x2{x[0] + half_dt * k1x[0], x[1] + half_dt * k1x[1], x[2] + half_dt * k1x[2]};
+		if (!isfinite(x2[0]) || !isfinite(x2[1]) || !isfinite(x2[2]) || ms_inside_horizon<Scalar>(ms, x2)) return false;
+		ms_rhs<Scalar>(ms, x2, {p[0] + half_dt * k1p[0], p[1] + half_dt * k1p[1], p[2] + half_dt * k1p[2]}, k2x, k2p);
+		const std::array<Scalar, 3> x3{x[0] + half_dt * k2x[0], x[1] + half_dt * k2x[1], x[2] + half_dt * k2x[2]};
+		if (!isfinite(x3[0]) || !isfinite(x3[1]) || !isfinite(x3[2]) || ms_inside_horizon<Scalar>(ms, x3)) return false;
+		ms_rhs<Scalar>(ms, x3, {p[0] + half_dt * k2p[0], p[1] + half_dt * k2p[1], p[2] + half_dt * k2p[2]}, k3x, k3p);
+		const std::array<Scalar, 3> x4{x[0] + dt * k3x[0], x[1] + dt * k3x[1], x[2] + dt * k3x[2]};
+		if (!isfinite(x4[0]) || !isfinite(x4[1]) || !isfinite(x4[2]) || ms_inside_horizon<Scalar>(ms, x4)) return false;
+		ms_rhs<Scalar>(ms, x4, {p[0] + dt * k3p[0], p[1] + dt * k3p[1], p[2] + dt * k3p[2]}, k4x, k4p);
 		const Scalar sixth = dt / static_cast<Scalar>(6.0);
 		for (int i = 0; i < 3; ++i) {
 			x[i] += sixth * (k1x[i] + two_s * k2x[i] + two_s * k3x[i] + k4x[i]);
 			p[i] += sixth * (k1p[i] + two_s * k2p[i] + two_s * k3p[i] + k4p[i]);
 		}
+		return true;
 	}
 
 	template <typename Scalar = double>
@@ -441,7 +458,7 @@ public:
 			const Scalar r2 = std::max(static_cast<Scalar>(0.5) * (diff + sqrt(diff * diff + static_cast<Scalar>(4.0) * a2 * l[2] * l[2])), static_cast<Scalar>(1e-24));
 			const Scalar r = sqrt(r2);
 			const Scalar rh = static_cast<Scalar>(ms.frame_x_horizon[i][3]);
-			if (r <= rh * static_cast<Scalar>(1.0001) || (r2 - static_cast<Scalar>(2.0) * static_cast<Scalar>(ms.position_mass[i][3]) * r + a2) <= static_cast<Scalar>(0.0)) return true;
+			if (r <= rh * static_cast<Scalar>(1.0005) || (r2 - static_cast<Scalar>(2.0) * static_cast<Scalar>(ms.position_mass[i][3]) * r + a2) <= static_cast<Scalar>(0.0)) return true;
 		}
 		return false;
 	}
@@ -452,8 +469,8 @@ public:
 		t = static_cast<Scalar>(2.0);
 		const Scalar zero_s = static_cast<Scalar>(0.0);
 		const Scalar one_s = static_cast<Scalar>(1.0);
-		const Scalar inverse_eq = one_s / std::max(static_cast<Scalar>(ms.frame_y_equatorial[i][3] * 1.0001), static_cast<Scalar>(1e-12));
-		const Scalar inverse_pol = one_s / std::max(static_cast<Scalar>(ms.frame_x_horizon[i][3] * 1.0001), static_cast<Scalar>(1e-12));
+		const Scalar inverse_eq = one_s / std::max(static_cast<Scalar>(ms.frame_y_equatorial[i][3] * 1.0005), static_cast<Scalar>(1e-12));
+		const Scalar inverse_pol = one_s / std::max(static_cast<Scalar>(ms.frame_x_horizon[i][3] * 1.0005), static_cast<Scalar>(1e-12));
 		const auto ls = ms.to_local<Scalar>(i, {
 			from[0] - static_cast<Scalar>(ms.position_mass[i][0]),
 			from[1] - static_cast<Scalar>(ms.position_mass[i][1]),
@@ -597,6 +614,7 @@ public:
 			}
 
 			Scalar scale = static_cast<Scalar>(1.0e30);
+			Scalar min_r_dist = static_cast<Scalar>(1.0e30);
 			Scalar far_blend = one_s;
 			for (size_t i = 0; i < ms.count; ++i) {
 				const Scalar rh_i = static_cast<Scalar>(ms.frame_x_horizon[i][3]);
@@ -610,22 +628,28 @@ public:
 				const Scalar diff = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) - a2;
 				const Scalar r2 = std::max(static_cast<Scalar>(0.5) * (diff + sqrt(diff * diff + static_cast<Scalar>(4.0) * a2 * l[2] * l[2])), static_cast<Scalar>(1e-24));
 				const Scalar r = sqrt(r2);
-				const Scalar r_dist = std::max(r - rh_i, static_cast<Scalar>(0.005 * ms.position_mass[i][3]));
+				const Scalar r_dist = std::max(r - rh_i, static_cast<Scalar>(1.0e-5 * ms.position_mass[i][3]));
+				min_r_dist = std::min(min_r_dist, r_dist);
 				scale = std::min(scale, sqrt(r * r_dist));
-				scale = std::min(scale, std::max(static_cast<Scalar>(0.35) * r_dist, min_step_s));
+				scale = std::min(scale, static_cast<Scalar>(0.35) * r_dist);
 				far_blend = std::min(far_blend, std::clamp((r - static_cast<Scalar>(20.0) * rh_i) / std::max(static_cast<Scalar>(80.0) * rh_i, static_cast<Scalar>(1e-9)), zero_s, one_s));
 			}
 			const Scalar far_factor = one_s + (far_scale_s - one_s) * far_blend;
-			Scalar dt_mag = std::clamp(step_factor_s * scale * far_factor, min_step_s, max_step_s * far_factor);
+			const Scalar local_min_step = std::min(min_step_s, static_cast<Scalar>(0.15) * min_r_dist);
+			Scalar dt_mag = std::clamp(step_factor_s * scale * far_factor, local_min_step, max_step_s * far_factor);
 			if (dark_matter_enabled) {
 				const std::array<double, 3> x_d{static_cast<double>(x[0]), static_cast<double>(x[1]), static_cast<double>(x[2])};
 				dt_mag = std::min(dt_mag, static_cast<Scalar>(DarkMatter::DarkMatterLensing::step_limit(params.dark_matter, x_d)));
 			}
-			const Scalar dt = -dt_mag;
+			Scalar dt = -dt_mag;
 
 			const std::array<Scalar, 3> x_prev = x;
 			const std::array<Scalar, 3> p_prev = p;
-			ms_rk4_step<Scalar>(ms, x, p, dt);
+			if (!ms_rk4_step<Scalar>(ms, x, p, dt)) {
+				status |= 1u;
+				throughput = 0.0;
+				break;
+			}
 
 			if (!isfinite(x[0]) || !isfinite(x[1]) || !isfinite(x[2]) || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) {
 				status |= 1u;

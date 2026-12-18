@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.005
+	VERSION 0.5.4.006
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )

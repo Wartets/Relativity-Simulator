@@ -1148,7 +1148,7 @@ public:
 				for (const auto& b : nbody_sys) {
 					if (!b.enabled) continue;
 					++total_enabled_bodies_this_frame;
-					const bool has_complex = orchestrator_.complex_bodies().has(b.id);
+					const bool has_complex = orchestrator_.complex_bodies().get(b.id).enabled;
 					const uint32_t assigned_complex_idx = has_complex ? complex_cursor++ : 0xFFFFFFFFU;
 					const double dx = b.position[0] - cam.position[0];
 					const double dy = b.position[1] - cam.position[1];

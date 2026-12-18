@@ -28,6 +28,7 @@ enum class CatalogRowAction : uint8_t {
 	SafeSeparation,
 	AlignSpinWithOrbit,
 	ToggleSource,
+	ConvertToComplexShape,
 	BatchEnable,
 	BatchDisable,
 	BatchSetCircularOrbit,
@@ -1265,6 +1266,12 @@ inline void flatten_tree_branch(
 						result.action = CatalogRowAction::SetCircularOrbit;
 						result.action_id = id;
 					}
+					if (!sources && !b.is_spacetime_source) {
+						if (ImGui::MenuItem("Convert To Complex 3D Shape")) {
+							result.action = CatalogRowAction::ConvertToComplexShape;
+							result.action_id = id;
+						}
+					}
 					if (sources) {
 						if (ImGui::MenuItem("Move To Safe Separation")) {
 							result.action = CatalogRowAction::SafeSeparation;
@@ -1366,6 +1373,20 @@ inline void apply_catalog_row_action(BodyManagerContext& ctx, const CatalogListR
 				apply_body_appearance_preset(*body, Dynamics::Body3DPreset::Metallic);
 				ctx.select_and_open_object(static_cast<int>(id));
 			}
+			sys.update_accelerations();
+			ctx.orchestrator().notify_state_changed();
+			break;
+		}
+		case CatalogRowAction::ConvertToComplexShape: {
+			Dynamics::ComplexBodyDefinition cdef{};
+			cdef.enabled = true;
+			cdef.formula = Dynamics::ProceduralShapeFormula::AsteroidIrregular;
+			cdef.displacement_amplitude = 0.28f;
+			cdef.noise_frequency = 2.4f;
+			cdef.seed = body->id * 1013U + 37U;
+			cdef.sanitize();
+			ctx.orchestrator().complex_bodies().set(body->id, cdef);
+			body->geometry_model = Dynamics::Body3DGeometryModel::ProceduralComplex;
 			sys.update_accelerations();
 			ctx.orchestrator().notify_state_changed();
 			break;

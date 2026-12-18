@@ -161,8 +161,8 @@ struct ComplexEditorUiState {
 			def.normal_quality = static_cast<Dynamics::ComplexNormalQuality>(nqual_idx);
 			changed = true;
 		}
-		int steps_i = static_cast<int>(def.max_raymarch_steps);
-		if (ImGui::SliderInt("Max Raymarch Steps", &steps_i, 8, 128)) {
+		int steps_i = static_cast<int>(std::min(def.max_raymarch_steps, 32U));
+		if (ImGui::SliderInt("Max Raymarch Steps", &steps_i, 8, 32)) {
 			def.max_raymarch_steps = static_cast<uint32_t>(steps_i);
 			changed = true;
 		}

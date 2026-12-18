@@ -2031,6 +2031,24 @@ public:
 			if (layers.count > 0U) {
 				surface_layers_.set(added_id, layers);
 			}
+			if (body.geometry_model == Dynamics::Body3DGeometryModel::ProceduralComplex || body.geometry_model == Dynamics::Body3DGeometryModel::Mesh) {
+				Dynamics::ComplexBodyDefinition cdef{};
+				cdef.enabled = true;
+				cdef.source_type = (body.geometry_model == Dynamics::Body3DGeometryModel::Mesh)
+					? Dynamics::ComplexShapeSourceType::TriangleMesh
+					: Dynamics::ComplexShapeSourceType::ProceduralFormula;
+				if (cdef.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh) {
+					cdef.mesh = Dynamics::ComplexMeshData::generate_irregular_asteroid(18U, added_id * 173U + 11U, 0.25f, 0.15f);
+				} else {
+					cdef.formula = Dynamics::ProceduralShapeFormula::AsteroidIrregular;
+					cdef.displacement_amplitude = 0.28f;
+					cdef.noise_frequency = 2.4f;
+					cdef.crater_depth = 0.18f;
+				}
+				cdef.seed = added_id * 7919U + 42U;
+				cdef.sanitize();
+				complex_bodies_.set(added_id, cdef);
+			}
 			if (b.has_emission_config) {
 				Render::BodyEmissionConfig em{};
 				em.self_glow_multiplier = b.emission_config.self_glow_multiplier;
@@ -2801,6 +2819,12 @@ public:
 					bc.emission_config.falloff_exponent = em.falloff_exponent;
 					bc.emission_config.max_range = em.max_range;
 				}
+			}
+			if (complex_bodies_.has(body.id)) {
+				const auto def = complex_bodies_.get(body.id);
+				bc.geometry_model = (def.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh)
+					? static_cast<uint32_t>(Dynamics::Body3DGeometryModel::Mesh)
+					: static_cast<uint32_t>(Dynamics::Body3DGeometryModel::ProceduralComplex);
 			}
 			{
 				const auto ext = extended_physics_.get(body.id);
@@ -3883,7 +3907,7 @@ public:
 
 	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data(const Dynamics::PostNewtonianBody& body, uint32_t& complex_cursor) const {
 		Relativistic::Render::GpuBodyData data = make_gpu_body_data(body);
-		if (body.enabled && complex_bodies_.has(body.id)) {
+		if (body.enabled && complex_bodies_.get(body.id).enabled) {
 			data.complex_shape_index = complex_cursor++;
 			data.complex_render_flags = 1U;
 		}
@@ -4713,9 +4737,10 @@ public:
 		std::vector<Relativistic::Render::GpuBodyGpuLayout> layouts;
 		layouts.reserve(bodies.size());
 
+		uint32_t complex_cursor = 0U;
 		for (const auto& b : bodies) {
 			if (!b.enabled) continue;
-			layouts.push_back(Relativistic::Render::GpuBodyGpuLayout::from(make_gpu_body_data(b)));
+			layouts.push_back(Relativistic::Render::GpuBodyGpuLayout::from(make_gpu_body_data(b, complex_cursor)));
 		}
 		return layouts;
 	}

@@ -125,9 +125,11 @@ public:
 				auto def = ctx.orchestrator().complex_bodies().get(body_id);
 				if (render_complex_geometry_editor(def, complex_ui_, true)) {
 					ctx.orchestrator().complex_bodies().set(body_id, def);
-					active_body->geometry_model = (def.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh)
-						? Dynamics::Body3DGeometryModel::Mesh
-						: Dynamics::Body3DGeometryModel::ProceduralComplex;
+					active_body->geometry_model = def.enabled
+						? ((def.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh)
+							? Dynamics::Body3DGeometryModel::Mesh
+							: Dynamics::Body3DGeometryModel::ProceduralComplex)
+						: Dynamics::Body3DGeometryModel::OblateSpheroid;
 					ctx.orchestrator().notify_state_changed();
 				}
 			}

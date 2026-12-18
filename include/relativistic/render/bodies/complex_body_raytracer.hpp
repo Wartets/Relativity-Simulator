@@ -159,7 +159,8 @@ private:
 				const float uz = p[2] / r;
 				const float y20 = 0.5f * (3.0f * uz * uz - 1.0f);
 				const float y32 = uz * (ux * ux - uy * uy);
-				const float y40 = 0.125f * (35.0f * uz * uz * uz * uz - 30.0f * uz * uz + 3.0f);
+				const float uz2 = uz * uz;
+				const float y40 = 0.125f * (35.0f * uz2 * uz2 - 30.0f * uz2 + 3.0f);
 				const float disp = amp * (s.secondary_param * y20 + s.tertiary_param * y32 + 0.3f * y40);
 				return r - (1.0f + disp);
 			}
@@ -466,7 +467,7 @@ public:
 			float best_tn = tn_exit;
 			std::array<float, 3> best_n{0.0f, 0.0f, 1.0f};
 			bool tri_hit = false;
-			std::array<uint32_t, 64> stack{};
+			std::array<uint32_t, 16> stack{};
 			size_t sp = 0;
 			if (ray_aabb_hit(norm_o, inv_nd, best_tn, scene.bvh_nodes[shape.mesh_bvh_root])) {
 				stack[sp++] = shape.mesh_bvh_root;
@@ -503,7 +504,7 @@ public:
 			return res;
 		}
 
-		const uint32_t steps = (eff_mode == 2U) ? std::max(shape.max_raymarch_steps / 2U, 12U) : std::clamp(shape.max_raymarch_steps, 8U, 128U);
+		const uint32_t steps = (eff_mode == 2U) ? 10U : std::clamp(shape.max_raymarch_steps, 8U, 32U);
 		const uint32_t n_qual = (eff_mode == 2U) ? std::max(shape.normal_quality, 1U) : shape.normal_quality;
 		const float relax = std::clamp(shape.step_relaxation, 0.2f, 1.0f);
 		const float eps = std::clamp(shape.hit_epsilon, 0.0001f, 0.05f);

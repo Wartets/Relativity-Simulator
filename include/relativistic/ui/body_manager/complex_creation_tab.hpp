@@ -106,6 +106,7 @@ private:
 			? Dynamics::Body3DGeometryModel::Mesh
 			: Dynamics::Body3DGeometryModel::ProceduralComplex;
 		complex_def_.seed = static_cast<uint32_t>(ctx.random_int(1, 100000));
+		complex_def_.max_raymarch_steps = 24U;
 		complex_def_.sanitize();
 	}
 

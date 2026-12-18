@@ -125,7 +125,11 @@ namespace PanoramaDecodeDetail {
 		53, 60, 61, 54, 47, 55, 62, 63
 	};
 
-	inline void idct_8x8(const float* in, float* out) noexcept {
+	inline void idct_8x8(const float* in, float* out, bool dc_only = false) noexcept {
+		if (dc_only) {
+			std::fill_n(out, 64, in[0] * 0.125f);
+			return;
+		}
 		static const std::array<std::array<float, 8>, 8> cos_table = [] {
 			std::array<std::array<float, 8>, 8> t{};
 			for (int x = 0; x < 8; ++x) {
@@ -450,7 +454,7 @@ namespace PanoramaDecodeDetail {
 									}
 
 									std::array<float, 64> block{};
-									idct_8x8(coeffs.data(), block.data());
+									idct_8x8(coeffs.data(), block.data(), k == 1);
 
 									const uint32_t block_x0 = (mx * comp.h + bx) * 8;
 									const uint32_t block_y0 = (my * comp.v + by) * 8;
@@ -1027,6 +1031,13 @@ namespace PanoramaDecodeDetail {
 			const std::string stripped = std::string(relative_path.substr(7));
 			candidates_to_try.push_back(fs::path(stripped));
 		}
+		if (relative_path.starts_with("assets/sky/") || relative_path.starts_with("assets\\sky\\")) {
+			candidates_to_try.push_back(fs::path("assets/textures/sky") / relative_path.substr(11));
+			candidates_to_try.push_back(fs::path("textures/sky") / relative_path.substr(11));
+		} else if (relative_path.starts_with("assets/textures/sky/") || relative_path.starts_with("assets\\textures\\sky\\")) {
+			candidates_to_try.push_back(fs::path("assets/sky") / relative_path.substr(20));
+			candidates_to_try.push_back(fs::path("sky") / relative_path.substr(20));
+		}
 
 		fs::path resolved_path;
 		bool found = false;
@@ -1063,7 +1074,7 @@ namespace PanoramaDecodeDetail {
 		return buffer;
 	}
 
-	[[nodiscard]] inline DecodedPanorama downscale_panorama_to_budget(DecodedPanorama source, uint32_t max_width) noexcept {
+	[[nodiscard]] inline DecodedPanorama downscale_panorama_to_budget(const DecodedPanorama& source, uint32_t max_width) noexcept {
 		if (source.width <= max_width || max_width == 0U) {
 			return source;
 		}
@@ -1073,16 +1084,26 @@ namespace PanoramaDecodeDetail {
 		result.width = new_width;
 		result.height = new_height;
 		result.texels.assign(static_cast<size_t>(new_width) * new_height, 0U);
+
+		std::vector<uint32_t> sx0(new_width);
+		std::vector<uint32_t> sx1(new_width);
+		for (uint32_t x = 0; x < new_width; ++x) {
+			sx0[x] = (x * source.width) / new_width;
+			sx1[x] = std::min(source.width - 1, ((x + 1) * source.width) / new_width);
+		}
+
 		for (uint32_t y = 0; y < new_height; ++y) {
 			const uint32_t sy0 = (y * source.height) / new_height;
 			const uint32_t sy1 = std::min(source.height - 1, ((y + 1) * source.height) / new_height);
+			const size_t row_dest = static_cast<size_t>(y) * new_width;
 			for (uint32_t x = 0; x < new_width; ++x) {
-				const uint32_t sx0 = (x * source.width) / new_width;
-				const uint32_t sx1 = std::min(source.width - 1, ((x + 1) * source.width) / new_width);
+				const uint32_t x_start = sx0[x];
+				const uint32_t x_end = sx1[x];
 				uint32_t sum_r = 0, sum_g = 0, sum_b = 0, sample_count = 0;
 				for (uint32_t sy = sy0; sy <= sy1; ++sy) {
-					for (uint32_t sx = sx0; sx <= sx1; ++sx) {
-						const uint32_t texel = source.texels[static_cast<size_t>(sy) * source.width + sx];
+					const size_t row_src = static_cast<size_t>(sy) * source.width;
+					for (uint32_t sx = x_start; sx <= x_end; ++sx) {
+						const uint32_t texel = source.texels[row_src + sx];
 						sum_r += texel & 0xFFU;
 						sum_g += (texel >> 8) & 0xFFU;
 						sum_b += (texel >> 16) & 0xFFU;
@@ -1090,7 +1111,7 @@ namespace PanoramaDecodeDetail {
 					}
 				}
 				sample_count = std::max<uint32_t>(sample_count, 1U);
-				result.texels[static_cast<size_t>(y) * new_width + x] = DecodedPanorama::pack_texel(
+				result.texels[row_dest + x] = DecodedPanorama::pack_texel(
 					static_cast<uint8_t>(sum_r / sample_count),
 					static_cast<uint8_t>(sum_g / sample_count),
 					static_cast<uint8_t>(sum_b / sample_count)
@@ -1100,7 +1121,7 @@ namespace PanoramaDecodeDetail {
 		return result;
 	}
 
-	[[nodiscard]] inline std::optional<DecodedPanorama> decode_panorama_file(std::string_view relative_path) {
+	[[nodiscard]] inline std::optional<DecodedPanorama> decode_panorama_file(std::string_view relative_path, uint32_t max_budget_width = 4096U) {
 		const auto bytes = read_asset_file(relative_path);
 		if (!bytes.has_value()) return std::nullopt;
 
@@ -1109,7 +1130,6 @@ namespace PanoramaDecodeDetail {
 		std::string ext(relative_path.substr(dot + 1));
 		for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
-		constexpr uint32_t kMaxPanoramaBudgetWidth = 2048U;
 		std::optional<DecodedPanorama> decoded;
 		if (ext == "jpg" || ext == "jpeg") {
 			decoded = decode_jpeg(std::span<const uint8_t>(*bytes));
@@ -1119,7 +1139,7 @@ namespace PanoramaDecodeDetail {
 			decoded = decode_png(std::span<const uint8_t>(*bytes));
 		}
 		if (decoded.has_value() && decoded->is_valid()) {
-			return downscale_panorama_to_budget(std::move(*decoded), kMaxPanoramaBudgetWidth);
+			return downscale_panorama_to_budget(*decoded, max_budget_width);
 		}
 		return std::nullopt;
 	}
@@ -1131,7 +1151,7 @@ public:
 	using ImageHandle = std::shared_ptr<const DecodedPanorama>;
 
 private:
-	static constexpr size_t kSlotCount = 2;
+	static constexpr size_t kSlotCount = 6;
 	static constexpr uint32_t kInvalidKey = 0xFFFFFFFFU;
 
 	struct Slot {
@@ -1163,17 +1183,20 @@ private:
 	[[nodiscard]] static uint32_t make_key(SkyPanoramaId id, SkyPanoramaQuality quality) noexcept {
 		const uint32_t id_value = std::min(static_cast<uint32_t>(id), static_cast<uint32_t>(SkyPanoramaId::Eso0932a));
 		const uint32_t quality_value = std::min(static_cast<uint32_t>(quality), static_cast<uint32_t>(SkyPanoramaQuality::Q4K));
-		const bool has_variants = sky_panorama_catalog_entry(static_cast<SkyPanoramaId>(id_value)).has_quality_variants;
-		return (id_value << 4) | (has_variants ? quality_value : 0U);
+		return (id_value << 4) | quality_value;
 	}
 
 	[[nodiscard]] static ImageHandle decode_key(uint32_t key) noexcept {
 		const auto id = static_cast<SkyPanoramaId>(key >> 4);
 		const auto quality = static_cast<SkyPanoramaQuality>(key & 0x0FU);
 		const std::string_view path = sky_panorama_relative_path(id, quality);
+		uint32_t target_max_width = 4096U;
+		if (quality == SkyPanoramaQuality::Q1K) target_max_width = 1024U;
+		else if (quality == SkyPanoramaQuality::Q2K) target_max_width = 2048U;
+		else if (quality == SkyPanoramaQuality::Q4K) target_max_width = 4096U;
 		ImageHandle image;
 		try {
-			auto decoded = PanoramaDecodeDetail::decode_panorama_file(path);
+			auto decoded = PanoramaDecodeDetail::decode_panorama_file(path, target_max_width);
 			if (decoded.has_value() && decoded->is_valid()) {
 				image = std::make_shared<const DecodedPanorama>(std::move(*decoded));
 			}
@@ -1255,6 +1278,28 @@ public:
 
 		std::lock_guard<std::mutex> lock(mutex_);
 		return target->ready ? target->image : nullptr;
+	}
+
+	[[nodiscard]] bool is_decoding(SkyPanoramaId id, SkyPanoramaQuality quality) noexcept {
+		const uint32_t key = make_key(id, quality);
+		std::lock_guard<std::mutex> lock(mutex_);
+		for (const Slot& slot : slots_) {
+			if (slot.key == key) return slot.decoding;
+		}
+		return false;
+	}
+
+	[[nodiscard]] bool await(SkyPanoramaId id, SkyPanoramaQuality quality, std::chrono::milliseconds timeout) noexcept {
+		const auto deadline = std::chrono::steady_clock::now() + timeout;
+		while (true) {
+			if (try_acquire(id, quality) != nullptr) {
+				return true;
+			}
+			if (!is_decoding(id, quality) || std::chrono::steady_clock::now() >= deadline) {
+				return false;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		}
 	}
 
 	[[nodiscard]] std::optional<std::array<float, 3>> sample_direction(

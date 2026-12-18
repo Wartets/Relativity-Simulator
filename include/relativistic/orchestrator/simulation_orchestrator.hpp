@@ -4491,6 +4491,16 @@ public:
 		push.sky_background_source = params_.sky_background_source;
 		push.sky_panorama_id = params_.sky_panorama_id;
 		push.sky_panorama_quality = params_.sky_panorama_quality;
+		if (params_.sky_background_source != 0U) {
+			const auto pano = Optics::SkyPanoramaLoader::instance().try_acquire(
+				static_cast<Optics::SkyPanoramaId>(params_.sky_panorama_id),
+				static_cast<Optics::SkyPanoramaQuality>(params_.sky_panorama_quality)
+			);
+			if (pano != nullptr && pano->is_valid()) {
+				push.sky_panorama_width = pano->width;
+				push.sky_panorama_height = pano->height;
+			}
+		}
 		push.sky_cache_enabled = params_.sky_cache_enabled ? 1U : 0U;
 		push.sky_cache_resolution = params_.sky_cache_resolution;
 

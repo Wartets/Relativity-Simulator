@@ -2481,6 +2481,12 @@ public:
 			await_earth_textures(bodies);
 			if (camera_constants.sky.enabled != 0U && camera_constants.sky_background_source == 0U && camera_constants.sky_cache_enabled != 0U && camera_constants.sky.dynamic_motion == 0U) {
 				static_cast<void>(ProceduralSkyCache::instance().await(camera_constants.sky.to_settings(), camera_constants.sky_cache_resolution, std::chrono::seconds(30)));
+			} else if (camera_constants.sky.enabled != 0U && camera_constants.sky_background_source != 0U) {
+				static_cast<void>(Optics::SkyPanoramaLoader::instance().await(
+					static_cast<Optics::SkyPanoramaId>(camera_constants.sky_panorama_id),
+					static_cast<Optics::SkyPanoramaQuality>(camera_constants.sky_panorama_quality),
+					std::chrono::seconds(30)
+				));
 			}
 			return execute_frame(camera_constants, output, bodies, true, 0U, camera_constants.screen_height, nullptr, nullptr, nullptr).completed;
 		} catch (const std::exception& ex) {
@@ -2524,6 +2530,12 @@ public:
 			await_earth_textures(bodies);
 			if (band_constants.sky.enabled != 0U && band_constants.sky_background_source == 0U && band_constants.sky_cache_enabled != 0U && band_constants.sky.dynamic_motion == 0U) {
 				static_cast<void>(ProceduralSkyCache::instance().await(band_constants.sky.to_settings(), band_constants.sky_cache_resolution, std::chrono::seconds(30)));
+			} else if (band_constants.sky.enabled != 0U && band_constants.sky_background_source != 0U) {
+				static_cast<void>(Optics::SkyPanoramaLoader::instance().await(
+					static_cast<Optics::SkyPanoramaId>(band_constants.sky_panorama_id),
+					static_cast<Optics::SkyPanoramaQuality>(band_constants.sky_panorama_quality),
+					std::chrono::seconds(30)
+				));
 			}
 			return execute_frame(band_constants, output, bodies, true, first_row, rows, nullptr, cancel, nullptr).completed;
 		} catch (const std::exception& ex) {

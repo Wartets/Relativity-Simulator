@@ -349,7 +349,7 @@ struct DeflateHuffman {
 			break;
 		}
 		previous = static_cast<int64_t>(code);
-		if (next_code + 1 >= (1U << width) && width < 12) {
+		if (next_code >= (1U << width) && width < 12) {
 			++width;
 		}
 	}

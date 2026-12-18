@@ -71,7 +71,13 @@ inline void render_skybox_editor(Orchestrator::SimulationOrchestrator<1024>& orc
 			}
 			render_setting_tooltip("Resolution level decoded from the panorama package.");
 		} else {
-			ImGui::TextDisabled("This panorama is supplied in its native photographic resolution (6000x3000).");
+			const char* quality_names[] = {"1K (1024x512, Low Memory)", "2K (2048x1024, Balanced)", "Native Resolution (Full Detail)"};
+			int panorama_quality = static_cast<int>(std::min(params.sky_panorama_quality, 2U));
+			if (ImGui::Combo("Panorama Resolution Cap", &panorama_quality, quality_names, IM_ARRAYSIZE(quality_names))) {
+				params.sky_panorama_quality = static_cast<uint32_t>(panorama_quality);
+				changed = true;
+			}
+			render_setting_tooltip("Caps the decoded resolution of large single-file panoramas to reduce system RAM and GPU VRAM usage.");
 		}
 
 		ImGui::Separator();

@@ -36,27 +36,27 @@ struct SkyPanoramaEntry {
 			"Night Sky HDRI 001",
 			true,
 			{{
-				{"assets/sky/ambientcg/NightSkyHDRI001_1K/NightSkyHDRI001_1K_TONEMAPPED.jpg", 1024, 512},
-				{"assets/sky/ambientcg/NightSkyHDRI001_2K/NightSkyHDRI001_2K_TONEMAPPED.jpg", 2048, 1024},
-				{"assets/sky/ambientcg/NightSkyHDRI001_4K/NightSkyHDRI001_4K_TONEMAPPED.jpg", 4096, 2048}
+				{"assets/textures/sky/ambientcg/NightSkyHDRI001_1K/NightSkyHDRI001_1K_TONEMAPPED.jpg", 1024, 512},
+				{"assets/textures/sky/ambientcg/NightSkyHDRI001_2K/NightSkyHDRI001_2K_TONEMAPPED.jpg", 2048, 1024},
+				{"assets/textures/sky/ambientcg/NightSkyHDRI001_4K/NightSkyHDRI001_4K_TONEMAPPED.jpg", 4096, 2048}
 			}}
 		},
 		SkyPanoramaEntry{
 			"Night Sky HDRI 008",
 			true,
 			{{
-				{"assets/sky/ambientcg/NightSkyHDRI008_1K/NightSkyHDRI008_1K_TONEMAPPED.jpg", 1024, 512},
-				{"assets/sky/ambientcg/NightSkyHDRI008_2K/NightSkyHDRI008_2K_TONEMAPPED.jpg", 2048, 1024},
-				{"assets/sky/ambientcg/NightSkyHDRI008_4K/NightSkyHDRI008_4K_TONEMAPPED.jpg", 4096, 2048}
+				{"assets/textures/sky/ambientcg/NightSkyHDRI008_1K/NightSkyHDRI008_1K_TONEMAPPED.jpg", 1024, 512},
+				{"assets/textures/sky/ambientcg/NightSkyHDRI008_2K/NightSkyHDRI008_2K_TONEMAPPED.jpg", 2048, 1024},
+				{"assets/textures/sky/ambientcg/NightSkyHDRI008_4K/NightSkyHDRI008_4K_TONEMAPPED.jpg", 4096, 2048}
 			}}
 		},
 		SkyPanoramaEntry{
 			"ESO 0932a",
 			false,
 			{{
-				{"assets/sky/eso/eso0932a.tif", 6000, 3000},
-				{"assets/sky/eso/eso0932a.tif", 6000, 3000},
-				{"assets/sky/eso/eso0932a.tif", 6000, 3000}
+				{"assets/textures/sky/eso/eso0932a.tif", 6000, 3000},
+				{"assets/textures/sky/eso/eso0932a.tif", 6000, 3000},
+				{"assets/textures/sky/eso/eso0932a.tif", 6000, 3000}
 			}}
 		}
 	}};

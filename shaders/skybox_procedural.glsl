@@ -867,14 +867,16 @@ vec4 sample_celestial_grid_gpu(vec3 dir, float fov_rad) {
 	return vec4(accum_col, clamp(accum_alpha, 0.0, 1.0));
 }
 
-vec3 sample_panorama(vec3 dir) {
+vec3 sample_panorama(vec3 dir, float fov_rad) {
 	float len = length(dir);
 	if (len < 1e-12) return vec3(0.0);
 	float theta = acos(clamp(dir.z / len, -1.0, 1.0));
-	float phi = atan(dir.y, dir.x);
-	float u = (phi + PI_F) * (1.0 / TWO_PI_F);
-	float v = theta * (1.0 / PI_F);
-	return textureLod(panorama_sampler, vec2(u, clamp(v, 0.0, 1.0)), 0.0).rgb;
+	float phi = (dot(dir.xy, dir.xy) > 1e-18) ? atan(dir.y, dir.x) : 0.0;
+	float u = fract((phi + PI_F) * (1.0 / TWO_PI_F));
+	float v = clamp(theta * (1.0 / PI_F), 0.0, 1.0);
+	float texels_per_pixel = (fov_rad / max(float(pc.screen_height), 1.0)) * (float(max(pc.sky_panorama_height, 1u)) / PI_F);
+	float lod = clamp(log2(max(texels_per_pixel, 1.0)), 0.0, 12.0);
+	return textureLod(panorama_sampler, vec2(u, v), lod).rgb;
 }
 
 vec3 sky_rotate_vector(vec3 v, float yaw_deg, float pitch_deg, float roll_deg) {
@@ -907,10 +909,10 @@ vec3 compute_sky_radiance_f(vec3 dir_in) {
 
 	vec3 result;
 	if (pc.sky_background_source != 0u && pc.sky_panorama_width > 0u && pc.sky_panorama_height > 0u) {
-		vec3 panorama_rgb = apply_hue_saturation(sample_panorama(dir), hue_rad, sat);
+		vec3 panorama_rgb = apply_hue_saturation(sample_panorama(dir, fov_rad), hue_rad, sat);
 		result = max((panorama_rgb + bg) * master, vec3(0.0));
 	} else if (pc.sky_cache_enabled != 0u && pc.sky.dynamic_motion == 0u && pc.sky_panorama_width > 0u && pc.sky_panorama_height > 0u) {
-		vec3 cached_rgb = max(sample_panorama(dir) * master, vec3(0.0));
+		vec3 cached_rgb = max(sample_panorama(dir, fov_rad) * master, vec3(0.0));
 		result = apply_hue_saturation(cached_rgb, hue_rad, sat);
 	} else {
 		float fov_deg = fov_rad * (180.0 / PI_F);

@@ -50,9 +50,56 @@ float complex_smin(float a, float b, float k) {
 	return mix(b, a, h) - k * h * (1.0 - h);
 }
 
-float complex_eval_sdf(uint cs_idx, vec3 p) {
+vec3 complex_apply_domain_deforms(uint cs_idx, vec3 p_in) {
+	vec3 p = p_in;
+	uint dflags = complex_shapes[cs_idx].deform_flags;
+	if (dflags == 0u) return p;
+
+	if ((dflags & (1u << 10u)) != 0u) {
+		p = abs(p);
+	}
+	if ((dflags & (1u << 6u)) != 0u) {
+		p.x /= max(1.0 + complex_shapes[cs_idx].deform_asym_x * (p.x >= 0.0 ? 1.0 : -0.5), 0.25);
+		p.y /= max(1.0 + complex_shapes[cs_idx].deform_asym_y * (p.y >= 0.0 ? 1.0 : -0.5), 0.25);
+		p.z /= max(1.0 + complex_shapes[cs_idx].deform_asym_z * (p.z >= 0.0 ? 1.0 : -0.5), 0.25);
+	}
+	if ((dflags & (1u << 2u)) != 0u) {
+		float k = max(0.15, 1.0 + complex_shapes[cs_idx].deform_taper * p.z);
+		p.x /= k;
+		p.y /= k;
+	}
+	if ((dflags & (1u << 3u)) != 0u) {
+		p.x -= complex_shapes[cs_idx].deform_shear_xy * p.y + complex_shapes[cs_idx].deform_shear_xz * p.z;
+	}
+	if ((dflags & (1u << 0u)) != 0u) {
+		float ang = -complex_shapes[cs_idx].deform_twist * p.z;
+		float c = cos(ang);
+		float s = sin(ang);
+		p = vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
+	}
+	if ((dflags & (1u << 1u)) != 0u) {
+		float ang = -complex_shapes[cs_idx].deform_bend * p.z;
+		float c = cos(ang);
+		float s = sin(ang);
+		p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+	}
+	if ((dflags & (1u << 9u)) != 0u) {
+		float wf = complex_shapes[cs_idx].deform_warp_freq;
+		float wa = complex_shapes[cs_idx].deform_warp_amp;
+		uint seed = complex_shapes[cs_idx].seed;
+		vec3 dw = vec3(
+			complex_noise3(p * wf + vec3(3.1, -1.7, 5.3), seed + 301u),
+			complex_noise3(p * wf + vec3(-4.3, 2.9, -2.1), seed + 401u),
+			complex_noise3(p * wf + vec3(1.9, 6.1, -3.7), seed + 503u)
+		);
+		p += dw * wa;
+	}
+	return p;
+}
+
+float complex_eval_sdf_base(uint cs_idx, vec3 p) {
 	float r = length(p);
-	uint formula = complex_shapes[cs_idx].formula;
+	uint formula = complex_shapes[cs_idx].extended_formula;
 	float freq = complex_shapes[cs_idx].noise_frequency;
 	float amp = complex_shapes[cs_idx].displacement_amplitude;
 	uint oct = clamp(complex_shapes[cs_idx].noise_octaves, 1u, 3u);
@@ -60,48 +107,18 @@ float complex_eval_sdf(uint cs_idx, vec3 p) {
 	float roughness = complex_shapes[cs_idx].roughness;
 	float sec_param = complex_shapes[cs_idx].secondary_param;
 	float tert_param = complex_shapes[cs_idx].tertiary_param;
+	float quat_param = complex_shapes[cs_idx].quaternary_param;
 	float sharpness = complex_shapes[cs_idx].sharpness;
 	float crater_density = complex_shapes[cs_idx].crater_density;
 	float crater_depth = complex_shapes[cs_idx].crater_depth;
+	float lobe_blend = clamp(complex_shapes[cs_idx].deform_lobe_blend, 0.01, 0.8);
 
 	vec3 u = (r > 1e-5) ? (p / r) : vec3(0.0, 0.0, 1.0);
-	vec3 fbm_pos = p * freq;
-	uint fbm_seed = seed;
-	bool need_fbm = (formula != 5u && formula != 6u && amp > 1e-5);
-	vec3 vor_pos = u * freq;
-	uint vor_seed = seed;
-	bool need_vor = false;
-
-	vec3 q_twist = p;
-	if (formula == 0u) {
-		fbm_pos = u * freq;
-		vor_pos = u * freq * (1.2 + crater_density);
-		vor_seed = seed + 97u;
-		need_vor = (crater_depth > 1e-5);
-	} else if (formula == 1u) {
-		fbm_pos = u * freq * 1.7;
-		fbm_seed = seed + 17u;
-		vor_pos = u * freq * (1.0 + crater_density);
-		need_vor = (crater_depth > 1e-5);
-	} else if (formula == 4u) {
-		if (r < 1e-5) return -1.0;
-	} else if (formula == 5u) {
-		if (r < 1e-5) return -1.0;
-	} else if (formula == 6u) {
-		need_vor = (amp > 1e-5);
-	} else if (formula == 7u) {
-		float twist = sec_param * p.z;
-		float c = cos(twist);
-		float sn = sin(twist);
-		q_twist = vec3(c * p.x - sn * p.y, sn * p.x + c * p.y, p.z);
-		fbm_pos = q_twist * freq;
-	}
-
-	float fbm_val = need_fbm ? complex_fbm(fbm_pos, oct, roughness, fbm_seed) : 0.0;
-	float vf_val = need_vor ? complex_voronoi_f1(vor_pos, vor_seed) : 0.0;
+	float fbm_val = (amp > 1e-5) ? complex_fbm(u * freq, oct, roughness, seed) : 0.0;
 
 	if (formula == 1u) {
-		float bowl = clamp(1.0 - vf_val * 1.8, 0.0, 1.0);
+		float vf = complex_voronoi_f1(u * freq * (1.0 + crater_density), seed);
+		float bowl = clamp(1.0 - vf * 1.8, 0.0, 1.0);
 		return r - (1.0 + amp * 0.35 * fbm_val - bowl * bowl * crater_depth);
 	}
 	if (formula == 2u) {
@@ -117,6 +134,7 @@ float complex_eval_sdf(uint cs_idx, vec3 p) {
 		return d_torus - amp * 0.25 * fbm_val;
 	}
 	if (formula == 4u) {
+		if (r < 1e-5) return -1.0;
 		float phi = atan(p.y, p.x);
 		float theta = asin(clamp(p.z / r, -1.0, 1.0));
 		float m_fold = max(sec_param * 4.0, 1.0);
@@ -131,6 +149,7 @@ float complex_eval_sdf(uint cs_idx, vec3 p) {
 		return r - clamp(r1 * r2, 0.25, 1.5) * (1.0 + amp * 0.2 * fbm_val);
 	}
 	if (formula == 5u) {
+		if (r < 1e-5) return -1.0;
 		float y20 = 0.5 * (3.0 * u.z * u.z - 1.0);
 		float y32 = u.z * (u.x * u.x - u.y * u.y);
 		float uz2 = u.z * u.z;
@@ -138,15 +157,145 @@ float complex_eval_sdf(uint cs_idx, vec3 p) {
 		return r - (1.0 + amp * (sec_param * y20 + tert_param * y32 + 0.3 * y40));
 	}
 	if (formula == 6u) {
-		return r - max(1.0 - amp * pow(vf_val, max(sharpness, 0.5)), 0.35);
+		float vf = complex_voronoi_f1(u * freq, seed);
+		return r - max(1.0 - amp * pow(vf, max(sharpness, 0.5)), 0.35);
 	}
 	if (formula == 7u) {
-		vec3 d = abs(q_twist) - vec3(0.55, 0.45, 0.85);
+		float twist = sec_param * p.z;
+		float c = cos(twist);
+		float sn = sin(twist);
+		vec3 qt = vec3(c * p.x - sn * p.y, sn * p.x + c * p.y, p.z);
+		vec3 d = abs(qt) - vec3(0.55, 0.45, 0.85);
 		float box_sdf = length(max(d, vec3(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
-		return box_sdf - amp * 0.15 * fbm_val;
+		return box_sdf - amp * 0.15 * complex_fbm(qt * freq, oct, roughness, seed);
 	}
-	float crater = pow(clamp(1.0 - vf_val * 1.9, 0.0, 1.0), 2.5) * crater_depth;
+	if (formula == 8u) {
+		float sep = clamp(sec_param * 0.85, 0.2, 0.9);
+		float d1 = length(p - vec3(sep, 0.0, 0.0)) - 0.48;
+		float d2 = length(p + vec3(sep, 0.0, 0.0)) - (0.48 * clamp(tert_param, 0.3, 1.0));
+		vec3 pa = p - vec3(-sep, 0.0, 0.0);
+		vec3 ba = vec3(2.0 * sep, 0.0, 0.0);
+		float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+		float d_bar = length(pa - ba * h) - clamp(quat_param * 0.28, 0.06, 0.35);
+		return complex_smin(complex_smin(d1, d2, lobe_blend), d_bar, lobe_blend) - amp * 0.2 * fbm_val;
+	}
+	if (formula == 9u) {
+		float d_sphere = r - 1.0;
+		float cav = complex_fbm(p * max(freq, 1.0), oct, roughness, seed + 55u);
+		return max(d_sphere, (amp * 0.55 - 0.1) - cav);
+	}
+	if (formula == 10u) {
+		vec3 ap = abs(p);
+		float oct_d = (ap.x + ap.y + ap.z - 1.0) * 0.57735027;
+		return oct_d - amp * 0.12 * fbm_val;
+	}
+	if (formula == 11u) {
+		float twists = max(sec_param * 4.0, 1.0);
+		float rad_m = 0.55;
+		float phi = atan(p.y, p.x);
+		float target_z = (phi / 6.2831853) * (1.2 / twists);
+		float dz = mod(p.z - target_z + 0.6 / twists, 1.2 / twists) - 0.6 / twists;
+		float d_helix = length(vec2(length(p.xy) - rad_m, dz)) - clamp(tert_param * 0.3, 0.08, 0.32);
+		return max(abs(p.z) - 0.9, d_helix) - amp * 0.15 * fbm_val;
+	}
+	if (formula == 12u) {
+		float core = r - clamp(sec_param * 0.6, 0.25, 0.65);
+		float ring = length(vec2(length(p.xy) - 0.85, p.z)) - clamp(tert_param * 0.18, 0.04, 0.22);
+		return complex_smin(core, ring, 0.08) - amp * 0.15 * fbm_val;
+	}
+	if (formula == 13u) {
+		float sep = clamp(sec_param * 0.7, 0.2, 0.75);
+		float d1 = length(p - vec3(sep, 0.0, 0.0)) - 0.45;
+		float d2 = length(p - vec3(-0.5 * sep, 0.866 * sep, 0.0)) - 0.42;
+		float d3 = length(p - vec3(-0.5 * sep, -0.866 * sep, 0.0)) - (0.42 * clamp(tert_param, 0.4, 1.0));
+		return complex_smin(complex_smin(d1, d2, lobe_blend), d3, lobe_blend) - amp * 0.22 * fbm_val;
+	}
+	if (formula == 14u) {
+		float outer_d = r - 1.0 - amp * 0.25 * fbm_val;
+		float inner_d = (0.55 - r) + amp * 0.18 * complex_fbm(p * freq * 1.5, oct, roughness, seed + 19u);
+		float cut = p.x + p.y * 0.3 - 0.15;
+		return max(max(outer_d, inner_d), cut);
+	}
+	if (formula == 15u) {
+		float steps = max(sharpness * 4.0, 2.0);
+		float h_step = floor((p.z + 1.0) * 0.5 * steps) / steps;
+		float rad_step = max(0.35, 1.0 - 0.55 * h_step);
+		float d_cyl = max(length(p.xy) - rad_step, abs(p.z) - 0.85);
+		return d_cyl - amp * 0.2 * fbm_val;
+	}
+	if (formula == 16u) {
+		float phi = atan(p.y, p.x);
+		float theta = acos(clamp(u.z, -1.0, 1.0));
+		float f_sp = max(freq * 1.5, 2.0);
+		float spike = pow(abs(sin(theta * f_sp) * cos(phi * f_sp)), max(sharpness, 1.0));
+		return r - (0.72 + amp * 0.65 * spike + 0.1 * fbm_val);
+	}
+	if (formula == 17u) {
+		float n1 = abs(complex_fbm(p * max(freq, 1.0), oct, roughness, seed));
+		float n2 = abs(complex_fbm(p * max(freq * 1.6, 1.5) + vec3(7.3), oct, roughness, seed + 33u));
+		float branch = min(n1, n2);
+		return max(r - 1.05, branch - clamp(0.18 + amp * 0.3, 0.08, 0.45));
+	}
+	if (formula == 18u) {
+		vec3 gp = p * max(freq * 1.4, 2.0);
+		float g = dot(sin(gp), cos(gp.yzx));
+		return max(r - 1.0, abs(g) - clamp(0.15 + amp * 0.35, 0.05, 0.55));
+	}
+	if (formula == 19u) {
+		vec3 sp = p * max(freq * 1.4, 2.0);
+		float s_p = cos(sp.x) + cos(sp.y) + cos(sp.z);
+		return max(r - 1.0, abs(s_p) - clamp(0.2 + amp * 0.4, 0.08, 0.7));
+	}
+	if (formula == 20u) {
+		float ribs = sin(atan(p.y, p.x) * max(freq * 3.0, 4.0));
+		float d_tor = length(vec2(length(p.xy) - 0.62, p.z)) - (0.28 + amp * 0.15 * ribs);
+		return d_tor;
+	}
+	if (formula == 21u) {
+		float flutes = cos(atan(p.y, p.x) * max(freq * 3.0, 5.0));
+		float rad_col = 0.65 - amp * 0.18 * flutes;
+		return max(length(p.xy) - rad_col, abs(p.z) - 0.9);
+	}
+	if (formula == 22u) {
+		float vf = complex_voronoi_f1(p * max(freq, 1.5), seed);
+		return max(r - 1.05, (vf - clamp(0.35 - amp * 0.25, 0.1, 0.5)));
+	}
+	if (formula == 23u) {
+		float d1 = length(p - vec3(0.35, 0.15, 0.1)) - 0.55;
+		float d2 = length(p + vec3(0.32, 0.25, 0.05)) - 0.50;
+		float d3 = length(p - vec3(0.0, -0.35, 0.28)) - 0.46;
+		return complex_smin(complex_smin(d1, d2, 0.28), d3, 0.28) - amp * 0.2 * fbm_val;
+	}
+
+	float vf = complex_voronoi_f1(u * freq * (1.2 + crater_density), seed + 97u);
+	float crater = pow(clamp(1.0 - vf * 1.9, 0.0, 1.0), 2.5) * crater_depth;
 	return r - max(0.25, 1.0 + amp * fbm_val - crater);
+}
+
+float complex_eval_sdf(uint cs_idx, vec3 p_in) {
+	vec3 p = complex_apply_domain_deforms(cs_idx, p_in);
+	float d = complex_eval_sdf_base(cs_idx, p);
+	uint dflags = complex_shapes[cs_idx].deform_flags;
+	if (dflags == 0u) return d;
+
+	if ((dflags & (1u << 4u)) != 0u) {
+		float rf = complex_shapes[cs_idx].deform_ripple_freq;
+		float ra = complex_shapes[cs_idx].deform_ripple_amp;
+		d -= ra * sin(p_in.z * rf) * cos(length(p_in.xy) * rf * 0.5);
+	}
+	if ((dflags & (1u << 5u)) != 0u && complex_shapes[cs_idx].deform_terrace_steps >= 1.0) {
+		float st = complex_shapes[cs_idx].deform_terrace_steps;
+		d = floor(d * st + 0.5) / st;
+	}
+	if ((dflags & (1u << 8u)) != 0u && complex_shapes[cs_idx].deform_fracture_depth > 1e-4) {
+		float vf = complex_voronoi_f1(p * complex_shapes[cs_idx].deform_fracture_scale, complex_shapes[cs_idx].seed + 777u);
+		float crack = smoothstep(0.0, 0.14, vf);
+		d += (1.0 - crack) * complex_shapes[cs_idx].deform_fracture_depth;
+	}
+	if ((dflags & (1u << 7u)) != 0u && complex_shapes[cs_idx].deform_hollow_thickness > 1e-4) {
+		d = abs(d) - complex_shapes[cs_idx].deform_hollow_thickness * 0.15;
+	}
+	return d;
 }
 
 vec3 complex_sdf_normal(uint cs_idx, vec3 p, uint quality, float hit_eps, float d_hit) {

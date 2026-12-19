@@ -1401,6 +1401,9 @@ inline void apply_catalog_row_action(BodyManagerContext& ctx, const CatalogListR
 			clone.set_name(ctx.unique_name(body->name_view()));
 			const uint32_t new_id = ctx.spawn_body(clone, layers, ext_cfg);
 			ctx.orchestrator().body_emissions().set(new_id, emission_cfg);
+			ctx.orchestrator().color_palettes().set_palette(new_id, ctx.orchestrator().color_palettes().get_palette(id));
+			ctx.orchestrator().color_palettes().set_surface_mods(new_id, ctx.orchestrator().color_palettes().get_surface_mods(id));
+			ctx.orchestrator().complex_modifiers().set(new_id, ctx.orchestrator().complex_modifiers().get(id));
 			if (is_source) {
 				ctx.select_source(static_cast<int>(new_id));
 			} else {
@@ -1466,6 +1469,9 @@ inline void apply_catalog_row_action(BodyManagerContext& ctx, const CatalogListR
 					clone.set_name(ctx.unique_name(b->name_view()));
 					const uint32_t new_id = ctx.spawn_body(clone, layers, ext_cfg);
 					ctx.orchestrator().body_emissions().set(new_id, emission_cfg);
+					ctx.orchestrator().color_palettes().set_palette(new_id, ctx.orchestrator().color_palettes().get_palette(static_cast<uint32_t>(sid)));
+					ctx.orchestrator().color_palettes().set_surface_mods(new_id, ctx.orchestrator().color_palettes().get_surface_mods(static_cast<uint32_t>(sid)));
+					ctx.orchestrator().complex_modifiers().set(new_id, ctx.orchestrator().complex_modifiers().get(static_cast<uint32_t>(sid)));
 					new_selected.push_back(static_cast<int>(new_id));
 				}
 			}

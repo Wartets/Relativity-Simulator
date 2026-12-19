@@ -135,6 +135,28 @@ public:
 			out[pfx + "sec"] = format_real(cdef.secondary_param);
 			out[pfx + "ter"] = format_real(cdef.tertiary_param);
 			out[pfx + "seed"] = std::to_string(cdef.seed);
+			const auto cmods = orchestrator.complex_modifiers().get(body.id);
+			out[pfx + "uext"] = cmods.use_extended_formula ? "1" : "0";
+			out[pfx + "efrm"] = std::to_string(static_cast<uint32_t>(cmods.extended_formula));
+			out[pfx + "dflg"] = std::to_string(cmods.deform_flags);
+			out[pfx + "dtw"] = format_real(cmods.twist);
+			out[pfx + "dbd"] = format_real(cmods.bend);
+			out[pfx + "dtp"] = format_real(cmods.taper);
+			out[pfx + "dsx"] = format_real(cmods.shear_xy);
+			out[pfx + "dsz"] = format_real(cmods.shear_xz);
+			out[pfx + "dra"] = format_real(cmods.ripple_amp);
+			out[pfx + "drf"] = format_real(cmods.ripple_freq);
+			out[pfx + "dtr"] = format_real(cmods.terrace_steps);
+			out[pfx + "dhl"] = format_real(cmods.hollow_thickness);
+			out[pfx + "dfs"] = format_real(cmods.fracture_scale);
+			out[pfx + "dfd"] = format_real(cmods.fracture_depth);
+			out[pfx + "dwa"] = format_real(cmods.warp_amp);
+			out[pfx + "dwf"] = format_real(cmods.warp_freq);
+			out[pfx + "dqt"] = format_real(cmods.quaternary_param);
+			out[pfx + "dax"] = format_real(cmods.asym_x);
+			out[pfx + "day"] = format_real(cmods.asym_y);
+			out[pfx + "daz"] = format_real(cmods.asym_z);
+			out[pfx + "dlb"] = format_real(cmods.lobe_blend);
 			if (cdef.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh && !cdef.mesh.empty()) {
 				std::string v_str;
 				v_str.reserve(cdef.mesh.vertices.size() * 24);
@@ -472,6 +494,29 @@ public:
 			}
 			cdef.sanitize();
 			orchestrator.complex_bodies().set(body.id, cdef);
+			Dynamics::ComplexShapeModifiers cmods{};
+			if (const auto it = in.find(pfx + "uext"); it != in.end()) cmods.use_extended_formula = (it->second == "1");
+			if (const auto it = in.find(pfx + "efrm"); it != in.end()) cmods.extended_formula = static_cast<Dynamics::ExtendedComplexFormula>(std::strtoul(it->second.c_str(), nullptr, 10));
+			if (const auto it = in.find(pfx + "dflg"); it != in.end()) cmods.deform_flags = static_cast<uint32_t>(std::strtoul(it->second.c_str(), nullptr, 10));
+			cmods.twist = read_hydro_value((pfx + "dtw").c_str(), cmods.twist);
+			cmods.bend = read_hydro_value((pfx + "dbd").c_str(), cmods.bend);
+			cmods.taper = read_hydro_value((pfx + "dtp").c_str(), cmods.taper);
+			cmods.shear_xy = read_hydro_value((pfx + "dsx").c_str(), cmods.shear_xy);
+			cmods.shear_xz = read_hydro_value((pfx + "dsz").c_str(), cmods.shear_xz);
+			cmods.ripple_amp = read_hydro_value((pfx + "dra").c_str(), cmods.ripple_amp);
+			cmods.ripple_freq = read_hydro_value((pfx + "drf").c_str(), cmods.ripple_freq);
+			cmods.terrace_steps = read_hydro_value((pfx + "dtr").c_str(), cmods.terrace_steps);
+			cmods.hollow_thickness = read_hydro_value((pfx + "dhl").c_str(), cmods.hollow_thickness);
+			cmods.fracture_scale = read_hydro_value((pfx + "dfs").c_str(), cmods.fracture_scale);
+			cmods.fracture_depth = read_hydro_value((pfx + "dfd").c_str(), cmods.fracture_depth);
+			cmods.warp_amp = read_hydro_value((pfx + "dwa").c_str(), cmods.warp_amp);
+			cmods.warp_freq = read_hydro_value((pfx + "dwf").c_str(), cmods.warp_freq);
+			cmods.quaternary_param = read_hydro_value((pfx + "dqt").c_str(), cmods.quaternary_param);
+			cmods.asym_x = read_hydro_value((pfx + "dax").c_str(), cmods.asym_x);
+			cmods.asym_y = read_hydro_value((pfx + "day").c_str(), cmods.asym_y);
+			cmods.asym_z = read_hydro_value((pfx + "daz").c_str(), cmods.asym_z);
+			cmods.lobe_blend = read_hydro_value((pfx + "dlb").c_str(), cmods.lobe_blend);
+			orchestrator.complex_modifiers().set(body.id, cmods);
 			body.geometry_model = cdef.enabled
 				? ((cdef.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh) ? Dynamics::Body3DGeometryModel::Mesh : Dynamics::Body3DGeometryModel::ProceduralComplex)
 				: Dynamics::Body3DGeometryModel::OblateSpheroid;

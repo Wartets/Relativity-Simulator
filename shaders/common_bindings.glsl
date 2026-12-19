@@ -175,6 +175,14 @@ struct SurfaceLayer {
 	uvec4 ids_b;
 };
 
+struct GpuBodyColorStop {
+	vec4 color;
+	float weight;
+	float cumulative_pos;
+	uint enabled;
+	uint pad;
+};
+
 #ifdef RELATIVISTIC_NATIVE_FP64
 
 const double PI_D = 3.14159265358979323846;
@@ -779,6 +787,31 @@ struct GpuBody {
 	float geothermal_fissure_glow;
 	float geothermal_fissure_scale;
 	float moment_of_inertia_factor;
+	uint palette_enabled;
+	uint palette_mapping_mode;
+	uint palette_stop_count;
+	uint palette_seed;
+	float palette_hue_shift_rad;
+	float palette_saturation_scale;
+	float palette_brightness_scale;
+	float palette_contrast;
+	float palette_color_jitter;
+	float palette_gradient_scale;
+	float palette_gradient_offset;
+	float palette_blend_with_base;
+	GpuBodyColorStop palette_stops[16];
+	float surf_domain_warp_amp;
+	float surf_domain_warp_freq;
+	float surf_lat_anisotropy;
+	float surf_sea_level;
+	float surf_specular_boost;
+	float surf_fresnel_rim_strength;
+	float surf_subsurface_glow;
+	float surf_pad0;
+	float surf_fresnel_rim_r;
+	float surf_fresnel_rim_g;
+	float surf_fresnel_rim_b;
+	float surf_pad1;
 };
 
 #define SKY_F(x) float(x)
@@ -1457,6 +1490,31 @@ struct GpuBody {
 	float geothermal_fissure_glow;
 	float geothermal_fissure_scale;
 	float moment_of_inertia_factor;
+	uint palette_enabled;
+	uint palette_mapping_mode;
+	uint palette_stop_count;
+	uint palette_seed;
+	float palette_hue_shift_rad;
+	float palette_saturation_scale;
+	float palette_brightness_scale;
+	float palette_contrast;
+	float palette_color_jitter;
+	float palette_gradient_scale;
+	float palette_gradient_offset;
+	float palette_blend_with_base;
+	GpuBodyColorStop palette_stops[16];
+	float surf_domain_warp_amp;
+	float surf_domain_warp_freq;
+	float surf_lat_anisotropy;
+	float surf_sea_level;
+	float surf_specular_boost;
+	float surf_fresnel_rim_strength;
+	float surf_subsurface_glow;
+	float surf_pad0;
+	float surf_fresnel_rim_r;
+	float surf_fresnel_rim_g;
+	float surf_fresnel_rim_b;
+	float surf_pad1;
 };
 
 #define SKY_F(x) f64(x)
@@ -1852,6 +1910,26 @@ struct GpuComplexShape {
 	uint mesh_triangle_count;
 	float bound_radius;
 	uint cast_complex_shadows;
+	uint extended_formula;
+	uint deform_flags;
+	float deform_twist;
+	float deform_bend;
+	float deform_taper;
+	float deform_shear_xy;
+	float deform_shear_xz;
+	float deform_ripple_amp;
+	float deform_ripple_freq;
+	float deform_terrace_steps;
+	float deform_hollow_thickness;
+	float deform_fracture_scale;
+	float deform_fracture_depth;
+	float deform_warp_amp;
+	float deform_warp_freq;
+	float quaternary_param;
+	float deform_asym_x;
+	float deform_asym_y;
+	float deform_asym_z;
+	float deform_lobe_blend;
 	uint pad0;
 	uint pad1;
 };

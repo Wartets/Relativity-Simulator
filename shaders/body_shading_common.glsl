@@ -81,6 +81,54 @@ vec3 shade_photographic_surface(uint bi, float phi, float cos_t, float sun, floa
 	return sampled;
 }
 
+vec3 body_palette_sample(uint bi, float t_raw, bool stepped) {
+	uint count = min(bodies[bi].palette_stop_count, 16u);
+	if (count == 0u) return vec3(0.5);
+	float t = clamp(t_raw, 0.0, 1.0);
+	float prev_pos = 0.0;
+	vec3 prev_col = bodies[bi].palette_stops[0].color.rgb;
+	bool has_prev = false;
+	for (uint i = 0u; i < count; ++i) {
+		if (bodies[bi].palette_stops[i].enabled == 0u) continue;
+		float end_pos = bodies[bi].palette_stops[i].cumulative_pos;
+		vec3 cur_col = bodies[bi].palette_stops[i].color.rgb;
+		if (stepped) {
+			if (t <= end_pos || i + 1u == count) return cur_col;
+		} else {
+			float mid_pos = 0.5 * (prev_pos + end_pos);
+			if (!has_prev) {
+				if (t <= mid_pos) return cur_col;
+				prev_col = cur_col;
+				prev_pos = mid_pos;
+				has_prev = true;
+			} else {
+				if (t <= mid_pos) {
+					float lt = clamp((t - prev_pos) / max(mid_pos - prev_pos, 1e-5), 0.0, 1.0);
+					return mix(prev_col, cur_col, lt);
+				}
+				prev_col = cur_col;
+				prev_pos = mid_pos;
+			}
+		}
+		prev_pos = stepped ? end_pos : prev_pos;
+	}
+	return prev_col;
+}
+
+vec3 body_apply_hsv_grade(vec3 rgb, float hue_rad, float sat_scale, float bright_scale, float contrast_val) {
+	vec3 c = max((rgb - vec3(0.5)) * contrast_val + vec3(0.5), vec3(0.0));
+	float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c = max(vec3(luma) + (c - vec3(luma)) * sat_scale, vec3(0.0));
+	if (abs(hue_rad) > 1e-4) {
+		float ch = cos(hue_rad);
+		float sh = sin(hue_rad);
+		vec3 k = vec3(0.57735027);
+		c = c * ch + cross(k, c) * sh + k * dot(k, c) * (1.0 - ch);
+		c = max(c, vec3(0.0));
+	}
+	return c * bright_scale;
+}
+
 vec3 shade_body_surface(uint bi, vec3 nrm, float sun_facing, float view_dot_n, out vec3 emissive, out float city_speckle, out float layer_cover, float earth_footprint_pixels) {
 	emissive = vec3(0.0);
 	city_speckle = 0.0;
@@ -96,8 +144,19 @@ vec3 shade_body_surface(uint bi, vec3 nrm, float sun_facing, float view_dot_n, o
 	float theta = acos(cos_t);
 	float sin_th = sin(theta);
 	float phi = (dot(nrm.xy, nrm.xy) > 1e-18) ? atan(nrm.y, nrm.x) : 0.0;
-	vec3 sp = vec3(sin_th * cos(phi), sin_th * sin(phi), cos_t) * noise_scale;
+	float lat_aniso = max(bodies[bi].surf_lat_anisotropy, 0.2);
+	vec3 sp = vec3(sin_th * cos(phi) * lat_aniso, sin_th * sin(phi) * lat_aniso, cos_t / lat_aniso) * noise_scale;
 	bool is_photo = (bodies[bi].surface_texture_mode >= 13u);
+	if (!is_photo && bodies[bi].surf_domain_warp_amp > 1e-4) {
+		float wf = bodies[bi].surf_domain_warp_freq;
+		float wa = bodies[bi].surf_domain_warp_amp;
+		vec3 dw = vec3(
+			surface_fbm(sp * wf + vec3(3.1, -1.7, 5.3), min(octaves, 3u), 0.55),
+			surface_fbm(sp * wf + vec3(-4.3, 2.9, -2.1), min(octaves, 3u), 0.55),
+			surface_fbm(sp * wf + vec3(1.9, 6.1, -3.7), min(octaves, 3u), 0.55)
+		);
+		sp += dw * wa;
+	}
 	float n_val = is_photo ? 0.0 : surface_fbm(sp, octaves, roughness);
 	float n_sec = is_photo ? 0.0 : surface_fbm(sp * 2.3 + vec3(11.0, -7.0, 3.0), octaves, roughness);
 	float vdn = view_dot_n;
@@ -107,11 +166,12 @@ vec3 shade_body_surface(uint bi, vec3 nrm, float sun_facing, float view_dot_n, o
 	vec3 col = c1;
 
 	if (mode == 0u) {
-		if (n_val < 0.0) {
-			float t = clamp((n_val + 1.0) * 0.5, 0.0, 1.0);
+		float sea_lvl = bodies[bi].surf_sea_level;
+		if (n_val < sea_lvl) {
+			float t = clamp((n_val - sea_lvl + 1.0) * 0.5, 0.0, 1.0);
 			col = vec3(0.02 + 0.05 * t, 0.15 + 0.25 * t, 0.5 + 0.4 * t) + pow(vdn, 32.0) * vec3(0.8, 0.8, 0.9);
 		} else {
-			col = mix(c1, c2, clamp(n_val * 2.0, 0.0, 1.0));
+			col = mix(c1, c2, clamp((n_val - sea_lvl) * 2.0, 0.0, 1.0));
 		}
 	} else if (mode == 1u) {
 		col = c1;
@@ -155,10 +215,50 @@ vec3 shade_body_surface(uint bi, vec3 nrm, float sun_facing, float view_dot_n, o
 		col = mix(c1, c2, clamp((n_val + 1.0) * 0.5, 0.0, 1.0));
 	}
 
+	if (!is_photo && bodies[bi].palette_enabled != 0u && bodies[bi].palette_stop_count > 0u) {
+		uint pmode = bodies[bi].palette_mapping_mode;
+		float p_scale = max(bodies[bi].palette_gradient_scale, 0.1);
+		float p_off = bodies[bi].palette_gradient_offset;
+		vec3 pp = vec3(sin_th * cos(phi), sin_th * sin(phi), cos_t) * p_scale;
+		float t_pal = 0.5;
+		bool stepped = (pmode == 2u);
+		if (pmode == 1u || pmode == 2u) {
+			t_pal = 0.5 + 0.5 * surface_fbm(pp + vec3(float(bodies[bi].palette_seed % 97u) * 0.37), min(octaves, 4u), roughness);
+		} else if (pmode == 3u) {
+			t_pal = clamp(0.5 + 0.5 * n_val + 0.2 * n_sec, 0.0, 1.0);
+		} else if (pmode == 4u) {
+			t_pal = abs(cos_t) + 0.12 * n_val;
+		} else if (pmode == 5u) {
+			t_pal = 1.0 - abs(surface_fbm(pp, min(octaves, 4u), roughness));
+		} else if (pmode == 6u) {
+			float f1, f2;
+			surface_voronoi_3d(pp * 0.8, bodies[bi].palette_seed, f1, f2);
+			t_pal = clamp(f1 * 0.85 + 0.15 * n_sec, 0.0, 1.0);
+			stepped = true;
+		} else if (pmode == 7u) {
+			float elev = 0.5 + 0.5 * surface_fbm(pp, min(octaves, 4u), roughness);
+			t_pal = clamp(elev + 0.18 * (1.0 - abs(cos_t)), 0.0, 1.0);
+		}
+		if (bodies[bi].palette_color_jitter > 1e-4) {
+			t_pal += bodies[bi].palette_color_jitter * 0.25 * n_sec;
+		}
+		vec3 pal_col = body_palette_sample(bi, fract(t_pal + p_off), stepped);
+		pal_col = body_apply_hsv_grade(pal_col, bodies[bi].palette_hue_shift_rad, bodies[bi].palette_saturation_scale, bodies[bi].palette_brightness_scale, bodies[bi].palette_contrast);
+		col = mix(col, pal_col, clamp(bodies[bi].palette_blend_with_base, 0.0, 1.0));
+	}
+
 	if (mode != 8u && !is_photo) {
 		float polar_strength = clamp(BODY_F(bodies[bi].polar_cap_strength), 0.0, 1.0);
 		if (polar_strength > 0.0) col = mix(col, c3, pow(abs(cos_t), 3.0) * polar_strength);
 		if (BODY_F(bodies[bi].ring_system_enabled) > 0.5) col *= (1.0 - pow(clamp(1.0 - abs(theta - 1.5707963) * 3.5, 0.0, 1.0), 2.0) * 0.35);
+	}
+	if (bodies[bi].surf_fresnel_rim_strength > 1e-4) {
+		float rim = pow(1.0 - clamp(vdn, 0.0, 1.0), 3.0) * bodies[bi].surf_fresnel_rim_strength;
+		col += vec3(bodies[bi].surf_fresnel_rim_r, bodies[bi].surf_fresnel_rim_g, bodies[bi].surf_fresnel_rim_b) * rim;
+	}
+	if (bodies[bi].surf_subsurface_glow > 1e-4) {
+		float sss = pow(1.0 - clamp(vdn, 0.0, 1.0), 1.5) * clamp(sun + 0.5, 0.0, 1.0) * bodies[bi].surf_subsurface_glow;
+		emissive += col * sss;
 	}
 	if (mode != 11u && !is_photo && BODY_F(bodies[bi].night_side_light_intensity) > 0.0) {
 		float cluster = smoothstep(0.30, 0.78, (n_sec + 1.0) * 0.5);
@@ -178,7 +278,8 @@ vec3 shade_body_surface(uint bi, vec3 nrm, float sun_facing, float view_dot_n, o
 		if (pa.x <= 0.0) continue;
 
 		uint raw_seed = ia.w;
-		bool packed = (raw_seed & 0xF0000000u) == 0xA0000000u;
+		bool use_palette_color = (raw_seed & 0xF0000000u) == 0xB0000000u;
+		bool packed = ((raw_seed & 0xF0000000u) == 0xA0000000u) || use_palette_color;
 		uint terrace_level = packed ? ((raw_seed >> 16u) & 0xFu) : 0u;
 		bool invert_pattern = packed && (((raw_seed >> 24u) & 1u) != 0u);
 		bool invert_mask = packed && (((raw_seed >> 25u) & 1u) != 0u);
@@ -204,8 +305,13 @@ vec3 shade_body_surface(uint bi, vec3 nrm, float sun_facing, float view_dot_n, o
 			emissive *= (1.0 - a);
 			layer_cover = clamp(layer_cover + a * (1.0 - layer_cover), 0.0, 1.0);
 		}
-		col = surface_apply_blend(ia.y, col, lc.rgb, a);
-		emissive += lc.rgb * (a * pb.w);
+		vec3 layer_rgb = lc.rgb;
+		if (use_palette_color && bodies[bi].palette_stop_count > 0u) {
+			float phase = float((raw_seed & 0xFFFu) % 100u) * 0.01;
+			layer_rgb = body_palette_sample(bi, fract(v + phase), false);
+		}
+		col = surface_apply_blend(ia.y, col, layer_rgb, a);
+		emissive += layer_rgb * (a * pb.w);
 	}
 	return col;
 }

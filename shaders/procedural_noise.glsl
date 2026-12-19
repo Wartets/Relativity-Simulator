@@ -135,7 +135,7 @@ void surface_voronoi_3d(vec3 p, uint seed, out float out_f1, out float out_f2) {
 }
 
 float surface_pattern_value(uint pattern, vec3 p, float theta, float phi, float scale, uint octaves, uint raw_seed) {
-	bool packed = (raw_seed & 0xF0000000u) == 0xA0000000u;
+	bool packed = ((raw_seed & 0xF0000000u) == 0xA0000000u) || ((raw_seed & 0xF0000000u) == 0xB0000000u);
 	uint seed = packed ? (raw_seed & 0xFFFu) : raw_seed;
 	float warp_amount = packed ? (float((raw_seed >> 12u) & 0xFu) * 0.2) : 0.0;
 	uint aniso_bits = packed ? ((raw_seed >> 20u) & 0xFu) : 4u;

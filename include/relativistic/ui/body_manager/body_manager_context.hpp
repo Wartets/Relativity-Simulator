@@ -2370,7 +2370,9 @@ public:
 		orchestrator_.surface_layers().erase(id);
 		orchestrator_.body_emissions().erase(id);
 		orchestrator_.extended_physics().erase(id);
+		orchestrator_.color_palettes().erase(id);
 		orchestrator_.complex_bodies().erase(id);
+		orchestrator_.complex_modifiers().erase(id);
 		if (sys.remove_body(id)) {
 			sys.update_accelerations();
 		}
@@ -2395,7 +2397,9 @@ public:
 		orchestrator_.surface_layers().clear();
 		orchestrator_.body_emissions().clear();
 		orchestrator_.extended_physics().clear();
+		orchestrator_.color_palettes().clear();
 		orchestrator_.complex_bodies().clear();
+		orchestrator_.complex_modifiers().clear();
 		orchestrator_.nbody_system().clear_bodies();
 		selected_object_id_ = kNoSelection;
 		selected_source_id_ = kNoSelection;

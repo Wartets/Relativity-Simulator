@@ -209,6 +209,37 @@ public:
 		repair.real(body.geothermal_fissure_scale, 0.5f, 64.0f, 8.0f);
 		repair.real(body.moment_of_inertia_factor, 0.05f, 0.67f, 0.4f);
 
+		repair.index(body.palette_enabled, 1U, 0U);
+		repair.index(body.palette_mapping_mode, 7U, 3U);
+		if (body.palette_stop_count > kMaxPaletteStops) {
+			body.palette_stop_count = static_cast<uint32_t>(kMaxPaletteStops);
+			repair.applied = true;
+		}
+		repair.real(body.palette_hue_shift_rad, -3.15f, 3.15f, 0.0f);
+		repair.real(body.palette_saturation_scale, 0.0f, 3.0f, 1.0f);
+		repair.real(body.palette_brightness_scale, 0.0f, 4.0f, 1.0f);
+		repair.real(body.palette_contrast, 0.1f, 3.0f, 1.0f);
+		repair.real(body.palette_color_jitter, 0.0f, 1.0f, 0.0f);
+		repair.real(body.palette_gradient_scale, 0.1f, 64.0f, 4.0f);
+		repair.real(body.palette_gradient_offset, -1.0f, 1.0f, 0.0f);
+		repair.real(body.palette_blend_with_base, 0.0f, 1.0f, 1.0f);
+		for (GpuBodyColorStop& stop : body.palette_stops) {
+			for (float& ch : stop.color) repair.real(ch, 0.0f, 16.0f, 0.5f);
+			repair.real(stop.weight, 0.01f, 100.0f, 1.0f);
+			repair.real(stop.cumulative_pos, 0.0f, 1.0f, 0.0f);
+			repair.index(stop.enabled, 1U, 0U);
+		}
+		repair.real(body.surf_domain_warp_amp, 0.0f, 3.0f, 0.0f);
+		repair.real(body.surf_domain_warp_freq, 0.2f, 16.0f, 2.0f);
+		repair.real(body.surf_lat_anisotropy, 0.2f, 5.0f, 1.0f);
+		repair.real(body.surf_sea_level, -0.8f, 0.8f, 0.0f);
+		repair.real(body.surf_specular_boost, 0.0f, 5.0f, 1.0f);
+		repair.real(body.surf_fresnel_rim_strength, 0.0f, 4.0f, 0.0f);
+		repair.real(body.surf_subsurface_glow, 0.0f, 3.0f, 0.0f);
+		repair.real(body.surf_fresnel_rim_r, 0.0f, 4.0f, 0.6f);
+		repair.real(body.surf_fresnel_rim_g, 0.0f, 4.0f, 0.8f);
+		repair.real(body.surf_fresnel_rim_b, 0.0f, 4.0f, 1.0f);
+
 		if (repaired != nullptr) {
 			*repaired = repair.applied;
 		}

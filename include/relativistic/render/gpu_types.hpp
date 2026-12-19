@@ -1188,7 +1188,18 @@ namespace RenderFlags {
 }
 
 inline constexpr size_t kMaxSurfaceLayers = 16;
+inline constexpr size_t kMaxPaletteStops = 16;
 inline constexpr uint32_t kBeaconBodyIdBase = 0xFFFF0000U;
+
+struct alignas(16) GpuBodyColorStop {
+	std::array<float, 4> color{0.5f, 0.5f, 0.5f, 1.0f};
+	float weight{1.0f};
+	float cumulative_pos{0.0f};
+	uint32_t enabled{0};
+	uint32_t pad{0};
+};
+
+static_assert(sizeof(GpuBodyColorStop) == 32);
 
 enum class SurfaceLayerPattern : uint32_t {
 	Noise = 0,
@@ -1337,6 +1348,33 @@ struct alignas(16) GpuBodyData {
 	float geothermal_fissure_glow{0.0f};
 	float geothermal_fissure_scale{8.0f};
 	float moment_of_inertia_factor{0.4f};
+
+	uint32_t palette_enabled{0};
+	uint32_t palette_mapping_mode{3};
+	uint32_t palette_stop_count{0};
+	uint32_t palette_seed{42};
+	float palette_hue_shift_rad{0.0f};
+	float palette_saturation_scale{1.0f};
+	float palette_brightness_scale{1.0f};
+	float palette_contrast{1.0f};
+	float palette_color_jitter{0.0f};
+	float palette_gradient_scale{4.0f};
+	float palette_gradient_offset{0.0f};
+	float palette_blend_with_base{1.0f};
+	std::array<GpuBodyColorStop, kMaxPaletteStops> palette_stops{};
+
+	float surf_domain_warp_amp{0.0f};
+	float surf_domain_warp_freq{2.0f};
+	float surf_lat_anisotropy{1.0f};
+	float surf_sea_level{0.0f};
+	float surf_specular_boost{1.0f};
+	float surf_fresnel_rim_strength{0.0f};
+	float surf_subsurface_glow{0.0f};
+	float surf_pad0{0.0f};
+	float surf_fresnel_rim_r{0.6f};
+	float surf_fresnel_rim_g{0.8f};
+	float surf_fresnel_rim_b{1.0f};
+	float surf_pad1{0.0f};
 };
 
 struct alignas(16) GpuBodyGpuLayout {
@@ -1422,6 +1460,33 @@ struct alignas(16) GpuBodyGpuLayout {
 	float geothermal_fissure_glow{0.0f};
 	float geothermal_fissure_scale{8.0f};
 	float moment_of_inertia_factor{0.4f};
+
+	uint32_t palette_enabled{0};
+	uint32_t palette_mapping_mode{3};
+	uint32_t palette_stop_count{0};
+	uint32_t palette_seed{42};
+	float palette_hue_shift_rad{0.0f};
+	float palette_saturation_scale{1.0f};
+	float palette_brightness_scale{1.0f};
+	float palette_contrast{1.0f};
+	float palette_color_jitter{0.0f};
+	float palette_gradient_scale{4.0f};
+	float palette_gradient_offset{0.0f};
+	float palette_blend_with_base{1.0f};
+	GpuBodyColorStop palette_stops[kMaxPaletteStops]{};
+
+	float surf_domain_warp_amp{0.0f};
+	float surf_domain_warp_freq{2.0f};
+	float surf_lat_anisotropy{1.0f};
+	float surf_sea_level{0.0f};
+	float surf_specular_boost{1.0f};
+	float surf_fresnel_rim_strength{0.0f};
+	float surf_subsurface_glow{0.0f};
+	float surf_pad0{0.0f};
+	float surf_fresnel_rim_r{0.6f};
+	float surf_fresnel_rim_g{0.8f};
+	float surf_fresnel_rim_b{1.0f};
+	float surf_pad1{0.0f};
 
 	[[nodiscard]] static GpuBodyGpuLayout from(const GpuBodyData& b) noexcept {
 		GpuBodyGpuLayout g{};
@@ -1509,11 +1574,38 @@ struct alignas(16) GpuBodyGpuLayout {
 		g.geothermal_fissure_glow = b.geothermal_fissure_glow;
 		g.geothermal_fissure_scale = b.geothermal_fissure_scale;
 		g.moment_of_inertia_factor = b.moment_of_inertia_factor;
+		g.palette_enabled = b.palette_enabled;
+		g.palette_mapping_mode = b.palette_mapping_mode;
+		g.palette_stop_count = std::min<uint32_t>(b.palette_stop_count, static_cast<uint32_t>(kMaxPaletteStops));
+		g.palette_seed = b.palette_seed;
+		g.palette_hue_shift_rad = b.palette_hue_shift_rad;
+		g.palette_saturation_scale = b.palette_saturation_scale;
+		g.palette_brightness_scale = b.palette_brightness_scale;
+		g.palette_contrast = b.palette_contrast;
+		g.palette_color_jitter = b.palette_color_jitter;
+		g.palette_gradient_scale = b.palette_gradient_scale;
+		g.palette_gradient_offset = b.palette_gradient_offset;
+		g.palette_blend_with_base = b.palette_blend_with_base;
+		for (size_t i = 0; i < kMaxPaletteStops; ++i) {
+			g.palette_stops[i] = b.palette_stops[i];
+		}
+		g.surf_domain_warp_amp = b.surf_domain_warp_amp;
+		g.surf_domain_warp_freq = b.surf_domain_warp_freq;
+		g.surf_lat_anisotropy = b.surf_lat_anisotropy;
+		g.surf_sea_level = b.surf_sea_level;
+		g.surf_specular_boost = b.surf_specular_boost;
+		g.surf_fresnel_rim_strength = b.surf_fresnel_rim_strength;
+		g.surf_subsurface_glow = b.surf_subsurface_glow;
+		g.surf_pad0 = b.surf_pad0;
+		g.surf_fresnel_rim_r = b.surf_fresnel_rim_r;
+		g.surf_fresnel_rim_g = b.surf_fresnel_rim_g;
+		g.surf_fresnel_rim_b = b.surf_fresnel_rim_b;
+		g.surf_pad1 = b.surf_pad1;
 		return g;
 	}
 };
 
-static_assert(sizeof(GpuBodyGpuLayout) == 1952);
+static_assert(sizeof(GpuBodyGpuLayout) == 2560);
 
 struct alignas(16) GpuBodyBvhNode {
 	float min_x{0.0f};
@@ -1555,11 +1647,31 @@ struct alignas(16) GpuComplexShape {
 	uint32_t mesh_triangle_count{0};
 	float bound_radius{1.5f};
 	uint32_t cast_complex_shadows{1};
+	uint32_t extended_formula{0};
+	uint32_t deform_flags{0};
+	float deform_twist{0.0f};
+	float deform_bend{0.0f};
+	float deform_taper{0.0f};
+	float deform_shear_xy{0.0f};
+	float deform_shear_xz{0.0f};
+	float deform_ripple_amp{0.0f};
+	float deform_ripple_freq{6.0f};
+	float deform_terrace_steps{0.0f};
+	float deform_hollow_thickness{0.0f};
+	float deform_fracture_scale{3.0f};
+	float deform_fracture_depth{0.0f};
+	float deform_warp_amp{0.0f};
+	float deform_warp_freq{2.0f};
+	float quaternary_param{0.5f};
+	float deform_asym_x{0.0f};
+	float deform_asym_y{0.0f};
+	float deform_asym_z{0.0f};
+	float deform_lobe_blend{0.25f};
 	uint32_t pad0{0};
 	uint32_t pad1{0};
 };
 
-static_assert(sizeof(GpuComplexShape) == 112);
+static_assert(sizeof(GpuComplexShape) == 192);
 
 struct alignas(16) GpuMeshTriangle {
 	float v0_x{0.0f};

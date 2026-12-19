@@ -509,6 +509,8 @@ Relativity-Simulator/
 │       │   ├── bulk_body_actions.hpp
 │       │   ├── complex_body_geometry.hpp
 │       │   ├── complex_collision_solver.hpp
+│       │   ├── complex_mesh_builders.hpp
+│       │   ├── complex_shape_modifiers.hpp
 │       │   ├── hulse_taylor_pulsar.hpp
 │       │   ├── interaction_compatibility.hpp
 │       │   ├── interaction_config.hpp
@@ -678,6 +680,7 @@ Relativity-Simulator/
 │       │   │
 │       │   ├── bodies/
 │       │   │   ├── atmosphere_physics.hpp
+│       │   │   ├── body_color_palette.hpp
 │       │   │   ├── body_lighting.hpp
 │       │   │   ├── body_orientation.hpp
 │       │   │   ├── body_raytracer.hpp
@@ -738,6 +741,7 @@ Relativity-Simulator/
 │       │   ├── body_manager/
 │       │   │   ├── body_catalog_list.hpp
 │       │   │   ├── body_catalog_tab.hpp
+│       │   │   ├── body_color_palette_editor.hpp
 │       │   │   ├── body_creation_tab.hpp
 │       │   │   ├── body_manager_context.hpp
 │       │   │   ├── body_manager_types.hpp

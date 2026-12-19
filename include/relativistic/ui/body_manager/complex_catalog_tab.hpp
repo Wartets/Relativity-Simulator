@@ -106,9 +106,15 @@ public:
 				const auto layers = ctx.orchestrator().surface_layers().get(body_id);
 				const auto ext = ctx.orchestrator().extended_physics().get(body_id);
 				const auto cdef = ctx.orchestrator().complex_bodies().get(body_id);
+				const auto cmods = ctx.orchestrator().complex_modifiers().get(body_id);
+				const auto pal = ctx.orchestrator().color_palettes().get_palette(body_id);
+				const auto smods = ctx.orchestrator().color_palettes().get_surface_mods(body_id);
 				clone.set_name(ctx.unique_name(active_body->name_view()));
 				const uint32_t new_id = ctx.spawn_body(clone, layers, ext);
 				ctx.orchestrator().complex_bodies().set(new_id, cdef);
+				ctx.orchestrator().complex_modifiers().set(new_id, cmods);
+				ctx.orchestrator().color_palettes().set_palette(new_id, pal);
+				ctx.orchestrator().color_palettes().set_surface_mods(new_id, smods);
 				selected_id_ = static_cast<int>(new_id);
 			}
 			ImGui::SameLine();
@@ -121,10 +127,12 @@ public:
 			}
 			ImGui::Separator();
 
-			if (ImGui::CollapsingHeader("Complex 3D Geometry, LOD & Rendering###ComplexGeomSec", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (ImGui::CollapsingHeader("Complex 3D Geometry, Deformations & LOD###ComplexGeomSec", ImGuiTreeNodeFlags_DefaultOpen)) {
 				auto def = ctx.orchestrator().complex_bodies().get(body_id);
-				if (render_complex_geometry_editor(def, complex_ui_, true)) {
+				auto cmods = ctx.orchestrator().complex_modifiers().get(body_id);
+				if (render_complex_geometry_editor(def, cmods, complex_ui_, true)) {
 					ctx.orchestrator().complex_bodies().set(body_id, def);
+					ctx.orchestrator().complex_modifiers().set(body_id, cmods);
 					active_body->geometry_model = def.enabled
 						? ((def.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh)
 							? Dynamics::Body3DGeometryModel::Mesh

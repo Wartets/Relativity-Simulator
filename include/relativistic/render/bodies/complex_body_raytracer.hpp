@@ -101,41 +101,78 @@ private:
 		return b + (a - b) * h - k * h * (1.0f - h);
 	}
 
-	[[nodiscard]] static float evaluate_sdf(const GpuComplexShape& s, const std::array<float, 3>& p) noexcept {
+	[[nodiscard]] static std::array<float, 3> apply_domain_deforms(const GpuComplexShape& s, const std::array<float, 3>& p_in) noexcept {
+		std::array<float, 3> p = p_in;
+		const uint32_t df = s.deform_flags;
+		if (df == 0U) return p;
+
+		if ((df & (1U << 10U)) != 0U) {
+			p = {std::abs(p[0]), std::abs(p[1]), std::abs(p[2])};
+		}
+		if ((df & (1U << 6U)) != 0U) {
+			p[0] /= std::max(1.0f + s.deform_asym_x * (p[0] >= 0.0f ? 1.0f : -0.5f), 0.25f);
+			p[1] /= std::max(1.0f + s.deform_asym_y * (p[1] >= 0.0f ? 1.0f : -0.5f), 0.25f);
+			p[2] /= std::max(1.0f + s.deform_asym_z * (p[2] >= 0.0f ? 1.0f : -0.5f), 0.25f);
+		}
+		if ((df & (1U << 2U)) != 0U) {
+			const float k = std::max(0.15f, 1.0f + s.deform_taper * p[2]);
+			p[0] /= k;
+			p[1] /= k;
+		}
+		if ((df & (1U << 3U)) != 0U) {
+			p[0] -= s.deform_shear_xy * p[1] + s.deform_shear_xz * p[2];
+		}
+		if ((df & (1U << 0U)) != 0U) {
+			const float ang = -s.deform_twist * p[2];
+			const float c = std::cos(ang);
+			const float sn = std::sin(ang);
+			p = {c * p[0] - sn * p[1], sn * p[0] + c * p[1], p[2]};
+		}
+		if ((df & (1U << 1U)) != 0U) {
+			const float ang = -s.deform_bend * p[2];
+			const float c = std::cos(ang);
+			const float sn = std::sin(ang);
+			p = {c * p[0] - sn * p[2], p[1], sn * p[0] + c * p[2]};
+		}
+		if ((df & (1U << 9U)) != 0U) {
+			const float wf = s.deform_warp_freq;
+			const float wa = s.deform_warp_amp;
+			p[0] += noise3(p[0] * wf + 3.1f, p[1] * wf - 1.7f, p[2] * wf + 5.3f, s.seed + 301U) * wa;
+			p[1] += noise3(p[0] * wf - 4.3f, p[1] * wf + 2.9f, p[2] * wf - 2.1f, s.seed + 401U) * wa;
+			p[2] += noise3(p[0] * wf + 1.9f, p[1] * wf + 6.1f, p[2] * wf - 3.7f, s.seed + 503U) * wa;
+		}
+		return p;
+	}
+
+	[[nodiscard]] static float evaluate_sdf_base(const GpuComplexShape& s, const std::array<float, 3>& p) noexcept {
 		const float r = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
 		const float freq = s.noise_frequency;
 		const float amp = s.displacement_amplitude;
 		const uint32_t oct = std::clamp<uint32_t>(s.noise_octaves, 1U, 6U);
+		const float inv_r = (r > 1e-5f) ? (1.0f / r) : 1.0f;
+		const float ux = p[0] * inv_r;
+		const float uy = p[1] * inv_r;
+		const float uz = p[2] * inv_r;
+		const float fbm_val = (amp > 1e-5f) ? fbm(ux * freq, uy * freq, uz * freq, oct, s.roughness, s.seed) : 0.0f;
+		const float lobe_blend = std::clamp(s.deform_lobe_blend, 0.01f, 0.8f);
+		const uint32_t active_formula = (s.extended_formula != 0U) ? s.extended_formula : s.formula;
 
-		switch (s.formula) {
+		switch (active_formula) {
 			case 1U: {
-				const float inv_r = (r > 1e-5f) ? (1.0f / r) : 1.0f;
-				const float ux = p[0] * inv_r;
-				const float uy = p[1] * inv_r;
-				const float uz = p[2] * inv_r;
 				const float vf = voronoi_f1(ux * freq * (1.0f + s.crater_density), uy * freq * (1.0f + s.crater_density), uz * freq * (1.0f + s.crater_density), s.seed);
 				const float bowl = std::clamp(1.0f - vf * 1.8f, 0.0f, 1.0f);
-				const float crater = bowl * bowl * s.crater_depth;
-				const float micro = amp * 0.35f * fbm(ux * freq * 1.7f, uy * freq * 1.7f, uz * freq * 1.7f, oct, s.roughness, s.seed + 17U);
-				return r - (1.0f + micro - crater);
+				return r - (1.0f + amp * 0.35f * fbm_val - bowl * bowl * s.crater_depth);
 			}
 			case 2U: {
 				const float sep = std::clamp(s.secondary_param, 0.1f, 0.85f);
-				const float r_lobe1 = 0.65f;
 				const float r_lobe2 = 0.65f * std::clamp(s.tertiary_param, 0.35f, 1.0f);
-				const float d1 = std::sqrt((p[0] - sep) * (p[0] - sep) + p[1] * p[1] + p[2] * p[2]) - r_lobe1;
+				const float d1 = std::sqrt((p[0] - sep) * (p[0] - sep) + p[1] * p[1] + p[2] * p[2]) - 0.65f;
 				const float d2 = std::sqrt((p[0] + sep) * (p[0] + sep) + p[1] * p[1] + p[2] * p[2]) - r_lobe2;
-				const float base = smin(d1, d2, std::clamp(0.15f * s.sharpness, 0.02f, 0.5f));
-				const float n = amp * 0.35f * fbm(p[0] * freq, p[1] * freq, p[2] * freq, oct, s.roughness, s.seed);
-				return base - n;
+				return smin(d1, d2, std::clamp(0.15f * s.sharpness, 0.02f, 0.5f)) - amp * 0.35f * fbm_val;
 			}
 			case 3U: {
-				const float major_r = 0.68f;
-				const float minor_r = std::clamp(s.secondary_param, 0.08f, 0.48f);
-				const float q_x = std::sqrt(p[0] * p[0] + p[1] * p[1]) - major_r;
-				const float d_torus = std::sqrt(q_x * q_x + p[2] * p[2]) - minor_r;
-				const float n = amp * 0.25f * fbm(p[0] * freq, p[1] * freq, p[2] * freq, oct, s.roughness, s.seed);
-				return d_torus - n;
+				const float q_x = std::sqrt(p[0] * p[0] + p[1] * p[1]) - 0.68f;
+				return std::sqrt(q_x * q_x + p[2] * p[2]) - std::clamp(s.secondary_param, 0.08f, 0.48f) - amp * 0.25f * fbm_val;
 			}
 			case 4U: {
 				if (r < 1e-5f) return -1.0f;
@@ -149,29 +186,19 @@ private:
 					const float sum = std::pow(std::abs(std::cos(t)), n2) + std::pow(std::abs(std::sin(t)), n2);
 					return (sum > 1e-6f) ? std::pow(sum, -1.0f / n1) : 1.0f;
 				};
-				const float r_sf = sf(phi) * sf(theta);
-				return r - std::clamp(r_sf, 0.25f, 1.5f) * (1.0f + amp * 0.2f * fbm(p[0] * freq, p[1] * freq, p[2] * freq, oct, s.roughness, s.seed));
+				return r - std::clamp(sf(phi) * sf(theta), 0.25f, 1.5f) * (1.0f + amp * 0.2f * fbm_val);
 			}
 			case 5U: {
 				if (r < 1e-5f) return -1.0f;
-				const float ux = p[0] / r;
-				const float uy = p[1] / r;
-				const float uz = p[2] / r;
 				const float y20 = 0.5f * (3.0f * uz * uz - 1.0f);
 				const float y32 = uz * (ux * ux - uy * uy);
 				const float uz2 = uz * uz;
 				const float y40 = 0.125f * (35.0f * uz2 * uz2 - 30.0f * uz2 + 3.0f);
-				const float disp = amp * (s.secondary_param * y20 + s.tertiary_param * y32 + 0.3f * y40);
-				return r - (1.0f + disp);
+				return r - (1.0f + amp * (s.secondary_param * y20 + s.tertiary_param * y32 + 0.3f * y40));
 			}
 			case 6U: {
-				const float inv_r = (r > 1e-5f) ? (1.0f / r) : 1.0f;
-				const float ux = p[0] * inv_r;
-				const float uy = p[1] * inv_r;
-				const float uz = p[2] * inv_r;
 				const float vf = voronoi_f1(ux * freq, uy * freq, uz * freq, s.seed);
-				const float facet = 1.0f - amp * std::pow(vf, std::max(s.sharpness, 0.5f));
-				return r - std::max(facet, 0.35f);
+				return r - std::max(1.0f - amp * std::pow(vf, std::max(s.sharpness, 0.5f)), 0.35f);
 			}
 			case 7U: {
 				const float twist = s.secondary_param * p[2];
@@ -179,26 +206,140 @@ private:
 				const float sn = std::sin(twist);
 				const float qx = c * p[0] - sn * p[1];
 				const float qy = sn * p[0] + c * p[1];
-				const float qz = p[2];
 				const float bx = std::abs(qx) - 0.55f;
 				const float by = std::abs(qy) - 0.45f;
-				const float bz = std::abs(qz) - 0.85f;
+				const float bz = std::abs(p[2]) - 0.85f;
 				const float out_d = std::sqrt(std::max(bx, 0.0f) * std::max(bx, 0.0f) + std::max(by, 0.0f) * std::max(by, 0.0f) + std::max(bz, 0.0f) * std::max(bz, 0.0f));
-				const float in_d = std::min(std::max({bx, by, bz}), 0.0f);
-				return out_d + in_d - amp * 0.15f * fbm(qx * freq, qy * freq, qz * freq, oct, s.roughness, s.seed);
+				return out_d + std::min(std::max({bx, by, bz}), 0.0f) - amp * 0.15f * fbm(qx * freq, qy * freq, p[2] * freq, oct, s.roughness, s.seed);
+			}
+			case 8U: {
+				const float sep = std::clamp(s.secondary_param * 0.85f, 0.2f, 0.9f);
+				const float d1 = std::sqrt((p[0] - sep) * (p[0] - sep) + p[1] * p[1] + p[2] * p[2]) - 0.48f;
+				const float d2 = std::sqrt((p[0] + sep) * (p[0] + sep) + p[1] * p[1] + p[2] * p[2]) - (0.48f * std::clamp(s.tertiary_param, 0.3f, 1.0f));
+				const float h = std::clamp((p[0] + sep) / (2.0f * sep), 0.0f, 1.0f);
+				const float dx_b = (p[0] + sep) - 2.0f * sep * h;
+				const float d_bar = std::sqrt(dx_b * dx_b + p[1] * p[1] + p[2] * p[2]) - std::clamp(s.quaternary_param * 0.28f, 0.06f, 0.35f);
+				return smin(smin(d1, d2, lobe_blend), d_bar, lobe_blend) - amp * 0.2f * fbm_val;
+			}
+			case 9U: {
+				const float cav = fbm(p[0] * std::max(freq, 1.0f), p[1] * std::max(freq, 1.0f), p[2] * std::max(freq, 1.0f), oct, s.roughness, s.seed + 55U);
+				return std::max(r - 1.0f, (amp * 0.55f - 0.1f) - cav);
+			}
+			case 10U: {
+				return (std::abs(p[0]) + std::abs(p[1]) + std::abs(p[2]) - 1.0f) * 0.57735027f - amp * 0.12f * fbm_val;
+			}
+			case 11U: {
+				const float twists = std::max(s.secondary_param * 4.0f, 1.0f);
+				const float phi = std::atan2(p[1], p[0]);
+				const float pitch = 1.2f / twists;
+				const float target_z = (phi / 6.2831853f) * pitch;
+				const float dz = std::fmod(p[2] - target_z + 0.5f * pitch + 10.0f * pitch, pitch) - 0.5f * pitch;
+				const float qr = std::sqrt(p[0] * p[0] + p[1] * p[1]) - 0.55f;
+				const float d_helix = std::sqrt(qr * qr + dz * dz) - std::clamp(s.tertiary_param * 0.3f, 0.08f, 0.32f);
+				return std::max(std::abs(p[2]) - 0.9f, d_helix) - amp * 0.15f * fbm_val;
+			}
+			case 12U: {
+				const float core = r - std::clamp(s.secondary_param * 0.6f, 0.25f, 0.65f);
+				const float qr = std::sqrt(p[0] * p[0] + p[1] * p[1]) - 0.85f;
+				const float ring = std::sqrt(qr * qr + p[2] * p[2]) - std::clamp(s.tertiary_param * 0.18f, 0.04f, 0.22f);
+				return smin(core, ring, 0.08f) - amp * 0.15f * fbm_val;
+			}
+			case 13U: {
+				const float sep = std::clamp(s.secondary_param * 0.7f, 0.2f, 0.75f);
+				const float d1 = std::sqrt((p[0] - sep) * (p[0] - sep) + p[1] * p[1] + p[2] * p[2]) - 0.45f;
+				const float d2 = std::sqrt((p[0] + 0.5f * sep) * (p[0] + 0.5f * sep) + (p[1] - 0.866f * sep) * (p[1] - 0.866f * sep) + p[2] * p[2]) - 0.42f;
+				const float d3 = std::sqrt((p[0] + 0.5f * sep) * (p[0] + 0.5f * sep) + (p[1] + 0.866f * sep) * (p[1] + 0.866f * sep) + p[2] * p[2]) - (0.42f * std::clamp(s.tertiary_param, 0.4f, 1.0f));
+				return smin(smin(d1, d2, lobe_blend), d3, lobe_blend) - amp * 0.22f * fbm_val;
+			}
+			case 14U: {
+				const float outer_d = r - 1.0f - amp * 0.25f * fbm_val;
+				const float inner_d = (0.55f - r) + amp * 0.18f * fbm(p[0] * freq * 1.5f, p[1] * freq * 1.5f, p[2] * freq * 1.5f, oct, s.roughness, s.seed + 19U);
+				const float cut = p[0] + p[1] * 0.3f - 0.15f;
+				return std::max(std::max(outer_d, inner_d), cut);
+			}
+			case 15U: {
+				const float steps = std::max(s.sharpness * 4.0f, 2.0f);
+				const float h_step = std::floor((p[2] + 1.0f) * 0.5f * steps) / steps;
+				const float rad_step = std::max(0.35f, 1.0f - 0.55f * h_step);
+				return std::max(std::sqrt(p[0] * p[0] + p[1] * p[1]) - rad_step, std::abs(p[2]) - 0.85f) - amp * 0.2f * fbm_val;
+			}
+			case 16U: {
+				const float phi = std::atan2(p[1], p[0]);
+				const float theta = std::acos(std::clamp(uz, -1.0f, 1.0f));
+				const float f_sp = std::max(freq * 1.5f, 2.0f);
+				const float spike = std::pow(std::abs(std::sin(theta * f_sp) * std::cos(phi * f_sp)), std::max(s.sharpness, 1.0f));
+				return r - (0.72f + amp * 0.65f * spike + 0.1f * fbm_val);
+			}
+			case 17U: {
+				const float n1 = std::abs(fbm(p[0] * std::max(freq, 1.0f), p[1] * std::max(freq, 1.0f), p[2] * std::max(freq, 1.0f), oct, s.roughness, s.seed));
+				const float n2 = std::abs(fbm(p[0] * std::max(freq * 1.6f, 1.5f) + 7.3f, p[1] * std::max(freq * 1.6f, 1.5f) + 7.3f, p[2] * std::max(freq * 1.6f, 1.5f) + 7.3f, oct, s.roughness, s.seed + 33U));
+				return std::max(r - 1.05f, std::min(n1, n2) - std::clamp(0.18f + amp * 0.3f, 0.08f, 0.45f));
+			}
+			case 18U: {
+				const float gf = std::max(freq * 1.4f, 2.0f);
+				const float g = std::sin(p[0] * gf) * std::cos(p[1] * gf) + std::sin(p[1] * gf) * std::cos(p[2] * gf) + std::sin(p[2] * gf) * std::cos(p[0] * gf);
+				return std::max(r - 1.0f, std::abs(g) - std::clamp(0.15f + amp * 0.35f, 0.05f, 0.55f));
+			}
+			case 19U: {
+				const float sf = std::max(freq * 1.4f, 2.0f);
+				const float s_p = std::cos(p[0] * sf) + std::cos(p[1] * sf) + std::cos(p[2] * sf);
+				return std::max(r - 1.0f, std::abs(s_p) - std::clamp(0.2f + amp * 0.4f, 0.08f, 0.7f));
+			}
+			case 20U: {
+				const float ribs = std::sin(std::atan2(p[1], p[0]) * std::max(freq * 3.0f, 4.0f));
+				const float qr = std::sqrt(p[0] * p[0] + p[1] * p[1]) - 0.62f;
+				return std::sqrt(qr * qr + p[2] * p[2]) - (0.28f + amp * 0.15f * ribs);
+			}
+			case 21U: {
+				const float flutes = std::cos(std::atan2(p[1], p[0]) * std::max(freq * 3.0f, 5.0f));
+				const float rad_col = 0.65f - amp * 0.18f * flutes;
+				return std::max(std::sqrt(p[0] * p[0] + p[1] * p[1]) - rad_col, std::abs(p[2]) - 0.9f);
+			}
+			case 22U: {
+				const float vf = voronoi_f1(p[0] * std::max(freq, 1.5f), p[1] * std::max(freq, 1.5f), p[2] * std::max(freq, 1.5f), s.seed);
+				return std::max(r - 1.05f, vf - std::clamp(0.35f - amp * 0.25f, 0.1f, 0.5f));
+			}
+			case 23U: {
+				const float d1 = std::sqrt((p[0] - 0.35f) * (p[0] - 0.35f) + (p[1] - 0.15f) * (p[1] - 0.15f) + (p[2] - 0.1f) * (p[2] - 0.1f)) - 0.55f;
+				const float d2 = std::sqrt((p[0] + 0.32f) * (p[0] + 0.32f) + (p[1] + 0.25f) * (p[1] + 0.25f) + (p[2] + 0.05f) * (p[2] + 0.05f)) - 0.50f;
+				const float d3 = std::sqrt(p[0] * p[0] + (p[1] + 0.35f) * (p[1] + 0.35f) + (p[2] - 0.28f) * (p[2] - 0.28f)) - 0.46f;
+				return smin(smin(d1, d2, 0.28f), d3, 0.28f) - amp * 0.2f * fbm_val;
 			}
 			case 0U:
 			default: {
-				const float inv_r = (r > 1e-5f) ? (1.0f / r) : 1.0f;
-				const float ux = p[0] * inv_r;
-				const float uy = p[1] * inv_r;
-				const float uz = p[2] * inv_r;
-				const float n1 = fbm(ux * freq, uy * freq, uz * freq, oct, s.roughness, s.seed);
 				const float vf = voronoi_f1(ux * freq * (1.2f + s.crater_density), uy * freq * (1.2f + s.crater_density), uz * freq * (1.2f + s.crater_density), s.seed + 97U);
 				const float crater = std::pow(std::clamp(1.0f - vf * 1.9f, 0.0f, 1.0f), 2.5f) * s.crater_depth;
-				return r - std::max(0.25f, 1.0f + amp * n1 - crater);
+				return r - std::max(0.25f, 1.0f + amp * fbm_val - crater);
 			}
 		}
+	}
+
+	[[nodiscard]] static float evaluate_sdf(const GpuComplexShape& s, const std::array<float, 3>& p_in) noexcept {
+		const auto p = apply_domain_deforms(s, p_in);
+		float d = evaluate_sdf_base(s, p);
+		const uint32_t df = s.deform_flags;
+		if (df == 0U) return d;
+
+		if ((df & (1U << 4U)) != 0U) {
+			const float rf = s.deform_ripple_freq;
+			const float ra = s.deform_ripple_amp;
+			const float rxy = std::sqrt(p_in[0] * p_in[0] + p_in[1] * p_in[1]);
+			d -= ra * std::sin(p_in[2] * rf) * std::cos(rxy * rf * 0.5f);
+		}
+		if ((df & (1U << 5U)) != 0U && s.deform_terrace_steps >= 1.0f) {
+			const float st = s.deform_terrace_steps;
+			d = std::floor(d * st + 0.5f) / st;
+		}
+		if ((df & (1U << 8U)) != 0U && s.deform_fracture_depth > 1e-4f) {
+			const float vf = voronoi_f1(p[0] * s.deform_fracture_scale, p[1] * s.deform_fracture_scale, p[2] * s.deform_fracture_scale, s.seed + 777U);
+			const float t = std::clamp(vf / 0.14f, 0.0f, 1.0f);
+			const float crack = t * t * (3.0f - 2.0f * t);
+			d += (1.0f - crack) * s.deform_fracture_depth;
+		}
+		if ((df & (1U << 7U)) != 0U && s.deform_hollow_thickness > 1e-4f) {
+			d = std::abs(d) - s.deform_hollow_thickness * 0.15f;
+		}
+		return d;
 	}
 
 	[[nodiscard]] static std::array<float, 3> compute_sdf_normal(const GpuComplexShape& s, const std::array<float, 3>& p, uint32_t quality) noexcept {

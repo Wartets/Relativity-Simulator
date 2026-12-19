@@ -20,6 +20,7 @@ private:
 	Dynamics::BodySurfaceLayerSet layers_{};
 	Render::BodyExtendedPhysicsConfig ext_{};
 	Dynamics::ComplexBodyDefinition complex_def_{};
+	Dynamics::ComplexShapeModifiers complex_mods_{};
 	BodyEditorViewState view_{};
 	ComplexEditorUiState complex_ui_{};
 	SplitPaneState split_{320.0f, 320.0f, 0.0f};
@@ -34,6 +35,7 @@ private:
 		layers_ = Dynamics::BodySurfaceLayerSet{};
 		ext_ = Render::BodyExtendedPhysicsConfig{};
 		complex_def_ = Dynamics::ComplexBodyDefinition{};
+		complex_mods_ = Dynamics::ComplexShapeModifiers{};
 		complex_def_.enabled = true;
 
 		draft_.mass = central_m * 1e-8;
@@ -149,6 +151,7 @@ public:
 				: Dynamics::Body3DGeometryModel::ProceduralComplex;
 			const uint32_t new_id = ctx.spawn_body(draft_, layers_, ext_);
 			ctx.orchestrator().complex_bodies().set(new_id, complex_def_);
+			ctx.orchestrator().complex_modifiers().set(new_id, complex_mods_);
 			ctx.orchestrator().notify_state_changed();
 			last_spawned_id_ = new_id;
 			last_spawned_name_ = BodyManagerContext::display_name(draft_);
@@ -174,8 +177,8 @@ public:
 
 		split_pane_begin_secondary("ComplexCreationEditor", split_);
 		ImGui::PushID("ComplexCreationEditor");
-		if (ImGui::CollapsingHeader("Complex 3D Shape, Mesh & LOD Settings###CreateComplexSec", ImGuiTreeNodeFlags_DefaultOpen)) {
-			if (render_complex_geometry_editor(complex_def_, complex_ui_, false)) {
+		if (ImGui::CollapsingHeader("Complex 3D Shape, Deformations, Mesh & LOD###CreateComplexSec", ImGuiTreeNodeFlags_DefaultOpen)) {
+			if (render_complex_geometry_editor(complex_def_, complex_mods_, complex_ui_, false)) {
 				draft_.geometry_model = (complex_def_.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh)
 					? Dynamics::Body3DGeometryModel::Mesh
 					: Dynamics::Body3DGeometryModel::ProceduralComplex;

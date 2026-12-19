@@ -10,6 +10,7 @@
 #include "relativistic/dynamics/body_surface_layers.hpp"
 #include "relativistic/dynamics/bulk_body_actions.hpp"
 #include "relativistic/dynamics/complex_body_geometry.hpp"
+#include "relativistic/dynamics/complex_shape_modifiers.hpp"
 #include "relativistic/dynamics/pn/pn_integrator.hpp"
 #include "relativistic/dynamics/pn/pn_nbody_system.hpp"
 #include "relativistic/io/scenario/scenario_locator.hpp"
@@ -24,6 +25,7 @@
 #include "relativistic/render/accretion_disk/hydro_disk_settings.hpp"
 #include "relativistic/render/accretion_disk/hydro_disk_shading.hpp"
 #include "relativistic/render/bodies/atmosphere_physics.hpp"
+#include "relativistic/render/bodies/body_color_palette.hpp"
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/bodies/complex_body_raytracer.hpp"
 #include "relativistic/render/gpu_types.hpp"
@@ -342,7 +344,9 @@ private:
 	Dynamics::BodySurfaceLayerRegistry surface_layers_{};
 	Render::BodyEmissionRegistry body_emissions_{};
 	Render::BodyExtendedPhysicsRegistry extended_physics_{};
+	Render::BodyColorPaletteRegistry color_palettes_{};
 	Dynamics::ComplexBodyRegistry complex_bodies_{};
+	Dynamics::ComplexShapeModifiersRegistry complex_modifiers_{};
 	PerformanceProfiler profiler_{};
 	Core::ConstantsEngine constants_engine_{};
 	Dynamics::InteractionConfig interaction_config_{};
@@ -697,7 +701,9 @@ private:
 							surface_layers_.erase(b.id);
 							body_emissions_.erase(b.id);
 							extended_physics_.erase(b.id);
+							color_palettes_.erase(b.id);
 							complex_bodies_.erase(b.id);
+							complex_modifiers_.erase(b.id);
 						}
 					}
 					nbody_system_.clear_bodies();
@@ -1794,7 +1800,9 @@ public:
 		surface_layers_.clear();
 		body_emissions_.clear();
 		extended_physics_.clear();
+		color_palettes_.clear();
 		complex_bodies_.clear();
+		complex_modifiers_.clear();
 
 		std::vector<std::array<double, 3>> resolved_positions(s.bodies.size());
 		std::vector<std::array<double, 3>> resolved_velocities(s.bodies.size());
@@ -3841,12 +3849,28 @@ public:
 		return extended_physics_;
 	}
 
+	[[nodiscard]] Render::BodyColorPaletteRegistry& color_palettes() noexcept {
+		return color_palettes_;
+	}
+
+	[[nodiscard]] const Render::BodyColorPaletteRegistry& color_palettes() const noexcept {
+		return color_palettes_;
+	}
+
 	[[nodiscard]] Dynamics::ComplexBodyRegistry& complex_bodies() noexcept {
 		return complex_bodies_;
 	}
 
 	[[nodiscard]] const Dynamics::ComplexBodyRegistry& complex_bodies() const noexcept {
 		return complex_bodies_;
+	}
+
+	[[nodiscard]] Dynamics::ComplexShapeModifiersRegistry& complex_modifiers() noexcept {
+		return complex_modifiers_;
+	}
+
+	[[nodiscard]] const Dynamics::ComplexShapeModifiersRegistry& complex_modifiers() const noexcept {
+		return complex_modifiers_;
 	}
 
 	[[nodiscard]] Render::ComplexSceneGpuData build_gpu_complex_scene() const {
@@ -3885,6 +3909,7 @@ public:
 			shape.lod_proxy_pixel_threshold = std::clamp(params_.complex_lod_proxy_pixel_threshold, 1U, 64U);
 			shape.bound_radius = def.bounding_radius();
 			shape.cast_complex_shadows = params_.complex_cast_shadows ? 1U : 0U;
+			complex_modifiers_.apply_to(b.id, shape);
 			if (def.source_type == Dynamics::ComplexShapeSourceType::TriangleMesh && !def.mesh.empty()) {
 				Render::ComplexBodyRaytracer::append_mesh_bvh(
 					def.mesh, scene.triangles, scene.bvh_nodes, shape.mesh_bvh_root, shape.mesh_triangle_count
@@ -3963,6 +3988,7 @@ public:
 		surface_layers_.apply_to(body.id, data);
 		body_emissions_.apply_to(body.id, data);
 		extended_physics_.apply_to(body.id, data);
+		color_palettes_.apply_to(body.id, data);
 		if (body.enabled && !complex_bodies_.empty() && complex_bodies_.get(body.id).enabled) {
 			std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
 			uint32_t idx = 0U;

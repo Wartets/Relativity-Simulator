@@ -1,6 +1,7 @@
 #pragma once
 
 #include <imgui.h>
+#include "relativistic/ui/body_manager/body_color_palette_editor.hpp"
 #include "relativistic/ui/body_manager/body_manager_context.hpp"
 #include "relativistic/ui/body_manager/body_physics_extensions.hpp"
 #include "relativistic/ui/body_manager/source_property_editor.hpp"
@@ -407,27 +408,34 @@ namespace Relativistic::UI {
 	render_setting_tooltip("Defines the ray-traced 3D shape. Oblate and prolate spheroids deform from the J2 moment, and the triaxial ellipsoid adds a flattened second axis.");
 
 	const bool photo_texture_active = Optics::is_photographic_surface_mode(static_cast<uint32_t>(b.surface_texture_mode));
+	const size_t safe_preset_idx = std::min(static_cast<size_t>(b.preset_3d), kBodySurfacePresetNames.size() - 1);
+	const size_t safe_tex_idx = std::min(static_cast<size_t>(b.surface_texture_mode), kBodyTextureModeNames.size() - 1);
+	ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Active Profile: %s  ->  Shader: %s", kBodySurfacePresetNames[safe_preset_idx], kBodyTextureModeNames[safe_tex_idx]);
+
+	render_group_title("1. Quick Appearance Profile (All-in-One Preset)", ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
+	render_hint_text("A Quick Appearance Profile configures the Base Shader, Colors, Roughness, Emission, and Atmosphere together in one click.");
 	ImGui::BeginDisabled(photo_texture_active);
-	int preset_idx = std::min(static_cast<int>(b.preset_3d), static_cast<int>(kBodySurfacePresetNames.size()) - 1);
-	if (ImGui::Combo("Surface Preset", &preset_idx, kBodySurfacePresetNames.data(), static_cast<int>(kBodySurfacePresetNames.size()))) {
+	int preset_idx = static_cast<int>(safe_preset_idx);
+	if (ImGui::Combo("Appearance Profile", &preset_idx, kBodySurfacePresetNames.data(), static_cast<int>(kBodySurfacePresetNames.size()))) {
 		apply_body_appearance_preset(b, static_cast<Dynamics::Body3DPreset>(preset_idx));
 		changed = true;
 	}
-	render_setting_tooltip("Applies a matched base texture, palette, roughness, emission and atmosphere profile for the chosen body family. Surface texture layers are preserved.");
+	render_setting_tooltip("Macro preset that applies a coordinated shader, 3-color palette, roughness, emission, and atmosphere.");
 	ImGui::SameLine();
 	if (ImGui::SmallButton("Reapply")) {
 		apply_body_appearance_preset(b, b.preset_3d);
 		changed = true;
 	}
-	render_setting_tooltip("Restores the base appearance parameters of the current preset without touching texture layers.");
+	render_setting_tooltip("Restores all base appearance parameters of the current profile without altering your Texture Layers or Color Palette.");
 	ImGui::EndDisabled();
 	if (photo_texture_active) {
-		render_hint_text("Surface presets are locked while a photographic texture is active; change the Base Texture Mode to leave it.");
+		render_hint_text("Appearance Profiles are locked while a photographic asset map is active.");
 	}
 
+	render_group_title("2. Surface Shader & Texture Generator", ImVec4(0.45f, 0.9f, 0.7f, 1.0f));
 	const bool is_photo_active = Optics::is_photographic_surface_mode(static_cast<uint32_t>(b.surface_texture_mode));
 	int category_idx = is_photo_active ? 13 : static_cast<int>(b.surface_texture_mode);
-	if (ImGui::Combo("Base Texture Mode", &category_idx, kBaseTextureCategoryNames.data(), static_cast<int>(kBaseTextureCategoryNames.size()))) {
+	if (ImGui::Combo("Shader / Texture Mode", &category_idx, kBaseTextureCategoryNames.data(), static_cast<int>(kBaseTextureCategoryNames.size()))) {
 		if (category_idx == 13) {
 			b.surface_texture_mode = Dynamics::Body3DSurfaceTextureMode::EarthBlueMarble;
 		} else {
@@ -435,7 +443,7 @@ namespace Relativistic::UI {
 		}
 		changed = true;
 	}
-	render_setting_tooltip("Choose between procedural mathematical noise shaders or pre-rendered photographic surface texture assets.");
+	render_setting_tooltip("Selects only the surface pattern algorithm (procedural mathematical noise or photographic asset map) without resetting your colors or atmosphere.");
 
 	if (Optics::is_photographic_surface_mode(static_cast<uint32_t>(b.surface_texture_mode))) {
 		const auto current_tex_id = Optics::surface_mode_to_body_texture(static_cast<uint32_t>(b.surface_texture_mode));
@@ -575,51 +583,64 @@ inline constexpr std::array<const char*, 11> kExtendedSurfaceLayerMaskNames{
 [[nodiscard]] inline bool render_surface_layer_editor(Dynamics::BodySurfaceLayerSet& set, BodyEditorViewState& view) noexcept {
 	bool edited = false;
 	const bool full = set.count >= Render::kMaxSurfaceLayers;
-	ImGui::TextDisabled("Layers: %u / %zu (drawn first to last, on top of the base texture)", set.count, Render::kMaxSurfaceLayers);
+	uint32_t active_layers = 0U;
+	for (uint32_t i = 0; i < set.count; ++i) {
+		if (set.layers[i].enabled && set.layers[i].opacity > 0.0f) ++active_layers;
+	}
+	ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.7f, 1.0f), "Layer Stack: %u total (%u visible) / %zu max", set.count, active_layers, Render::kMaxSurfaceLayers);
+	render_hint_text("Layers are composited bottom-to-top over the Base Surface. Toggle, reorder, duplicate, or sample colors from your Body Color Palette.");
+
 	ImGui::SetNextItemWidth(220.0f);
 	ImGui::Combo("Template", &view.layer_template_choice, Dynamics::kSurfaceLayerTemplateNames.data(), static_cast<int>(Dynamics::kSurfaceLayerTemplateNames.size()));
 	if (full) ImGui::BeginDisabled(true);
-	if (ImGui::Button("Add Template Layer", ImVec2(160.0f, 24.0f))) {
+	if (ImGui::Button("+ Add Template", ImVec2(125.0f, 24.0f))) {
 		edited = set.add(Dynamics::SurfaceLayerDefinition::from_template(static_cast<Dynamics::SurfaceLayerTemplate>(view.layer_template_choice))) || edited;
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Add Blank Layer", ImVec2(140.0f, 24.0f))) {
+	if (ImGui::Button("+ Blank Layer", ImVec2(115.0f, 24.0f))) {
 		edited = set.add(Dynamics::SurfaceLayerDefinition{}) || edited;
 	}
 	if (full) ImGui::EndDisabled();
 	ImGui::SameLine();
-	if (ImGui::Button("Clear All Layers", ImVec2(130.0f, 24.0f)) && set.count > 0U) {
+	if (ImGui::Button("Clear All", ImVec2(90.0f, 24.0f)) && set.count > 0U) {
 		set = Dynamics::BodySurfaceLayerSet{};
 		edited = true;
 	}
-	render_setting_tooltip("Adds a procedural texture layer blended over the base surface. Up to 16 layers can be stacked with advanced patterns, domain warping, terracing, masks and HDR emission.");
 
 	int remove_index = -1;
+	int dup_index = -1;
 	int move_index = -1;
 	int move_delta = 0;
 	for (uint32_t i = 0; i < set.count; ++i) {
 		auto& layer = set.layers[i];
 		ImGui::PushID(static_cast<int>(i));
 		const size_t pat_idx_safe = std::min(static_cast<size_t>(layer.pattern), kExtendedSurfaceLayerPatternNames.size() - 1);
+		const size_t blend_idx_safe = std::min(static_cast<size_t>(layer.blend), kExtendedSurfaceLayerBlendNames.size() - 1);
 		const size_t mask_idx_safe = std::min(static_cast<size_t>(layer.mask), kExtendedSurfaceLayerMaskNames.size() - 1);
-		const std::string header = std::to_string(i + 1U) + ". " + kExtendedSurfaceLayerPatternNames[pat_idx_safe] + " - " + kExtendedSurfaceLayerMaskNames[mask_idx_safe] + "###surface_layer_header";
-		if (ImGui::CollapsingHeader(header.c_str())) {
-			if (ImGui::Checkbox("Enabled", &layer.enabled)) edited = true;
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Move Up")) { move_index = static_cast<int>(i); move_delta = -1; }
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Move Down")) { move_index = static_cast<int>(i); move_delta = 1; }
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Remove")) { remove_index = static_cast<int>(i); }
 
+		if (ImGui::Checkbox("##InlineEn", &layer.enabled)) edited = true;
+		ImGui::SameLine();
+		if (ImGui::ColorEdit3("##InlineCol", layer.color.data(), ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) edited = true;
+		ImGui::SameLine();
+		if (ImGui::ArrowButton("##InlineUp", ImGuiDir_Up)) { move_index = static_cast<int>(i); move_delta = -1; }
+		ImGui::SameLine();
+		if (ImGui::ArrowButton("##InlineDn", ImGuiDir_Down)) { move_index = static_cast<int>(i); move_delta = 1; }
+		ImGui::SameLine();
+		ImGui::BeginDisabled(full);
+		if (ImGui::SmallButton("Dup")) { dup_index = static_cast<int>(i); }
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Del")) { remove_index = static_cast<int>(i); }
+		ImGui::SameLine();
+
+		char header[192];
+		std::snprintf(header, sizeof(header), "#%u %s [%s, %.0f%%]###surface_layer_header",
+			i + 1U, kExtendedSurfaceLayerPatternNames[pat_idx_safe], kExtendedSurfaceLayerMaskNames[mask_idx_safe], static_cast<double>(layer.opacity * 100.0f));
+		if (ImGui::CollapsingHeader(header)) {
+			render_group_title("Pattern & Masking", ImVec4(0.45f, 0.85f, 1.0f, 1.0f));
 			int pattern_idx = static_cast<int>(pat_idx_safe);
 			if (ImGui::Combo("Pattern", &pattern_idx, kExtendedSurfaceLayerPatternNames.data(), static_cast<int>(kExtendedSurfaceLayerPatternNames.size()))) {
 				layer.pattern = static_cast<Render::SurfaceLayerPattern>(pattern_idx);
-				edited = true;
-			}
-			int blend_idx = std::min(static_cast<int>(layer.blend), static_cast<int>(kExtendedSurfaceLayerBlendNames.size()) - 1);
-			if (ImGui::Combo("Blend Mode", &blend_idx, kExtendedSurfaceLayerBlendNames.data(), static_cast<int>(kExtendedSurfaceLayerBlendNames.size()))) {
-				layer.blend = static_cast<Render::SurfaceLayerBlend>(blend_idx);
 				edited = true;
 			}
 			int mask_idx = static_cast<int>(mask_idx_safe);
@@ -627,28 +648,54 @@ inline constexpr std::array<const char*, 11> kExtendedSurfaceLayerMaskNames{
 				layer.mask = static_cast<Render::SurfaceLayerMask>(mask_idx);
 				edited = true;
 			}
-			if (ImGui::ColorEdit3("Layer Color", layer.color.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) edited = true;
+			if (layer.mask != Render::SurfaceLayerMask::Global) {
+				if (slider_float_with_input("Mask Width", &layer.mask_width, 0.005f, 1.0f, "%.3f")) edited = true;
+			}
+
+			render_group_title("Color, Blending & Emission", ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
+			int blend_idx = static_cast<int>(blend_idx_safe);
+			if (ImGui::Combo("Blend Mode", &blend_idx, kExtendedSurfaceLayerBlendNames.data(), static_cast<int>(kExtendedSurfaceLayerBlendNames.size()))) {
+				layer.blend = static_cast<Render::SurfaceLayerBlend>(blend_idx);
+				edited = true;
+			}
+			bool use_palette = (layer.seed & 0xF0000000U) == 0xB0000000U;
+			if (ImGui::Checkbox("Sample Color From Body Multi-Stop Palette", &use_palette)) {
+				const bool was_packed = ((layer.seed & 0xF0000000U) == 0xA0000000U) || ((layer.seed & 0xF0000000U) == 0xB0000000U);
+				const uint32_t payload = was_packed ? (layer.seed & 0x0FFFFFFFU) : ((layer.seed & 0xFFFU) | (4U << 20U));
+				layer.seed = (use_palette ? 0xB0000000U : 0xA0000000U) | payload;
+				edited = true;
+			}
+			render_setting_tooltip("Samples this layer's color dynamically from the body's Multi-Stop Color Palette instead of a single flat color.");
+			if (use_palette) {
+				int pal_phase = static_cast<int>((layer.seed & 0xFFFU) % 100U);
+				if (ImGui::SliderInt("Palette Phase Offset (%)", &pal_phase, 0, 99)) {
+					layer.seed = (layer.seed & ~0xFFFU) | (static_cast<uint32_t>(pal_phase) & 0xFFFU);
+					edited = true;
+				}
+			} else {
+				if (ImGui::ColorEdit3("Layer Color", layer.color.data(), ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float)) edited = true;
+			}
 			if (slider_float_with_input("Opacity", &layer.opacity, 0.0f, 1.0f, "%.3f")) edited = true;
+			static bool layer_emit_log = false;
+			if (slider_float_with_input("Emission", &layer.emission, 0.0f, 250.0f, "%.2f", &layer_emit_log, 0.01f, 250.0f)) edited = true;
+
+			render_group_title("Scale, Contrast & Animation", ImVec4(0.55f, 0.9f, 0.7f, 1.0f));
 			static bool layer_scale_log = false;
 			if (slider_float_with_input("Pattern Scale", &layer.scale, 0.05f, 250.0f, "%.2f", &layer_scale_log, 0.05f, 250.0f)) edited = true;
 			static bool layer_contrast_log = false;
 			if (slider_float_with_input("Contrast", &layer.contrast, 0.05f, 25.0f, "%.2f", &layer_contrast_log, 0.05f, 25.0f)) edited = true;
 			if (slider_float_with_input("Threshold", &layer.threshold, 0.0f, 1.0f, "%.3f")) edited = true;
 			if (slider_float_with_input("Edge Softness", &layer.softness, 0.001f, 1.0f, "%.3f")) edited = true;
-			if (layer.mask != Render::SurfaceLayerMask::Global) {
-				if (slider_float_with_input("Mask Width", &layer.mask_width, 0.005f, 1.0f, "%.3f")) edited = true;
-			}
 			if (slider_float_with_input("Drift Speed", &layer.rotation_factor, -50.0f, 50.0f, "%.2f")) edited = true;
-			static bool layer_emit_log = false;
-			if (slider_float_with_input("Emission", &layer.emission, 0.0f, 250.0f, "%.2f", &layer_emit_log, 0.01f, 250.0f)) edited = true;
 			int octave_value = static_cast<int>(layer.octaves);
 			if (ImGui::SliderInt("Detail Octaves", &octave_value, 1, 10)) {
 				layer.octaves = static_cast<uint32_t>(octave_value);
 				edited = true;
 			}
 
-			const bool packed = (layer.seed & 0xF0000000U) == 0xA0000000U;
-			int base_seed = static_cast<int>(packed ? (layer.seed & 0xFFFU) : (layer.seed & 0xFFFU));
+			const bool use_pal_tag = (layer.seed & 0xF0000000U) == 0xB0000000U;
+			const bool packed = ((layer.seed & 0xF0000000U) == 0xA0000000U) || use_pal_tag;
+			int base_seed = static_cast<int>(layer.seed & 0xFFFU);
 			int warp_level = static_cast<int>(packed ? ((layer.seed >> 12U) & 0xFU) : 0U);
 			int terrace_level = static_cast<int>(packed ? ((layer.seed >> 16U) & 0xFU) : 0U);
 			int aniso_level = static_cast<int>(packed ? ((layer.seed >> 20U) & 0xFU) : 4U);
@@ -681,7 +728,7 @@ inline constexpr std::array<const char*, 11> kExtendedSurfaceLayerMaskNames{
 				ImGui::TreePop();
 			}
 			if (mod_changed) {
-				layer.seed = 0xA0000000U
+				layer.seed = (use_pal_tag ? 0xB0000000U : 0xA0000000U)
 					| (static_cast<uint32_t>(base_seed) & 0xFFFU)
 					| ((static_cast<uint32_t>(warp_level) & 0xFU) << 12U)
 					| ((static_cast<uint32_t>(terrace_level) & 0xFU) << 16U)
@@ -695,6 +742,9 @@ inline constexpr std::array<const char*, 11> kExtendedSurfaceLayerMaskNames{
 		ImGui::PopID();
 	}
 
+	if (dup_index >= 0 && !full) {
+		edited = set.add(set.layers[static_cast<uint32_t>(dup_index)]) || edited;
+	}
 	if (move_index >= 0) {
 		edited = set.move(static_cast<uint32_t>(move_index), move_delta) || edited;
 	}
@@ -706,10 +756,20 @@ inline constexpr std::array<const char*, 11> kExtendedSurfaceLayerMaskNames{
 
 inline void render_body_surface_section(BodyManagerContext& ctx, Dynamics::PostNewtonianBody& b, Dynamics::BodySurfaceLayerSet& layers, BodyEditorViewState& view, BodyEditResult& result, Render::BodyExtendedPhysicsConfig* ext = nullptr) noexcept {
 	const size_t texture_idx = std::min(static_cast<size_t>(b.surface_texture_mode), kBodyTextureModeNames.size() - 1);
-	ImGui::TextDisabled("Composition: %s, then %u layer(s), atmosphere and relativistic effects", kBodyTextureModeNames[texture_idx], layers.count);
+	auto pal = ctx.orchestrator().color_palettes().get_palette(b.id);
+	auto smods = ctx.orchestrator().color_palettes().get_surface_mods(b.id);
+	ImGui::TextDisabled("Composition: %s | Palette: %s (%u stops) | Layers: %u", kBodyTextureModeNames[texture_idx], pal.enabled ? "Active" : "Off", pal.stop_count, layers.count);
 	if (ImGui::BeginTabBar("SurfaceEditorTabs")) {
 		if (ImGui::BeginTabItem("Base Surface")) {
 			result.body_changed = render_base_surface_tab(b) || result.body_changed;
+			ImGui::EndTabItem();
+		}
+		if (ImGui::BeginTabItem("Color Palette & Shading")) {
+			if (render_body_color_palette_editor(pal, smods, b.id + 17U)) {
+				ctx.orchestrator().color_palettes().set_palette(b.id, pal);
+				ctx.orchestrator().color_palettes().set_surface_mods(b.id, smods);
+				result.body_changed = true;
+			}
 			ImGui::EndTabItem();
 		}
 		if (ImGui::BeginTabItem("Atmosphere & Lighting")) {

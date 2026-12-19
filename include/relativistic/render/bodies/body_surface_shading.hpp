@@ -73,7 +73,7 @@ private:
 		float theta, float phi,
 		float scale, int octaves, uint32_t raw_seed
 	) noexcept {
-		const bool packed = (raw_seed & 0xF0000000U) == 0xA0000000U;
+		const bool packed = ((raw_seed & 0xF0000000U) == 0xA0000000U) || ((raw_seed & 0xF0000000U) == 0xB0000000U);
 		const uint32_t seed = packed ? (raw_seed & 0xFFFU) : raw_seed;
 		const float warp_amount = packed ? (static_cast<float>((raw_seed >> 12U) & 0xFU) * 0.2f) : 0.0f;
 		const uint32_t aniso_bits = packed ? ((raw_seed >> 20U) & 0xFU) : 4U;
@@ -252,6 +252,71 @@ private:
 		}
 	}
 
+	[[nodiscard]] static std::array<float, 3> sample_palette(const GpuBodyData& body, float t_raw, bool stepped) noexcept {
+		const uint32_t count = std::min<uint32_t>(body.palette_stop_count, static_cast<uint32_t>(kMaxPaletteStops));
+		if (count == 0U) return {0.5f, 0.5f, 0.5f};
+		const float t = std::clamp(t_raw, 0.0f, 1.0f);
+		float prev_pos = 0.0f;
+		std::array<float, 3> prev_col{body.palette_stops[0].color[0], body.palette_stops[0].color[1], body.palette_stops[0].color[2]};
+		bool has_prev = false;
+		for (uint32_t i = 0; i < count; ++i) {
+			if (body.palette_stops[i].enabled == 0U) continue;
+			const float end_pos = body.palette_stops[i].cumulative_pos;
+			const std::array<float, 3> cur_col{body.palette_stops[i].color[0], body.palette_stops[i].color[1], body.palette_stops[i].color[2]};
+			if (stepped) {
+				if (t <= end_pos || i + 1U == count) return cur_col;
+				prev_pos = end_pos;
+			} else {
+				const float mid_pos = 0.5f * (prev_pos + end_pos);
+				if (!has_prev) {
+					if (t <= mid_pos) return cur_col;
+					prev_col = cur_col;
+					prev_pos = mid_pos;
+					has_prev = true;
+				} else {
+					if (t <= mid_pos) {
+						const float lt = std::clamp((t - prev_pos) / std::max(mid_pos - prev_pos, 1e-5f), 0.0f, 1.0f);
+						return {
+							prev_col[0] + (cur_col[0] - prev_col[0]) * lt,
+							prev_col[1] + (cur_col[1] - prev_col[1]) * lt,
+							prev_col[2] + (cur_col[2] - prev_col[2]) * lt
+						};
+					}
+					prev_col = cur_col;
+					prev_pos = mid_pos;
+				}
+			}
+		}
+		return prev_col;
+	}
+
+	[[nodiscard]] static std::array<float, 3> apply_hsv_grade(const std::array<float, 3>& rgb, float hue_rad, float sat_scale, float bright_scale, float contrast_val) noexcept {
+		std::array<float, 3> c{
+			std::max((rgb[0] - 0.5f) * contrast_val + 0.5f, 0.0f),
+			std::max((rgb[1] - 0.5f) * contrast_val + 0.5f, 0.0f),
+			std::max((rgb[2] - 0.5f) * contrast_val + 0.5f, 0.0f)
+		};
+		const float luma = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+		for (float& ch : c) {
+			ch = std::max(luma + (ch - luma) * sat_scale, 0.0f);
+		}
+		if (std::abs(hue_rad) > 1e-4f) {
+			const float ch = std::cos(hue_rad);
+			const float sh = std::sin(hue_rad);
+			constexpr float k = 0.57735027f;
+			const float k_dot_c = k * (c[0] + c[1] + c[2]);
+			const std::array<float, 3> cross_kc{
+				k * (c[2] - c[1]),
+				k * (c[0] - c[2]),
+				k * (c[1] - c[0])
+			};
+			for (size_t i = 0; i < 3; ++i) {
+				c[i] = std::max(c[i] * ch + cross_kc[i] * sh + k * k_dot_c * (1.0f - ch), 0.0f);
+			}
+		}
+		return {c[0] * bright_scale, c[1] * bright_scale, c[2] * bright_scale};
+	}
+
 public:
 	template <typename Noise>
 	static void apply(
@@ -275,6 +340,43 @@ public:
 		};
 
 		const bool is_photo = Optics::is_photographic_surface_mode(texture_mode);
+		if (!is_photo && body.palette_enabled != 0U && body.palette_stop_count > 0U) {
+			const uint32_t pmode = body.palette_mapping_mode;
+			const float p_scale = std::max(body.palette_gradient_scale, 0.1f);
+			const float p_off = body.palette_gradient_offset;
+			const float px = sin_theta * std::cos(phi) * p_scale;
+			const float py = sin_theta * std::sin(phi) * p_scale;
+			const float pz = cos_theta * p_scale;
+			const float n_p = Noise::fbm(px + static_cast<float>(body.palette_seed % 97U) * 0.37f, py, pz, 4, static_cast<float>(std::clamp(body.noise_roughness, 0.05, 1.0)));
+			const float n_s = Noise::fbm(px * 2.1f + 7.0f, py * 2.1f - 3.0f, pz * 2.1f + 5.0f, 3, 0.55f);
+			float t_pal = 0.5f;
+			bool stepped = (pmode == 2U);
+			if (pmode == 1U || pmode == 2U || pmode == 3U) {
+				t_pal = std::clamp(0.5f + 0.5f * n_p + 0.15f * n_s, 0.0f, 1.0f);
+			} else if (pmode == 4U) {
+				t_pal = std::abs(cos_theta) + 0.12f * n_p;
+			} else if (pmode == 5U) {
+				t_pal = 1.0f - std::abs(n_p);
+			} else if (pmode == 6U) {
+				float f1 = 0.0f;
+				float f2 = 0.0f;
+				voronoi_3d(px * 0.8f, py * 0.8f, pz * 0.8f, body.palette_seed, f1, f2);
+				t_pal = std::clamp(f1 * 0.85f + 0.15f * n_s, 0.0f, 1.0f);
+				stepped = true;
+			} else if (pmode == 7U) {
+				t_pal = std::clamp(0.5f + 0.5f * n_p + 0.18f * (1.0f - std::abs(cos_theta)), 0.0f, 1.0f);
+			}
+			if (body.palette_color_jitter > 1e-4f) {
+				t_pal += body.palette_color_jitter * 0.25f * n_s;
+			}
+			const float t_wrapped = (t_pal + p_off) - std::floor(t_pal + p_off);
+			const auto pal_col = apply_hsv_grade(sample_palette(body, t_wrapped, stepped), body.palette_hue_shift_rad, body.palette_saturation_scale, body.palette_brightness_scale, body.palette_contrast);
+			const float blend_w = std::clamp(body.palette_blend_with_base, 0.0f, 1.0f);
+			for (size_t c = 0; c < 3; ++c) {
+				state.color[c] = state.color[c] * (1.0f - blend_w) + pal_col[c] * blend_w;
+			}
+		}
+
 		if (texture_mode != 8U && !is_photo) {
 			const float polar_strength = static_cast<float>(std::clamp(body.polar_cap_strength, 0.0, 1.0));
 			if (polar_strength > 0.0f) {
@@ -288,6 +390,18 @@ public:
 				for (size_t c = 0; c < 3; ++c) {
 					state.color[c] *= (1.0f - band);
 				}
+			}
+		}
+		if (body.surf_fresnel_rim_strength > 1e-4f) {
+			const float rim = std::pow(1.0f - std::clamp(view_dot_n, 0.0f, 1.0f), 3.0f) * body.surf_fresnel_rim_strength;
+			state.color[0] += body.surf_fresnel_rim_r * rim;
+			state.color[1] += body.surf_fresnel_rim_g * rim;
+			state.color[2] += body.surf_fresnel_rim_b * rim;
+		}
+		if (body.surf_subsurface_glow > 1e-4f) {
+			const float sss = std::pow(1.0f - std::clamp(view_dot_n, 0.0f, 1.0f), 1.5f) * std::clamp(sun_facing + 0.5f, 0.0f, 1.0f) * body.surf_subsurface_glow;
+			for (size_t c = 0; c < 3; ++c) {
+				state.emissive[c] += state.color[c] * sss;
 			}
 		}
 
@@ -311,7 +425,8 @@ public:
 			if (layer.enabled == 0U || layer.opacity <= 0.0f) {
 				continue;
 			}
-			const bool packed = (layer.seed & 0xF0000000U) == 0xA0000000U;
+			const bool use_palette_color = (layer.seed & 0xF0000000U) == 0xB0000000U;
+			const bool packed = ((layer.seed & 0xF0000000U) == 0xA0000000U) || use_palette_color;
 			const uint32_t terrace_level = packed ? ((layer.seed >> 16U) & 0xFU) : 0U;
 			const bool invert_pattern = packed && (((layer.seed >> 24U) & 1U) != 0U);
 			const bool invert_mask = packed && (((layer.seed >> 25U) & 1U) != 0U);
@@ -342,9 +457,15 @@ public:
 				}
 				state.layer_cover = std::clamp(state.layer_cover + amount * (1.0f - state.layer_cover), 0.0f, 1.0f);
 			}
+			std::array<float, 3> layer_rgb{layer.color[0], layer.color[1], layer.color[2]};
+			if (use_palette_color && body.palette_stop_count > 0U) {
+				const float phase = static_cast<float>((layer.seed & 0xFFFU) % 100U) * 0.01f;
+				const float t_w = (value + phase) - std::floor(value + phase);
+				layer_rgb = sample_palette(body, t_w, false);
+			}
 			for (size_t c = 0; c < 3; ++c) {
-				state.color[c] = blend_channel(layer.blend, state.color[c], layer.color[c], amount);
-				state.emissive[c] += layer.color[c] * amount * layer.emission;
+				state.color[c] = blend_channel(layer.blend, state.color[c], layer_rgb[c], amount);
+				state.emissive[c] += layer_rgb[c] * amount * layer.emission;
 			}
 		}
 	}

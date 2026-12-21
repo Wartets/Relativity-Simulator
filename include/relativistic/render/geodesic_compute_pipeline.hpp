@@ -1598,14 +1598,15 @@ private:
 			return result;
 		}
 
+		const ComplexSceneGpuData* active_complex = (complex_scene != nullptr && !complex_scene->empty()) ? complex_scene : nullptr;
 		last_frame_used_multi_gpu_.store(false, std::memory_order_relaxed);
 		if (!result.completed && use_gpu_compute_.load(std::memory_order_relaxed)) {
-			if (try_multi_gpu_dispatch(effective_constants, output, bodies, cancel, complex_scene)) {
+			if (try_multi_gpu_dispatch(effective_constants, output, bodies, cancel, active_complex)) {
 				if (output.size() == static_cast<size_t>(effective_constants.screen_width) * static_cast<size_t>(offline_capture ? row_count : effective_constants.screen_height)) {
 					result.route = ExecutionRoute::VulkanGpu;
 					result.completed = true;
 				}
-			} else if (try_gpu_dispatch(effective_constants, output, bodies, cancel, complex_scene)) {
+			} else if (try_gpu_dispatch(effective_constants, output, bodies, cancel, active_complex)) {
 				if (output.size() == static_cast<size_t>(effective_constants.screen_width) * static_cast<size_t>(offline_capture ? row_count : effective_constants.screen_height)) {
 					result.route = ExecutionRoute::VulkanGpu;
 					result.completed = true;
@@ -1626,7 +1627,7 @@ private:
 			if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
 				return result;
 			}
-			dispatch_software(effective_constants, output, bodies, pool, cancel, stage_stats, complex_scene);
+			dispatch_software(effective_constants, output, bodies, pool, cancel, stage_stats, active_complex);
 			result.route = ExecutionRoute::Software;
 			result.completed = (cancel == nullptr) || !cancel->load(std::memory_order_relaxed);
 		}
@@ -1708,7 +1709,7 @@ private:
 			const RenderTelemetrySnapshot in_flight_snap = build_render_telemetry_snapshot(current_job, nullptr);
 			RenderDiagnostics::publish(current_job, current_bodies, gpu_background_eligible ? "vulkan compute preferred" : "cpu software", DispatchState::InFlight, 0.0, &in_flight_snap);
 			try {
-				exec_result = execute_frame(current_job, back_buffer_, current_bodies, false, 0U, 0U, thread_pool_.get(), &cancel_render_, &stage_stats, &current_complex_scene);
+				exec_result = execute_frame(current_job, back_buffer_, current_bodies, false, 0U, 0U, thread_pool_.get(), &cancel_render_, &stage_stats, current_complex_scene.empty() ? nullptr : &current_complex_scene);
 			} catch (const std::exception& ex) {
 				Core::log_error(std::string("Render dispatch threw an exception, frame skipped: ") + ex.what());
 				dispatch_failed = true;
@@ -2592,9 +2593,9 @@ public:
 	void dispatch(const GpuCameraPushConstants& camera_constants, std::span<const GpuBodyData> requested_bodies = {}, uint32_t total_enabled_bodies = 0, bool preserve_in_flight_render = false, const ComplexSceneGpuData* complex_scene = nullptr) {
 		{
 			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
-			if (complex_scene != nullptr) {
+			if (complex_scene != nullptr && !complex_scene->empty()) {
 				cached_complex_scene_ = *complex_scene;
-			} else {
+			} else if (!cached_complex_scene_.empty()) {
 				cached_complex_scene_ = ComplexSceneGpuData{};
 			}
 		}
@@ -2692,9 +2693,9 @@ public:
 			pending_constants_ = camera_constants;
 			pending_constants_.projection_mode = static_cast<uint32_t>(config_.projection_mode);
 			pending_bodies_.assign(bodies.begin(), bodies.end());
-			if (complex_scene != nullptr) {
+			if (complex_scene != nullptr && !complex_scene->empty()) {
 				pending_complex_scene_ = *complex_scene;
-			} else {
+			} else if (!pending_complex_scene_.empty()) {
 				pending_complex_scene_ = ComplexSceneGpuData{};
 			}
 			pending_total_enabled_bodies_.store(total_enabled_bodies, std::memory_order_relaxed);

@@ -473,10 +473,14 @@ public:
 		const double dz = target[2] - camera.position[2];
 		const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
 		if (distance <= 1e-9) return;
+		if (orchestrator_.parameters().camera_mode == 4U) {
+			orchestrator_.parameters().camera_mode = 0U;
+		}
 		camera.target = target;
 		camera.yaw = std::atan2(dy, dx) * (180.0 / std::numbers::pi);
 		camera.pitch = std::asin(std::clamp(dz / distance, -1.0, 1.0)) * (180.0 / std::numbers::pi);
 		camera.roll = 0.0;
+		orchestrator_.notify_state_changed();
 	}
 
 	void update_tracking() noexcept {

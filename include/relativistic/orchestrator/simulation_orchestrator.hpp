@@ -1004,6 +1004,9 @@ public:
 				const double dz = cmd.vec_values[2] - camera_.position[2];
 				const double d_tot = std::sqrt(dx * dx + dy * dy + dz * dz);
 				if (d_tot > 1e-9) {
+					if (params_.camera_mode == 4U) {
+						params_.camera_mode = 0U;
+					}
 					constexpr double r2d = 180.0 / std::numbers::pi_v<double>;
 					camera_.yaw = std::remainder(std::atan2(dy, dx) * r2d, 360.0);
 					camera_.pitch = std::clamp(std::asin(std::clamp(dz / d_tot, -0.9999, 0.9999)) * r2d, -89.0, 89.0);
@@ -3983,12 +3986,17 @@ public:
 		}
 	}
 
-	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data(const Dynamics::PostNewtonianBody& body) const {
+	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data_base(const Dynamics::PostNewtonianBody& body) const {
 		Relativistic::Render::GpuBodyData data = body.to_gpu_body_data();
 		surface_layers_.apply_to(body.id, data);
 		body_emissions_.apply_to(body.id, data);
 		extended_physics_.apply_to(body.id, data);
 		color_palettes_.apply_to(body.id, data);
+		return data;
+	}
+
+	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data(const Dynamics::PostNewtonianBody& body) const {
+		Relativistic::Render::GpuBodyData data = make_gpu_body_data_base(body);
 		if (body.enabled && !complex_bodies_.empty() && complex_bodies_.get(body.id).enabled) {
 			std::lock_guard<std::recursive_mutex> bodies_lock(nbody_system_.bodies_mutex());
 			uint32_t idx = 0U;
@@ -4008,8 +4016,8 @@ public:
 	}
 
 	[[nodiscard]] Relativistic::Render::GpuBodyData make_gpu_body_data(const Dynamics::PostNewtonianBody& body, uint32_t& complex_cursor) const {
-		Relativistic::Render::GpuBodyData data = make_gpu_body_data(body);
-		if (body.enabled && complex_bodies_.get(body.id).enabled) {
+		Relativistic::Render::GpuBodyData data = make_gpu_body_data_base(body);
+		if (body.enabled && !complex_bodies_.empty() && complex_bodies_.get(body.id).enabled) {
 			data.complex_shape_index = complex_cursor++;
 			data.complex_render_flags = 1U;
 		}

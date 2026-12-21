@@ -22,10 +22,19 @@ public:
 		for (const RealField& field : kRealFields) {
 			out[field.key] = format_real(p.*(field.member));
 		}
+		for (const RealField& field : kPerfRealFields) {
+			out[field.key] = format_real(p.*(field.member));
+		}
 		for (const UnsignedField& field : kUnsignedFields) {
 			out[field.key] = std::to_string(p.*(field.member));
 		}
+		for (const UnsignedField& field : kPerfUnsignedFields) {
+			out[field.key] = std::to_string(p.*(field.member));
+		}
 		for (const BoolField& field : kBoolFields) {
+			out[field.key] = (p.*(field.member)) ? "1" : "0";
+		}
+		for (const BoolField& field : kPerfBoolFields) {
 			out[field.key] = (p.*(field.member)) ? "1" : "0";
 		}
 		out["overlay_flags"] = std::to_string(p.visual_overlays_flags & kPersistedOverlayFlags);
@@ -619,7 +628,10 @@ private:
 		{"light_reference_distance", &PhysicalParameters::light_reference_distance, 1.0e-3, 1.0e7},
 		{"body_emission_lighting_gain", &PhysicalParameters::body_emission_lighting_gain, 0.0, 1.0e5},
 		{"body_emission_lighting_reference_distance", &PhysicalParameters::body_emission_lighting_reference_distance, 1.0e-3, 1.0e7},
-		{"body_atmosphere_global_intensity", &PhysicalParameters::body_atmosphere_global_intensity, 0.0, 3.0},
+		{"body_atmosphere_global_intensity", &PhysicalParameters::body_atmosphere_global_intensity, 0.0, 3.0}
+	};
+
+	static inline constexpr RealField kPerfRealFields[] = {
 		{"complex_step_relaxation", &PhysicalParameters::complex_step_relaxation, 0.2, 1.0},
 		{"complex_hit_epsilon", &PhysicalParameters::complex_hit_epsilon, 0.0001, 0.05}
 	};
@@ -636,7 +648,10 @@ private:
 		{"sky_panorama_quality", &PhysicalParameters::sky_panorama_quality, 0U, 2U},
 		{"light_source_mode", &PhysicalParameters::light_source_mode, 0U, static_cast<uint32_t>(Render::kLightSourceModeCount) - 1U},
 		{"light_attenuation_mode", &PhysicalParameters::light_attenuation_mode, 0U, static_cast<uint32_t>(Render::kLightAttenuationModeCount) - 1U},
-		{"light_source_body_id", &PhysicalParameters::light_source_body_id, 0U, 0xFFFFFFFFU},
+		{"light_source_body_id", &PhysicalParameters::light_source_body_id, 0U, 0xFFFFFFFFU}
+	};
+
+	static inline constexpr UnsignedField kPerfUnsignedFields[] = {
 		{"rolling_average_frame_count", &PhysicalParameters::rolling_average_frame_count, 2U, 120U},
 		{"body_lighting_detail", &PhysicalParameters::body_lighting_detail, 0U, static_cast<uint32_t>(Render::kBodyLightingDetailCount) - 1U},
 		{"body_shadow_caster_limit", &PhysicalParameters::body_shadow_caster_limit, 1U, 512U},
@@ -652,7 +667,10 @@ private:
 		{"camera_collision_enabled", &PhysicalParameters::camera_collision_enabled},
 		{"schematic_mode_enabled", &PhysicalParameters::schematic_mode_enabled},
 		{"schematic_allow_simulation", &PhysicalParameters::schematic_allow_simulation},
-		{"body_emission_lighting_enabled", &PhysicalParameters::body_emission_lighting_enabled},
+		{"body_emission_lighting_enabled", &PhysicalParameters::body_emission_lighting_enabled}
+	};
+
+	static inline constexpr BoolField kPerfBoolFields[] = {
 		{"complex_cast_shadows", &PhysicalParameters::complex_cast_shadows}
 	};
 

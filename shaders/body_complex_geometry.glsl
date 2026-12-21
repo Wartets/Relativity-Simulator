@@ -114,7 +114,8 @@ float complex_eval_sdf_base(uint cs_idx, vec3 p) {
 	float lobe_blend = clamp(complex_shapes[cs_idx].deform_lobe_blend, 0.01, 0.8);
 
 	vec3 u = (r > 1e-5) ? (p / r) : vec3(0.0, 0.0, 1.0);
-	float fbm_val = (amp > 1e-5) ? complex_fbm(u * freq, oct, roughness, seed) : 0.0;
+	bool needs_fbm = (amp > 1e-5) && (formula != 6u && formula != 7u && formula != 9u && (formula < 17u || formula > 22u));
+	float fbm_val = needs_fbm ? complex_fbm(u * freq, oct, roughness, seed) : 0.0;
 
 	if (formula == 1u) {
 		float vf = complex_voronoi_f1(u * freq * (1.0 + crater_density), seed);
@@ -354,6 +355,63 @@ bool mesh_ray_triangle(vec3 orig, vec3 dir, GpuMeshTriangle tri, float t_max, ou
 	return false;
 }
 
+bool intersect_complex_mesh_bvh(
+	GpuComplexShape s,
+	vec3 norm_o,
+	vec3 norm_d,
+	float tn_exit,
+	vec3 inv_scales,
+	float d_scale,
+	vec3 local_origin,
+	vec3 local_dir,
+	out float out_t,
+	out vec3 out_local_pos,
+	out vec3 out_local_nrm
+) {
+	vec3 inv_nd = vec3(
+		(abs(norm_d.x) > 1e-12) ? (1.0 / norm_d.x) : ((norm_d.x >= 0.0) ? 1e12 : -1e12),
+		(abs(norm_d.y) > 1e-12) ? (1.0 / norm_d.y) : ((norm_d.y >= 0.0) ? 1e12 : -1e12),
+		(abs(norm_d.z) > 1e-12) ? (1.0 / norm_d.z) : ((norm_d.z >= 0.0) ? 1e12 : -1e12)
+	);
+	float best_tn = tn_exit;
+	vec3 best_n = vec3(0.0, 0.0, 1.0);
+	bool tri_hit = false;
+	uint stack[16];
+	int sp = 0;
+	if (mesh_aabb_hit(norm_o, inv_nd, best_tn, s.mesh_bvh_root)) {
+		stack[sp++] = s.mesh_bvh_root;
+	}
+	while (sp > 0) {
+		GpuBodyBvhNode node = mesh_bvh_nodes[stack[--sp]];
+		if ((node.count_or_right & 0x80000000u) != 0u) {
+			float th;
+			GpuMeshTriangle tri = mesh_triangles[node.left_or_first];
+			if (mesh_ray_triangle(norm_o, norm_d, tri, best_tn, th)) {
+				best_tn = th;
+				best_n = tri.normal.xyz;
+				tri_hit = true;
+			}
+		} else if (sp < 14) {
+			if (mesh_aabb_hit(norm_o, inv_nd, best_tn, node.left_or_first)) {
+				stack[sp++] = node.left_or_first;
+			}
+			if (mesh_aabb_hit(norm_o, inv_nd, best_tn, node.count_or_right)) {
+				stack[sp++] = node.count_or_right;
+			}
+		}
+	}
+	if (!tri_hit) {
+		out_t = tn_exit;
+		out_local_pos = vec3(0.0);
+		out_local_nrm = vec3(0.0, 0.0, 1.0);
+		return false;
+	}
+	out_t = best_tn / d_scale;
+	out_local_pos = local_origin + out_t * local_dir;
+	out_local_nrm = normalize(best_n * inv_scales);
+	return true;
+}
+
 bool intersect_complex_body_f(
 	uint cs_idx,
 	vec3 local_origin,
@@ -415,43 +473,7 @@ bool intersect_complex_body_f(
 	float tn_exit = t_exit * d_scale;
 
 	if (s.source_type == 1u && s.mesh_triangle_count > 0u) {
-		vec3 inv_nd = vec3(
-			(abs(norm_d.x) > 1e-12) ? (1.0 / norm_d.x) : ((norm_d.x >= 0.0) ? 1e12 : -1e12),
-			(abs(norm_d.y) > 1e-12) ? (1.0 / norm_d.y) : ((norm_d.y >= 0.0) ? 1e12 : -1e12),
-			(abs(norm_d.z) > 1e-12) ? (1.0 / norm_d.z) : ((norm_d.z >= 0.0) ? 1e12 : -1e12)
-		);
-		float best_tn = tn_exit;
-		vec3 best_n = vec3(0.0, 0.0, 1.0);
-		bool tri_hit = false;
-		uint stack[16];
-		int sp = 0;
-		if (mesh_aabb_hit(norm_o, inv_nd, best_tn, s.mesh_bvh_root)) {
-			stack[sp++] = s.mesh_bvh_root;
-		}
-		while (sp > 0) {
-			GpuBodyBvhNode node = mesh_bvh_nodes[stack[--sp]];
-			if ((node.count_or_right & 0x80000000u) != 0u) {
-				float th;
-				GpuMeshTriangle tri = mesh_triangles[node.left_or_first];
-				if (mesh_ray_triangle(norm_o, norm_d, tri, best_tn, th)) {
-					best_tn = th;
-					best_n = tri.normal.xyz;
-					tri_hit = true;
-				}
-			} else if (sp < 14) {
-				if (mesh_aabb_hit(norm_o, inv_nd, best_tn, node.left_or_first)) {
-					stack[sp++] = node.left_or_first;
-				}
-				if (mesh_aabb_hit(norm_o, inv_nd, best_tn, node.count_or_right)) {
-					stack[sp++] = node.count_or_right;
-				}
-			}
-		}
-		if (!tri_hit) return false;
-		out_t = best_tn / d_scale;
-		out_local_pos = local_origin + out_t * local_dir;
-		out_local_nrm = normalize(best_n * inv_scales);
-		return true;
+		return intersect_complex_mesh_bvh(s, norm_o, norm_d, tn_exit, inv_scales, d_scale, local_origin, local_dir, out_t, out_local_pos, out_local_nrm);
 	}
 
 	uint steps = (eff_mode == 2u) ? 10u : clamp(s.max_raymarch_steps, 8u, 28u);

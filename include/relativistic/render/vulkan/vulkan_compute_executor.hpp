@@ -2144,7 +2144,7 @@ private:
 		if (!ensure_bvh_capacity(bvh_nodes.size())) {
 			return false;
 		}
-		if (complex_scene != nullptr) {
+		if (complex_scene != nullptr && !complex_scene->empty()) {
 			if (!ensure_complex_shape_capacity(complex_scene->shapes.size())) return false;
 			if (!ensure_mesh_triangle_capacity(complex_scene->triangles.size())) return false;
 			if (!ensure_mesh_bvh_capacity(complex_scene->bvh_nodes.size())) return false;

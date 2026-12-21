@@ -276,6 +276,23 @@ public:
 			bodies_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt
 		));
 		OutcomeType outcome{};
+		auto effective_collision_radius = [](const PostNewtonianBody& b) noexcept -> double {
+			if (b.is_spacetime_source) {
+				return std::max(b.kerr_outer_horizon_radius(), 1e-6);
+			}
+			const double r = std::max(b.radius, 1e-6);
+			const double oblateness = std::clamp((std::abs(b.j2) > 1e-9) ? (1.0 - b.j2) : 1.0, 0.1, 5.0);
+			if (b.geometry_model == Body3DGeometryModel::OblateSpheroid) {
+				return r * std::cbrt(oblateness);
+			}
+			if (b.geometry_model == Body3DGeometryModel::ProlateSpheroid) {
+				return r / std::cbrt(std::max(oblateness, 0.1));
+			}
+			if (b.geometry_model == Body3DGeometryModel::TriaxialEllipsoid) {
+				return r * std::cbrt(0.85 * oblateness);
+			}
+			return r;
+		};
 		if (complex_bodies_registry_ != nullptr && !complex_bodies_registry_->empty()) {
 			size_t active_count = 0;
 			for (const auto& b : bodies_) {
@@ -285,17 +302,23 @@ public:
 			if (effective_mode == ComplexCollisionMode::ExactShape) {
 				std::vector<PostNewtonianBody> simple_bodies;
 				std::vector<size_t> simple_indices;
+				std::vector<double> simple_orig_radii;
 				simple_bodies.reserve(bodies_.size());
 				simple_indices.reserve(bodies_.size());
+				simple_orig_radii.reserve(bodies_.size());
 				for (size_t idx = 0; idx < bodies_.size(); ++idx) {
 					if (!complex_bodies_registry_->get(bodies_[idx].id).enabled) {
-						simple_bodies.push_back(bodies_[idx]);
+						simple_orig_radii.push_back(bodies_[idx].radius);
+						PostNewtonianBody sb = bodies_[idx];
+						sb.radius = effective_collision_radius(sb);
+						simple_bodies.push_back(sb);
 						simple_indices.push_back(idx);
 					}
 				}
 				if (simple_bodies.size() >= 2) {
 					outcome = InteractionSolver::apply_collisions(simple_bodies, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt);
 					for (size_t k = 0; k < simple_indices.size(); ++k) {
+						simple_bodies[k].radius = simple_orig_radii[k];
 						bodies_[simple_indices[k]] = simple_bodies[k];
 					}
 				}
@@ -308,11 +331,13 @@ public:
 				for (size_t idx = 0; idx < bodies_.size(); ++idx) {
 					if (!bodies_[idx].enabled) continue;
 					const auto def = complex_bodies_registry_->get(bodies_[idx].id);
+					saved_radii.emplace_back(idx, bodies_[idx].radius);
 					if (def.enabled) {
-						saved_radii.emplace_back(idx, bodies_[idx].radius);
 						bodies_[idx].radius = (effective_mode == ComplexCollisionMode::BoundingSphereFull)
 							? ComplexCollisionSolver::full_bounding_radius(bodies_[idx], def)
 							: ComplexCollisionSolver::mean_bounding_radius(bodies_[idx], def);
+					} else {
+						bodies_[idx].radius = effective_collision_radius(bodies_[idx]);
 					}
 				}
 				outcome = InteractionSolver::apply_collisions(bodies_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt);
@@ -321,7 +346,20 @@ public:
 				}
 			}
 		} else {
+			std::vector<std::pair<size_t, double>> saved_radii;
+			saved_radii.reserve(bodies_.size());
+			for (size_t idx = 0; idx < bodies_.size(); ++idx) {
+				if (!bodies_[idx].enabled) continue;
+				const double eff_r = effective_collision_radius(bodies_[idx]);
+				if (eff_r != bodies_[idx].radius) {
+					saved_radii.emplace_back(idx, bodies_[idx].radius);
+					bodies_[idx].radius = eff_r;
+				}
+			}
 			outcome = InteractionSolver::apply_collisions(bodies_, interaction_config_.collisions, interaction_config_.fragmentation, interaction_config_.annihilation, dt);
+			for (const auto& [idx, orig_r] : saved_radii) {
+				bodies_[idx].radius = orig_r;
+			}
 		}
 
 		if (outcome.annihilated_body_ids.empty() && outcome.shattered_body_ids.empty()) return;

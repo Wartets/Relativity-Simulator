@@ -159,8 +159,7 @@ public:
 			} else if (b.geometry_model == 3U) {
 				scale_b = radius * 0.85;
 				scale_c = radius * oblateness;
-			}
-			if (complex_scene != nullptr && b.complex_shape_index < complex_scene->shapes.size()) {
+			}if (complex_scene != nullptr && !complex_scene->empty() && b.complex_shape_index < complex_scene->shapes.size()) {
 				const auto& cs = complex_scene->shapes[b.complex_shape_index];
 				const double br = static_cast<double>(std::max(cs.bound_radius, 0.2f));
 				scale_a *= static_cast<double>(cs.axis_scale_x) * br;
@@ -297,6 +296,7 @@ public:
 		const bool enable_atmo = (params.render_flags & RenderFlags::ENABLE_ATMOSPHERE_SCATTERING) != 0U;
 		const auto lighting_detail = static_cast<BodyLightingDetail>(std::min(params.body_lighting_detail, kBodyLightingDetailCount - 1U));
 		const uint32_t shadow_caster_limit = std::max(params.body_shadow_caster_limit, 1U);
+		const bool any_complex_scene = (complex_scene != nullptr && !complex_scene->empty());
 
 		auto test_body = [&](size_t body_index) noexcept {
 			if (body_index >= bodies.size()) return;
@@ -324,7 +324,7 @@ public:
 				scale_c = radius * oblateness;
 			}
 
-			const bool has_complex_shape = (complex_scene != nullptr) && (body.complex_shape_index < complex_scene->shapes.size());
+			const bool has_complex_shape = any_complex_scene && (body.complex_shape_index < complex_scene->shapes.size());
 			double complex_bound = 1.0;
 			if (has_complex_shape) {
 				const auto& cs = complex_scene->shapes[body.complex_shape_index];

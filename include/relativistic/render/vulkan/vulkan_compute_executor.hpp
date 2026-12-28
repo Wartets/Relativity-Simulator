@@ -10,6 +10,7 @@
 #include "relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
 #include <thread>
 #include "relativistic/core/engine_log.hpp"
+#include "relativistic/core/diagnostics/crash_reporter.hpp"
 #include "relativistic/core/diagnostics/diagnostics_registry.hpp"
 #include <vulkan/vulkan.h>
 
@@ -51,6 +52,7 @@ private:
 		uint32_t hydro_disk_model{0};
 		uint32_t has_primary_disk{0};
 		uint32_t has_bodies{0};
+		uint32_t has_complex_bodies{0};
 
 		[[nodiscard]] bool operator==(const SpecializationKey&) const noexcept = default;
 
@@ -61,6 +63,7 @@ private:
 			h |= static_cast<uint64_t>(hydro_disk_model & 0x3U) << 10U;
 			h |= static_cast<uint64_t>(has_primary_disk ? 1ULL : 0ULL) << 12U;
 			h |= static_cast<uint64_t>(has_bodies ? 1ULL : 0ULL) << 13U;
+			h |= static_cast<uint64_t>(has_complex_bodies ? 1ULL : 0ULL) << 14U;
 			return h;
 		}
 	};
@@ -73,6 +76,7 @@ private:
 		uint32_t hydro_disk_model{0};
 		uint32_t has_primary_disk{0};
 		uint32_t has_bodies{0};
+		uint32_t has_complex_bodies{0};
 	};
 
 	struct SpecializedPipelineEntry {
@@ -114,10 +118,12 @@ private:
 	};
 
 	std::string selected_shader_name_{};
+	std::string device_name_{};
 	std::shared_ptr<SpecSharedState> spec_state_{};
 	std::thread spec_worker_{};
 	std::atomic<SpecializationState> last_spec_state_{SpecializationState::GenericFallback};
 	std::atomic<uint32_t> specialized_pipeline_count_{0};
+	double last_completed_band_ms_{0.0};
 	static constexpr uint32_t kMinBandPipelineDepth = 1;
 	static constexpr uint32_t kMaxBandPipelineDepth = 3;
 
@@ -226,8 +232,111 @@ private:
 	bool device_lost_{false};
 	bool hard_device_lost_{false};
 	bool timed_out_{false};
+	bool supports_device_fault_{false};
 	uint32_t slow_band_warnings_{0};
+	VkResult last_vk_result_{VK_SUCCESS};
+	std::string last_error_message_{};
 	std::recursive_mutex* queue_mutex_{nullptr};
+
+	[[nodiscard]] static const char* vk_result_name(VkResult res) noexcept {
+		switch (res) {
+			case VK_SUCCESS: return "VK_SUCCESS";
+			case VK_TIMEOUT: return "VK_TIMEOUT";
+			case VK_ERROR_OUT_OF_HOST_MEMORY: return "VK_ERROR_OUT_OF_HOST_MEMORY";
+			case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
+			case VK_ERROR_INITIALIZATION_FAILED: return "VK_ERROR_INITIALIZATION_FAILED";
+			case VK_ERROR_DEVICE_LOST: return "VK_ERROR_DEVICE_LOST";
+			case VK_ERROR_MEMORY_MAP_FAILED: return "VK_ERROR_MEMORY_MAP_FAILED";
+			default: return "VK_ERROR_UNKNOWN";
+		}
+	}
+
+	[[nodiscard]] static const char* spec_state_name(SpecializationState state) noexcept {
+		switch (state) {
+			case SpecializationState::Disabled: return "disabled";
+			case SpecializationState::GenericFallback: return "generic";
+			case SpecializationState::Compiling: return "generic (compiling specialized)";
+			case SpecializationState::SpecializedCached: return "specialized";
+			case SpecializationState::Failed: return "generic (specialization failed)";
+		}
+		return "unknown";
+	}
+
+	[[nodiscard]] std::string format_dispatch_context(const GpuCameraPushConstants& params, bool has_complex_bodies) const {
+		return "device=" + (device_name_.empty() ? std::string("unknown") : device_name_)
+			+ ", pipeline=" + std::string(spec_state_name(last_spec_state_.load(std::memory_order_relaxed)))
+			+ " (cached=" + std::to_string(specialized_pipeline_count_.load(std::memory_order_relaxed)) + ")"
+			+ ", metric=" + std::to_string(params.metric_type)
+			+ ", steps=" + std::to_string(params.max_integration_steps)
+			+ ", bodies=" + std::to_string(params.body_count)
+			+ ", complex=" + std::string(has_complex_bodies ? "yes" : "no")
+			+ ", disk=" + std::string(params.primary_disk.enabled > 0.5f ? "on" : "off")
+			+ ", persistent_q=" + std::string(params.gpu_persistent_queue_enabled != 0U ? "on" : "off")
+			+ " (" + std::to_string(params.gpu_persistent_tile_size) + "px)"
+			+ ", sky_cache=" + std::string(params.sky_cache_enabled != 0U ? "on" : "off");
+	}
+
+	[[nodiscard]] std::string query_device_fault_details() const noexcept {
+#if defined(VK_EXT_device_fault)
+		if (!supports_device_fault_ || device_ == VK_NULL_HANDLE) {
+			return {};
+		}
+		auto pfn = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(
+			reinterpret_cast<void*>(vkGetDeviceProcAddr(device_, "vkGetDeviceFaultInfoEXT"))
+		);
+		if (pfn == nullptr) {
+			return {};
+		}
+		VkDeviceFaultCountsEXT counts{};
+		counts.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT;
+		if (pfn(device_, &counts, nullptr) != VK_SUCCESS) {
+			return {};
+		}
+		std::vector<VkDeviceFaultAddressInfoEXT> addrs(counts.addressInfoCount);
+		std::vector<VkDeviceFaultVendorInfoEXT> vendors(counts.vendorInfoCount);
+		std::vector<uint8_t> vendor_bin(counts.vendorBinarySize);
+		VkDeviceFaultInfoEXT info{};
+		info.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT;
+		info.pAddressInfos = addrs.empty() ? nullptr : addrs.data();
+		info.pVendorInfos = vendors.empty() ? nullptr : vendors.data();
+		info.pVendorBinaryData = vendor_bin.empty() ? nullptr : vendor_bin.data();
+		const VkResult r = pfn(device_, &counts, &info);
+		if (r != VK_SUCCESS && r != VK_INCOMPLETE) {
+			return {};
+		}
+		std::string out = " | fault_desc=\"";
+		out += info.description;
+		out += "\"";
+		for (size_t i = 0; i < addrs.size() && i < 4U; ++i) {
+			char buf[96];
+			std::snprintf(buf, sizeof(buf), " addr[%zu]={type=%d,va=0x%llx,align=%llu}", i, static_cast<int>(addrs[i].addressType), static_cast<unsigned long long>(addrs[i].reportedAddress), static_cast<unsigned long long>(addrs[i].addressPrecision));
+			out += buf;
+		}
+		for (size_t i = 0; i < vendors.size() && i < 4U; ++i) {
+			char buf[192];
+			std::snprintf(buf, sizeof(buf), " vendor[%zu]={code=0x%llx,data=0x%llx,\"%.96s\"}", i, static_cast<unsigned long long>(vendors[i].vendorFaultCode), static_cast<unsigned long long>(vendors[i].vendorFaultData), vendors[i].description);
+			out += buf;
+		}
+		return out;
+#else
+		return {};
+#endif
+	}
+
+	void record_gpu_failure(VkResult res, const std::string& message, bool capture_crash_snapshot) noexcept {
+		std::string full_message = message;
+		if (res == VK_ERROR_DEVICE_LOST) {
+			full_message += query_device_fault_details();
+		}
+		last_vk_result_ = res;
+		last_error_message_ = full_message;
+		Core::log_error(full_message);
+		Core::Diagnostics::set_environment("gpu.last.error", full_message);
+		Core::Diagnostics::record_milestone("gpu failure: " + full_message);
+		if (capture_crash_snapshot) {
+			static_cast<void>(Core::Diagnostics::CrashReporter::capture_snapshot(full_message.c_str()));
+		}
+	}
 
 	[[nodiscard]] std::optional<uint32_t> find_memory_type(uint32_t type_filter, VkMemoryPropertyFlags properties) const noexcept {
 		for (uint32_t i = 0; i < memory_properties_.memoryTypeCount; ++i) {
@@ -574,17 +683,20 @@ private:
 		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, upload_fence_);
 		if (submit_result != VK_SUCCESS) {
 			upload_in_flight_ = false;
-			Core::log_error("GPU texture upload submission failed; falling back to the CPU renderer for subsequent frames.");
 			hard_device_lost_ = (submit_result == VK_ERROR_DEVICE_LOST);
 			device_lost_ = true;
 			ready_ = false;
+			record_gpu_failure(
+				submit_result,
+				std::string("GPU texture upload submission failed (") + vk_result_name(submit_result) + " = " + std::to_string(static_cast<int>(submit_result)) + ", shader " + selected_shader_name_ + ").",
+				hard_device_lost_
+			);
 			return false;
 		}
 		constexpr uint64_t kPanoramaUploadTimeoutNs = 3000000000ULL;
 		const VkResult panorama_fence_result = vkWaitForFences(device_, 1, &upload_fence_, VK_TRUE, kPanoramaUploadTimeoutNs);
 		upload_in_flight_ = false;
 		if (panorama_fence_result != VK_SUCCESS) {
-			Core::log_error("GPU texture upload timed out or the device was lost; falling back to the CPU renderer for subsequent frames.");
 			if (panorama_fence_result == VK_ERROR_DEVICE_LOST) {
 				hard_device_lost_ = true;
 			} else if (panorama_fence_result == VK_TIMEOUT) {
@@ -592,6 +704,11 @@ private:
 			}
 			device_lost_ = true;
 			ready_ = false;
+			record_gpu_failure(
+				panorama_fence_result,
+				std::string("GPU texture upload failed (") + vk_result_name(panorama_fence_result) + " = " + std::to_string(static_cast<int>(panorama_fence_result)) + ", shader " + selected_shader_name_ + ").",
+				hard_device_lost_ || timed_out_
+			);
 			return false;
 		}
 		return true;
@@ -1438,7 +1555,7 @@ public:
 			VkPhysicalDeviceProperties queue_dev_props{};
 			vkGetPhysicalDeviceProperties(physical_device_, &queue_dev_props);
 			if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-				persistent_workgroup_count_ = (selected_shader_name.find("fp64") != std::string::npos) ? 64U : 128U;
+				persistent_workgroup_count_ = (selected_shader_name.find("fp64") != std::string::npos) ? 32U : 128U;
 			} else if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
 				persistent_workgroup_count_ = 48U;
 			} else {
@@ -1600,6 +1717,10 @@ public:
 			spectral_lut_supported_ = ensure_spectral_lut(1024U);
 		}
 
+		VkPhysicalDeviceProperties selected_dev_props{};
+		vkGetPhysicalDeviceProperties(physical_device_, &selected_dev_props);
+		device_name_ = selected_dev_props.deviceName;
+		supports_device_fault_ = context.supports_device_fault();
 		selected_shader_name_ = selected_shader_name;
 		tile_dispatch_ = source.tile_dispatch;
 		device_lost_ = false;
@@ -1634,6 +1755,10 @@ public:
 
 	[[nodiscard]] bool is_hard_device_lost() const noexcept {
 		return hard_device_lost_;
+	}
+
+	[[nodiscard]] const std::string& last_error_message() const noexcept {
+		return last_error_message_;
 	}
 
 	[[nodiscard]] bool await_earth_textures(const EarthTextureRequirements& requirements, std::chrono::milliseconds timeout) {
@@ -2002,7 +2127,8 @@ public:
 				return false;
 			}
 		}
-		if (!submit_band(slots_[0], prepared_params, 0U, 0U, true)) {
+		const bool has_complex_bodies = (complex_scene != nullptr && !complex_scene->empty());
+		if (!submit_band(slots_[0], prepared_params, 0U, 0U, true, has_complex_bodies)) {
 			return false;
 		}
 		double unused_ms = 0.0;
@@ -2010,9 +2136,9 @@ public:
 	}
 
 	static constexpr VkDeviceSize kMaxBandBytes = 64ULL * 1024ULL * 1024ULL;
-	static constexpr uint32_t kBandRowAlignment = 16U;
-	static constexpr double kBandTargetMs = 120.0;
-	static constexpr double kSlowBandWarningMs = 2000.0;
+	static constexpr uint32_t kBandRowAlignment = 2U;
+	static constexpr double kBandTargetMs = 80.0;
+	static constexpr double kSlowBandWarningMs = 1500.0;
 	static constexpr uint32_t kMaxSlowBandWarnings = 24;
 
 	[[nodiscard]] bool dispatch_and_readback(
@@ -2051,24 +2177,38 @@ public:
 			return false;
 		}
 
-		const uint32_t pipeline_depth = std::clamp(params.gpu_band_pipeline_depth, kMinBandPipelineDepth, kMaxBandPipelineDepth);
+		const uint32_t requested_depth = std::clamp(params.gpu_band_pipeline_depth, kMinBandPipelineDepth, kMaxBandPipelineDepth);
+		const bool has_complex_bodies = (complex_scene != nullptr && !complex_scene->empty());
+		const bool is_fp64_shader = (selected_shader_name_.find("fp64") != std::string::npos);
 		const uint64_t rows_by_memory = std::max<uint64_t>(
 			kBandRowAlignment,
 			(kMaxBandBytes / sizeof(GpuPixelOutput) / width) / kBandRowAlignment * kBandRowAlignment
 		);
 		const uint32_t max_rows = static_cast<uint32_t>(std::min<uint64_t>(rows_by_memory, window_rows));
-		const uint32_t min_rows = std::min(kBandRowAlignment, max_rows);
+		const uint32_t base_min_rows = is_fp64_shader ? 1U : 4U;
+		const uint32_t min_rows = std::min(base_min_rows, max_rows);
 
-		uint32_t rows = min_rows;
+		uint32_t rows = is_fp64_shader ? std::min(2U, max_rows) : std::min(16U, max_rows);
 		uint32_t row = window_first;
 		uint32_t slot_index = 0U;
+		uint32_t active_depth = 1U;
 		bool cancelled = false;
 		bool ok = true;
+
+		const auto adapt_band_params = [&](double band_ms) noexcept {
+			last_completed_band_ms_ = band_ms;
+			active_depth = (band_ms >= 200.0) ? 1U : requested_depth;
+			const double min_scale = (band_ms > 500.0) ? 0.25 : 0.5;
+			const double scale = std::clamp(kBandTargetMs / std::max(band_ms, 1.0), min_scale, 2.0);
+			const uint32_t scaled = static_cast<uint32_t>(std::max(1.0, std::round(static_cast<double>(rows) * scale)));
+			const uint32_t aligned = ((scaled + kBandRowAlignment - 1U) / kBandRowAlignment) * kBandRowAlignment;
+			rows = std::clamp(aligned, min_rows, max_rows);
+		};
 
 		const auto check_slow_band = [&](const BandSlot& completed_slot, double band_ms) {
 			if (band_ms > kSlowBandWarningMs && slow_band_warnings_ < kMaxSlowBandWarnings) {
 				++slow_band_warnings_;
-				Core::log_warning("Slow GPU band: rows " + std::to_string(completed_slot.row_offset) + "+" + std::to_string(completed_slot.row_count) + " of " + std::to_string(width) + "x" + std::to_string(height) + " took " + std::to_string(static_cast<int>(band_ms)) + " ms (the dispatch times out at 10000 ms)");
+				Core::log_warning("Slow GPU band: rows " + std::to_string(completed_slot.row_offset) + "+" + std::to_string(completed_slot.row_count) + " of " + std::to_string(width) + "x" + std::to_string(height) + " took " + std::to_string(static_cast<int>(band_ms)) + " ms (" + selected_shader_name_ + ", " + format_dispatch_context(prepared_params, has_complex_bodies) + ")");
 			}
 		};
 
@@ -2086,10 +2226,7 @@ public:
 					break;
 				}
 				check_slow_band(slot, band_ms);
-				const double scale = std::clamp(kBandTargetMs / std::max(band_ms, 1.0), 0.5, 2.0);
-				const uint32_t scaled = static_cast<uint32_t>(std::max(1.0, std::round(static_cast<double>(rows) * scale)));
-				const uint32_t aligned = ((scaled + kBandRowAlignment - 1U) / kBandRowAlignment) * kBandRowAlignment;
-				rows = std::clamp(aligned, min_rows, max_rows);
+				adapt_band_params(band_ms);
 			}
 
 			if (cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed)) {
@@ -2098,17 +2235,27 @@ public:
 			}
 
 			const uint32_t band_rows = std::min(rows, window_end - row);
-			if (!submit_band(slot, prepared_params, row, band_rows, false)) {
+			if (!submit_band(slot, prepared_params, row, band_rows, false, has_complex_bodies)) {
 				ok = false;
 				break;
 			}
 
+			if (active_depth == 1U) {
+				double band_ms = 0.0;
+				if (!complete_band(slot, output, window_first, width, false, true, band_ms)) {
+					ok = false;
+					break;
+				}
+				check_slow_band(slot, band_ms);
+				adapt_band_params(band_ms);
+			}
+
 			row += band_rows;
-			slot_index = (slot_index + 1U) % pipeline_depth;
+			slot_index = (slot_index + 1U) % active_depth;
 		}
 
-		for (uint32_t i = 0; i < pipeline_depth; ++i) {
-			BandSlot& slot = slots_[(slot_index + i) % pipeline_depth];
+		for (uint32_t i = 0; i < requested_depth; ++i) {
+			BandSlot& slot = slots_[(slot_index + i) % requested_depth];
 			if (!slot.in_flight) {
 				continue;
 			}
@@ -2247,7 +2394,8 @@ private:
 		const GpuCameraPushConstants& prepared_params,
 		uint32_t row_offset,
 		uint32_t row_count,
-		bool is_tile
+		bool is_tile,
+		bool has_complex_bodies = false
 	) {
 		if (!is_ready()) {
 			return false;
@@ -2286,6 +2434,10 @@ private:
 		if (!run_prepass) {
 			band_params.render_flags &= ~RenderFlags::ADAPTIVE_TILE_PREPASS;
 		}
+
+		const uint32_t tile_dim = (band_params.gpu_persistent_tile_size == 8U) ? 8U : 16U;
+		const bool use_persistent = !is_tile && (band_params.gpu_persistent_queue_enabled != 0U) && (band_params.dispatch_row_count >= tile_dim);
+		band_params.gpu_persistent_queue_enabled = use_persistent ? 1U : 0U;
 
 		if (slot.uniform_mapped == nullptr || slot.staging_mapped == nullptr) {
 			return false;
@@ -2330,15 +2482,13 @@ private:
 			);
 		}
 
-		const VkPipeline selected_pipeline = select_compute_pipeline(band_params);
+		const VkPipeline selected_pipeline = select_compute_pipeline(band_params, has_complex_bodies);
 		vkCmdBindPipeline(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, selected_pipeline);
 		vkCmdBindDescriptorSets(slot.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout_, 0, 1, &slot.descriptor_set, 0, nullptr);
 
-		const bool use_persistent = !is_tile && (band_params.gpu_persistent_queue_enabled != 0U);
 		uint32_t tiles_x = 0U;
 		uint32_t tiles_y = 0U;
 		if (use_persistent) {
-			const uint32_t tile_dim = (band_params.gpu_persistent_tile_size == 8U) ? 8U : 16U;
 			const uint32_t chunks_x = std::max(1U, (band_params.screen_width + tile_dim - 1U) / tile_dim);
 			const uint32_t chunks_y = std::max(1U, (band_params.dispatch_row_count + tile_dim - 1U) / tile_dim);
 			const uint32_t total_chunks = chunks_x * chunks_y;
@@ -2393,10 +2543,14 @@ private:
 
 		const VkResult submit_result = vkQueueSubmit(compute_queue_, 1, &submit_info, slot.fence);
 		if (submit_result != VK_SUCCESS) {
-			Core::log_error("GPU compute queue submission failed (VkResult " + std::to_string(static_cast<int>(submit_result)) + "); falling back to the CPU renderer for this precision mode.");
 			hard_device_lost_ = (submit_result == VK_ERROR_DEVICE_LOST);
 			device_lost_ = true;
 			ready_ = false;
+			record_gpu_failure(
+				submit_result,
+				std::string("GPU compute queue submission failed (") + vk_result_name(submit_result) + " = " + std::to_string(static_cast<int>(submit_result)) + ") for rows " + std::to_string(band_params.dispatch_row_offset) + "+" + std::to_string(band_params.dispatch_row_count) + " of " + std::to_string(band_params.screen_width) + "x" + std::to_string(band_params.screen_height) + " (" + selected_shader_name_ + ", " + format_dispatch_context(band_params, has_complex_bodies) + ", prev_band_ms=" + std::to_string(static_cast<int>(last_completed_band_ms_)) + "); possible GPU driver timeout (TDR) or device reset.",
+				hard_device_lost_
+			);
 			return false;
 		}
 
@@ -2431,7 +2585,6 @@ private:
 		out_band_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - slot.submit_time).count();
 
 		if (fence_wait_result != VK_SUCCESS) {
-			Core::log_error("GPU compute dispatch failed with VkResult " + std::to_string(static_cast<int>(fence_wait_result)) + " for rows " + std::to_string(slot.row_offset) + "+" + std::to_string(slot.row_count) + "; falling back to the CPU renderer for subsequent frames.");
 			if (fence_wait_result == VK_ERROR_DEVICE_LOST) {
 				hard_device_lost_ = true;
 			} else if (fence_wait_result == VK_TIMEOUT) {
@@ -2439,6 +2592,11 @@ private:
 			}
 			device_lost_ = true;
 			ready_ = false;
+			record_gpu_failure(
+				fence_wait_result,
+				std::string("GPU compute dispatch failed (") + vk_result_name(fence_wait_result) + " = " + std::to_string(static_cast<int>(fence_wait_result)) + ") for rows " + std::to_string(slot.row_offset) + "+" + std::to_string(slot.row_count) + " after " + std::to_string(static_cast<int>(out_band_ms)) + " ms (" + selected_shader_name_ + ", device=" + (device_name_.empty() ? std::string("unknown") : device_name_) + ", pipeline=" + spec_state_name(last_spec_state_.load(std::memory_order_relaxed)) + "); falling back to CPU renderer.",
+				hard_device_lost_ || timed_out_
+			);
 			return false;
 		}
 
@@ -2504,17 +2662,19 @@ private:
 				key.has_jet,
 				key.hydro_disk_model,
 				key.has_primary_disk,
-				key.has_bodies
+				key.has_bodies,
+				key.has_complex_bodies
 			};
 
-			const std::array<VkSpecializationMapEntry, 7> map_entries{{
+			const std::array<VkSpecializationMapEntry, 8> map_entries{{
 				{0U, offsetof(SpecializationData, specialized), sizeof(uint32_t)},
 				{1U, offsetof(SpecializationData, metric_type), sizeof(uint32_t)},
 				{2U, offsetof(SpecializationData, has_dark_matter), sizeof(uint32_t)},
 				{3U, offsetof(SpecializationData, has_jet), sizeof(uint32_t)},
 				{4U, offsetof(SpecializationData, hydro_disk_model), sizeof(uint32_t)},
 				{5U, offsetof(SpecializationData, has_primary_disk), sizeof(uint32_t)},
-				{6U, offsetof(SpecializationData, has_bodies), sizeof(uint32_t)}
+				{6U, offsetof(SpecializationData, has_bodies), sizeof(uint32_t)},
+				{7U, offsetof(SpecializationData, has_complex_bodies), sizeof(uint32_t)}
 			}};
 
 			VkSpecializationInfo spec_info{};
@@ -2625,8 +2785,8 @@ private:
 		}
 	}
 
-	[[nodiscard]] VkPipeline select_compute_pipeline(const GpuCameraPushConstants& params) noexcept {
-		if (params.gpu_specialized_pipelines == 0U || spec_state_ == nullptr) {
+	[[nodiscard]] VkPipeline select_compute_pipeline(const GpuCameraPushConstants& params, bool has_complex_bodies = false) noexcept {
+		if (params.gpu_specialized_pipelines == 0U || spec_state_ == nullptr || selected_shader_name_.find("fp64") != std::string::npos) {
 			last_spec_state_.store(SpecializationState::Disabled, std::memory_order_relaxed);
 			return compute_pipeline_;
 		}
@@ -2636,7 +2796,8 @@ private:
 			(params.jet.enabled > 0.5f) ? 1U : 0U,
 			params.hydro_disk.model,
 			(params.primary_disk.enabled > 0.5f) ? 1U : 0U,
-			(params.body_count > 0U) ? 1U : 0U
+			(params.body_count > 0U) ? 1U : 0U,
+			has_complex_bodies ? 1U : 0U
 		};
 		const uint64_t hk = key.hash_key();
 

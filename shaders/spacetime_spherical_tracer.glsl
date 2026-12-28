@@ -315,7 +315,16 @@ bool spherical_rk4(uint kind, inout real_t t, inout real_t r, inout real_t psi, 
 	return ok1 && ok2 && ok3 && ok4;
 }
 
-void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out) {
+void trace_spherical_spacetime(
+	rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out,
+	out bool out_need_body, out BodyHitGeom out_body_geom, out real_t out_body_throughput,
+	out bool out_need_sky, out rvec3 out_sky_dir, out real_t out_sky_throughput
+) {
+	out_need_body = false;
+	out_body_throughput = 0.0;
+	out_need_sky = false;
+	out_sky_dir = ray_dir;
+	out_sky_throughput = 0.0;
 	uint kind = effective_metric_type();
 	real_t mass = max(PC_REAL(metric_mass), 1.0e-4);
 	rvec4 obs_pos = PC_OBS_POS();
@@ -377,6 +386,9 @@ void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint stat
 	real_t redshift_rec = 1.0;
 	bool exited = false;
 	rvec3 prev_cart = obs_cart;
+	bool sph_pending_body = false;
+	BodyHitGeom sph_body_geom;
+	real_t sph_body_throughput = 0.0;
 
 	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
 		iters = step + 1u;
@@ -459,19 +471,17 @@ void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint stat
 				rvec3 segment = cart - prev_cart;
 				real_t segment_length = length(segment);
 				if (segment_length > 1.0e-12) {
-					vec3 body_color;
-					uint body_status;
-					real_t body_dist;
 					vec4 seg_limb;
 					rvec3 seg_dir = segment / segment_length;
 					rvec3 bent_dir = seg_dir;
-					bool seg_hit = intersect_bodies_ext(prev_cart, seg_dir, segment_length, body_color, body_status, body_dist, seg_limb, bent_dir);
+					bool seg_hit = intersect_bodies_geom(prev_cart, seg_dir, segment_length, sph_body_geom, seg_limb, bent_dir);
 					if (seg_limb.a < 0.9999) {
 						accum += throughput * rvec3(seg_limb.rgb);
 						throughput *= real_t(seg_limb.a);
 					}
 					if (seg_hit) {
-						accum += throughput * rvec3(body_color);
+						sph_pending_body = true;
+						sph_body_throughput = throughput;
 						status |= 16u;
 						throughput = 0.0;
 						break;
@@ -545,27 +555,33 @@ void trace_spherical_spacetime(rvec3 ray_dir, out rvec3 accum_out, out uint stat
 		rvec3 sky_dir = (radial_part * radial_hat + tangent_part * tangent_hat) / norm;
 		bool exit_body_hit = false;
 		if (bodies_traced) {
-			vec3 exit_color;
-			uint exit_status;
-			real_t exit_dist;
 			vec4 exit_limb;
-			exit_body_hit = intersect_bodies_ext(prev_cart, sky_dir, 1.0e30, exit_color, exit_status, exit_dist, exit_limb, sky_dir);
+			exit_body_hit = intersect_bodies_geom(prev_cart, sky_dir, 1.0e30, sph_body_geom, exit_limb, sky_dir);
 			if (exit_limb.a < 0.9999) {
 				accum += throughput * rvec3(exit_limb.rgb);
 				throughput *= real_t(exit_limb.a);
 			}
 			if (exit_body_hit) {
-				accum += throughput * rvec3(exit_color);
+				sph_pending_body = true;
+				sph_body_throughput = throughput;
 				status |= 16u;
 			}
 		}
 		if (!exit_body_hit) {
-			accum += throughput * rvec3(compute_sky_radiance(sky_dir));
+			out_need_sky = true;
+			out_sky_dir = sky_dir;
+			out_sky_throughput = throughput;
 			status |= 2u;
 		}
 		if (kind == 10u) {
 			redshift_rec = 1.0 / max(omega, 1.0e-6);
 		}
+	}
+
+	if (sph_pending_body) {
+		out_need_body = true;
+		out_body_geom = sph_body_geom;
+		out_body_throughput = sph_body_throughput;
 	}
 
 	accum_out = accum;

@@ -31,6 +31,7 @@ struct VulkanDeviceInfo {
 	bool has_shader_float64{true};
 	bool has_shader_int64{true};
 	bool has_raytracing_pipeline{false};
+	bool has_device_fault{false};
 	size_t max_workgroup_size_x{1024};
 	size_t max_workgroup_size_y{1024};
 	size_t max_workgroup_size_z{64};
@@ -355,12 +356,16 @@ private:
 
 		std::vector<const char*> enabled_device_extensions;
 		bool has_ext_scalar = false;
+		bool has_ext_device_fault = false;
 		for (const auto& ext : available_device_extensions) {
 			if (std::strcmp(ext.extensionName, "VK_KHR_portability_subset") == 0) {
 				enabled_device_extensions.push_back("VK_KHR_portability_subset");
 			} else if (std::strcmp(ext.extensionName, "VK_EXT_scalar_block_layout") == 0) {
 				enabled_device_extensions.push_back("VK_EXT_scalar_block_layout");
 				has_ext_scalar = true;
+			} else if (std::strcmp(ext.extensionName, "VK_EXT_device_fault") == 0) {
+				enabled_device_extensions.push_back("VK_EXT_device_fault");
+				has_ext_device_fault = true;
 			}
 		}
 
@@ -391,6 +396,15 @@ private:
 		} else if (has_ext_scalar) {
 			device_ci.pNext = &scalar_ext_features;
 		}
+#if defined(VK_EXT_device_fault)
+		VkPhysicalDeviceFaultFeaturesEXT fault_features{};
+		fault_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
+		fault_features.deviceFault = VK_TRUE;
+		if (has_ext_device_fault) {
+			fault_features.pNext = const_cast<void*>(device_ci.pNext);
+			device_ci.pNext = &fault_features;
+		}
+#endif
 		device_ci.queueCreateInfoCount = 1;
 		device_ci.pQueueCreateInfos = &queue_info;
 		device_ci.pEnabledFeatures = &enabled_features;
@@ -428,6 +442,7 @@ private:
 		device_info_.device_id = props.deviceID;
 		device_info_.has_shader_float64 = (enabled_features.shaderFloat64 == VK_TRUE);
 		device_info_.has_shader_int64 = (supported_device_features.shaderInt64 == VK_TRUE);
+		device_info_.has_device_fault = has_ext_device_fault;
 		device_info_.max_workgroup_size_x = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[0]);
 		device_info_.max_workgroup_size_y = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[1]);
 		device_info_.max_workgroup_size_z = static_cast<size_t>(props.limits.maxComputeWorkGroupSize[2]);
@@ -525,6 +540,10 @@ public:
 
 	[[nodiscard]] bool supports_fp64() const noexcept {
 		return device_info_.has_shader_float64;
+	}
+
+	[[nodiscard]] bool supports_device_fault() const noexcept {
+		return device_info_.has_device_fault;
 	}
 
 	[[nodiscard]] bool has_compute_device() const noexcept {

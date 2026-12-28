@@ -52,6 +52,7 @@ struct RenderTelemetrySnapshot {
 	uint32_t cluster_workers_active{0};
 	uint32_t reconstruction_mode{0};
 	double discontinuity_blend_threshold{0.25};
+	std::string gpu_fallback_reason{};
 };
 
 class RenderDiagnostics {
@@ -163,6 +164,9 @@ private:
 
 		if (tel != nullptr) {
 			append_format(text, "  Backend status       gpu_enabled=%s, gpu_ready=%s, startup_gpu_skipped=%s, cpu_fallback_compile=%s, compiling_precision=%s, failed_precision=%s\n", tel->gpu_compute_enabled ? "yes" : "no", tel->gpu_compute_available ? "yes" : "no", tel->startup_gpu_skipped ? "yes" : "no", tel->cpu_fallback_during_compile ? "yes" : "no", tel->compiling_active_precision ? "yes" : "no", tel->failed_active_precision ? "yes" : "no");
+			if (!tel->gpu_fallback_reason.empty()) {
+				append_format(text, "  GPU fallback reason  %s\n", tel->gpu_fallback_reason.c_str());
+			}
 			append_format(text, "  Cluster & Reconst    cluster_active=%s (workers %u, used %s), reconstruction=%s (%u, threshold %.3f)\n", tel->cluster_active ? "yes" : "no", tel->cluster_workers_active, tel->used_cluster_path ? "yes" : "no", reconstruction_name(tel->reconstruction_mode), tel->reconstruction_mode, tel->discontinuity_blend_threshold);
 			if (tel->has_frame_stats) {
 				append_format(text, "  Pixel stats          total %llu, horizon %llu, celestial %llu, disk %llu, saturated %llu\n", static_cast<unsigned long long>(tel->total_pixels_processed), static_cast<unsigned long long>(tel->horizon_pixels_absorbed), static_cast<unsigned long long>(tel->celestial_pixels_hit), static_cast<unsigned long long>(tel->accretion_disk_pixels_hit), static_cast<unsigned long long>(tel->saturated_ray_pixels));

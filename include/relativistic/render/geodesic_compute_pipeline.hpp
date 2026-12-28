@@ -434,7 +434,18 @@ private:
 	std::atomic<uint32_t> pending_total_enabled_bodies_{0};
 	std::atomic<uint64_t> last_guard_signature_{0};
 	std::atomic<int> last_render_route_{-1};
+	mutable std::mutex fallback_reason_mutex_{};
+	std::string last_gpu_fallback_reason_{};
+	std::string last_logged_route_reason_{};
 	std::atomic<bool> startup_gpu_skipped_{false};
+
+	void set_gpu_fallback_reason(std::string_view reason) noexcept {
+		try {
+			std::lock_guard<std::mutex> lock(fallback_reason_mutex_);
+			last_gpu_fallback_reason_.assign(reason);
+		} catch (...) {
+		}
+	}
 	std::atomic<bool> cpu_fallback_during_compile_{true};
 	std::atomic<uint32_t> compiling_precision_mask_{0};
 	std::atomic<uint32_t> failed_precision_mask_{0};
@@ -470,6 +481,7 @@ private:
 		snap.cluster_workers_active = cluster_extension_.workers_active();
 		snap.reconstruction_mode = reconstruction_mode_.load(std::memory_order_relaxed);
 		snap.discontinuity_blend_threshold = discontinuity_blend_threshold_.load(std::memory_order_relaxed);
+		snap.gpu_fallback_reason = last_gpu_fallback_reason();
 		if (frame_tel != nullptr) {
 			snap.has_frame_stats = true;
 			snap.total_pixels_processed = frame_tel->total_pixels_processed;
@@ -515,22 +527,68 @@ private:
 		return safe;
 	}
 
-	void note_render_route(int route) noexcept {
-		if (last_render_route_.exchange(route, std::memory_order_acq_rel) == route) {
-			return;
-		}
+	void note_render_route(int route, std::string_view reason = {}) noexcept {
+		const int prev = last_render_route_.exchange(route, std::memory_order_acq_rel);
 		try {
+			bool reason_changed = false;
+			if (route == 0 && !reason.empty()) {
+				std::lock_guard<std::mutex> lock(fallback_reason_mutex_);
+				if (last_logged_route_reason_ != reason) {
+					last_logged_route_reason_.assign(reason);
+					reason_changed = true;
+				}
+			}
+			if (prev == route && !reason_changed) {
+				return;
+			}
 			if (route == 3) {
 				Core::log_info("Rendering paused while GPU compute shader compiles (CPU fallback disabled).");
 			} else if (route == 2) {
 				Core::log_info("Render path changed to the distributed cluster compute dispatch.");
 			} else if (route == 1) {
 				Core::log_info("Render path changed to the Vulkan compute dispatch.");
+			} else if (!reason.empty()) {
+				Core::log_info(std::string("Render path changed to the CPU software renderer (") + std::string(reason) + ").");
 			} else {
 				Core::log_info("Render path changed to the CPU software renderer.");
 			}
 		} catch (...) {
 		}
+	}
+
+	[[nodiscard]] std::string describe_cpu_route_reason(const GpuCameraPushConstants& params, std::span<const GpuBodyData> bodies) const noexcept {
+		if (startup_gpu_skipped_.load(std::memory_order_acquire)) {
+			return "GPU shader initialization was skipped at startup";
+		}
+		if (!context_.has_compute_device()) {
+			return "no Vulkan compute-capable device detected";
+		}
+		if (!use_gpu_compute_.load(std::memory_order_relaxed)) {
+			const std::string recorded = last_gpu_fallback_reason();
+			return recorded.empty() ? std::string("GPU compute offload is disabled in settings") : recorded;
+		}
+		if (params.interlace_mode != 0U) {
+			return "interlaced rendering requires the CPU renderer";
+		}
+		if (bodies.size() > kMaxGpuBackgroundBodies) {
+			return "body count exceeds the GPU limit of 512";
+		}
+		if (params.jet.enabled > 0.5f && params.jet.emission_model > 0.5f) {
+			return "non-thermal/hybrid relativistic jet emission model requires CPU";
+		}
+		if (!gpu_path_supported(params, bodies, context_.supports_fp64(), false)) {
+			return "active metric or subsidiary source configuration is not supported on GPU";
+		}
+		const PrecisionMode active = resolve_precision_mode(params);
+		if (is_precision_failed(active)) {
+			const std::string recorded = last_gpu_fallback_reason();
+			return recorded.empty() ? std::string("GPU compute shader failed or device was lost for active precision") : recorded;
+		}
+		if (is_compiling_precision(active)) {
+			return "GPU compute shader for active precision is compiling";
+		}
+		const std::string recorded = last_gpu_fallback_reason();
+		return recorded.empty() ? std::string("GPU compute executor is not ready") : recorded;
 	}
 
 	[[nodiscard]] static bool is_metric_gpu_accelerable(const GpuCameraPushConstants& params) noexcept {
@@ -1297,10 +1355,17 @@ private:
 		}
 		if (!dispatched && !active_executor->is_ready()) {
 			failed_precision_mask_.fetch_or(precision_mask_bit(dispatched_mode), std::memory_order_release);
+			if (!active_executor->last_error_message().empty()) {
+				set_gpu_fallback_reason(active_executor->last_error_message());
+			} else {
+				set_gpu_fallback_reason("GPU compute executor became not ready");
+			}
 			if (active_executor->is_hard_device_lost()) {
 				Core::log_error("GPU compute dispatch timed out or the device was lost; falling back to the CPU renderer for subsequent frames.");
 				use_gpu_compute_.store(false, std::memory_order_relaxed);
 			}
+		} else if (dispatched) {
+			set_gpu_fallback_reason("");
 		}
 		return dispatched;
 	}
@@ -1733,7 +1798,11 @@ private:
 			const bool rendered_on_cluster_path = (exec_result.route == ExecutionRoute::DistributedCluster);
 			const bool paused_for_compile = (exec_result.route == ExecutionRoute::SkippedForGpuCompile);
 			const double duration_ms = std::chrono::duration<double, std::milli>(t_end - t_start).count();
-			note_render_route(static_cast<int>(exec_result.route));
+			const std::string route_reason = (exec_result.route == ExecutionRoute::Software) ? describe_cpu_route_reason(current_job, current_bodies) : std::string{};
+			if (!route_reason.empty() && last_gpu_fallback_reason().empty()) {
+				set_gpu_fallback_reason(route_reason);
+			}
+			note_render_route(static_cast<int>(exec_result.route), route_reason);
 			const char* route_label = paused_for_compile
 				? "paused (compiling gpu shader)"
 				: (rendered_on_cluster_path
@@ -2413,6 +2482,11 @@ public:
 
 	[[nodiscard]] bool gpu_compute_enabled() const noexcept {
 		return use_gpu_compute_.load(std::memory_order_relaxed);
+	}
+
+	[[nodiscard]] std::string last_gpu_fallback_reason() const {
+		std::lock_guard<std::mutex> lock(fallback_reason_mutex_);
+		return last_gpu_fallback_reason_;
 	}
 
 	[[nodiscard]] bool gpu_compute_available() const noexcept {

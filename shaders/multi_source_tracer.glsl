@@ -840,7 +840,16 @@ bool ms_disk_crossing(uint i, rvec3 from, rvec3 to, rvec3 p_from, rvec3 p_to, ou
 	return true;
 }
 
-void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out) {
+void trace_multi_source(
+	rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out,
+	out bool out_need_body, out BodyHitGeom out_body_geom, out real_t out_body_throughput,
+	out bool out_need_sky, out rvec3 out_sky_dir, out real_t out_sky_throughput
+) {
+	out_need_body = false;
+	out_body_throughput = 0.0;
+	out_need_sky = false;
+	out_sky_dir = ray_dir;
+	out_sky_throughput = 0.0;
 	rvec4 obs_pos = PC_OBS_POS();
 	real_t obs_r = max(obs_pos.y, 1.0e-6);
 	real_t obs_th = clamp(obs_pos.z, real_t(0.001), R_PI - real_t(0.001));
@@ -969,15 +978,13 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 		}
 
 		real_t body_t = 2.0;
-		vec3 body_color = vec3(0.0);
+		BodyHitGeom ms_body_geom;
 		if (bodies_traced) {
-			uint body_status;
-			real_t body_distance;
 			vec4 segment_limb;
 			rvec3 seg_dir = segment / segment_length;
 			rvec3 bent_dir = seg_dir;
-			if (intersect_bodies_ext(x_prev, seg_dir, segment_length, body_color, body_status, body_distance, segment_limb, bent_dir)) {
-				body_t = body_distance / segment_length;
+			if (intersect_bodies_geom(x_prev, seg_dir, segment_length, ms_body_geom, segment_limb, bent_dir)) {
+				body_t = ms_body_geom.t / segment_length;
 			} else if (dot(bent_dir - seg_dir, bent_dir - seg_dir) > real_t(R_DIR_BENT_EPS)) {
 				p = rotate_between_unit_dirs(p, seg_dir, bent_dir);
 			}
@@ -1052,7 +1059,9 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 		}
 
 		if (throughput > 0.01 && body_t <= absorb_t && body_t <= 1.0) {
-			accum += throughput * rvec3(body_color);
+			out_need_body = true;
+			out_body_geom = ms_body_geom;
+			out_body_throughput = throughput;
 			status |= 16u;
 			throughput = 0.0;
 			break;
@@ -1087,22 +1096,24 @@ void trace_multi_source(rvec3 ray_dir, out rvec3 accum_out, out uint status_out,
 		rvec3 dir_out = -flow / max(length(flow), 1.0e-12);
 		bool exit_body_hit = false;
 		if (bodies_traced) {
-			vec3 exit_color;
-			uint exit_status;
-			real_t exit_distance;
+			BodyHitGeom exit_geom;
 			vec4 exit_limb;
-			exit_body_hit = intersect_bodies_ext(x, dir_out, 1e30, exit_color, exit_status, exit_distance, exit_limb, dir_out);
+			exit_body_hit = intersect_bodies_geom(x, dir_out, 1e30, exit_geom, exit_limb, dir_out);
 			if (exit_limb.a < 0.9999) {
 				accum += throughput * rvec3(exit_limb.rgb);
 				throughput *= real_t(exit_limb.a);
 			}
 			if (exit_body_hit) {
-				accum += throughput * rvec3(exit_color);
+				out_need_body = true;
+				out_body_geom = exit_geom;
+				out_body_throughput = throughput;
 				status |= 16u;
 			}
 		}
 		if (!exit_body_hit) {
-			accum += throughput * rvec3(compute_sky_radiance(dir_out));
+			out_need_sky = true;
+			out_sky_dir = dir_out;
+			out_sky_throughput = throughput;
 			status |= 2u;
 		}
 	}

@@ -78,7 +78,16 @@ real_t quantum_black_hole_outer_horizon(real_t mass, real_t gamma_0, real_t l_pl
 	return (rs / 3.0) * (1.0 + 2.0 * R_COS(phi / 3.0));
 }
 
-void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out) {
+void trace_null_cone_quantum_black_hole(
+	rvec3 ray_dir, out rvec3 accum_out, out uint status_out, out uint iters_out, out real_t redshift_out,
+	out bool out_need_body, out BodyHitGeom out_body_geom, out real_t out_body_throughput,
+	out bool out_need_sky, out rvec3 out_sky_dir, out real_t out_sky_throughput
+) {
+	out_need_body = false;
+	out_body_throughput = 0.0;
+	out_need_sky = false;
+	out_sky_dir = ray_dir;
+	out_sky_throughput = 0.0;
 	real_t mass = max(PC_REAL(metric_mass), 1.0e-9);
 	real_t gamma_0 = max(PC_REAL(quantum_gamma0), 1.0e-6);
 	real_t alpha_loop = max(PC_REAL(quantum_alpha_loop), 0.0);
@@ -151,6 +160,9 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 	bool dark_matter_present = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
 	rvec3 obs_cart = obs_r * er;
 	real_t angular_pixel_size = PC_REAL(field_of_view_rad) / max(real_t(pc.screen_width), 1.0);
+	bool qm_pending_body = false;
+	BodyHitGeom qm_body_geom;
+	real_t qm_body_throughput = 0.0;
 
 	for (uint step = 0u; step < pc.max_integration_steps && throughput > 0.01; ++step) {
 		iters = step + 1u;
@@ -259,19 +271,17 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 			rvec3 seg_vec = to_cart - from_cart;
 			real_t seg_len = length(seg_vec);
 			if (seg_len > 1.0e-12) {
-				vec3 body_col;
-				uint body_stat;
-				real_t body_dist;
 				vec4 seg_limb;
 				rvec3 seg_dir = seg_vec / seg_len;
 				rvec3 bent_dir = seg_dir;
-				bool seg_hit = intersect_bodies_ext(from_cart, seg_dir, seg_len, body_col, body_stat, body_dist, seg_limb, bent_dir);
+				bool seg_hit = intersect_bodies_geom(from_cart, seg_dir, seg_len, qm_body_geom, seg_limb, bent_dir);
 				if (seg_limb.a < 0.9999) {
 					accum += throughput * rvec3(seg_limb.rgb);
 					throughput *= real_t(seg_limb.a);
 				}
 				if (seg_hit) {
-					accum += throughput * rvec3(body_col);
+					qm_pending_body = true;
+					qm_body_throughput = throughput;
 					status |= 16u;
 					throughput = 0.0;
 					break;
@@ -350,26 +360,31 @@ void trace_null_cone_quantum_black_hole(rvec3 ray_dir, out rvec3 accum_out, out 
 
 		bool exit_body_hit = false;
 		if (bodies_traced) {
-			vec3 body_col;
-			uint body_stat;
-			real_t body_dist;
 			vec4 exit_limb;
 			rvec3 exit_origin = r * (cos_psi * er + sin_psi * e_tangent);
-			exit_body_hit = intersect_bodies_ext(exit_origin, norm_exit, 1.0e30, body_col, body_stat, body_dist, exit_limb, norm_exit);
+			exit_body_hit = intersect_bodies_geom(exit_origin, norm_exit, 1.0e30, qm_body_geom, exit_limb, norm_exit);
 			if (exit_limb.a < 0.9999) {
 				accum += throughput * rvec3(exit_limb.rgb);
 				throughput *= real_t(exit_limb.a);
 			}
 			if (exit_body_hit) {
-				accum += throughput * rvec3(body_col);
+				qm_pending_body = true;
+				qm_body_throughput = throughput;
 				status |= 16u;
 			}
 		}
 		if (!exit_body_hit) {
-			vec3 sky = compute_sky_radiance(norm_exit);
-			accum += throughput * rvec3(sky);
+			out_need_sky = true;
+			out_sky_dir = norm_exit;
+			out_sky_throughput = throughput;
 			status |= 2u;
 		}
+	}
+
+	if (qm_pending_body) {
+		out_need_body = true;
+		out_body_geom = qm_body_geom;
+		out_body_throughput = qm_body_throughput;
 	}
 
 	accum_out = accum;

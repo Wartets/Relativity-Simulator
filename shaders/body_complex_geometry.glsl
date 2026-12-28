@@ -304,23 +304,23 @@ vec3 complex_sdf_normal(uint cs_idx, vec3 p, uint quality, float hit_eps, float 
 		return normalize(p);
 	}
 	float e = max(hit_eps * 1.5, 0.002);
+	vec3 grad = vec3(0.0);
 	if (quality == 1u) {
-		return normalize(vec3(
-			complex_eval_sdf(cs_idx, p + vec3(e, 0.0, 0.0)) - d_hit,
-			complex_eval_sdf(cs_idx, p + vec3(0.0, e, 0.0)) - d_hit,
-			complex_eval_sdf(cs_idx, p + vec3(0.0, 0.0, e)) - d_hit
-		));
+		for (int axis = 0; axis < 3; ++axis) {
+			vec3 offset = vec3((axis == 0) ? e : 0.0, (axis == 1) ? e : 0.0, (axis == 2) ? e : 0.0);
+			grad[axis] = complex_eval_sdf(cs_idx, p + offset) - d_hit;
+		}
+		return normalize(grad);
 	}
-	vec3 k0 = vec3(1.0, -1.0, -1.0);
-	vec3 k1 = vec3(-1.0, -1.0, 1.0);
-	vec3 k2 = vec3(-1.0, 1.0, -1.0);
-	vec3 k3 = vec3(1.0, 1.0, 1.0);
-	return normalize(
-		k0 * complex_eval_sdf(cs_idx, p + k0 * e) +
-		k1 * complex_eval_sdf(cs_idx, p + k1 * e) +
-		k2 * complex_eval_sdf(cs_idx, p + k2 * e) +
-		k3 * complex_eval_sdf(cs_idx, p + k3 * e)
-	);
+	for (int k = 0; k < 4; ++k) {
+		vec3 dir = vec3(
+			(k == 0 || k == 3) ? 1.0 : -1.0,
+			(k == 2 || k == 3) ? 1.0 : -1.0,
+			(k == 1 || k == 3) ? 1.0 : -1.0
+		);
+		grad += dir * complex_eval_sdf(cs_idx, p + dir * e);
+	}
+	return normalize(grad);
 }
 
 bool mesh_aabb_hit(vec3 orig, vec3 inv_dir, float t_max, uint node_idx) {
@@ -482,26 +482,28 @@ bool intersect_complex_body_f(
 	float eps = clamp(s.hit_epsilon, 0.0005, 0.05);
 
 	float t_curr = tn_enter;
-	float d_prev = complex_eval_sdf(cs_idx, norm_o + t_curr * norm_d);
+	float d_prev = 0.0;
 	float t_prev = t_curr;
-	float d_hit = d_prev;
-	bool found = (d_prev <= eps);
+	float d_hit = 0.0;
+	bool found = false;
 
-	if (!found) {
-		for (uint i = 0u; i < steps; ++i) {
-			float step_len = max(d_prev * relax, eps * 2.0);
-			t_prev = t_curr;
-			t_curr += step_len;
-			if (t_curr > tn_exit) break;
-			float d_curr = complex_eval_sdf(cs_idx, norm_o + t_curr * norm_d);
-			if (d_curr <= eps) {
+	for (uint i = 0u; i <= steps; ++i) {
+		float d_curr = complex_eval_sdf(cs_idx, norm_o + t_curr * norm_d);
+		if (d_curr <= eps) {
+			if (i > 0u) {
 				t_curr = mix(t_prev, t_curr, clamp(d_prev / max(d_prev - d_curr, 1e-6), 0.0, 1.0));
 				d_hit = 0.0;
-				found = true;
-				break;
+			} else {
+				d_hit = d_curr;
 			}
-			d_prev = d_curr;
+			found = true;
+			break;
 		}
+		if (i == steps) break;
+		d_prev = d_curr;
+		t_prev = t_curr;
+		t_curr += max(d_curr * relax, eps * 2.0);
+		if (t_curr > tn_exit) break;
 	}
 	if (!found) return false;
 	out_t = t_curr / d_scale;

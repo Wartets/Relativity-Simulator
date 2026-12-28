@@ -433,7 +433,11 @@ private:
 
 		const bool gpu_platform_supported = is_gpu_platform_supported();
 		const bool startup_gpu_skipped = is_startup_gpu_skipped();
-		const bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped;
+		const auto active_precision = active_precision_enum();
+		const bool pipeline_gpu_enabled = (render_pipeline_ == nullptr) || render_pipeline_->gpu_compute_enabled();
+		const bool pipeline_prec_failed = (render_pipeline_ != nullptr) && render_pipeline_->is_precision_failed(active_precision);
+		const bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped && pipeline_gpu_enabled && !pipeline_prec_failed;
+		const std::string fallback_reason = (render_pipeline_ != nullptr) ? render_pipeline_->last_gpu_fallback_reason() : std::string{};
 
 		if (render_pipeline_ != nullptr) {
 			const auto last_tel = render_pipeline_->telemetry();
@@ -446,6 +450,9 @@ private:
 						: (last_tel.used_gpu_path ? "GPU Vulkan Compute" : "CPU SIMD / Scalar")));
 			const char* prec_short = (precision_mode_ == 1) ? "Double-Single" : ((precision_mode_ == 2) ? "FP32" : "FP64");
 			ImGui::TextColored(ImVec4(0.75f, 0.90f, 1.0f, 1.0f), "Active Path: %s | Precision: %s | Last Frame: %.2f ms (%.1f FPS)", route_text, prec_short, last_tel.execution_time_ms, last_tel.frame_rate_fps);
+			if (!last_tel.used_gpu_path && !last_tel.used_cluster_path && !fallback_reason.empty()) {
+				ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.35f, 1.0f), "CPU Fallback Reason: %s", fallback_reason.c_str());
+			}
 			ImGui::TextDisabled("Effective Frame: %u px avg iterations: %.1f (min %u / max %u) | Saturated Rays: %llu",
 				static_cast<unsigned>(last_tel.total_pixels_processed),
 				last_tel.average_iterations_used,
@@ -461,12 +468,21 @@ private:
 		if (!gpu_platform_supported) {
 			any_advisory = true;
 			ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1.0f), "- No Vulkan compute device detected: rendering runs exclusively on CPU.");
-		} else if (startup_gpu_skipped && !use_gpu) {
+		} else if (startup_gpu_skipped) {
 			any_advisory = true;
 			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "- GPU shader initialization was skipped at startup; enable Vulkan Compute in the GPU tab to compile and activate it.");
+		} else if (p.use_gpu_compute && (!pipeline_gpu_enabled || pipeline_prec_failed)) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "- GPU compute fell back to CPU: %s", fallback_reason.empty() ? "device lost or shader failure" : fallback_reason.c_str());
+		} else if (!p.use_gpu_compute) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.55f, 1.0f), "- GPU compute offload is disabled in settings; rendering runs on CPU.");
 		} else if (use_gpu && interlace_enabled_) {
 			any_advisory = true;
 			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "- Interlaced Rendering is active: Vulkan GPU compute is bypassed in favor of CPU scanline interlacing.");
+		} else if (use_gpu && render_pipeline_ != nullptr && !render_pipeline_->gpu_path_supported(orchestrator_.build_gpu_push_constants(), orchestrator_.nbody_system().body_count())) {
+			any_advisory = true;
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "- Active metric, body count (>512), or jet emission model is unsupported on GPU: bypassed to CPU.");
 		}
 		if (const auto lod_warn = render_distance_lod_incompatibility(p.render_distance_scale, p.lod_enabled, p.lod_distance_scale); !lod_warn.empty()) {
 			any_advisory = true;
@@ -737,27 +753,31 @@ private:
 		const auto& p = orchestrator_.parameters();
 		const bool gpu_platform_supported = is_gpu_platform_supported();
 		const bool startup_gpu_skipped = is_startup_gpu_skipped();
-		bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped;
 		const auto active_precision = active_precision_enum();
+		const bool pipeline_gpu_enabled = (render_pipeline_ == nullptr) || render_pipeline_->gpu_compute_enabled();
+		const bool pipeline_prec_failed = (render_pipeline_ != nullptr) && render_pipeline_->is_precision_failed(active_precision);
+		const std::string fallback_reason = (render_pipeline_ != nullptr) ? render_pipeline_->last_gpu_fallback_reason() : std::string{};
+		bool use_gpu_setting = p.use_gpu_compute && !startup_gpu_skipped && pipeline_gpu_enabled;
+		const bool use_gpu = use_gpu_setting && !pipeline_prec_failed;
 
 		if (ImGui::CollapsingHeader("Vulkan Compute Offload", ImGuiTreeNodeFlags_DefaultOpen)) {
 			if (!gpu_platform_supported) {
 				ImGui::BeginDisabled(true);
 			}
-			if (ImGui::Checkbox("Enable Native GPU Ray Tracing (Vulkan Compute Dispatch)", &use_gpu)) {
-				if (use_gpu && render_pipeline_ != nullptr) {
+			if (ImGui::Checkbox("Enable Native GPU Ray Tracing (Vulkan Compute Dispatch)", &use_gpu_setting)) {
+				if (use_gpu_setting && render_pipeline_ != nullptr) {
 					render_pipeline_->clear_startup_gpu_skip();
 				}
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::UseGpuCompute, use_gpu ? 1.0 : 0.0)));
+				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::UseGpuCompute, use_gpu_setting ? 1.0 : 0.0)));
 				if (render_pipeline_ != nullptr) {
-					render_pipeline_->set_gpu_compute_enabled(use_gpu);
+					render_pipeline_->set_gpu_compute_enabled(use_gpu_setting);
 				}
 			}
 			if (!gpu_platform_supported) {
 				ImGui::EndDisabled();
 			}
 			{
-				const auto gpu_warning = precision_gpu_incompatibility(use_gpu, precision_mode_);
+				const auto gpu_warning = precision_gpu_incompatibility(use_gpu_setting, precision_mode_);
 				if (!gpu_platform_supported) {
 					render_setting_tooltip("Unavailable because no Vulkan device with a compute queue and scalar block layout was detected.");
 				} else if (!gpu_warning.empty()) {
@@ -769,12 +789,16 @@ private:
 
 			if (!gpu_platform_supported) {
 				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "GPU compute unavailable: no Vulkan device with compute queue and scalar block layout detected.");
-			} else if (startup_gpu_skipped && !use_gpu) {
+			} else if (startup_gpu_skipped && !use_gpu_setting) {
 				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "GPU shader initialization was skipped at startup; enable the checkbox above to compile and use Vulkan compute.");
-			} else if (!use_gpu) {
+			} else if (p.use_gpu_compute && (!pipeline_gpu_enabled || pipeline_prec_failed)) {
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "GPU compute fell back to CPU: %s", fallback_reason.empty() ? "device lost or shader failure" : fallback_reason.c_str());
+			} else if (!use_gpu_setting) {
 				ImGui::TextDisabled("GPU compute offload is disabled; all frames are routed to the CPU renderer.");
 			} else if (interlace_enabled_) {
 				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Interlaced Rendering is active; GPU compute is bypassed in favor of CPU scanline interlacing.");
+			} else if (render_pipeline_ != nullptr && !render_pipeline_->gpu_path_supported(orchestrator_.build_gpu_push_constants(), orchestrator_.nbody_system().body_count())) {
+				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "Active metric, body count (>512), or jet emission model is unsupported on GPU; using CPU renderer.");
 			}
 
 			const bool disable_band_depth = !gpu_platform_supported || !use_gpu;
@@ -894,7 +918,7 @@ private:
 			if (disable_multi_gpu) {
 				ImGui::BeginDisabled(true);
 			}
-			if (ImGui::Checkbox("Multi-GPU Split Rendering", &multi_gpu_enabled_)) {
+			if (ImGui::Checkbox("Enable Multi-GPU Split Rendering", &multi_gpu_enabled_)) {
 				preset_idx_ = 6;
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MultiGpuEnabled, multi_gpu_enabled_ ? 1.0 : 0.0)));
 				if (render_pipeline_ != nullptr) {
@@ -1171,9 +1195,12 @@ private:
 				render_setting_tooltip("Body count threshold above which a flat binary AABB BVH is built. Below this count, direct linear iteration is faster than BVH traversal.");
 			}
 
+			const auto active_precision = active_precision_enum();
 			const bool gpu_analytic_active = (render_pipeline_ != nullptr)
 				&& use_gpu
 				&& gpu_platform_supported
+				&& render_pipeline_->gpu_compute_enabled()
+				&& !render_pipeline_->is_precision_failed(active_precision)
 				&& render_pipeline_->gpu_compute_available()
 				&& render_pipeline_->gpu_path_supported(orchestrator_.build_gpu_push_constants(), orchestrator_.nbody_system().body_count());
 			if (gpu_analytic_active) {

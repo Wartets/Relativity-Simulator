@@ -67,8 +67,11 @@ vcpkg_installed/
 # Debug information files
 *.dwo
 
-# Test output & cache
-.cache/
+# Test output & shader cache
+.cache
+cache
+.timing
+*spv
 
 # Config files
 imgui.ini
@@ -80,9 +83,7 @@ todo.md
 docs/other
 .vscode
 output
-*spv
 scripts
 captures
 screenshots
-cache
 *.lnk

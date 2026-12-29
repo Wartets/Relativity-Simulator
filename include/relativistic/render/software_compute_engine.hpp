@@ -355,7 +355,7 @@ public:
 							const double r_l = static_cast<double>(body_hit.atmosphere_limb[0]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[0]);
 							const double g_l = static_cast<double>(body_hit.atmosphere_limb[1]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[1]);
 							const double b_l = static_cast<double>(body_hit.atmosphere_limb[2]) + static_cast<double>(body_hit.atmosphere_limb[3]) * static_cast<double>(sky_rgb[2]);
-							const auto mapped = ColorTonemapping::apply_tonemapping({static_cast<double>(sky_rgb[0]), static_cast<double>(sky_rgb[1]), static_cast<double>(sky_rgb[2])}, params.tonemapping_mode, params.camera_exposure);
+							const auto mapped = ColorTonemapping::apply_tonemapping({r_l, g_l, b_l}, params.tonemapping_mode, params.camera_exposure);
 							output_framebuffer[pixel_idx] = GpuPixelOutput{.r = mapped[0], .g = mapped[1], .b = mapped[2], .a = 1.0f, .redshift = 1.0f, .affine_parameter = 0.0f, .status_flags = PixelFlags::CELESTIAL_HIT, .iterations_used = 0};
 							continue;
 						}

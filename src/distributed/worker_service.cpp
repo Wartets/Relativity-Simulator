@@ -38,8 +38,6 @@ constexpr size_t kMaximumSessions = 32;
 constexpr uint32_t kMaximumIntegrityFailures = 32;
 constexpr uint32_t kPollSliceMs = 10;
 constexpr size_t kMaximumEventBurst = 256;
-constexpr uint32_t kMaximumIntegrationSteps = 1U << 20U;
-constexpr uint32_t kClockConvergenceReplies = 4;
 constexpr auto kWaitingJobLifetime = std::chrono::milliseconds(500);
 
 enum class SessionPhase : uint8_t {

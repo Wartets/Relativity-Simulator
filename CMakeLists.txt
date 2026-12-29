@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.018
+	VERSION 0.5.4.020
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -320,7 +320,7 @@ target_compile_features(relativistic_core PUBLIC cxx_std_23)
 target_compile_options(relativistic_core PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${STRICT_CXX_FLAGS}>)
 target_compile_definitions(relativistic_core PUBLIC RELATIVISTIC_EMBEDDED_SHADERS=1)
 if (APPLE)
-	target_compile_definitions(relativistic_core PUBLIC _LIBCPP_DISABLE_AVAILABILITY)
+	target_compile_definitions(relativistic_core PUBLIC _LIBCPP_DISABLE_AVAILABILITY _XOPEN_SOURCE=700 _DARWIN_C_SOURCE)
 endif()
 target_link_libraries(relativistic_core PUBLIC Vulkan::Vulkan)
 if (WIN32)

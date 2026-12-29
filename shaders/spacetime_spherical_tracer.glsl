@@ -544,6 +544,15 @@ void trace_spherical_spacetime(
 					}
 				}
 			}
+			if (((SPEC_SPECIALIZED == 0u) || (SPEC_HAS_JET != 0u)) && pc.jet.enabled > 0.5 && kind >= 13u) {
+				vec3 jet_rgb;
+				real_t jet_tr;
+				if (jet_integrate_segment(prev_cart, cart, jet_rgb, jet_tr)) {
+					accum += throughput * rvec3(jet_rgb);
+					throughput *= jet_tr;
+					status |= 32u;
+				}
+			}
 			prev_cart = cart;
 		}
 	}
@@ -919,7 +928,16 @@ void spherical_plane_dirs_ds(vec2 psi, ds_vec3 er, ds_vec3 et, out ds_vec3 rh, o
 	th = dsv3_add(dsv3_scale(er, ds_neg(s)), dsv3_scale(et, c));
 }
 
-void trace_spherical_spacetime_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out) {
+void trace_spherical_spacetime_ds(
+	ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out,
+	out bool out_need_body, out BodyHitGeom out_body_geom, out float out_body_throughput,
+	out bool out_need_sky, out ds_vec3 out_sky_dir, out float out_sky_throughput
+) {
+	out_need_body = false;
+	out_body_throughput = 0.0;
+	out_need_sky = false;
+	out_sky_dir = ray_dir;
+	out_sky_throughput = 0.0;
 	uint kind = effective_metric_type();
 	vec2 mass = ds_max(ds_from_u64(pc.metric_mass), vec2(1e-4, 0.0));
 	vec2 obs_r = ds_max(ds_from_u64(pc.observer_position_xy.zw), vec2(1e-6, 0.0));
@@ -1036,12 +1054,12 @@ void trace_spherical_spacetime_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint 
 				ds_vec3 seg = dsv3_sub(cart, prev_cart);
 				float slen = dsv3_len(seg).x;
 				if (slen > 1e-12) {
-					vec3 bc; uint bs; float bd; vec4 seg_limb;
+					BodyHitGeom sph_geom; vec4 seg_limb;
 					ds_vec3 seg_dir = dsv3_scale(seg, ds_div(DS_ONE, dsv3_len(seg)));
 					ds_vec3 bent_dir = seg_dir;
-					bool seg_hit = intersect_bodies_ext(prev_cart, seg_dir, slen, bc, bs, bd, seg_limb, bent_dir);
+					bool seg_hit = intersect_bodies_geom(prev_cart, seg_dir, slen, sph_geom, seg_limb, bent_dir);
 					if (seg_limb.a < 0.9999) { accum += throughput * seg_limb.rgb; throughput *= seg_limb.a; }
-					if (seg_hit) { accum += throughput * bc; status |= 16u; throughput = 0.0; break; }
+					if (seg_hit) { out_need_body = true; out_body_geom = sph_geom; out_body_throughput = throughput; status |= 16u; throughput = 0.0; break; }
 					if (dsv3_len2(dsv3_sub(bent_dir, seg_dir)).x > float(R_DIR_BENT_EPS)) {
 						vec2 fu0, fu1, fe0, fe1;
 						spherical_frame_ds(after, fu0, fu1, fe0, fe1);
@@ -1080,6 +1098,15 @@ void trace_spherical_spacetime_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint 
 					}
 				}
 			}
+			if (((SPEC_SPECIALIZED == 0u) || (SPEC_HAS_JET != 0u)) && pc.jet.enabled > 0.5 && kind >= 13u) {
+				vec3 jet_rgb;
+				float jet_tr;
+				if (jet_integrate_segment(prev_cart, cart, jet_rgb, jet_tr)) {
+					accum += throughput * jet_rgb;
+					throughput *= jet_tr;
+					status |= 32u;
+				}
+			}
 			prev_cart = cart;
 		}
 	}
@@ -1097,13 +1124,15 @@ void trace_spherical_spacetime_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint 
 		ds_vec3 sky_dir = dsv3_scale(dsv3_add(dsv3_scale(rh, rp), dsv3_scale(th, tp)), ds_div(DS_ONE, nrm));
 		bool exit_hit = false;
 		if (bodies_traced) {
-			vec3 ec; uint es; float ed; vec4 exit_limb;
-			exit_hit = intersect_bodies_ext(prev_cart, sky_dir, 1.0e30, ec, es, ed, exit_limb, sky_dir);
+			BodyHitGeom exit_geom; vec4 exit_limb;
+			exit_hit = intersect_bodies_geom(prev_cart, sky_dir, 1.0e30, exit_geom, exit_limb, sky_dir);
 			if (exit_limb.a < 0.9999) { accum += throughput * exit_limb.rgb; throughput *= exit_limb.a; }
-			if (exit_hit) { accum += throughput * ec; status |= 16u; }
+			if (exit_hit) { out_need_body = true; out_body_geom = exit_geom; out_body_throughput = throughput; status |= 16u; }
 		}
 		if (!exit_hit) {
-			accum += throughput * compute_sky_radiance(sky_dir);
+			out_need_sky = true;
+			out_sky_dir = sky_dir;
+			out_sky_throughput = throughput;
 			status |= 2u;
 		}
 		if (kind == 10u) redshift_rec = 1.0 / max(om.x, 1e-6);

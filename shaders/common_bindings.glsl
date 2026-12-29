@@ -981,7 +981,10 @@ struct GpuBody {
 float f64(uvec2 v) {
 	if ((v.y & 0x7FFFFFFFu) == 0u && v.x == 0u) return 0.0;
 	int exp_val = int((v.y >> 20u) & 0x7FFu) - 1023;
-	if (exp_val == 1024) return (v.y & 0x80000000u) != 0u ? -3.4e38 : 3.4e38;
+	if (exp_val == 1024) {
+		if ((v.y & 0x000FFFFFu) != 0u || v.x != 0u) return uintBitsToFloat(0x7FC00000u);
+		return (v.y & 0x80000000u) != 0u ? -3.4e38 : 3.4e38;
+	}
 	int exp32 = exp_val + 127;
 	if (exp32 <= 0) return 0.0;
 	if (exp32 >= 255) return (v.y & 0x80000000u) != 0u ? -3.4e38 : 3.4e38;

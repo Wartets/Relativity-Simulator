@@ -1596,24 +1596,63 @@ void march_curved_refractive_atmosphere(
 	out_transmittance = trans;
 }
 
-bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist, out vec3 out_color, out uint out_status, out float out_hit_dist, out vec4 out_limb_rgba, inout ds_vec3 inout_ray_dir) {
+struct BodyHitGeom {
+	bool hit;
+	uint bi;
+	vec2 t_ds;
+	ds_vec3 ray_pos_ds;
+	ds_vec3 ray_dir_unit_ds;
+	vec3 ray_dir;
+	vec3 nrm;
+	ds_vec3 local_hit_ds;
+	vec3 local_nrm;
+	ds_vec4 body_q;
+	vec2 radius_ds;
+	vec2 scale_a_ds;
+	vec2 scale_b_ds;
+	vec2 scale_c_ds;
+	float coverage;
+	bool is_point_lod;
+	bool is_simple_lod;
+	bool march_handled_atmo;
+	vec3 march_scatter;
+	vec3 march_trans;
+};
+
+bool intersect_bodies_geom(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist, out BodyHitGeom out_geom, out vec4 out_limb_rgba, inout ds_vec3 inout_ray_dir) {
+	out_geom.hit = false;
+	out_geom.bi = 0u;
+	out_geom.t_ds = ds_from_f(max_dist);
+	out_geom.ray_pos_ds = ray_pos_ds;
+	out_geom.ray_dir_unit_ds = dsv3_norm(ray_dir_ds);
+	out_geom.ray_dir = dsv3_to_vec3(out_geom.ray_dir_unit_ds);
+	out_geom.nrm = vec3(0.0, 0.0, 1.0);
+	out_geom.local_hit_ds = dsv3_zero();
+	out_geom.local_nrm = vec3(0.0, 0.0, 1.0);
+	out_geom.body_q = dsv4(DS_ONE, DS_ZERO, DS_ZERO, DS_ZERO);
+	out_geom.radius_ds = DS_ONE;
+	out_geom.scale_a_ds = DS_ONE;
+	out_geom.scale_b_ds = DS_ONE;
+	out_geom.scale_c_ds = DS_ONE;
+	out_geom.coverage = 0.0;
+	out_geom.is_point_lod = false;
+	out_geom.is_simple_lod = false;
+	out_geom.march_handled_atmo = false;
+	out_geom.march_scatter = vec3(0.0);
+	out_geom.march_trans = vec3(1.0);
+
 	bool hit_any = false;
 	vec2 best_t_ds = ds_from_f(max_dist);
-	vec3 best_color = vec3(0.0);
 	out_limb_rgba = vec4(0.0, 0.0, 0.0, 1.0);
-	uint lighting_detail = min(pc.body_lighting_detail, 2u);
 	bool enable_atmo = (pc.render_flags & (1u << 15)) != 0u;
-	ds_vec3 ray_dir_unit_ds = dsv3_norm(ray_dir_ds);
-	vec3 ray_dir = dsv3_to_vec3(ray_dir_unit_ds);
+	ds_vec3 ray_dir_unit_ds = out_geom.ray_dir_unit_ds;
+	vec3 ray_dir = out_geom.ray_dir;
 	float global_atmo = f64(pc.body_atmosphere_global_intensity);
 	float fov_f = f64(pc.field_of_view_rad);
 
 	bool use_bvh = (pc.body_bvh_enabled != 0u) && (pc.body_bvh_node_count > 0u) && (pc.body_count >= pc.body_bvh_min_bodies);
 	vec3 bvh_orig = dsv3_to_vec3(ray_pos_ds);
 	if (use_bvh && segment_outside_radial_shell(bvh_orig, ray_dir, max_dist)) {
-		out_color = best_color;
-		out_status = 0u;
-		out_hit_dist = ds_to_f(best_t_ds);
 		return false;
 	}
 	uint bvh_stack[32];
@@ -1684,18 +1723,19 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 		vec2 bound_root_ds = ds_sqrt(bound_disc_ds);
 		if (ds_add(ds_neg(bound_b_ds), bound_root_ds).x < 1.0e-5 || ds_gt(ds_sub(ds_neg(bound_b_ds), bound_root_ds), best_t_ds)) continue;
 
-		vec2 inv_a2_ds = ds_div(DS_ONE, ds_mul(scale_a_ds, scale_a_ds));
-		vec2 inv_b2_ds = ds_div(DS_ONE, ds_mul(scale_b_ds, scale_b_ds));
-		vec2 inv_c2_ds = ds_div(DS_ONE, ds_mul(scale_c_ds, scale_c_ds));
 		ds_vec4 body_q = body_orientation_ds(bi);
 		ds_vec3 local_o_ds = quat_rotate_inverse_ds(body_q, o_ds);
 		ds_vec3 local_d_ds = quat_rotate_inverse_ds(body_q, ray_dir_unit_ds);
 
-		vec2 A_ds = ds_add(ds_add(ds_mul(ds_mul(local_d_ds.x, local_d_ds.x), inv_a2_ds), ds_mul(ds_mul(local_d_ds.y, local_d_ds.y), inv_b2_ds)), ds_mul(ds_mul(local_d_ds.z, local_d_ds.z), inv_c2_ds));
-		vec2 B_ds = ds_mul(DS_TWO, ds_add(ds_add(ds_mul(ds_mul(local_o_ds.x, local_d_ds.x), inv_a2_ds), ds_mul(ds_mul(local_o_ds.y, local_d_ds.y), inv_b2_ds)), ds_mul(ds_mul(local_o_ds.z, local_d_ds.z), inv_c2_ds)));
-		vec2 C_ds = ds_sub(ds_add(ds_add(ds_mul(ds_mul(local_o_ds.x, local_o_ds.x), inv_a2_ds), ds_mul(ds_mul(local_o_ds.y, local_o_ds.y), inv_b2_ds)), ds_mul(ds_mul(local_o_ds.z, local_o_ds.z), inv_c2_ds)), DS_ONE);
-
-		vec2 discr_ds = ds_sub(ds_mul(B_ds, B_ds), ds_mul(vec2(4.0, 0.0), ds_mul(A_ds, C_ds)));
+		ds_vec3 o_norm_ds = dsv3(ds_div(local_o_ds.x, scale_a_ds), ds_div(local_o_ds.y, scale_b_ds), ds_div(local_o_ds.z, scale_c_ds));
+		ds_vec3 d_norm_ds = dsv3(ds_div(local_d_ds.x, scale_a_ds), ds_div(local_d_ds.y, scale_b_ds), ds_div(local_d_ds.z, scale_c_ds));
+		vec2 A_ds = dsv3_len2(d_norm_ds);
+		vec2 o_dot_d_ds = dsv3_dot(o_norm_ds, d_norm_ds);
+		vec2 B_ds = ds_mul(DS_TWO, o_dot_d_ds);
+		vec2 C_ds = ds_sub(dsv3_len2(o_norm_ds), DS_ONE);
+		vec2 t_mid_ds = (A_ds.x > 1.0e-30) ? ds_neg(ds_div(o_dot_d_ds, A_ds)) : DS_ZERO;
+		ds_vec3 p_closest_ds = dsv3_add(o_norm_ds, dsv3_scale(d_norm_ds, t_mid_ds));
+		vec2 discr_ds = ds_mul(vec2(4.0, 0.0), ds_mul(A_ds, ds_sub(DS_ONE, dsv3_len2(p_closest_ds))));
 		vec2 t_ds = vec2(-1.0, 0.0);
 		ds_vec3 local_hit_ds = dsv3_zero();
 		ds_vec3 local_nrm_ds = dsv3(DS_ZERO, DS_ZERO, DS_ONE);
@@ -1763,7 +1803,8 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 					vec2 t_closest_ds = ds_div(ds_neg(B_ds), ds_mul(DS_TWO, A_ds));
 					if ((t_closest_ds.x > 0.0 && t_closest_ds.x <= max_dist) || (C_ds.x < atmo_outer_mult * atmo_outer_mult - 1.0 && t_closest_ds.x <= 0.0 && max_dist > 1.0e10)) {
 						ds_vec3 p_cl_ds = dsv3_add(local_o_ds, dsv3_scale(local_d_ds, ds_max(t_closest_ds, DS_ZERO)));
-						vec2 r_norm_min_ds = ds_sqrt(ds_add(ds_add(ds_mul(ds_mul(p_cl_ds.x, p_cl_ds.x), inv_a2_ds), ds_mul(ds_mul(p_cl_ds.y, p_cl_ds.y), inv_b2_ds)), ds_mul(ds_mul(p_cl_ds.z, p_cl_ds.z), inv_c2_ds)));
+						ds_vec3 p_cl_norm_ds = dsv3(ds_div(p_cl_ds.x, scale_a_ds), ds_div(p_cl_ds.y, scale_b_ds), ds_div(p_cl_ds.z, scale_c_ds));
+						vec2 r_norm_min_ds = dsv3_len(p_cl_norm_ds);
 						if (r_norm_min_ds.x > 1.0 && r_norm_min_ds.x < atmo_outer_mult) {
 							ds_vec3 world_cl_ds = quat_rotate_ds(body_q, p_cl_ds);
 							LightSample light_limb = resolve_body_light(dsv3_add(bpos_ds, world_cl_ds), bi);
@@ -1778,10 +1819,13 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 				continue;
 			}
 			local_hit_ds = dsv3_add(local_o_ds, dsv3_scale(local_d_ds, t_ds));
-			local_nrm_ds = dsv3_norm(dsv3(ds_mul(local_hit_ds.x, inv_a2_ds), ds_mul(local_hit_ds.y, inv_b2_ds), ds_mul(local_hit_ds.z, inv_c2_ds)));
+			local_nrm_ds = dsv3_norm(dsv3(
+				ds_div(ds_div(local_hit_ds.x, scale_a_ds), scale_a_ds),
+				ds_div(ds_div(local_hit_ds.y, scale_b_ds), scale_b_ds),
+				ds_div(ds_div(local_hit_ds.z, scale_c_ds), scale_c_ds)
+			));
 		}
 
-		ds_vec3 hit_pos_ds = dsv3_add(ray_pos_ds, dsv3_scale(ray_dir_unit_ds, t_ds));
 		vec3 local_nrm = dsv3_to_vec3(local_nrm_ds);
 		vec3 nrm = normalize(dsv3_to_vec3(quat_rotate_ds(body_q, local_nrm_ds)));
 		float dist_to_cam = dsv3_len(o_ds).x;
@@ -1789,110 +1833,142 @@ bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist
 		float max_axis = max(scale_a_ds.x, max(scale_b_ds.x, scale_c_ds.x));
 		float apparent_radius = asin(clamp(max_axis / max(dist_to_cam, 1e-9), 0.0, 1.0));
 		float coverage = clamp(apparent_radius / max(angular_pixel_size, 1e-12), 0.0, 1e7);
-		bool is_point_lod = (pc.body_render_low_power_mode == 0u) && (coverage < float(max(pc.body_render_point_pixel_threshold, 1u)));
-		bool is_simple_lod = (pc.body_render_low_power_mode != 0u) || is_point_lod || (coverage < float(pc.body_render_lod_pixel_threshold));
-
-		vec3 surf = body_primary_color(bi);
-		vec3 surface_emissive = vec3(0.0);
-		float surface_city_speckle = 0.0, surface_layer_cover = 0.0;
-		float view_dot_n = max(0.0, dot(-ray_dir, nrm));
-		LightSample body_light = resolve_body_light(hit_pos_ds, bi);
-		float raw_ndl = body_light.lit ? dot(nrm, body_light.direction) : 1.0;
-		bool photo_surface = (bodies[bi].surface_texture_mode >= 13u) && (pc.body_render_low_power_mode == 0u);
-		float terminator_softness = photo_surface ? max(pc.light_terminator_softness, bodies[bi].earth_terminator_softness) : pc.light_terminator_softness;
-		bool shadowed = false;
-		if (!is_point_lod && lighting_detail != 0u && body_light.lit && raw_ndl > -terminator_softness && (pc.render_flags & (1u << 16)) != 0u) {
-			shadowed = light_is_occluded(hit_pos_ds, body_light, bi);
-		}
-		float effective_sun_facing = shadowed ? -1.0 : raw_ndl;
-
-		if (!is_simple_lod || photo_surface) {
-			vec3 radial_pos = normalize(dsv3_to_vec3(dsv3(ds_div(local_hit_ds.x, scale_a_ds), ds_div(local_hit_ds.y, scale_b_ds), ds_div(local_hit_ds.z, scale_c_ds))));
-			surf = shade_body_surface(bi, radial_pos, float(effective_sun_facing), view_dot_n, surface_emissive, surface_city_speckle, surface_layer_cover, coverage * TWO_PI_F);
-		}
-
-		vec3 solar_trans = (!is_simple_lod && enable_atmo) ? evaluate_solar_atmosphere_transmittance(bi, nrm, body_light.direction, body_light.lit, shadowed) : vec3(1.0);
-		vec3 light_factor = vec3(1.0);
-		vec3 specular_add = vec3(0.0);
-		if (!is_point_lod) {
-			float lit_amount = body_light.lit ? (shadowed ? 0.0 : wrapped_diffuse(raw_ndl, terminator_softness)) : 1.0;
-			light_factor = vec3(body_light.lit ? pc.light_ambient : 0.0) + body_light.color * solar_trans * (lit_amount * body_light.intensity);
-			if (pc.body_emission_lighting_enabled != 0u && lighting_detail != 0u) {
-				light_factor += emitted_irradiance(hit_pos_ds, nrm, bi, body_light.source_index);
-			}
-			if (lighting_detail != 0u && body_light.lit && !shadowed && raw_ndl > 0.0) {
-				vec3 half_vec = body_light.direction - ray_dir;
-				float half_len = length(half_vec);
-				if (half_len > 1e-9) {
-					float spec_dot = max(0.0, dot(nrm, half_vec / half_len));
-					float rough = clamp(f64(bodies[bi].specular_roughness), 0.0, 1.0);
-					float spec = pow(spec_dot, 4.0 + (1.0 - rough) * 80.0) * ((1.0 - rough) * 0.6);
-					specular_add = body_light.color * solar_trans * (spec * body_light.intensity * pc.light_specular_scale);
-				}
-			}
-		}
-		float self_glow = max(f64(bodies[bi].emission_intensity), 0.0) * max(bodies[bi].emission_self_glow, 0.0);
-		light_factor += vec3(self_glow);
-		surf = surf * light_factor + specular_add;
-
-		if (!is_point_lod && bodies[bi].thermal_inertia > 0.0) {
-			vec3 ax = normalize(dsv3_to_vec3(quat_rotate_ds(body_q, source_spin_axis_ds(bi))));
-			float c_lag = cos(bodies[bi].thermal_phase_lag_rad), s_lag = sin(bodies[bi].thermal_phase_lag_rad);
-			vec3 l_lag = body_light.direction * c_lag + cross(ax, body_light.direction) * s_lag + ax * dot(ax, body_light.direction) * (1.0 - c_lag);
-			float thermal_ndl = body_light.lit ? dot(nrm, l_lag) : 1.0;
-			float cond = clamp(bodies[bi].surface_conductivity, 0.0, 1.0), ret = clamp(bodies[bi].night_heat_retention, 0.0, 1.0);
-			float therm_wrap = clamp((thermal_ndl + 0.15 + 0.65 * cond) / (1.15 + 0.65 * cond), 0.0, 1.0);
-			float residual_heat = (ret * 0.55 + (1.0 - ret * 0.55) * therm_wrap) * bodies[bi].thermal_inertia;
-			float b_temp = f64(bodies[bi].temperature);
-			float eff_temp = b_temp * (0.65 + 0.75 * residual_heat) + bodies[bi].tidal_heating_power * 180.0;
-			vec3 planck_col = body_blackbody_rgb(eff_temp);
-			float hot_emit = clamp((eff_temp - 550.0) / 1400.0, 0.0, 3.0) * residual_heat;
-			float warm_ir = residual_heat * clamp(b_temp / 1500.0, 0.02, 0.35) * 0.32;
-			surf += planck_col * hot_emit + vec3(1.10, 0.42, 0.12) * warm_ir;
-		}
-		if (!is_point_lod && bodies[bi].tidal_heating_power > 0.0) {
-			float f_scale = clamp(bodies[bi].geothermal_fissure_scale, 0.5, 64.0);
-			vec3 fp = local_nrm * f_scale;
-			float fn1 = abs(surface_fbm(fp, 3u, 0.55)), fn2 = abs(surface_fbm(fp * 1.9 + vec3(13.7, -7.1, 5.3), 2u, 0.5));
-			float crack = pow(clamp(1.0 - min(fn1, fn2) * 2.8, 0.0, 1.0), 4.0);
-			float heat_p = bodies[bi].tidal_heating_power * (0.75 + 0.5 * clamp(bodies[bi].tidal_love_k2, 0.0, 1.5) * max(1.0 - local_nrm.z * local_nrm.z, 0.0));
-			surf += vec3(1.55, 0.62, 0.14) * (crack * heat_p * bodies[bi].geothermal_fissure_glow) + vec3(1.10, 0.28, 0.04) * (heat_p * 0.14);
-		}
-		if (!is_point_lod) {
-			float night_gain = clamp(1.0 - max(0.0, effective_sun_facing) * 5.0, 0.0, 1.0) * (1.0 - surface_layer_cover);
-			surf += vec3(1.1, 0.95, 0.6) * (night_gain * f64(bodies[bi].night_side_light_intensity) * surface_city_speckle);
-		}
-		surf += surface_emissive * (photo_surface ? (1.0 + self_glow) : 1.0);
-
-		if ((pc.render_flags & (1u << 13)) != 0u) {
-			vec3 vel = vec3(f64(bodies[bi].velocity_xy.xy), f64(bodies[bi].velocity_xy.zw), f64(bodies[bi].velocity_zw.xy));
-			float v_sq = dot(vel, vel);
-			if (v_sq > 1e-12) {
-				float beta = min(sqrt(v_sq), 0.9999);
-				float beta_dot_n = dot(vel, ray_dir) / beta;
-				float gamma = 1.0 / sqrt(1.0 - beta * beta);
-				float doppler = 1.0 / (gamma * (1.0 - beta * beta_dot_n));
-				surf *= clamp(doppler * doppler * doppler, 0.1, 10.0);
-			}
-		}
-		float b_mass = f64(bodies[bi].mass);
-		if ((pc.render_flags & (1u << 14)) != 0u && b_mass > 0.0) {
-			float z_factor = sqrt(max(1.0 - 2.0 * b_mass / radius_ds.x, 0.05));
-			surf *= vec3(z_factor, z_factor * 0.9, z_factor * 0.7);
-		}
-		if (enable_atmo && !is_simple_lod && bodies[bi].atmosphere_mode != 2u) {
-			if (march_handled_atmo) surf = surf * march_trans + march_scatter;
-			else surf = evaluate_atmosphere_surface(bi, ray_dir, nrm, body_light.direction, body_light.color, body_light.intensity, body_light.lit, shadowed, view_dot_n, surf);
-		}
 
 		best_t_ds = t_ds;
-		if (any(isnan(surf)) || any(isinf(surf))) surf = vec3(0.0);
-		best_color = clamp(surf, 0.0, 10.0);
+		out_geom.hit = true;
+		out_geom.bi = bi;
+		out_geom.t_ds = t_ds;
+		out_geom.ray_pos_ds = ray_pos_ds;
+		out_geom.ray_dir_unit_ds = ray_dir_unit_ds;
+		out_geom.ray_dir = ray_dir;
+		out_geom.nrm = nrm;
+		out_geom.local_hit_ds = local_hit_ds;
+		out_geom.local_nrm = local_nrm;
+		out_geom.body_q = body_q;
+		out_geom.radius_ds = radius_ds;
+		out_geom.scale_a_ds = scale_a_ds;
+		out_geom.scale_b_ds = scale_b_ds;
+		out_geom.scale_c_ds = scale_c_ds;
+		out_geom.coverage = coverage;
+		out_geom.is_point_lod = (pc.body_render_low_power_mode == 0u) && (coverage < float(max(pc.body_render_point_pixel_threshold, 1u)));
+		out_geom.is_simple_lod = (pc.body_render_low_power_mode != 0u) || out_geom.is_point_lod || (coverage < float(pc.body_render_lod_pixel_threshold));
+		out_geom.march_handled_atmo = march_handled_atmo;
+		out_geom.march_scatter = march_scatter;
+		out_geom.march_trans = march_trans;
 		hit_any = true;
 	}
-	out_color = best_color;
+	return hit_any;
+}
+
+vec3 shade_body_hit(BodyHitGeom g) {
+	uint bi = g.bi;
+	uint lighting_detail = min(pc.body_lighting_detail, 2u);
+	bool enable_atmo = (pc.render_flags & (1u << 15)) != 0u;
+	ds_vec3 hit_pos_ds = dsv3_add(g.ray_pos_ds, dsv3_scale(g.ray_dir_unit_ds, g.t_ds));
+	vec3 nrm = g.nrm;
+	vec3 surf = body_primary_color(bi);
+	vec3 surface_emissive = vec3(0.0);
+	float surface_city_speckle = 0.0, surface_layer_cover = 0.0;
+	float view_dot_n = max(0.0, dot(-g.ray_dir, nrm));
+	LightSample body_light = resolve_body_light(hit_pos_ds, bi);
+	float raw_ndl = body_light.lit ? dot(nrm, body_light.direction) : 1.0;
+	bool photo_surface = (bodies[bi].surface_texture_mode >= 13u) && (pc.body_render_low_power_mode == 0u);
+	float terminator_softness = photo_surface ? max(pc.light_terminator_softness, bodies[bi].earth_terminator_softness) : pc.light_terminator_softness;
+	bool shadowed = false;
+	if (!g.is_point_lod && lighting_detail != 0u && body_light.lit && raw_ndl > -terminator_softness && (pc.render_flags & (1u << 16)) != 0u) {
+		shadowed = light_is_occluded(hit_pos_ds, body_light, bi);
+	}
+	float effective_sun_facing = shadowed ? -1.0 : raw_ndl;
+
+	if (!g.is_simple_lod || photo_surface) {
+		vec3 radial_pos = normalize(dsv3_to_vec3(dsv3(ds_div(g.local_hit_ds.x, g.scale_a_ds), ds_div(g.local_hit_ds.y, g.scale_b_ds), ds_div(g.local_hit_ds.z, g.scale_c_ds))));
+		surf = shade_body_surface(bi, radial_pos, float(effective_sun_facing), view_dot_n, surface_emissive, surface_city_speckle, surface_layer_cover, g.coverage * TWO_PI_F);
+	}
+
+	vec3 solar_trans = (!g.is_simple_lod && enable_atmo) ? evaluate_solar_atmosphere_transmittance(bi, nrm, body_light.direction, body_light.lit, shadowed) : vec3(1.0);
+	vec3 light_factor = vec3(1.0);
+	vec3 specular_add = vec3(0.0);
+	if (!g.is_point_lod) {
+		float lit_amount = body_light.lit ? (shadowed ? 0.0 : wrapped_diffuse(raw_ndl, terminator_softness)) : 1.0;
+		light_factor = vec3(body_light.lit ? pc.light_ambient : 0.0) + body_light.color * solar_trans * (lit_amount * body_light.intensity);
+		if (pc.body_emission_lighting_enabled != 0u && lighting_detail != 0u) {
+			light_factor += emitted_irradiance(hit_pos_ds, nrm, bi, body_light.source_index);
+		}
+		if (lighting_detail != 0u && body_light.lit && !shadowed && raw_ndl > 0.0) {
+			vec3 half_vec = body_light.direction - g.ray_dir;
+			float half_len = length(half_vec);
+			if (half_len > 1e-9) {
+				float spec_dot = max(0.0, dot(nrm, half_vec / half_len));
+				float rough = clamp(f64(bodies[bi].specular_roughness), 0.0, 1.0);
+				float spec = pow(spec_dot, 4.0 + (1.0 - rough) * 80.0) * ((1.0 - rough) * 0.6);
+				specular_add = body_light.color * solar_trans * (spec * body_light.intensity * pc.light_specular_scale);
+			}
+		}
+	}
+	float self_glow = max(f64(bodies[bi].emission_intensity), 0.0) * max(bodies[bi].emission_self_glow, 0.0);
+	light_factor += vec3(self_glow);
+	surf = surf * light_factor + specular_add;
+
+	if (!g.is_point_lod && bodies[bi].thermal_inertia > 0.0) {
+		vec3 ax = normalize(dsv3_to_vec3(quat_rotate_ds(g.body_q, source_spin_axis_ds(bi))));
+		float c_lag = cos(bodies[bi].thermal_phase_lag_rad), s_lag = sin(bodies[bi].thermal_phase_lag_rad);
+		vec3 l_lag = body_light.direction * c_lag + cross(ax, body_light.direction) * s_lag + ax * dot(ax, body_light.direction) * (1.0 - c_lag);
+		float thermal_ndl = body_light.lit ? dot(nrm, l_lag) : 1.0;
+		float cond = clamp(bodies[bi].surface_conductivity, 0.0, 1.0), ret = clamp(bodies[bi].night_heat_retention, 0.0, 1.0);
+		float therm_wrap = clamp((thermal_ndl + 0.15 + 0.65 * cond) / (1.15 + 0.65 * cond), 0.0, 1.0);
+		float residual_heat = (ret * 0.55 + (1.0 - ret * 0.55) * therm_wrap) * bodies[bi].thermal_inertia;
+		float b_temp = f64(bodies[bi].temperature);
+		float eff_temp = b_temp * (0.65 + 0.75 * residual_heat) + bodies[bi].tidal_heating_power * 180.0;
+		vec3 planck_col = body_blackbody_rgb(eff_temp);
+		float hot_emit = clamp((eff_temp - 550.0) / 1400.0, 0.0, 3.0) * residual_heat;
+		float warm_ir = residual_heat * clamp(b_temp / 1500.0, 0.02, 0.35) * 0.32;
+		surf += planck_col * hot_emit + vec3(1.10, 0.42, 0.12) * warm_ir;
+	}
+	if (!g.is_point_lod && bodies[bi].tidal_heating_power > 0.0) {
+		float f_scale = clamp(bodies[bi].geothermal_fissure_scale, 0.5, 64.0);
+		vec3 fp = g.local_nrm * f_scale;
+		float fn1 = abs(surface_fbm(fp, 3u, 0.55)), fn2 = abs(surface_fbm(fp * 1.9 + vec3(13.7, -7.1, 5.3), 2u, 0.5));
+		float crack = pow(clamp(1.0 - min(fn1, fn2) * 2.8, 0.0, 1.0), 4.0);
+		float heat_p = bodies[bi].tidal_heating_power * (0.75 + 0.5 * clamp(bodies[bi].tidal_love_k2, 0.0, 1.5) * max(1.0 - g.local_nrm.z * g.local_nrm.z, 0.0));
+		surf += vec3(1.55, 0.62, 0.14) * (crack * heat_p * bodies[bi].geothermal_fissure_glow) + vec3(1.10, 0.28, 0.04) * (heat_p * 0.14);
+	}
+	if (!g.is_point_lod) {
+		float night_gain = clamp(1.0 - max(0.0, effective_sun_facing) * 5.0, 0.0, 1.0) * (1.0 - surface_layer_cover);
+		surf += vec3(1.1, 0.95, 0.6) * (night_gain * f64(bodies[bi].night_side_light_intensity) * surface_city_speckle);
+	}
+	surf += surface_emissive * (photo_surface ? (1.0 + self_glow) : 1.0);
+
+	if ((pc.render_flags & (1u << 13)) != 0u) {
+		vec3 vel = vec3(f64(bodies[bi].velocity_xy.xy), f64(bodies[bi].velocity_xy.zw), f64(bodies[bi].velocity_zw.xy));
+		float v_sq = dot(vel, vel);
+		if (v_sq > 1e-12) {
+			float beta = min(sqrt(v_sq), 0.9999);
+			float beta_dot_n = dot(vel, g.ray_dir) / beta;
+			float gamma = 1.0 / sqrt(1.0 - beta * beta);
+			float doppler = 1.0 / (gamma * (1.0 - beta * beta_dot_n));
+			surf *= clamp(doppler * doppler * doppler, 0.1, 10.0);
+		}
+	}
+	float b_mass = f64(bodies[bi].mass);
+	if ((pc.render_flags & (1u << 14)) != 0u && b_mass > 0.0) {
+		float z_factor = sqrt(max(1.0 - 2.0 * b_mass / g.radius_ds.x, 0.05));
+		surf *= vec3(z_factor, z_factor * 0.9, z_factor * 0.7);
+	}
+	if (enable_atmo && !g.is_simple_lod && bodies[bi].atmosphere_mode != 2u) {
+		if (g.march_handled_atmo) surf = surf * g.march_trans + g.march_scatter;
+		else surf = evaluate_atmosphere_surface(bi, g.ray_dir, nrm, body_light.direction, body_light.color, body_light.intensity, body_light.lit, shadowed, view_dot_n, surf);
+	}
+
+	if (any(isnan(surf)) || any(isinf(surf))) surf = vec3(0.0);
+	return clamp(surf, 0.0, 10.0);
+}
+
+bool intersect_bodies_ext(ds_vec3 ray_pos_ds, ds_vec3 ray_dir_ds, float max_dist, out vec3 out_color, out uint out_status, out float out_hit_dist, out vec4 out_limb_rgba, inout ds_vec3 inout_ray_dir) {
+	BodyHitGeom geom;
+	bool hit_any = intersect_bodies_geom(ray_pos_ds, ray_dir_ds, max_dist, geom, out_limb_rgba, inout_ray_dir);
+	out_color = hit_any ? shade_body_hit(geom) : vec3(0.0);
 	out_status = hit_any ? 16u : 0u;
-	out_hit_dist = ds_to_f(best_t_ds);
+	out_hit_dist = ds_to_f(geom.t_ds);
 	return hit_any;
 }
 

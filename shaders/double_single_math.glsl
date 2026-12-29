@@ -34,6 +34,7 @@ vec2 ds_from_u64(uvec2 v) {
 	if ((v.y & 0x7FFFFFFFu) == 0u && v.x == 0u) return DS_ZERO;
 	int exp_val = int((v.y >> 20u) & 0x7FFu) - 1023;
 	if (exp_val == 1024) {
+		if ((v.y & 0x000FFFFFu) != 0u || v.x != 0u) return vec2(uintBitsToFloat(0x7FC00000u), 0.0);
 		return vec2((v.y & 0x80000000u) != 0u ? -3.4e38 : 3.4e38, 0.0);
 	}
 	int exp32 = exp_val + 127;
@@ -84,11 +85,13 @@ vec2 ds_mul(vec2 a, vec2 b) {
 }
 
 vec2 ds_div(vec2 a, vec2 b) {
-	float q1 = a.x / b.x;
-	vec2 r = ds_sub(a, ds_mul(b, vec2(q1, 0.0)));
-	float q2 = r.x / b.x;
-	vec2 r2 = ds_sub(r, ds_mul(b, vec2(q2, 0.0)));
-	float q3 = r2.x / b.x;
+	float safe_bx = (abs(b.x) > 1.0e-38) ? b.x : ((b.x >= 0.0) ? 1.0e-38 : -1.0e-38);
+	vec2 safe_b = (abs(b.x) > 1.0e-38) ? b : vec2(safe_bx, 0.0);
+	float q1 = a.x / safe_bx;
+	vec2 r = ds_sub(a, ds_mul(safe_b, vec2(q1, 0.0)));
+	float q2 = r.x / safe_bx;
+	vec2 r2 = ds_sub(r, ds_mul(safe_b, vec2(q2, 0.0)));
+	float q3 = r2.x / safe_bx;
 	return ds_add(ds_quick_two_sum(q1, q2), vec2(q3, 0.0));
 }
 
@@ -239,6 +242,9 @@ vec2 ds_cbrt(vec2 x) {
 }
 
 void ds_sincos(vec2 theta, out vec2 s_out, out vec2 c_out) {
+	if (abs(theta.x) > 1.0e4) {
+		theta = ds_sub(theta, ds_mul(DS_TWO_PI, ds_floor(ds_add(ds_div(theta, DS_TWO_PI), DS_HALF))));
+	}
 	float q1 = floor(theta.x * 0.6366197723675814 + 0.5);
 	vec2 r = ds_sub(theta, ds_mul(vec2(q1, 0.0), DS_HALF_PI));
 	float q2 = floor(r.x * 0.6366197723675814 + 0.5);

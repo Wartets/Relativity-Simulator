@@ -1895,7 +1895,16 @@ bool ms_disk_crossing_ds(uint i, ds_vec3 from, ds_vec3 to, ds_vec3 p_from, ds_ve
 	return true;
 }
 
-void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out) {
+void trace_multi_source_ds(
+	ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out,
+	out bool out_need_body, out BodyHitGeom out_body_geom, out float out_body_throughput,
+	out bool out_need_sky, out ds_vec3 out_sky_dir, out float out_sky_throughput
+) {
+	out_need_body = false;
+	out_body_throughput = 0.0;
+	out_need_sky = false;
+	out_sky_dir = ray_dir;
+	out_sky_throughput = 0.0;
 	vec2 obs_r = ds_max(ds_from_u64(pc.observer_position_xy.zw), vec2(1e-6, 0.0));
 	vec2 obs_th = ds_clamp(ds_from_u64(pc.observer_position_zw.xy), vec2(0.001, 0.0), ds_sub(DS_PI, vec2(0.001, 0.0)));
 	ds_vec3 origin = spherical_to_cartesian_ds(obs_r, obs_th, ds_from_u64(pc.observer_position_zw.zw));
@@ -1908,10 +1917,12 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 
 	ds_vec3 p = ms_initial_momentum_ds(x, ray_dir);
 	bool has_primary_source = (ms_source_count > 0u && ms_body_slot[0] == 0xFFFFFFFFu);
-	bool bodies_traced = ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u;
-	bool dm_on = pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
-	bool torus_on = has_primary_source && pc.primary_disk.enabled > 0.5 && pc.hydro_disk.model == 2u;
-	bool jet_on = has_primary_source && pc.jet.enabled > 0.5;
+	bool bodies_traced = ((SPEC_SPECIALIZED == 0u) || (SPEC_HAS_BODIES != 0u)) && ((pc.render_flags & (1u << 12)) != 0u) && pc.body_count > 0u;
+	bool dm_on = ((SPEC_SPECIALIZED == 0u) || (SPEC_HAS_DARK_MATTER != 0u)) && pc.dark_matter.halo_count > 0u && pc.dark_matter.flags != 0u;
+	uint eff_hydro = (SPEC_SPECIALIZED != 0u) ? SPEC_HYDRO_DISK_MODEL : pc.hydro_disk.model;
+	bool eff_pd = ((SPEC_SPECIALIZED == 0u) || (SPEC_HAS_PRIMARY_DISK != 0u)) && (pc.primary_disk.enabled > 0.5);
+	bool torus_on = has_primary_source && eff_pd && eff_hydro == 2u;
+	bool jet_on = has_primary_source && ((SPEC_SPECIALIZED == 0u) || (SPEC_HAS_JET != 0u)) && (pc.jet.enabled > 0.5);
 	float p_mass = has_primary_source ? ms_position_mass[0].w.x : 0.0;
 	float p_spin = has_primary_source ? ms_axis_spin[0].w.x : 0.0;
 	float ang_px = f64(pc.field_of_view_rad) / max(float(pc.screen_width), 1.0);
@@ -1976,13 +1987,14 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 				crossing_t[i] = ct; c_rad[i] = cr; c_az[i] = caz; c_lz[i] = clz;
 			} else crossing_t[i] = vec2(-1.0, 0.0);
 		}
-		vec2 body_t = vec2(2.0, 0.0); vec3 body_col = vec3(0.0);
+		vec2 body_t = vec2(2.0, 0.0);
+		BodyHitGeom ms_body_geom;
 		if (bodies_traced) {
-			uint bs; float bd; vec4 seg_limb;
+			vec4 seg_limb;
 			ds_vec3 seg_dir = dsv3_scale(seg, ds_div(DS_ONE, dsv3_len(seg)));
 			ds_vec3 bent_dir = seg_dir;
-			if (intersect_bodies_ext(x_prev, seg_dir, seg_len, body_col, bs, bd, seg_limb, bent_dir)) {
-				body_t = ds_div(ds_from_f(bd), dsv3_len(seg));
+			if (intersect_bodies_geom(x_prev, seg_dir, seg_len, ms_body_geom, seg_limb, bent_dir)) {
+				body_t = ds_div(ms_body_geom.t_ds, dsv3_len(seg));
 			} else if (dsv3_len2(dsv3_sub(bent_dir, seg_dir)).x > float(R_DIR_BENT_EPS)) {
 				p = rotate_between_unit_dirs_ds(p, seg_dir, bent_dir);
 			}
@@ -2026,7 +2038,7 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 			}
 			redshift = g_dop; status |= 4u; accum += throughput * s_rgb; throughput *= (1.0 - s_op);
 		}
-		if (throughput > 0.01 && ds_le(body_t, absorb_t) && ds_le(body_t, DS_ONE)) { accum += throughput * body_col; status |= 16u; throughput = 0.0; break; }
+		if (throughput > 0.01 && ds_le(body_t, absorb_t) && ds_le(body_t, DS_ONE)) { out_need_body = true; out_body_geom = ms_body_geom; out_body_throughput = throughput; status |= 16u; throughput = 0.0; break; }
 		if (ds_le(absorb_t, DS_ONE)) { status |= 1u; throughput = 0.0; break; }
 	}
 	if (!escaped && (status & 1u) == 0u && throughput > 0.01) {
@@ -2045,12 +2057,13 @@ void trace_multi_source_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_
 		ds_vec3 dir_out = dsv3_norm(dsv3_neg(flow));
 		bool exit_hit = false;
 		if (bodies_traced) {
-			vec3 ec; uint es; float ed; vec4 exit_limb;
-			exit_hit = intersect_bodies_ext(x, dir_out, 1e30, ec, es, ed, exit_limb, dir_out);
+			BodyHitGeom exit_geom;
+			vec4 exit_limb;
+			exit_hit = intersect_bodies_geom(x, dir_out, 1e30, exit_geom, exit_limb, dir_out);
 			if (exit_limb.a < 0.9999) { accum += throughput * exit_limb.rgb; throughput *= exit_limb.a; }
-			if (exit_hit) { accum += throughput * ec; status |= 16u; }
+			if (exit_hit) { out_need_body = true; out_body_geom = exit_geom; out_body_throughput = throughput; status |= 16u; }
 		}
-		if (!exit_hit) { accum += throughput * compute_sky_radiance(dir_out); status |= 2u; }
+		if (!exit_hit) { out_need_sky = true; out_sky_dir = dir_out; out_sky_throughput = throughput; status |= 2u; }
 	}
 	accum_out = accum; status_out = status; iters_out = iters; redshift_out = redshift;
 }

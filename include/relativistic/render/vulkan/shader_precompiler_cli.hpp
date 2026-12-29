@@ -234,11 +234,55 @@ public:
 						const uint32_t spec_count = executor.precompile_specialization_presets(opts.specialize == "preset");
 						std::cout << "  Precompiled " << spec_count << " specialized pipeline variant(s).\n";
 					}
-					if (pm == PrecisionMode::NativeFloat32 && abort_flag_slot().load(std::memory_order_acquire)) {
+					if (pm == PrecisionMode::NativeFloat64 && abort_flag_slot().load(std::memory_order_acquire)) {
+						const std::array<std::pair<const char*, std::span<const uint32_t>>, 3> variants{{
+							{"geodesic_core_fp64.comp.spv", embedded_geodesic_core_fp64()},
+							{"geodesic_extended_fp64.comp.spv", embedded_geodesic_extended_fp64()},
+							{"geodesic_complex_fp64.comp.spv", embedded_geodesic_complex_fp64()}
+						}};
+						for (const auto& [var_name, var_emb] : variants) {
+							if (!abort_flag_slot().load(std::memory_order_acquire)) break;
+							VulkanComputeExecutor var_exec;
+							VulkanComputeExecutor::ShaderSource var_src{};
+							var_src.file_name = var_name;
+							var_src.embedded = var_emb;
+							var_src.tile_dispatch = false;
+							var_src.report_startup_progress = false;
+							var_src.opt_level = opt;
+							var_src.abort_flag = &abort_flag_slot();
+							if (var_exec.initialize(context, var_src)) {
+								std::cout << "[OK] Compiled variant " << var_name << ".\n";
+							} else {
+								std::cerr << "[WARN] Variant " << var_name << " failed to compile.\n";
+							}
+						}
+					} else if (pm == PrecisionMode::NativeFloat32 && abort_flag_slot().load(std::memory_order_acquire)) {
 						const std::array<std::pair<const char*, std::span<const uint32_t>>, 3> variants{{
 							{"geodesic_core_fp32.comp.spv", embedded_geodesic_core_fp32()},
 							{"geodesic_extended_fp32.comp.spv", embedded_geodesic_extended_fp32()},
 							{"geodesic_complex_fp32.comp.spv", embedded_geodesic_complex_fp32()}
+						}};
+						for (const auto& [var_name, var_emb] : variants) {
+							if (!abort_flag_slot().load(std::memory_order_acquire)) break;
+							VulkanComputeExecutor var_exec;
+							VulkanComputeExecutor::ShaderSource var_src{};
+							var_src.file_name = var_name;
+							var_src.embedded = var_emb;
+							var_src.tile_dispatch = false;
+							var_src.report_startup_progress = false;
+							var_src.opt_level = opt;
+							var_src.abort_flag = &abort_flag_slot();
+							if (var_exec.initialize(context, var_src)) {
+								std::cout << "[OK] Compiled variant " << var_name << ".\n";
+							} else {
+								std::cerr << "[WARN] Variant " << var_name << " failed to compile.\n";
+							}
+						}
+					} else if (pm == PrecisionMode::DoubleSingleEmulation && abort_flag_slot().load(std::memory_order_acquire)) {
+						const std::array<std::pair<const char*, std::span<const uint32_t>>, 3> variants{{
+							{"geodesic_core_ds.comp.spv", embedded_geodesic_core_ds()},
+							{"geodesic_extended_ds.comp.spv", embedded_geodesic_extended_ds()},
+							{"geodesic_complex_ds.comp.spv", embedded_geodesic_complex_ds()}
 						}};
 						for (const auto& [var_name, var_emb] : variants) {
 							if (!abort_flag_slot().load(std::memory_order_acquire)) break;

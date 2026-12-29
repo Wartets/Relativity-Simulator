@@ -373,11 +373,31 @@ public:
 				}
 
 				std::filesystem::path cp = VulkanPipelineCache::cache_file_path(shader_name, opt);
-				if (!std::filesystem::exists(cp, ec) && pm == PrecisionMode::NativeFloat32) {
+				std::string timing_shader_name = shader_name;
+				if (!std::filesystem::exists(cp, ec) && pm == PrecisionMode::NativeFloat64) {
+					for (const char* variant_name : {"geodesic_complex_fp64.comp.spv", "geodesic_extended_fp64.comp.spv", "geodesic_core_fp64.comp.spv"}) {
+						const auto variant_cp = VulkanPipelineCache::cache_file_path(variant_name, opt);
+						if (std::filesystem::exists(variant_cp, ec)) {
+							cp = variant_cp;
+							timing_shader_name = variant_name;
+							break;
+						}
+					}
+				} else if (!std::filesystem::exists(cp, ec) && pm == PrecisionMode::NativeFloat32) {
 					for (const char* variant_name : {"geodesic_complex_fp32.comp.spv", "geodesic_extended_fp32.comp.spv", "geodesic_core_fp32.comp.spv"}) {
 						const auto variant_cp = VulkanPipelineCache::cache_file_path(variant_name, opt);
 						if (std::filesystem::exists(variant_cp, ec)) {
 							cp = variant_cp;
+							timing_shader_name = variant_name;
+							break;
+						}
+					}
+				} else if (!std::filesystem::exists(cp, ec) && pm == PrecisionMode::DoubleSingleEmulation) {
+					for (const char* variant_name : {"geodesic_complex_ds.comp.spv", "geodesic_extended_ds.comp.spv", "geodesic_core_ds.comp.spv"}) {
+						const auto variant_cp = VulkanPipelineCache::cache_file_path(variant_name, opt);
+						if (std::filesystem::exists(variant_cp, ec)) {
+							cp = variant_cp;
+							timing_shader_name = variant_name;
 							break;
 						}
 					}
@@ -389,7 +409,10 @@ public:
 					}
 				}
 				cur.cache_path = cp;
-				const auto timing = VulkanPipelineCache::read_timing_file(shader_name, opt);
+				auto timing = VulkanPipelineCache::read_timing_file(shader_name, opt);
+				if (timing.cold_samples == 0U && timing.warm_samples == 0U && timing_shader_name != shader_name) {
+					timing = VulkanPipelineCache::read_timing_file(timing_shader_name, opt);
+				}
 				const bool device_matches = (ctx == nullptr || !ctx->has_compute_device() || timing.device_id == 0U || (timing.device_id == ctx->device_info().device_id && timing.driver_version == ctx->device_info().driver_version));
 				if (device_matches) {
 					cur.cold_compile_seconds = (timing.cold_mean_seconds > 0.0) ? timing.cold_mean_seconds : ((timing.ema_cold_seconds > 0.0) ? timing.ema_cold_seconds : timing.cold_seconds);

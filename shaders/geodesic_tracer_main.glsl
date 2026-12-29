@@ -127,10 +127,10 @@ uint effective_metric_type() {
 #define RT_RAY_DIR(m, u, v, f) compute_ray_direction(m, u, v, f)
 #define RT_APPLY_BOOST(n) apply_observer_boost(n, PC_OBS_BOOST())
 #define RT_SPH_TO_CART(r, th, ph) spherical_to_cartesian(r, th, ph)
-#define RT_TRACE_MS(d, a, s, i, z) trace_multi_source(d, a, s, i, z)
-#define RT_TRACE_SPH(d, a, s, i, z) trace_spherical_spacetime(d, a, s, i, z)
-#define RT_TRACE_EXT(d, a, s, i, z) trace_extended_metric(d, a, s, i, z)
-#define RT_TRACE_QM(d, a, s, i, z) trace_null_cone_quantum_black_hole(d, a, s, i, z)
+#define RT_TRACE_MS(d, a, s, i, z, nb, bg, bt, ns, sd, st) trace_multi_source(d, a, s, i, z, nb, bg, bt, ns, sd, st)
+#define RT_TRACE_SPH(d, a, s, i, z, nb, bg, bt, ns, sd, st) trace_spherical_spacetime(d, a, s, i, z, nb, bg, bt, ns, sd, st)
+#define RT_TRACE_EXT(d, a, s, i, z, nb, bg, bt, ns, sd, st, pm, ps) trace_extended_metric(d, a, s, i, z, nb, bg, bt, ns, sd, st, pm, ps)
+#define RT_TRACE_QM(d, a, s, i, z, nb, bg, bt, ns, sd, st) trace_null_cone_quantum_black_hole(d, a, s, i, z, nb, bg, bt, ns, sd, st)
 #define RT_KERR_ISCO(m, a) kerr_isco_radius_prograde_retrograde(m, a)
 #define RT_KN_DELTA(r, m, a, q2) kerr_newman_delta(r, m, a, q2)
 #define RT_KN_ZAMO(r, th, m, a, q2, g00, g03, g11, g22, g33, e0t, e0p, e1r, e2t, e3p) kerr_newman_zamo_frame(r, th, m, a, q2, g00, g03, g11, g22, g33, e0t, e0p, e1r, e2t, e3p)
@@ -212,10 +212,10 @@ uint effective_metric_type() {
 #define RT_RAY_DIR(m, u, v, f) compute_ray_direction_ds(m, u, v, f)
 #define RT_APPLY_BOOST(n) apply_observer_boost_ds(n, dsv3(ds_from_u64(pc.observer_boost_xy.xy), ds_from_u64(pc.observer_boost_xy.zw), ds_from_u64(pc.observer_boost_zw.xy)))
 #define RT_SPH_TO_CART(r, th, ph) spherical_to_cartesian_ds(r, th, ph)
-#define RT_TRACE_MS(d, a, s, i, z) trace_multi_source_ds(d, a, s, i, z)
-#define RT_TRACE_SPH(d, a, s, i, z) trace_spherical_spacetime_ds(d, a, s, i, z)
-#define RT_TRACE_EXT(d, a, s, i, z) trace_extended_metric_ds(d, a, s, i, z)
-#define RT_TRACE_QM(d, a, s, i, z) trace_null_cone_quantum_black_hole_ds(d, a, s, i, z)
+#define RT_TRACE_MS(d, a, s, i, z, nb, bg, bt, ns, sd, st) trace_multi_source_ds(d, a, s, i, z, nb, bg, bt, ns, sd, st)
+#define RT_TRACE_SPH(d, a, s, i, z, nb, bg, bt, ns, sd, st) trace_spherical_spacetime_ds(d, a, s, i, z, nb, bg, bt, ns, sd, st)
+#define RT_TRACE_EXT(d, a, s, i, z, nb, bg, bt, ns, sd, st, pm, ps) trace_extended_metric_ds(d, a, s, i, z, nb, bg, bt, ns, sd, st, pm, ps)
+#define RT_TRACE_QM(d, a, s, i, z, nb, bg, bt, ns, sd, st) trace_null_cone_quantum_black_hole_ds(d, a, s, i, z, nb, bg, bt, ns, sd, st)
 #define RT_KERR_ISCO(m, a) kerr_isco_ds(m, a)
 #define RT_KN_DELTA(r, m, a, q2) kerr_newman_delta_ds(r, m, a, q2)
 #define RT_KN_ZAMO(r, th, m, a, q2, g00, g03, g11, g22, g33, e0t, e0p, e1r, e2t, e3p) kerr_newman_zamo_frame_ds(r, th, m, a, q2, g00, g03, g11, g22, g33, e0t, e0p, e1r, e2t, e3p)
@@ -532,7 +532,6 @@ void main() {
 		bool early_done = false;
 		vec4 flat_limb = vec4(0.0, 0.0, 0.0, 1.0);
 		RT_VEC3 flat_bent_dir = ray_dir;
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 		RT_ACCUM final_accum = RT_V3_FROM_ACC(vec3(0.0));
 		uint final_status = 0u;
 		uint final_iters = 0u;
@@ -546,48 +545,23 @@ void main() {
 		uint final_sky_post_mode = 0u;
 		float final_sky_scale = 1.0;
 		bool final_apply_flat_limb = false;
-#endif
 		{
 			RT_VEC3 obs_pos0 = RT_SPH_TO_CART(RT_OBS_R(), RT_OBS_TH(), RT_OBS_PH());
 			if (eff_has_bodies && (pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u && ((eff_metric_type == 0u && !subsidiary_sources_present && !dark_matter_active) || (pc.render_flags & (1u << 17)) != 0u)) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 				if (intersect_bodies_geom(obs_pos0, ray_dir, RT_DIST(1e30), final_body_geom, flat_limb, flat_bent_dir)) {
 					final_need_body = true;
 					final_body_throughput = RT_DIST(1.0);
 					final_status = 16u;
 					early_done = true;
 				}
-#else
-				vec3 body_color;
-				uint body_status;
-				RT_DIST body_dist;
-				if (intersect_bodies_ext(obs_pos0, ray_dir, RT_DIST(1e30), body_color, body_status, body_dist, flat_limb, flat_bent_dir)) {
-					pixels[pixel_index].rgba = vec4(apply_tonemapping(body_color, pc.tonemapping_mode, cam_exp), 1.0);
-					pixels[pixel_index].redshift = 1.0;
-					pixels[pixel_index].affine_parameter = 0.0;
-					pixels[pixel_index].status_flags = body_status;
-					pixels[pixel_index].iterations_used = 0u;
-					early_done = true;
-				}
-#endif
 			}
 			if (!early_done && (pc.render_flags & (1u << 17)) != 0u) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 				final_need_sky = true;
 				final_sky_dir = flat_bent_dir;
 				final_sky_throughput = RT_DIST(1.0);
 				final_apply_flat_limb = true;
 				final_status = 2u;
 				early_done = true;
-#else
-				vec3 sky_only = compute_sky_radiance(flat_bent_dir);
-				pixels[pixel_index].rgba = vec4(apply_tonemapping(flat_limb.rgb + flat_limb.a * sky_only, pc.tonemapping_mode, cam_exp), 1.0);
-				pixels[pixel_index].redshift = 1.0;
-				pixels[pixel_index].affine_parameter = 0.0;
-				pixels[pixel_index].status_flags = 2u;
-				pixels[pixel_index].iterations_used = 0u;
-				early_done = true;
-#endif
 			}
 		}
 
@@ -613,102 +587,36 @@ void main() {
 						deflected_dir = RT_V3_NORM(RT_V3_SUB(RT_V3_SCALE(ray_dir, cos_a), RT_V3_SCALE(b_hat, sin_a)));
 					}
 				}
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 				final_need_sky = true;
 				final_sky_dir = deflected_dir;
 				final_sky_throughput = RT_DIST(1.0);
 				final_status = 2u;
 				final_iters = 1u;
 				early_done = true;
-#else
-				vec3 prepass_sky = compute_sky_radiance(deflected_dir);
-				pixels[pixel_index].rgba = vec4(apply_tonemapping(prepass_sky, pc.tonemapping_mode, cam_exp), 1.0);
-				pixels[pixel_index].redshift = 1.0;
-				pixels[pixel_index].affine_parameter = 0.0;
-				pixels[pixel_index].status_flags = 2u;
-				pixels[pixel_index].iterations_used = 1u;
-				early_done = true;
-#endif
 			}
 		}
 
 		if (!early_done && eff_has_bodies && (ms_source_count > 1u || (ms_source_count == 1u && ms_body_slot[0] != 0xFFFFFFFFu))) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
-			trace_multi_source(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput);
+			RT_TRACE_MS(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput);
 			early_done = true;
-#else
-			RT_ACCUM ms_accum;
-			uint ms_status;
-			uint ms_iters;
-			RT_DIST ms_redshift;
-			RT_TRACE_MS(ray_dir, ms_accum, ms_status, ms_iters, ms_redshift);
-			pixels[pixel_index].rgba = vec4(apply_tonemapping(vec3(ms_accum), pc.tonemapping_mode, cam_exp), 1.0);
-			pixels[pixel_index].redshift = float(ms_redshift);
-			pixels[pixel_index].affine_parameter = float(ms_iters) * 0.05;
-			pixels[pixel_index].status_flags = ms_status;
-			pixels[pixel_index].iterations_used = ms_iters;
-			early_done = true;
-#endif
 		}
 
 		#if ENABLE_EXTENDED_METRICS
 		if (!early_done && eff_metric_type >= 10u && eff_metric_type <= 16u && eff_metric_type != 11u && eff_metric_type != 12u) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
-			trace_spherical_spacetime(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput);
+			RT_TRACE_SPH(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput);
 			early_done = true;
-#else
-			RT_ACCUM sph_accum;
-			uint sph_status;
-			uint sph_iters;
-			RT_DIST sph_redshift;
-			RT_TRACE_SPH(ray_dir, sph_accum, sph_status, sph_iters, sph_redshift);
-			pixels[pixel_index].rgba = vec4(apply_tonemapping(vec3(sph_accum), pc.tonemapping_mode, cam_exp), 1.0);
-			pixels[pixel_index].redshift = float(sph_redshift);
-			pixels[pixel_index].affine_parameter = float(sph_iters) * 0.05;
-			pixels[pixel_index].status_flags = sph_status;
-			pixels[pixel_index].iterations_used = sph_iters;
-			early_done = true;
-#endif
 		}
 
 		if (!early_done && ((eff_metric_type >= 7u && eff_metric_type <= 9u) || eff_metric_type == 11u || eff_metric_type == 12u)) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
-			trace_extended_metric(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput, final_sky_post_mode, final_sky_scale);
+			RT_TRACE_EXT(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput, final_sky_post_mode, final_sky_scale);
 			early_done = true;
-#else
-			RT_ACCUM ext_accum;
-			uint ext_status;
-			uint ext_iters;
-			RT_DIST ext_redshift;
-			RT_TRACE_EXT(ray_dir, ext_accum, ext_status, ext_iters, ext_redshift);
-			pixels[pixel_index].rgba = vec4(apply_tonemapping(vec3(ext_accum), pc.tonemapping_mode, cam_exp), 1.0);
-			pixels[pixel_index].redshift = float(ext_redshift);
-			pixels[pixel_index].affine_parameter = float(ext_iters) * 0.05;
-			pixels[pixel_index].status_flags = ext_status;
-			pixels[pixel_index].iterations_used = ext_iters;
-			early_done = true;
-#endif
 		}
 
 		if (!early_done && eff_metric_type == 17u) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
-			trace_null_cone_quantum_black_hole(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput);
+			RT_TRACE_QM(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput);
 			early_done = true;
-#else
-			RT_ACCUM qm_accum;
-			uint qm_status;
-			uint qm_iters;
-			RT_DIST qm_redshift;
-			RT_TRACE_QM(ray_dir, qm_accum, qm_status, qm_iters, qm_redshift);
-			pixels[pixel_index].rgba = vec4(apply_tonemapping(vec3(qm_accum), pc.tonemapping_mode, cam_exp), 1.0);
-			pixels[pixel_index].redshift = float(qm_redshift);
-			pixels[pixel_index].affine_parameter = float(qm_iters) * 0.05;
-			pixels[pixel_index].status_flags = qm_status;
-			pixels[pixel_index].iterations_used = qm_iters;
-			early_done = true;
-#endif
 		}
-#endif
+		#endif
 
 		if (!early_done) {
 			RT_SCALAR raw_mass = RT_FROM_U64(metric_mass);
@@ -752,15 +660,10 @@ void main() {
 
 			if (!needs_ray_march) {
 				iters = 1u;
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 				final_need_sky = true;
 				final_sky_dir = flat_bent_dir;
 				final_sky_throughput = RT_DIST(1.0);
 				final_apply_flat_limb = true;
-#else
-				vec3 sky = compute_sky_radiance(flat_bent_dir);
-				accum = RT_V3_FROM_ACC(flat_limb.rgb + flat_limb.a * sky);
-#endif
 				status |= 2u;
 			} else {
 				bool has_event_horizon = !is_flat_metric && !(is_sds_with_lambda && RT_HI(m) <= RT_DIST(0.0));
@@ -859,11 +762,9 @@ void main() {
 				RT_DIST throughput = RT_DIST(1.0);
 				bool bodies_traced = eff_has_bodies && (pc.render_flags & (1u << 12)) != 0u && pc.body_count > 0u && (pc.render_flags & (1u << 17)) == 0u;
 				RT_VEC3 curr_body_cart_pos = bodies_traced ? RT_SPH_TO_CART(ray_r, ray_th, ray_phi) : RT_V3_ZERO;
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 				bool pending_body_shade = false;
 				BodyHitGeom pending_body_geom;
 				RT_DIST pending_body_throughput = RT_DIST(0.0);
-#endif
 
 				bool can_carter_early_out = !is_flat_metric
 					&& (eff_metric_type >= 1u && eff_metric_type <= 5u)
@@ -934,30 +835,26 @@ void main() {
 									RT_VEC3 next_skip_pos = RT_SPH_TO_CART(ray_r, ray_th, ray_phi);
 									RT_VEC3 skip_vector = RT_V3_SUB(next_skip_pos, skip_origin);
 									RT_SCALAR skip_length = RT_V3_LEN(skip_vector);
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 									if (RT_HI(skip_length) > RT_SEG_EPS) {
 										vec4 skip_limb;
 										RT_VEC3 skip_dir = RT_V3_SCALE(skip_vector, RT_DIV(RT_ONE, skip_length));
 										RT_VEC3 skip_bent = skip_dir;
-										if (intersect_bodies_geom(skip_origin, skip_dir, RT_AS_DIST(skip_length), pending_body_geom, skip_limb, skip_bent)) {
+										bool skip_hit = intersect_bodies_geom(skip_origin, skip_dir, RT_AS_DIST(skip_length), pending_body_geom, skip_limb, skip_bent);
+										if (skip_limb.a < 0.9999) {
+											accum += throughput * RT_V3_FROM_ACC(skip_limb.rgb);
+											throughput *= RT_DIST(skip_limb.a);
+										}
+										if (skip_hit) {
 											pending_body_shade = true;
 											pending_body_throughput = throughput;
 											status |= 16u;
 											throughput = RT_DIST(0.0);
 											break;
 										}
+										if (RT_HI(RT_V3_LEN2(RT_V3_SUB(skip_bent, skip_dir))) > RT_DIR_EPS) {
+											rt_bend_velocity_spherical(skip_bent, ray_r, ray_th, ray_phi, ray_pr, ray_pth, ray_pphi);
+										}
 									}
-#else
-									vec3 skip_color;
-									uint skip_status;
-									RT_DIST skip_dist;
-									if (RT_HI(skip_length) > RT_SEG_EPS && intersect_bodies(skip_origin, RT_V3_SCALE(skip_vector, RT_DIV(RT_ONE, skip_length)), RT_AS_DIST(skip_length), skip_color, skip_status, skip_dist)) {
-										accum += throughput * RT_V3_FROM_ACC(skip_color);
-										status |= 16u;
-										throughput = RT_DIST(0.0);
-										break;
-									}
-#endif
 									curr_body_cart_pos = next_skip_pos;
 								}
 								continue;
@@ -1036,11 +933,8 @@ void main() {
 						ray_pth = RT_NEG(ray_pth);
 					}
 
-					vec3 body_segment_color = vec3(0.0);
 					bool body_segment_hit = false;
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 					BodyHitGeom segment_geom;
-#endif
 					if (bodies_traced) {
 						RT_VEC3 next_body_cart_pos = RT_SPH_TO_CART(ray_r, ray_th, ray_phi);
 						RT_VEC3 segment_vector = RT_V3_SUB(next_body_cart_pos, curr_body_cart_pos);
@@ -1049,13 +943,7 @@ void main() {
 							vec4 segment_limb;
 							RT_VEC3 segment_dir = RT_V3_SCALE(segment_vector, RT_DIV(RT_ONE, segment_length));
 							RT_VEC3 bent_dir = segment_dir;
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 							body_segment_hit = intersect_bodies_geom(curr_body_cart_pos, segment_dir, RT_AS_DIST(segment_length), segment_geom, segment_limb, bent_dir);
-#else
-							uint segment_status;
-							RT_DIST segment_dist;
-							body_segment_hit = intersect_bodies_ext(curr_body_cart_pos, segment_dir, RT_AS_DIST(segment_length), body_segment_color, segment_status, segment_dist, segment_limb, bent_dir);
-#endif
 							if (segment_limb.a < 0.9999) {
 								accum += throughput * RT_V3_FROM_ACC(segment_limb.rgb);
 								throughput *= RT_DIST(segment_limb.a);
@@ -1137,13 +1025,9 @@ void main() {
 					}
 
 					if (body_segment_hit && throughput > RT_DIST(0.01)) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 						pending_body_shade = true;
 						pending_body_geom = segment_geom;
 						pending_body_throughput = throughput;
-#else
-						accum += throughput * RT_V3_FROM_ACC(body_segment_color);
-#endif
 						status |= 16u;
 						throughput = RT_DIST(0.0);
 						break;
@@ -1163,7 +1047,6 @@ void main() {
 					if (bodies_traced) {
 						vec4 exit_limb;
 						RT_VEC3 exit_origin = RT_SPH_TO_CART(ray_r, ray_th, ray_phi);
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 						exit_body_hit = intersect_bodies_geom(exit_origin, dir_out, RT_DIST(1e30), pending_body_geom, exit_limb, dir_out);
 						if (exit_limb.a < 0.9999) {
 							accum += throughput * RT_V3_FROM_ACC(exit_limb.rgb);
@@ -1174,56 +1057,26 @@ void main() {
 							pending_body_throughput = throughput;
 							status |= 16u;
 						}
-#else
-						vec3 exit_color;
-						uint exit_status;
-						RT_DIST exit_dist;
-						exit_body_hit = intersect_bodies_ext(exit_origin, dir_out, RT_DIST(1e30), exit_color, exit_status, exit_dist, exit_limb, dir_out);
-						if (exit_limb.a < 0.9999) {
-							accum += throughput * RT_V3_FROM_ACC(exit_limb.rgb);
-							throughput *= RT_DIST(exit_limb.a);
-						}
-						if (exit_body_hit) {
-							accum += throughput * RT_V3_FROM_ACC(exit_color);
-							status |= 16u;
-						}
-#endif
 					}
 					if (!exit_body_hit) {
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 						final_need_sky = true;
 						final_sky_dir = dir_out;
 						final_sky_throughput = throughput;
-#else
-						accum += throughput * RT_V3_FROM_ACC(compute_sky_radiance(dir_out));
-#endif
 						status |= 2u;
 					}
 				}
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 				if (pending_body_shade) {
 					final_need_body = true;
 					final_body_geom = pending_body_geom;
 					final_body_throughput = pending_body_throughput;
 				}
-#endif
 			}
 
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
-			final_accum = accum;
+		final_accum = accum;
 			final_status = status;
 			final_iters = iters;
 			final_redshift = redshift_rec;
-#else
-			pixels[pixel_index].rgba = vec4(apply_tonemapping(vec3(accum), pc.tonemapping_mode, cam_exp), 1.0);
-			pixels[pixel_index].redshift = float(redshift_rec);
-			pixels[pixel_index].affine_parameter = float(iters) * 0.05;
-			pixels[pixel_index].status_flags = status;
-			pixels[pixel_index].iterations_used = iters;
-#endif
 		}
-
-#if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 		if (final_need_body) {
 			final_accum += final_body_throughput * RT_V3_FROM_ACC(shade_body_hit(final_body_geom));
 		}
@@ -1246,7 +1099,6 @@ void main() {
 		pixels[pixel_index].affine_parameter = float(final_iters) * 0.05;
 		pixels[pixel_index].status_flags = final_status;
 		pixels[pixel_index].iterations_used = final_iters;
-#endif
 		}
 		if (!use_persistent) {
 			break;

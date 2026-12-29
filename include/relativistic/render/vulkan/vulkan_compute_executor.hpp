@@ -1226,10 +1226,26 @@ public:
 
 		std::string selected_shader_name(source.file_name);
 		std::optional<std::vector<uint32_t>> embedded_bytecode;
-		if (!context.supports_fp64() && selected_shader_name == "geodesic_tracer_fp64.comp.spv") {
-			const auto ds_spv = embedded_geodesic_tracer_ds();
+		if (!context.supports_fp64() && (selected_shader_name == "geodesic_tracer_fp64.comp.spv"
+			|| selected_shader_name == "geodesic_core_fp64.comp.spv"
+			|| selected_shader_name == "geodesic_extended_fp64.comp.spv"
+			|| selected_shader_name == "geodesic_complex_fp64.comp.spv")) {
+			std::span<const uint32_t> ds_spv{};
+			std::string ds_name = "geodesic_tracer_ds.comp.spv";
+			if (selected_shader_name == "geodesic_core_fp64.comp.spv") {
+				ds_spv = embedded_geodesic_core_ds();
+				ds_name = "geodesic_core_ds.comp.spv";
+			} else if (selected_shader_name == "geodesic_extended_fp64.comp.spv") {
+				ds_spv = embedded_geodesic_extended_ds();
+				ds_name = "geodesic_extended_ds.comp.spv";
+			} else if (selected_shader_name == "geodesic_complex_fp64.comp.spv") {
+				ds_spv = embedded_geodesic_complex_ds();
+				ds_name = "geodesic_complex_ds.comp.spv";
+			} else {
+				ds_spv = embedded_geodesic_tracer_ds();
+			}
 			if (!ds_spv.empty()) {
-				selected_shader_name = "geodesic_tracer_ds.comp.spv";
+				selected_shader_name = ds_name;
 				embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
 			} else {
 				selected_shader_name = "geodesic_tracer_fp32.comp.spv";
@@ -1256,6 +1272,21 @@ public:
 			const auto ds_spv = embedded_geodesic_tracer_ds();
 			if (!ds_spv.empty()) {
 				embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
+			}
+		} else if (selected_shader_name == "geodesic_core_ds.comp.spv") {
+			const auto core_ds_spv = embedded_geodesic_core_ds();
+			if (!core_ds_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(core_ds_spv.begin(), core_ds_spv.end());
+			}
+		} else if (selected_shader_name == "geodesic_extended_ds.comp.spv") {
+			const auto ext_ds_spv = embedded_geodesic_extended_ds();
+			if (!ext_ds_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(ext_ds_spv.begin(), ext_ds_spv.end());
+			}
+		} else if (selected_shader_name == "geodesic_complex_ds.comp.spv") {
+			const auto cmp_ds_spv = embedded_geodesic_complex_ds();
+			if (!cmp_ds_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(cmp_ds_spv.begin(), cmp_ds_spv.end());
 			}
 		} else if (selected_shader_name == "geodesic_tracer_fp32.comp.spv") {
 			const auto fp32_spv = embedded_geodesic_tracer_fp32();
@@ -1577,7 +1608,13 @@ public:
 			VkPhysicalDeviceProperties queue_dev_props{};
 			vkGetPhysicalDeviceProperties(physical_device_, &queue_dev_props);
 			if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-				persistent_workgroup_count_ = (selected_shader_name.find("fp64") != std::string::npos) ? 32U : 128U;
+				if (selected_shader_name.find("fp64") != std::string::npos) {
+					persistent_workgroup_count_ = 32U;
+				} else if (selected_shader_name.find("_ds") != std::string::npos) {
+					persistent_workgroup_count_ = 64U;
+				} else {
+					persistent_workgroup_count_ = 128U;
+				}
 			} else if (queue_dev_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
 				persistent_workgroup_count_ = 48U;
 			} else {
@@ -2203,15 +2240,16 @@ public:
 		const uint32_t requested_depth = std::clamp(params.gpu_band_pipeline_depth, kMinBandPipelineDepth, kMaxBandPipelineDepth);
 		const bool has_complex_bodies = (complex_scene != nullptr && !complex_scene->empty());
 		const bool is_fp64_shader = (selected_shader_name_.find("fp64") != std::string::npos);
+		const bool is_ds_shader = (selected_shader_name_.find("_ds") != std::string::npos);
 		const uint64_t rows_by_memory = std::max<uint64_t>(
 			kBandRowAlignment,
 			(kMaxBandBytes / sizeof(GpuPixelOutput) / width) / kBandRowAlignment * kBandRowAlignment
 		);
 		const uint32_t max_rows = static_cast<uint32_t>(std::min<uint64_t>(rows_by_memory, window_rows));
-		const uint32_t base_min_rows = is_fp64_shader ? 1U : 4U;
+		const uint32_t base_min_rows = is_fp64_shader ? 1U : (is_ds_shader ? 2U : 4U);
 		const uint32_t min_rows = std::min(base_min_rows, max_rows);
 
-		uint32_t rows = is_fp64_shader ? std::min(2U, max_rows) : std::min(16U, max_rows);
+		uint32_t rows = is_fp64_shader ? std::min(2U, max_rows) : (is_ds_shader ? std::min(8U, max_rows) : std::min(16U, max_rows));
 		uint32_t row = window_first;
 		uint32_t slot_index = 0U;
 		uint32_t active_depth = 1U;

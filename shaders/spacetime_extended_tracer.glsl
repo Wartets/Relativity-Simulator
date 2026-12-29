@@ -456,7 +456,19 @@ ds_vec3 ext_cartesian_ds(uint kind, ds_vec4 x, vec2 b0) {
 	return dsv3(x.y, x.z, x.w);
 }
 
-void trace_extended_metric_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out) {
+void trace_extended_metric_ds(
+	ds_vec3 ray_dir, out vec3 accum_out, out uint status_out, out uint iters_out, out float redshift_out,
+	out bool out_need_body, out BodyHitGeom out_body_geom, out float out_body_throughput,
+	out bool out_need_sky, out ds_vec3 out_sky_dir, out float out_sky_throughput,
+	out uint out_sky_post_mode, out float out_sky_scale
+) {
+	out_need_body = false;
+	out_body_throughput = 0.0;
+	out_need_sky = false;
+	out_sky_dir = ray_dir;
+	out_sky_throughput = 0.0;
+	out_sky_post_mode = 0u;
+	out_sky_scale = 1.0;
 	uint eff_m = effective_metric_type();
 	uint kind = (eff_m == 11u || eff_m == 12u) ? 7u : eff_m;
 	vec2 obs_r = ds_max(ds_from_u64(pc.observer_position_xy.zw), vec2(1e-6, 0.0));
@@ -574,12 +586,12 @@ void trace_extended_metric_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint stat
 			ds_vec3 seg = dsv3_sub(cart, prev_cart);
 			float seg_len = dsv3_len(seg).x;
 			if (seg_len > 1e-12) {
-				vec3 bc; uint bs; float bd; vec4 seg_limb;
+				BodyHitGeom ext_geom; vec4 seg_limb;
 				ds_vec3 seg_dir = dsv3_scale(seg, ds_div(DS_ONE, dsv3_len(seg)));
 				ds_vec3 bent_dir = seg_dir;
-				bool seg_hit = intersect_bodies_ext(prev_cart, seg_dir, seg_len, bc, bs, bd, seg_limb, bent_dir);
+				bool seg_hit = intersect_bodies_geom(prev_cart, seg_dir, seg_len, ext_geom, seg_limb, bent_dir);
 				if (seg_limb.a < 0.9999) { accum += throughput * seg_limb.rgb; throughput *= seg_limb.a; }
-				if (seg_hit) { accum += throughput * bc; status |= 16u; throughput = 0.0; break; }
+				if (seg_hit) { out_need_body = true; out_body_geom = ext_geom; out_body_throughput = throughput; status |= 16u; throughput = 0.0; break; }
 				if (dsv3_len2(dsv3_sub(bent_dir, seg_dir)).x > float(R_DIR_BENT_EPS)) {
 					if (kind == 8u) {
 						vec2 r_ar = ds_sqrt(ds_add(ds_mul(x.y, x.y), ds_mul(b0, b0)));
@@ -610,20 +622,21 @@ void trace_extended_metric_ds(ds_vec3 ray_dir, out vec3 accum_out, out uint stat
 		ds_vec3 sky_dir = (kind == 8u) ? spherical_to_cartesian_ds(DS_ONE, x.z, x.w) : dsv3_norm(dsv3(u.y, u.z, u.w));
 		bool exit_hit = false;
 		if (bodies_traced && (kind != 8u || x.y.x > 0.0)) {
-			vec3 ec; uint es; float ed; vec4 exit_limb;
-			exit_hit = intersect_bodies_ext(prev_cart, sky_dir, 1.0e30, ec, es, ed, exit_limb, sky_dir);
+			BodyHitGeom exit_geom; vec4 exit_limb;
+			exit_hit = intersect_bodies_geom(prev_cart, sky_dir, 1.0e30, exit_geom, exit_limb, sky_dir);
 			if (exit_limb.a < 0.9999) { accum += throughput * exit_limb.rgb; throughput *= exit_limb.a; }
-			if (exit_hit) { accum += throughput * ec; status |= 16u; }
+			if (exit_hit) { out_need_body = true; out_body_geom = exit_geom; out_body_throughput = throughput; status |= 16u; }
 		}
 		if (!exit_hit) {
-			vec3 sky = compute_sky_radiance(sky_dir);
-			if (kind == 8u && x.y.x < 0.0) sky = sky.bgr;
+			out_need_sky = true;
+			out_sky_dir = sky_dir;
+			out_sky_throughput = throughput;
+			if (kind == 8u && x.y.x < 0.0) out_sky_post_mode = 1u;
 			if (kind == 7u) {
-				float a = x.x.x;
-				sky *= vec3(a * a, a * a * a, a * a * a * a);
-				redshift = a;
+				out_sky_post_mode = 2u;
+				out_sky_scale = x.x.x;
+				redshift = x.x.x;
 			}
-			accum += throughput * sky;
 			status |= 2u;
 		}
 	}

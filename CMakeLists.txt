@@ -1357,6 +1357,7 @@ include(InstallRequiredSystemLibraries)
 
 set(CPACK_PACKAGE_NAME "relativistic-engine")
 set(CPACK_PACKAGE_VENDOR "Wartets")
+set(CPACK_PACKAGE_CONTACT "Wartets <https://github.com/Wartets/Relativity-Simulator>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "High-Precision Relativistic Mechanics and Radiative Transfer Engine")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_VERSION_MAJOR "${PROJECT_VERSION_MAJOR}")

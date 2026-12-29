@@ -1,0 +1,163 @@
+name: Unstable Release
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: unstable-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: Extract Project Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.get_version.outputs.version }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Read Version from CMakeLists.txt
+        id: get_version
+        run: |
+          APP_VERSION=$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\+\([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)
+          if [ -z "$APP_VERSION" ]; then
+            echo "Failed to extract project VERSION from CMakeLists.txt" >&2
+            exit 1
+          fi
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux (x64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build g++-13 gcc-13 \
+            libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+            dpkg-dev file
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_CXX_COMPILER=g++-13 \
+            -DENABLE_LTO=ON
+
+      - name: Build
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Package Artifacts
+        run: cpack --config build/CPackConfig.cmake -G "TGZ;DEB" -B dist-linux
+
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist-linux/*.tar.gz
+            dist-linux/*.deb
+
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $sdkVersion = "1.3.296.0"
+          $installer = "$env:TEMP\VulkanSDK.exe"
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$sdkVersion/windows/VulkanSDK-$sdkVersion-Installer.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait
+          $sdkPath = "C:\VulkanSDK\$sdkVersion"
+          "VULKAN_SDK=$sdkPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$sdkPath\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Configure CMake
+        shell: pwsh
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Package Artifacts
+        shell: pwsh
+        run: cpack --config build/CPackConfig.cmake -C Release -G ZIP -B dist-windows
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist-windows/*.zip
+
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: brew install cmake ninja vulkan-headers vulkan-loader molten-vk glslang
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_LTO=ON
+
+      - name: Build
+        run: cmake --build build --parallel $(sysctl -n hw.ncpu)
+
+      - name: Package Artifacts
+        run: cpack --config build/CPackConfig.cmake -G "ZIP;TGZ" -B dist-macos
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist-macos/*.zip
+            dist-macos/*.tar.gz
+
+  publish-release:
+    name: Publish Unstable Release
+    needs: [ version, build-linux, build-windows, build-macos ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Recreate Unstable Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.version.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if gh release view unstable >/dev/null 2>&1; then
+            gh release delete unstable --yes --cleanup-tag
+          fi
+          gh release create unstable dist/* \
+            --target "$COMMIT_SHA" \
+            --title "Relativistic Engine v${APP_VERSION} (Unstable)" \
+            --notes "Automated unstable build from \`main\` at commit \`${COMMIT_SHA}\` (CMake project version \`${APP_VERSION}\`)." \
+            --prerelease \
+            --latest=false

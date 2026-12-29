@@ -14,6 +14,8 @@
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/software_compute_engine.hpp"
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <sstream>

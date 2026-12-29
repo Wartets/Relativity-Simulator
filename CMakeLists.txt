@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.022
+	VERSION 0.5.4.023
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -43,7 +43,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if (APPLE)
-	add_compile_definitions(_LIBCPP_DISABLE_AVAILABILITY GL_SILENCE_DEPRECATION GLFW_INCLUDE_GLCOREARB)
+	add_compile_definitions(_LIBCPP_DISABLE_AVAILABILITY GL_SILENCE_DEPRECATION)
 	set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 	set(CMAKE_INSTALL_RPATH
 		"@executable_path"
@@ -277,6 +277,7 @@ if (WIN32)
 elseif (APPLE)
 	target_link_libraries(imgui_lib PUBLIC "-framework OpenGL" "-framework Cocoa" "-framework IOKit" "-framework CoreVideo")
 	target_compile_definitions(imgui_lib PRIVATE _LIBCPP_DISABLE_AVAILABILITY)
+	target_compile_definitions(imgui_lib PUBLIC GLFW_INCLUDE_GLCOREARB)
 endif()
 
 include_directories(

@@ -35,7 +35,8 @@ int main() {
 	suite.section("Pipeline initialization");
 	GeodesicComputePipeline pipeline(config);
 	suite.check(pipeline.context().is_initialized(), "the graphics context is initialized");
-	suite.check(pipeline.context().supports_fp64(), "the device supports native double precision");
+	const bool has_fp64 = pipeline.context().supports_fp64();
+	suite.note(std::string("Native FP64 support: ") + (has_fp64 ? "yes" : "no"));
 
 	const SchwarzschildMetric<double> metric(1.0);
 	const FourVector<double> observer(0.0, 15.0, std::numbers::pi_v<double> / 2.0, 0.0);
@@ -82,7 +83,14 @@ int main() {
 	suite.measure("status_match_ratio", ratio, "fraction");
 	suite.check(ratio > 0.98, "more than 98 percent of the pixel classifications agree between the two paths");
 
-	const std::vector<GpuPixelOutput> fp64_ref(framebuffer.begin(), framebuffer.end());
+	std::vector<GpuPixelOutput> fp64_ref(framebuffer.begin(), framebuffer.end());
+	if (!has_fp64) {
+		pipeline.set_gpu_compute_enabled(false);
+		pipeline.set_precision_mode(PrecisionMode::NativeFloat64);
+		pipeline.dispatch(constants);
+		const auto cpu_fb = pipeline.framebuffer();
+		fp64_ref.assign(cpu_fb.begin(), cpu_fb.end());
+	}
 
 	suite.section("Multi-precision and tile dispatch parity");
 	const std::array<PrecisionMode, 3> gpu_modes{
@@ -91,6 +99,9 @@ int main() {
 		PrecisionMode::NativeFloat32
 	};
 	for (const PrecisionMode mode : gpu_modes) {
+		if (!has_fp64 && mode == PrecisionMode::NativeFloat64) {
+			continue;
+		}
 		pipeline.set_gpu_compute_enabled(true);
 		pipeline.set_precision_mode(mode);
 		GpuCameraPushConstants mode_constants = constants;

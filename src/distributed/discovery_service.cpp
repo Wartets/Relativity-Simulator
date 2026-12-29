@@ -323,7 +323,7 @@ struct DiscoveryService::Impl {
 		const DWORD ttl = configuration.time_to_live;
 		const DWORD loopback = configuration.multicast_loopback ? 1U : 0U;
 #else
-		const unsigned char ttl = configuration.time_to_live;
+		const auto ttl = static_cast<unsigned char>(configuration.time_to_live);
 		const unsigned char loopback = configuration.multicast_loopback ? 1U : 0U;
 #endif
 		if (!set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_TTL, ttl) || !set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_LOOP, loopback)) {

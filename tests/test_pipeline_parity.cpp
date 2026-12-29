@@ -158,7 +158,8 @@ int main() {
 	GeodesicComputePipeline pipeline(config);
 	suite.check(pipeline.context().is_initialized(), "the graphics context is initialized");
 	suite.check(pipeline.context().has_compute_device(), "a Vulkan compute device is available");
-	suite.check(pipeline.context().supports_fp64(), "the Vulkan compute device supports native FP64");
+	const bool has_fp64 = pipeline.context().supports_fp64();
+	suite.note(std::string("Native FP64 support: ") + (has_fp64 ? "yes" : "no"));
 
 	std::vector<ScenarioCase> scenarios;
 
@@ -364,7 +365,7 @@ int main() {
 	for (const auto& sc : scenarios) {
 		suite.section(sc.name);
 
-		pipeline.set_gpu_compute_enabled(true);
+		pipeline.set_gpu_compute_enabled(has_fp64);
 		pipeline.set_precision_mode(PrecisionMode::NativeFloat64);
 		GpuCameraPushConstants ref_constants = sc.constants;
 		ref_constants.precision_mode = static_cast<uint32_t>(PrecisionMode::NativeFloat64);
@@ -372,8 +373,10 @@ int main() {
 		const auto ref_span = pipeline.framebuffer();
 		const std::vector<GpuPixelOutput> ref_fb(ref_span.begin(), ref_span.end());
 
-		suite.check(pipeline.telemetry().used_gpu_path, std::string(sc.name) + " GPU_FP64 reference used Vulkan compute");
-		suite.check(check_frame_finite(ref_fb), std::string(sc.name) + " GPU_FP64 full-screen output is finite");
+		if (has_fp64) {
+			suite.check(pipeline.telemetry().used_gpu_path, std::string(sc.name) + " GPU_FP64 reference used Vulkan compute");
+		}
+		suite.check(check_frame_finite(ref_fb), std::string(sc.name) + " FP64 reference full-screen output is finite");
 
 		std::vector<GpuPixelOutput> ref_tiled;
 		const bool ref_tile_ok = render_tiled_frame(pipeline, ref_constants, sc.bodies, ref_tiled);

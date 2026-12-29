@@ -1,6 +1,7 @@
 #include "relativistic/distributed/cluster_node.hpp"
 #include "relativistic/core/engine_signature.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <thread>
 

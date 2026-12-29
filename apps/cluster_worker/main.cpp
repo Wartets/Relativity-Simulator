@@ -10,11 +10,15 @@
 #include "relativistic/render/vulkan/vulkan_compute_executor.hpp"
 #include "relativistic/render/vulkan/vulkan_context.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <iostream>
+#include <mutex>
 #include <thread>
+#include <vector>
 
 #include "relativistic/render/embedded_shaders.hpp"
 

@@ -216,15 +216,15 @@ dvec2 sincos_wide(double angle) {
 }
 
 double atan2_wide(double y, double x) {
-	if (abs(x) + abs(y) < 1e-300) {
-		return 0.0;
+	if (abs(x) + abs(y) < 1e-300lf) {
+		return 0.0lf;
 	}
 	double angle = double(atan(float(y), float(x)));
 	for (int iteration = 0; iteration < 2; ++iteration) {
 		dvec2 sc = sincos_wide(angle);
 		double residual = x * sc.x - y * sc.y;
 		double slope = x * sc.y + y * sc.x;
-		if (abs(slope) > 1e-300) {
+		if (abs(slope) > 1e-300lf) {
 			angle -= residual / slope;
 		}
 	}

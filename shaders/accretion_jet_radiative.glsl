@@ -231,7 +231,7 @@ double nt_base_temperature(double radius, double mass, double spin) {
 	double denominator = x * (x * x * x + a_star);
 	if (denominator <= 1e-24) return 0.0;
 	double flux = max(3.0 * mass / (8.0 * PI_D * radius * radius * radius) * (f_value / denominator), 0.0);
-	double ratio = flux / max(double(pc.hydro_disk.flux_peak), 1e-300);
+	double ratio = flux / max(double(pc.hydro_disk.flux_peak), 1e-300lf);
 	return double(pow(float(ratio), 0.25)) * double(pc.hydro_disk.rate_factor);
 }
 

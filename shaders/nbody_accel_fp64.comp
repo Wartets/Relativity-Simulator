@@ -48,7 +48,7 @@ void main() {
 	dvec3 vi = bodies[i].velocity;
 	double vi2 = dot(vi, vi);
 	double c = u_params.speed_of_light;
-	double inv_c2 = (c > 0.0) ? (1.0 / (c * c)) : 0.0;
+	double inv_c2 = (c > 0.0lf) ? (1.0lf / (c * c)) : 0.0lf;
 	double g = u_params.gravitational_constant;
 
 	dvec3 a_accum = dvec3(0.0);
@@ -61,7 +61,7 @@ void main() {
 		dvec3 pj = bodies[j].position;
 		dvec3 r_ij = pi - pj;
 		double r2 = dot(r_ij, r_ij);
-		if (!(r2 > 1.0e-300)) {
+		if (!(r2 > 1.0e-300lf)) {
 			continue;
 		}
 		double inv_r = 1.0 / sqrt(r2);

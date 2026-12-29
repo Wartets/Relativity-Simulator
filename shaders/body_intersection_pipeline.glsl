@@ -935,7 +935,7 @@ bool intersect_bodies_geom(rvec3 ray_pos, rvec3 ray_dir, real_t max_dist, out Bo
 		float discr = 4.0 * A * (1.0 - dot(p_closest, p_closest));
 #else
 		real_t A = local_d.x * local_d.x * inv_a2 + local_d.y * local_d.y * inv_b2 + local_d.z * local_d.z * inv_c2;
-		real_t B = 2.0 * (local_o.x * local_d.x * inv_a2 + local_o.y * local_d.y * inv_b2 + local_o.z * local_o.z * inv_c2);
+		real_t B = 2.0 * (local_o.x * local_d.x * inv_a2 + local_o.y * local_d.y * inv_b2 + local_o.z * local_d.z * inv_c2);
 		real_t C = local_o.x * local_o.x * inv_a2 + local_o.y * local_o.y * inv_b2 + local_o.z * local_o.z * inv_c2 - 1.0;
 
 		real_t discr = B * B - 4.0 * A * C;

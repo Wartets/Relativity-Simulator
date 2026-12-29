@@ -1,6 +1,7 @@
 #include "relativistic/distributed/tile_renderer.hpp"
 #include "relativistic/core/engine_log.hpp"
 #include "relativistic/distributed/session_protocol.hpp"
+#include "relativistic/render/embedded_shaders.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include <algorithm>
 #include <chrono>
@@ -32,8 +33,11 @@ bool TileRenderer::initialize() {
 		}
 		auto executor = std::make_unique<Render::VulkanComputeExecutor>();
 		Render::VulkanComputeExecutor::ShaderSource source{};
-		source.file_name = "cluster_tile_tracer_fp64.comp.spv";
-		source.embedded = configuration_.embedded_shader;
+		const bool has_fp64 = context->supports_fp64();
+		source.file_name = has_fp64 ? "cluster_tile_tracer_fp64.comp.spv" : "cluster_tile_tracer_ds.comp.spv";
+		source.embedded = !configuration_.embedded_shader.empty()
+			? configuration_.embedded_shader
+			: (has_fp64 ? Render::embedded_cluster_tile_tracer_fp64() : Render::embedded_cluster_tile_tracer_ds());
 		source.tile_dispatch = true;
 		if (!executor->initialize(*context, source)) {
 			Core::log_warning("The tile compute pipeline could not be initialized; tiles will run on the CPU.");

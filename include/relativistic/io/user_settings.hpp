@@ -237,6 +237,10 @@ struct UserSettings {
 	bool gpu_persistent_queue_enabled{true};
 	uint32_t gpu_persistent_tile_size{16};
 	bool gpu_specialized_pipelines{true};
+	uint32_t shader_optimization_level{2};
+	uint32_t shader_max_archived_per_precision{3};
+	bool startup_shader_auto_apply{false};
+	std::array<std::string, 3> preferred_shader_archive_by_precision{};
 
 	[[nodiscard]] static std::filesystem::path settings_file_path() {
 		return std::filesystem::path("config") / "user_settings.cfg";
@@ -1750,6 +1754,12 @@ struct UserSettings {
 		gpu_persistent_queue_enabled = get_bool(kv, "gpu_persistent_queue_enabled", gpu_persistent_queue_enabled);
 		gpu_persistent_tile_size = (get_u32(kv, "gpu_persistent_tile_size", gpu_persistent_tile_size) == 8U) ? 8U : 16U;
 		gpu_specialized_pipelines = get_bool(kv, "gpu_specialized_pipelines", gpu_specialized_pipelines);
+		shader_optimization_level = std::min(get_u32(kv, "shader_optimization_level", shader_optimization_level), 2U);
+		shader_max_archived_per_precision = std::clamp(get_u32(kv, "shader_max_archived_per_precision", shader_max_archived_per_precision), 1U, 20U);
+		startup_shader_auto_apply = get_bool(kv, "startup_shader_auto_apply", startup_shader_auto_apply);
+		preferred_shader_archive_by_precision[0] = get_str(kv, "preferred_shader_archive_fp64", preferred_shader_archive_by_precision[0]);
+		preferred_shader_archive_by_precision[1] = get_str(kv, "preferred_shader_archive_ds", preferred_shader_archive_by_precision[1]);
+		preferred_shader_archive_by_precision[2] = get_str(kv, "preferred_shader_archive_fp32", preferred_shader_archive_by_precision[2]);
 	}
 
 	void write_performance(std::ostream& out) const {
@@ -1964,6 +1974,12 @@ struct UserSettings {
 		out << "gpu_persistent_queue_enabled=" << (gpu_persistent_queue_enabled ? 1 : 0) << "\n";
 		out << "gpu_persistent_tile_size=" << ((gpu_persistent_tile_size == 8U) ? 8U : 16U) << "\n";
 		out << "gpu_specialized_pipelines=" << (gpu_specialized_pipelines ? 1 : 0) << "\n";
+		out << "shader_optimization_level=" << std::min(shader_optimization_level, 2U) << "\n";
+		out << "shader_max_archived_per_precision=" << std::clamp(shader_max_archived_per_precision, 1U, 20U) << "\n";
+		out << "startup_shader_auto_apply=" << (startup_shader_auto_apply ? 1 : 0) << "\n";
+		out << "preferred_shader_archive_fp64=" << preferred_shader_archive_by_precision[0] << "\n";
+		out << "preferred_shader_archive_ds=" << preferred_shader_archive_by_precision[1] << "\n";
+		out << "preferred_shader_archive_fp32=" << preferred_shader_archive_by_precision[2] << "\n";
 	}
 
 	[[nodiscard]] static UserSettings load_or_default() {

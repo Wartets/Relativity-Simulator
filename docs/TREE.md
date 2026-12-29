@@ -706,6 +706,8 @@ Relativity-Simulator/
 │       │   │   └── spacetime_extended_tracer.hpp
 │       │   │
 │       │   ├── vulkan/
+│       │   │   ├── shader_catalog_manager.hpp
+│       │   │   ├── shader_precompiler_cli.hpp
 │       │   │   ├── vulkan_compute_executor.hpp
 │       │   │   ├── vulkan_context.hpp
 │       │   │   ├── vulkan_device_report.hpp
@@ -891,6 +893,10 @@ Relativity-Simulator/
 │   └── tidal_disruption_fragmentation.yaml
 │
 ├── shaders/
+│   ├── compiled/
+│   │   └── current/
+│   │   
+│   │
 │   ├── accretion_jet_radiative.glsl
 │   ├── body_complex_geometry.glsl
 │   ├── body_intersection_pipeline.glsl

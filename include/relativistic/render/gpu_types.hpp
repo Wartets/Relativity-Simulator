@@ -37,6 +37,30 @@ enum class PrecisionMode : uint32_t {
 	NativeFloat32 = 2
 };
 
+enum class ShaderOptimizationLevel : uint32_t {
+	DevFastCompile = 0,
+	Balanced = 1,
+	MaxPerformance = 2
+};
+
+[[nodiscard]] constexpr const char* shader_optimization_level_key(ShaderOptimizationLevel level) noexcept {
+	switch (level) {
+		case ShaderOptimizationLevel::DevFastCompile: return "dev";
+		case ShaderOptimizationLevel::Balanced: return "balanced";
+		case ShaderOptimizationLevel::MaxPerformance: return "max";
+	}
+	return "max";
+}
+
+[[nodiscard]] constexpr const char* shader_optimization_level_label(ShaderOptimizationLevel level) noexcept {
+	switch (level) {
+		case ShaderOptimizationLevel::DevFastCompile: return "Dev Fast Compile";
+		case ShaderOptimizationLevel::Balanced: return "Balanced";
+		case ShaderOptimizationLevel::MaxPerformance: return "Max Performance";
+	}
+	return "Max Performance";
+}
+
 namespace SkyBackgroundLimits {
 	static constexpr double MIN_VALUE = 0.0;
 	static constexpr double MAX_VALUE = 1.0;
@@ -1704,5 +1728,43 @@ struct ComplexSceneGpuData {
 		return shapes.empty();
 	}
 };
+
+[[nodiscard]] constexpr uint64_t compute_shader_abi_hash() noexcept {
+	uint64_t h = 14695981039346656037ULL;
+	const auto mix = [&](uint64_t v) noexcept {
+		h ^= v;
+		h *= 1099511628211ULL;
+	};
+	mix(sizeof(GpuCameraPushConstants));
+	mix(offsetof(GpuCameraPushConstants, observer_position));
+	mix(offsetof(GpuCameraPushConstants, field_of_view_rad));
+	mix(offsetof(GpuCameraPushConstants, sky_rotation_rad));
+	mix(offsetof(GpuCameraPushConstants, screen_width));
+	mix(offsetof(GpuCameraPushConstants, primary_disk));
+	mix(offsetof(GpuCameraPushConstants, hydro_disk));
+	mix(offsetof(GpuCameraPushConstants, jet));
+	mix(offsetof(GpuCameraPushConstants, dark_matter));
+	mix(offsetof(GpuCameraPushConstants, cosmology));
+	mix(offsetof(GpuCameraPushConstants, observer_boost));
+	mix(offsetof(GpuCameraPushConstants, sky));
+	mix(sizeof(GpuBodyGpuLayout));
+	mix(offsetof(GpuBodyGpuLayout, surface_layers));
+	mix(offsetof(GpuBodyGpuLayout, disk));
+	mix(offsetof(GpuBodyGpuLayout, palette_stops));
+	mix(sizeof(GpuPixelOutput));
+	mix(sizeof(GpuBodyBvhNode));
+	mix(sizeof(GpuComplexShape));
+	mix(sizeof(GpuMeshTriangle));
+	mix(sizeof(GpuDiskProfile));
+	mix(sizeof(GpuHydroDiskProfile));
+	mix(sizeof(GpuJetProfile));
+	mix(sizeof(GpuDarkMatterField));
+	mix(sizeof(GpuCosmologyProfile));
+	mix(sizeof(GpuSkyProfile));
+	mix(12ULL);
+	return h;
+}
+
+inline constexpr uint64_t kShaderAbiHash = compute_shader_abi_hash();
 
 }

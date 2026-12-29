@@ -193,6 +193,8 @@ struct PhysicalParameters {
 	bool gpu_persistent_queue_enabled{true};
 	uint32_t gpu_persistent_tile_size{16};
 	bool gpu_specialized_pipelines{true};
+	uint32_t shader_optimization_level{2};
+	uint32_t shader_max_archived_per_precision{3};
 	bool interlace_rendering_enabled{false};
 	uint32_t reconstruction_mode{0};
 	double discontinuity_blend_threshold{0.25};
@@ -3765,6 +3767,10 @@ public:
 						params_.gpu_persistent_tile_size = (static_cast<uint32_t>(std::max(val, 0.0) + 0.5) == 8U) ? 8U : 16U;
 					} else if (std::strncmp(custom_name, "gpu_specialized_pipelines", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.gpu_specialized_pipelines = (val > 0.5);
+					} else if (std::strncmp(custom_name, "shader_optimization_level", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.shader_optimization_level = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
+					} else if (std::strncmp(custom_name, "shader_max_archived_per_precision", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.shader_max_archived_per_precision = static_cast<uint32_t>(std::clamp(val, 1.0, 20.0));
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {

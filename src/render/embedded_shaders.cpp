@@ -67,4 +67,28 @@ std::span<const uint32_t> embedded_nbody_accel_fp64() noexcept {
 #endif
 }
 
+std::span<const uint32_t> embedded_geodesic_core_fp64() noexcept {
+	return embedded_geodesic_tracer_fp64();
+}
+
+std::span<const uint32_t> embedded_geodesic_core_fp32() noexcept {
+	return embedded_geodesic_tracer_fp32();
+}
+
+std::span<const uint32_t> embedded_geodesic_extended_fp64() noexcept {
+	return embedded_geodesic_tracer_fp64();
+}
+
+std::span<const uint32_t> embedded_geodesic_extended_fp32() noexcept {
+	return embedded_geodesic_tracer_fp32();
+}
+
+std::span<const uint32_t> embedded_geodesic_complex_fp64() noexcept {
+	return embedded_geodesic_tracer_fp64();
+}
+
+std::span<const uint32_t> embedded_geodesic_complex_fp32() noexcept {
+	return embedded_geodesic_tracer_fp32();
+}
+
 }

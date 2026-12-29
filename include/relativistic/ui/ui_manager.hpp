@@ -446,12 +446,19 @@ public:
 			p.sky_cache_enabled = user_settings_.sky_cache_enabled;
 			p.sky_cache_resolution = std::min(user_settings_.sky_cache_resolution, 3U);
 			p.rolling_average_frame_count = std::clamp(user_settings_.rolling_average_frame_count, 2U, 120U);
+			p.shader_optimization_level = std::min(user_settings_.shader_optimization_level, 2U);
+			p.shader_max_archived_per_precision = std::clamp(user_settings_.shader_max_archived_per_precision, 1U, 20U);
 			orchestrator_.set_physical_param(Orchestrator::ParameterType::CpuFallbackDuringGpuCompile, user_settings_.cpu_fallback_during_gpu_compile ? 1.0 : 0.0);
 			if (viewport_window_) {
 				viewport_window_->pipeline_ref().set_multi_gpu_enabled(p.multi_gpu_enabled);
 				viewport_window_->pipeline_ref().set_multi_gpu_load_balance_smoothing(p.multi_gpu_load_balance_smoothing);
 				viewport_window_->pipeline_ref().set_reconstruction_config(p.reconstruction_mode, p.discontinuity_blend_threshold);
 				viewport_window_->pipeline_ref().set_cpu_fallback_during_compile(p.cpu_fallback_during_gpu_compile);
+				const auto opt = static_cast<Render::ShaderOptimizationLevel>(p.shader_optimization_level);
+				const auto active_prec = viewport_window_->pipeline_ref().config().precision;
+				const auto& arch_pref = user_settings_.preferred_shader_archive_by_precision[static_cast<size_t>(active_prec)];
+				std::optional<std::string> arch_opt = arch_pref.empty() ? std::nullopt : std::optional<std::string>(arch_pref);
+				viewport_window_->pipeline_ref().switch_shader_pipeline(active_prec, opt, arch_opt);
 			}
 		}
 
@@ -697,6 +704,8 @@ public:
 			user_settings_.sky_cache_enabled = p.sky_cache_enabled;
 			user_settings_.sky_cache_resolution = std::min(p.sky_cache_resolution, 3U);
 			user_settings_.rolling_average_frame_count = std::clamp(p.rolling_average_frame_count, 2U, 120U);
+			user_settings_.shader_optimization_level = std::min(p.shader_optimization_level, 2U);
+			user_settings_.shader_max_archived_per_precision = std::clamp(p.shader_max_archived_per_precision, 1U, 20U);
 		}
 		window_chrome_.capture_geometries();
 		Orchestrator::SessionStateStore::capture(orchestrator_, user_settings_.session_values);

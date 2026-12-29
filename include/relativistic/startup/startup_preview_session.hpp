@@ -71,7 +71,7 @@ private:
 
 	static void pause_for_compilation(StartupProgress& progress, double seconds, double speed) {
 		const auto end = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds / speed));
-		while (std::chrono::steady_clock::now() < end && !progress.skip_gpu_requested()) {
+		while (std::chrono::steady_clock::now() < end) {
 			progress.throw_if_cancelled();
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		}
@@ -125,13 +125,6 @@ private:
 
 			for (uint32_t stage_idx = 0; stage_idx < kStageCount; ++stage_idx) {
 				progress.throw_if_cancelled();
-				if (progress.skip_gpu_requested()) {
-					progress.complete_subtask("shader.queue", "GPU shader queue skipped; using CPU geodesic renderer");
-					progress.complete_subtask("shader.compiler", "Shader compilation bypassed by user request");
-					progress.complete_subtask("shader.cache", "Pipeline cache synchronization skipped");
-					progress.set_compilation_state(false, 1.0f, "CPU fallback active");
-					return true;
-				}
 
 				const double stage_fraction = static_cast<double>(stage_idx + 1) / static_cast<double>(kStageCount);
 				const double total_fraction = accumulated_weight + target.weight * stage_fraction;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -61,6 +62,54 @@ struct StartupSubtask {
 	bool indeterminate{false};
 };
 
+enum class StartupDecisionState : uint32_t {
+	NotStarted = 0,
+	WaitingForShaderSelection = 1,
+	SelectionConfirmed = 2,
+	Compiling = 3,
+	BypassedToCpu = 4
+};
+
+struct StartupPrecisionSummary {
+	bool supported{false};
+	bool warm_cache_ready{false};
+	bool binary_available{false};
+	double estimated_cold_seconds{0.0};
+	double estimated_warm_seconds{0.0};
+	std::string reason{};
+};
+
+struct StartupArchiveItem {
+	std::string entry_id{};
+	std::string label{};
+	uint32_t precision{0};
+	uint32_t opt_level{2};
+	bool compatible{true};
+	bool warm_cache_ready{false};
+	double estimated_seconds{0.0};
+	std::string status_text{};
+	std::string reason{};
+};
+
+struct StartupCatalogSummary {
+	bool vulkan_available{false};
+	std::string device_name{};
+	std::string probe_details{};
+	bool supports_fp64{false};
+	bool has_archives{false};
+	StartupPrecisionSummary fp64[3]{};
+	StartupPrecisionSummary ds[3]{};
+	StartupPrecisionSummary fp32[3]{};
+	std::vector<StartupArchiveItem> archives{};
+};
+
+struct StartupShaderSelection {
+	bool use_cpu_only{false};
+	uint32_t precision_mode{0};
+	uint32_t opt_level{2};
+	std::string archived_entry_id{};
+};
+
 struct StartupSnapshot {
 	float fraction{0.0f};
 	std::string stage{};
@@ -68,13 +117,15 @@ struct StartupSnapshot {
 	std::string error{};
 	StartupPhase phase{StartupPhase::Running};
 	bool cancel_requested{false};
-	bool skip_gpu_requested{false};
 	bool compiling_shaders{false};
 	bool compilation_indeterminate{false};
 	float compilation_fraction{0.0f};
 	std::string compilation_stage{};
 	double compilation_elapsed{0.0};
 	double compilation_cpu_seconds{0.0};
+	StartupDecisionState decision_state{StartupDecisionState::NotStarted};
+	StartupCatalogSummary catalog_summary{};
+	StartupShaderSelection selected_shader{};
 	std::vector<StartupSubtask> subtasks{};
 };
 
@@ -97,7 +148,10 @@ private:
 	float creep_limit_{0.0f};
 	StartupPhase phase_{StartupPhase::Running};
 	std::atomic<bool> cancel_requested_{false};
-	std::atomic<bool> skip_gpu_requested_{false};
+	std::condition_variable decision_cv_{};
+	StartupDecisionState decision_state_{StartupDecisionState::NotStarted};
+	StartupCatalogSummary catalog_summary_{};
+	StartupShaderSelection selected_shader_{};
 	bool compiling_shaders_{false};
 	bool compilation_indeterminate_{false};
 	float compilation_fraction_{0.0f};
@@ -300,6 +354,7 @@ public:
 
 	void request_cancel() {
 		cancel_requested_.store(true, std::memory_order_release);
+		decision_cv_.notify_all();
 		update([]() {});
 	}
 
@@ -307,13 +362,44 @@ public:
 		return cancel_requested_.load(std::memory_order_acquire);
 	}
 
-	void request_skip_gpu() {
-		skip_gpu_requested_.store(true, std::memory_order_release);
+	void set_catalog_summary(const StartupCatalogSummary& summary) {
+		update([&]() {
+			catalog_summary_ = summary;
+			decision_state_ = StartupDecisionState::WaitingForShaderSelection;
+		});
+	}
+
+	void submit_startup_shader_selection(const StartupShaderSelection& selection) {
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			selected_shader_ = selection;
+			decision_state_ = selection.use_cpu_only ? StartupDecisionState::BypassedToCpu : StartupDecisionState::SelectionConfirmed;
+		}
+		decision_cv_.notify_all();
 		update([]() {});
 	}
 
-	[[nodiscard]] bool skip_gpu_requested() const noexcept {
-		return skip_gpu_requested_.load(std::memory_order_acquire);
+	[[nodiscard]] StartupShaderSelection await_startup_shader_selection(bool interactive_window_open) {
+		if (!interactive_window_open) {
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (decision_state_ == StartupDecisionState::NotStarted || decision_state_ == StartupDecisionState::WaitingForShaderSelection) {
+				decision_state_ = selected_shader_.use_cpu_only ? StartupDecisionState::BypassedToCpu : StartupDecisionState::SelectionConfirmed;
+			}
+			return selected_shader_;
+		}
+		std::unique_lock<std::mutex> lock(mutex_);
+		if (decision_state_ == StartupDecisionState::NotStarted) {
+			decision_state_ = StartupDecisionState::WaitingForShaderSelection;
+		}
+		decision_cv_.wait(lock, [&]() {
+			return cancel_requested_.load(std::memory_order_acquire)
+				|| decision_state_ == StartupDecisionState::SelectionConfirmed
+				|| decision_state_ == StartupDecisionState::BypassedToCpu;
+		});
+		if (cancel_requested_.load(std::memory_order_acquire)) {
+			throw StartupCancelled{};
+		}
+		return selected_shader_;
 	}
 
 	void throw_if_cancelled() const {
@@ -393,10 +479,12 @@ public:
 			result.compilation_stage = compilation_stage_;
 			result.compilation_elapsed = compilation_elapsed_;
 			result.compilation_cpu_seconds = compilation_cpu_seconds_;
+			result.decision_state = decision_state_;
+			result.catalog_summary = catalog_summary_;
+			result.selected_shader = selected_shader_;
 			result.subtasks = subtasks_;
 		}
 		result.cancel_requested = cancel_requested();
-		result.skip_gpu_requested = skip_gpu_requested();
 		return result;
 	}
 };
@@ -482,25 +570,6 @@ inline void fail_subtask(std::string_view id, std::string_view detail = {}) noex
 		progress->fail_subtask(id, detail);
 	} catch (...) {
 	}
-}
-
-inline void request_skip_gpu() noexcept {
-	StartupProgress* progress = active_progress();
-	if (progress == nullptr) {
-		return;
-	}
-	try {
-		progress->request_skip_gpu();
-	} catch (...) {
-	}
-}
-
-[[nodiscard]] inline bool skip_gpu_requested() noexcept {
-	const StartupProgress* progress = active_progress();
-	if (progress == nullptr) {
-		return false;
-	}
-	return progress->skip_gpu_requested();
 }
 
 }

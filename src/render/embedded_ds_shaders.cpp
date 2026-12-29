@@ -29,4 +29,16 @@ std::span<const uint32_t> embedded_cluster_tile_tracer_ds() noexcept {
 #endif
 }
 
+std::span<const uint32_t> embedded_geodesic_core_ds() noexcept {
+	return embedded_geodesic_tracer_ds();
+}
+
+std::span<const uint32_t> embedded_geodesic_extended_ds() noexcept {
+	return embedded_geodesic_tracer_ds();
+}
+
+std::span<const uint32_t> embedded_geodesic_complex_ds() noexcept {
+	return embedded_geodesic_tracer_ds();
+}
+
 }

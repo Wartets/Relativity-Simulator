@@ -118,6 +118,7 @@ private:
 	};
 
 	std::string selected_shader_name_{};
+	ShaderOptimizationLevel selected_opt_level_{ShaderOptimizationLevel::MaxPerformance};
 	std::string device_name_{};
 	std::shared_ptr<SpecSharedState> spec_state_{};
 	std::thread spec_worker_{};
@@ -1190,6 +1191,8 @@ public:
 		std::span<const uint32_t> embedded{};
 		bool tile_dispatch{false};
 		bool report_startup_progress{true};
+		ShaderOptimizationLevel opt_level{ShaderOptimizationLevel::MaxPerformance};
+		std::filesystem::path spirv_override_path{};
 		std::function<void(const VulkanPipelineCache::CompileProgress&)> progress_callback{};
 		const std::atomic<bool>* abort_flag{nullptr};
 	};
@@ -1282,17 +1285,19 @@ public:
 		if (!context.supports_fp64() && selected_shader_name.find("fp64") != std::string::npos) {
 			return false;
 		}
-		if (report_progress && Startup::skip_gpu_requested()) {
-			return false;
-		}
 		if (report_progress) {
 			Startup::begin_subtask("shader.spirv", "SPIR-V modules & descriptor layouts", "Locating " + selected_shader_name, 3);
 			Startup::note("Locating the compute shader bytecode (" + selected_shader_name + ")...");
 		}
-		const auto spirv_path = VulkanPipelineCache::find_named_spirv_path(selected_shader_name);
 		std::optional<std::vector<uint32_t>> bytecode;
-		if (spirv_path.has_value()) {
-			bytecode = VulkanPipelineCache::load_spirv_bytecode(*spirv_path);
+		if (!source.spirv_override_path.empty()) {
+			bytecode = VulkanPipelineCache::load_spirv_bytecode(source.spirv_override_path);
+		}
+		if (!bytecode.has_value()) {
+			const auto spirv_path = VulkanPipelineCache::find_named_spirv_path(selected_shader_name);
+			if (spirv_path.has_value()) {
+				bytecode = VulkanPipelineCache::load_spirv_bytecode(*spirv_path);
+			}
 		}
 		if (!bytecode.has_value() && embedded_bytecode.has_value() && embedded_bytecode->size() >= 64U && embedded_bytecode->front() == 0x07230203U) {
 			bytecode = embedded_bytecode;
@@ -1417,8 +1422,9 @@ public:
 		stage_info.module = shader_module_;
 		stage_info.pName = "main";
 
-		pipeline_cache_.set_shader_metadata(selected_shader_name, bytecode->size() * sizeof(uint32_t));
-		pipeline_cache_.create(device_, physical_device_, selected_shader_name, report_progress);
+		selected_opt_level_ = source.opt_level;
+		pipeline_cache_.set_shader_metadata(selected_shader_name, bytecode->size() * sizeof(uint32_t), source.opt_level);
+		pipeline_cache_.create(device_, physical_device_, selected_shader_name, report_progress, source.opt_level);
 
 		if (report_progress) {
 			Startup::begin_subtask("shader.pipeline", "Vulkan compute pipeline compiler", "Preparing compute pipeline", 4);
@@ -1448,7 +1454,7 @@ public:
 			Startup::complete_subtask("shader.pipeline", "Compute pipeline compiled");
 			Startup::begin_subtask("shader.cache", "Driver PSO cache & specialization", "Saving pipeline cache to disk", 1);
 		}
-		pipeline_cache_.store(device_, selected_shader_name, report_progress);
+		pipeline_cache_.store(device_, selected_shader_name, report_progress, source.opt_level);
 		if (report_progress) {
 			Startup::complete_subtask("shader.cache", "Pipeline cache synchronized");
 		}
@@ -2786,7 +2792,7 @@ private:
 	}
 
 	[[nodiscard]] VkPipeline select_compute_pipeline(const GpuCameraPushConstants& params, bool has_complex_bodies = false) noexcept {
-		if (params.gpu_specialized_pipelines == 0U || spec_state_ == nullptr || selected_shader_name_.find("fp64") != std::string::npos) {
+		if (params.gpu_specialized_pipelines == 0U || selected_opt_level_ == ShaderOptimizationLevel::DevFastCompile || spec_state_ == nullptr || selected_shader_name_.find("fp64") != std::string::npos) {
 			last_spec_state_.store(SpecializationState::Disabled, std::memory_order_relaxed);
 			return compute_pipeline_;
 		}

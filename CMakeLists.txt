@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.011
+	VERSION 0.5.4.012
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -432,6 +432,8 @@ find_program(Vulkan_SPIRV_OPT_EXECUTABLE
 		"C:/msys64/ucrt64/bin"
 )
 
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current")
+
 if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 	set(RELATIVISTIC_GEODESIC_SHADER_DEPS
 		${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_main.glsl
@@ -459,7 +461,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 
 	set(RELATIVISTIC_COMPUTE_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp64.comp)
 	set(RELATIVISTIC_COMPUTE_SHADER_RAW_SPV ${CMAKE_CURRENT_BINARY_DIR}/geodesic_tracer_fp64.raw.spv)
-	set(RELATIVISTIC_COMPUTE_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp64.comp.spv)
+	set(RELATIVISTIC_COMPUTE_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/geodesic_tracer_fp64.comp.spv)
 	set(RELATIVISTIC_COMPUTE_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/geodesic_tracer_fp64.spv.hpp)
 	add_custom_command(
 		OUTPUT ${RELATIVISTIC_COMPUTE_SHADER_SPV} ${RELATIVISTIC_COMPUTE_SHADER_HPP}
@@ -475,7 +477,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 	)
 	set(RELATIVISTIC_COMPUTE_FP32_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp32.comp)
 	set(RELATIVISTIC_COMPUTE_FP32_SHADER_RAW_SPV ${CMAKE_CURRENT_BINARY_DIR}/geodesic_tracer_fp32.raw.spv)
-	set(RELATIVISTIC_COMPUTE_FP32_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp32.comp.spv)
+	set(RELATIVISTIC_COMPUTE_FP32_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/geodesic_tracer_fp32.comp.spv)
 	set(RELATIVISTIC_COMPUTE_FP32_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/geodesic_tracer_fp32.spv.hpp)
 	add_custom_command(
 		OUTPUT ${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV} ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
@@ -491,7 +493,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 	)
 	set(RELATIVISTIC_COMPUTE_DS_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_ds.comp)
 	set(RELATIVISTIC_COMPUTE_DS_SHADER_RAW_SPV ${CMAKE_CURRENT_BINARY_DIR}/geodesic_tracer_ds.raw.spv)
-	set(RELATIVISTIC_COMPUTE_DS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_ds.comp.spv)
+	set(RELATIVISTIC_COMPUTE_DS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/geodesic_tracer_ds.comp.spv)
 	set(RELATIVISTIC_COMPUTE_DS_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/geodesic_tracer_ds.spv.hpp)
 	add_custom_command(
 		OUTPUT ${RELATIVISTIC_COMPUTE_DS_SHADER_SPV} ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
@@ -507,7 +509,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 	)
 	set(RELATIVISTIC_TILE_PREPASS_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/tile_prepass.comp)
 	set(RELATIVISTIC_TILE_PREPASS_SHADER_RAW_SPV ${CMAKE_CURRENT_BINARY_DIR}/tile_prepass.raw.spv)
-	set(RELATIVISTIC_TILE_PREPASS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/tile_prepass.comp.spv)
+	set(RELATIVISTIC_TILE_PREPASS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/tile_prepass.comp.spv)
 	add_custom_command(
 		OUTPUT ${RELATIVISTIC_TILE_PREPASS_SHADER_SPV}
 		COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${RELATIVISTIC_TILE_PREPASS_SHADER_SRC} -o ${RELATIVISTIC_TILE_PREPASS_SHADER_RAW_SPV}
@@ -519,7 +521,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		VERBATIM
 	)
 	set(RELATIVISTIC_MC_SHADOW_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/monte_carlo_shadow.comp)
-	set(RELATIVISTIC_MC_SHADOW_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/monte_carlo_shadow.comp.spv)
+	set(RELATIVISTIC_MC_SHADOW_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/monte_carlo_shadow.comp.spv)
 	set(RELATIVISTIC_MC_SHADOW_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/monte_carlo_shadow.spv.hpp)
 	add_custom_command(
 		OUTPUT ${RELATIVISTIC_MC_SHADOW_SHADER_SPV} ${RELATIVISTIC_MC_SHADOW_SHADER_HPP}
@@ -530,18 +532,48 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		COMMENT "Compiling monte_carlo_shadow.comp to SPIR-V and embedded C++ header"
 		VERBATIM
 	)
+	set(RELATIVISTIC_SPLIT_SPV_OUTPUTS "")
+	foreach(SPLIT_PREC IN ITEMS fp64 fp32 ds)
+		set(SPLIT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_${SPLIT_PREC}.comp")
+		foreach(SPLIT_KIND IN ITEMS core extended complex)
+			set(SPLIT_EXT_DEF "-DENABLE_EXTENDED_METRICS=0")
+			set(SPLIT_CMP_DEF "-DENABLE_COMPLEX_GEOMETRY=0")
+			if (SPLIT_KIND STREQUAL "extended")
+				set(SPLIT_EXT_DEF "-DENABLE_EXTENDED_METRICS=1")
+			elseif (SPLIT_KIND STREQUAL "complex")
+				set(SPLIT_EXT_DEF "-DENABLE_EXTENDED_METRICS=1")
+				set(SPLIT_CMP_DEF "-DENABLE_COMPLEX_GEOMETRY=1")
+			endif()
+			set(SPLIT_NAME "geodesic_${SPLIT_KIND}_${SPLIT_PREC}")
+			set(SPLIT_RAW "${CMAKE_CURRENT_BINARY_DIR}/${SPLIT_NAME}.raw.spv")
+			set(SPLIT_SPV "${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/${SPLIT_NAME}.comp.spv")
+			add_custom_command(
+				OUTPUT ${SPLIT_SPV}
+				COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${SPLIT_EXT_DEF} ${SPLIT_CMP_DEF} ${SPLIT_SRC} -o ${SPLIT_RAW}
+				COMMAND $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:${RELATIVISTIC_SPIRV_OPT_CMD}> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--merge-return> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--eliminate-dead-branches> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--eliminate-dead-code-aggressive> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--eliminate-dead-functions> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--simplify-instructions> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--compact-ids> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:${SPLIT_RAW}> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:-o> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:${SPLIT_SPV}>
+				COMMAND $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:${CMAKE_COMMAND}> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:-E> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:copy> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:${SPLIT_RAW}> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:${SPLIT_SPV}>
+				DEPENDS ${SPLIT_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
+				COMMENT "Compiling ${SPLIT_NAME}.comp to SPIR-V"
+				COMMAND_EXPAND_LISTS
+				VERBATIM
+			)
+			list(APPEND RELATIVISTIC_SPLIT_SPV_OUTPUTS ${SPLIT_SPV})
+		endforeach()
+	endforeach()
+
 	add_custom_target(relativistic_compute_shaders ALL DEPENDS
 		${RELATIVISTIC_COMPUTE_SHADER_SPV} ${RELATIVISTIC_COMPUTE_SHADER_HPP}
 		${RELATIVISTIC_COMPUTE_FP32_SHADER_SPV} ${RELATIVISTIC_COMPUTE_FP32_SHADER_HPP}
 		${RELATIVISTIC_COMPUTE_DS_SHADER_SPV} ${RELATIVISTIC_COMPUTE_DS_SHADER_HPP}
 		${RELATIVISTIC_TILE_PREPASS_SHADER_SPV}
 		${RELATIVISTIC_MC_SHADOW_SHADER_SPV} ${RELATIVISTIC_MC_SHADOW_SHADER_HPP}
+		${RELATIVISTIC_SPLIT_SPV_OUTPUTS}
 	)
 	add_dependencies(relativistic_core relativistic_compute_shaders)
 
 	if (ENGINE_ENABLE_DISTRIBUTED)
 		set(RELATIVISTIC_TILE_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp64.comp)
-		set(RELATIVISTIC_TILE_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_tile_tracer_fp64.comp.spv)
+		set(RELATIVISTIC_TILE_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/cluster_tile_tracer_fp64.comp.spv)
 		set(RELATIVISTIC_TILE_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/cluster_tile_tracer_fp64.spv.hpp)
 		add_custom_command(
 			OUTPUT ${RELATIVISTIC_TILE_SHADER_SPV} ${RELATIVISTIC_TILE_SHADER_HPP}
@@ -555,7 +587,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		add_custom_target(relativistic_cluster_tile_shaders ALL DEPENDS ${RELATIVISTIC_TILE_SHADER_SPV} ${RELATIVISTIC_TILE_SHADER_HPP})
 
 		set(RELATIVISTIC_TILE_FP32_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_fp32.comp)
-		set(RELATIVISTIC_TILE_FP32_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_tile_tracer_fp32.comp.spv)
+		set(RELATIVISTIC_TILE_FP32_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/cluster_tile_tracer_fp32.comp.spv)
 		set(RELATIVISTIC_TILE_FP32_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/cluster_tile_tracer_fp32.spv.hpp)
 		add_custom_command(
 			OUTPUT ${RELATIVISTIC_TILE_FP32_SHADER_SPV} ${RELATIVISTIC_TILE_FP32_SHADER_HPP}
@@ -569,7 +601,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		add_custom_target(relativistic_cluster_tile_fp32_shaders ALL DEPENDS ${RELATIVISTIC_TILE_FP32_SHADER_SPV} ${RELATIVISTIC_TILE_FP32_SHADER_HPP})
 
 		set(RELATIVISTIC_TILE_DS_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/geodesic_tracer_ds.comp)
-		set(RELATIVISTIC_TILE_DS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_tile_tracer_ds.comp.spv)
+		set(RELATIVISTIC_TILE_DS_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/cluster_tile_tracer_ds.comp.spv)
 		set(RELATIVISTIC_TILE_DS_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/cluster_tile_tracer_ds.spv.hpp)
 		add_custom_command(
 			OUTPUT ${RELATIVISTIC_TILE_DS_SHADER_SPV} ${RELATIVISTIC_TILE_DS_SHADER_HPP}
@@ -583,7 +615,7 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 		add_custom_target(relativistic_cluster_tile_ds_shaders ALL DEPENDS ${RELATIVISTIC_TILE_DS_SHADER_SPV} ${RELATIVISTIC_TILE_DS_SHADER_HPP})
 
 		set(RELATIVISTIC_NBODY_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nbody_accel_fp64.comp)
-		set(RELATIVISTIC_NBODY_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/nbody_accel_fp64.comp.spv)
+		set(RELATIVISTIC_NBODY_SHADER_SPV ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/nbody_accel_fp64.comp.spv)
 		set(RELATIVISTIC_NBODY_SHADER_HPP ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/nbody_accel_fp64.spv.hpp)
 		add_custom_command(
 			OUTPUT ${RELATIVISTIC_NBODY_SHADER_SPV} ${RELATIVISTIC_NBODY_SHADER_HPP}
@@ -1102,7 +1134,7 @@ endif()
 
 if (WIN32)
 	target_compile_definitions(RelativisticEngine PRIVATE UNICODE _UNICODE)
-	target_link_libraries(RelativisticEngine PRIVATE dwmapi msimg32 shell32 gdi32 user32 ws2_32 winmm)
+	target_link_libraries(RelativisticEngine PRIVATE dwmapi msimg32 comctl32 shell32 gdi32 user32 ws2_32 winmm)
 	if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		target_compile_options(RelativisticEngine PRIVATE -Wa,-mbig-obj)
 	elseif (MSVC)
@@ -1172,7 +1204,7 @@ add_executable(startup_preview ${STARTUP_PREVIEW_SOURCES})
 target_link_libraries(startup_preview PRIVATE relativistic_core)
 if (WIN32)
 	target_compile_definitions(startup_preview PRIVATE UNICODE _UNICODE)
-	target_link_libraries(startup_preview PRIVATE dwmapi msimg32 shell32 gdi32 user32 ws2_32 winmm)
+	target_link_libraries(startup_preview PRIVATE dwmapi msimg32 comctl32 shell32 gdi32 user32 ws2_32 winmm)
 	if (MSVC)
 		target_compile_options(startup_preview PRIVATE /bigobj)
 		if (ENGINE_HAS_RESOURCES)

@@ -2,6 +2,7 @@
 #include "relativistic/core/engine_log.hpp"
 #include "relativistic/core/system_console.hpp"
 #include "relativistic/io/user_settings.hpp"
+#include "relativistic/render/vulkan/shader_precompiler_cli.hpp"
 #include "relativistic/orchestrator/command.hpp"
 #include "relativistic/orchestrator/repl.hpp"
 #include "relativistic/orchestrator/scene_diagnostics.hpp"
@@ -72,10 +73,11 @@ CommandLineOptions parse_command_line(int argc, char* argv[]) {
 
 void print_usage() {
 	std::cout << "Usage: " << Relativistic::Startup::ApplicationInfo::kExecutableName << " [options]\n"
-	          << "  --headless, -h   Run the simulation without a window and control it from the terminal\n"
-	          << "  --no-splash      Do not display the startup window\n"
-	          << "  --version        Print the application version\n"
-	          << "  --help, -?       Print this message\n";
+	          << "  --headless, -h         Run the simulation without a window and control it from the terminal\n"
+	          << "  --no-splash            Do not display the startup window\n"
+	          << "  --precompile-shaders   Run headless Vulkan shader precompilation CLI\n"
+	          << "  --version              Print the application version\n"
+	          << "  --help, -?             Print this message\n";
 }
 
 void print_version() {
@@ -416,6 +418,10 @@ int main(int argc, char* argv[]) {
 #if defined(_WIN32)
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 #endif
+
+	if (Relativistic::Render::ShaderPrecompilerCli::is_requested(argc, argv)) {
+		return Relativistic::Render::ShaderPrecompilerCli::run(argc, argv);
+	}
 
 	const CommandLineOptions options = parse_command_line(argc, argv);
 

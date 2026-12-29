@@ -1,6 +1,7 @@
 #pragma once
 
 #include "relativistic/core/engine_log.hpp"
+#include "relativistic/render/gpu_types.hpp"
 #include "relativistic/startup/startup_progress.hpp"
 #include <vulkan/vulkan.h>
 #include <algorithm>
@@ -76,7 +77,12 @@ private:
 
 	struct TimingRecord {
 		double cold_seconds{0.0};
+		double ema_cold_seconds{0.0};
 		double warm_seconds{0.0};
+		int64_t last_compile_timestamp{0};
+		double cpu_seconds{0.0};
+		uint64_t last_spirv_bytes{0};
+		uint64_t pso_cache_bytes{0};
 	};
 
 	static std::mutex& abandoned_tasks_mutex() noexcept {
@@ -93,6 +99,7 @@ private:
 	size_t loaded_bytes_{0};
 	std::string active_shader_name_{};
 	size_t active_spirv_bytes_{0};
+	ShaderOptimizationLevel active_opt_level_{ShaderOptimizationLevel::MaxPerformance};
 	std::shared_ptr<CompileTask> abandoned_task_{};
 	mutable std::mutex store_mutex_{};
 
@@ -161,9 +168,10 @@ public:
 		return loaded_bytes_;
 	}
 
-	void set_shader_metadata(std::string_view shader_name, size_t spirv_bytes) {
+	void set_shader_metadata(std::string_view shader_name, size_t spirv_bytes, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) {
 		active_shader_name_.assign(shader_name);
 		active_spirv_bytes_ = spirv_bytes;
+		active_opt_level_ = opt_level;
 	}
 
 	[[nodiscard]] std::shared_ptr<CompileTask> take_abandoned_task() noexcept {
@@ -274,11 +282,15 @@ public:
 
 	[[nodiscard]] static std::optional<std::filesystem::path> find_named_spirv_path(std::string_view file_name) {
 		static constexpr const char* directories[] = {
+			"shaders/compiled/current", "../shaders/compiled/current", "../../shaders/compiled/current",
 			"shaders", "../shaders", "./shaders", "../../shaders", "build/shaders", "build-release/shaders", "bin/shaders",
-			"../Resources", "../Resources/shaders", "../../Resources/shaders", "Resources/shaders",
-			"../share/relativistic-engine/shaders", "../share/relativistic/shaders",
+			"../Resources/compiled/current", "../Resources", "../Resources/shaders", "../../Resources/shaders", "Resources/shaders",
+			"../share/relativistic-engine/shaders/compiled/current", "../share/relativistic-engine/shaders", "../share/relativistic/shaders",
+			"/opt/homebrew/share/relativistic-engine/shaders/compiled/current",
 			"/opt/homebrew/share/relativistic-engine/shaders",
+			"/usr/local/share/relativistic-engine/shaders/compiled/current",
 			"/usr/local/share/relativistic-engine/shaders",
+			"/usr/share/relativistic-engine/shaders/compiled/current",
 			"/usr/share/relativistic-engine/shaders"
 		};
 		const auto exe_dir = executable_directory();
@@ -392,40 +404,76 @@ public:
 		return std::filesystem::path(kCacheDirectory);
 	}
 
-	[[nodiscard]] static std::filesystem::path cache_file_path(std::string_view shader_name) {
-		return resolve_cache_directory() / (std::string(shader_name) + ".cache");
+	[[nodiscard]] static std::filesystem::path cache_file_path(std::string_view shader_name, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) {
+		return resolve_cache_directory() / (std::string(shader_name) + "." + shader_optimization_level_key(opt_level) + ".cache");
 	}
 
-	[[nodiscard]] static std::filesystem::path timing_file_path(std::string_view shader_name) {
-		return resolve_cache_directory() / (std::string(shader_name) + ".timing");
+	[[nodiscard]] static std::filesystem::path timing_file_path(std::string_view shader_name, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) {
+		return resolve_cache_directory() / (std::string(shader_name) + "." + shader_optimization_level_key(opt_level) + ".timing");
 	}
 
-	[[nodiscard]] static TimingRecord read_timing_file(std::string_view shader_name) noexcept {
+	[[nodiscard]] static TimingRecord read_timing_file(std::string_view shader_name, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) noexcept {
 		TimingRecord rec{};
 		if (shader_name.empty()) {
 			return rec;
 		}
 		try {
-			std::ifstream in(timing_file_path(shader_name));
+			std::filesystem::path path = timing_file_path(shader_name, opt_level);
+			std::error_code ec;
+			if (!std::filesystem::exists(path, ec) && opt_level == ShaderOptimizationLevel::MaxPerformance) {
+				const std::filesystem::path legacy = resolve_cache_directory() / (std::string(shader_name) + ".timing");
+				if (std::filesystem::exists(legacy, ec)) {
+					path = legacy;
+				}
+			}
+			std::ifstream in(path);
 			if (in.is_open()) {
 				in >> rec.cold_seconds >> rec.warm_seconds;
+				if (!(in >> rec.ema_cold_seconds >> rec.last_compile_timestamp >> rec.cpu_seconds >> rec.last_spirv_bytes >> rec.pso_cache_bytes)) {
+					rec.ema_cold_seconds = rec.cold_seconds;
+				}
+				if (!std::isfinite(rec.cold_seconds) || rec.cold_seconds < 0.0) rec.cold_seconds = 0.0;
+				if (!std::isfinite(rec.ema_cold_seconds) || rec.ema_cold_seconds < 0.0) rec.ema_cold_seconds = rec.cold_seconds;
+				if (!std::isfinite(rec.warm_seconds) || rec.warm_seconds < 0.0) rec.warm_seconds = 0.0;
+				if (!std::isfinite(rec.cpu_seconds) || rec.cpu_seconds < 0.0) rec.cpu_seconds = 0.0;
 			}
 		} catch (...) {
 		}
 		return rec;
 	}
 
-	static void write_timing_file(std::string_view shader_name, const TimingRecord& rec) noexcept {
+	static void write_timing_file(std::string_view shader_name, const TimingRecord& rec, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) noexcept {
 		if (shader_name.empty()) {
 			return;
 		}
 		try {
-			const std::filesystem::path path = timing_file_path(shader_name);
+			const std::filesystem::path path = timing_file_path(shader_name, opt_level);
 			std::error_code ec;
 			std::filesystem::create_directories(path.parent_path(), ec);
-			std::ofstream out(path, std::ios::trunc);
-			if (out.is_open()) {
-				out << rec.cold_seconds << ' ' << rec.warm_seconds << '\n';
+			std::filesystem::path tmp = path;
+			tmp += ".tmp";
+			{
+				std::ofstream out(tmp, std::ios::trunc);
+				if (!out.is_open()) {
+					return;
+				}
+				out << rec.cold_seconds << ' '
+					<< rec.warm_seconds << ' '
+					<< rec.ema_cold_seconds << ' '
+					<< rec.last_compile_timestamp << ' '
+					<< rec.cpu_seconds << ' '
+					<< rec.last_spirv_bytes << ' '
+					<< rec.pso_cache_bytes << '\n';
+				if (!out.good()) {
+					return;
+				}
+			}
+			std::filesystem::rename(tmp, path, ec);
+			if (ec) {
+				ec.clear();
+				std::filesystem::remove(path, ec);
+				ec.clear();
+				std::filesystem::rename(tmp, path, ec);
 			}
 		} catch (...) {
 		}
@@ -487,9 +535,18 @@ public:
 			&& std::memcmp(blob.data() + 4U * sizeof(uint32_t), properties.pipelineCacheUUID, VK_UUID_SIZE) == 0;
 	}
 
-	void create(VkDevice device, VkPhysicalDevice physical_device, std::string_view shader_name, bool report_progress = true) {
+	void create(VkDevice device, VkPhysicalDevice physical_device, std::string_view shader_name, bool report_progress = true, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) {
 		loaded_bytes_ = 0;
-		std::vector<uint8_t> blob = read_cache_file(cache_file_path(shader_name));
+		active_opt_level_ = opt_level;
+		std::filesystem::path cache_path = cache_file_path(shader_name, opt_level);
+		std::error_code ec;
+		if (!std::filesystem::exists(cache_path, ec) && opt_level == ShaderOptimizationLevel::MaxPerformance) {
+			const std::filesystem::path legacy = resolve_cache_directory() / (std::string(shader_name) + ".cache");
+			if (std::filesystem::exists(legacy, ec)) {
+				cache_path = legacy;
+			}
+		}
+		std::vector<uint8_t> blob = read_cache_file(cache_path);
 		if (report_progress) {
 			if (blob.empty()) {
 				Startup::note("No pipeline cache found on disk, the first compilation will take longer...");
@@ -528,7 +585,7 @@ public:
 		}
 	}
 
-	void store(VkDevice device, std::string_view shader_name, bool report_progress = true) noexcept {
+	void store(VkDevice device, std::string_view shader_name, bool report_progress = true, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) noexcept {
 		if (cache_ == VK_NULL_HANDLE) {
 			return;
 		}
@@ -553,7 +610,7 @@ public:
 			if (report_progress) {
 				Startup::note("Saving the pipeline cache (" + std::to_string(size / 1024U) + " KiB) for faster future launches...");
 			}
-			const std::filesystem::path path = cache_file_path(shader_name);
+			const std::filesystem::path path = cache_file_path(shader_name, opt_level);
 			std::error_code ec;
 			std::filesystem::create_directories(path.parent_path(), ec);
 			std::filesystem::path temporary = path;
@@ -591,11 +648,11 @@ public:
 		const std::function<void(const CompileProgress&)>& progress_callback = {},
 		const std::atomic<bool>* abort_flag = nullptr
 	) {
-		if ((report_progress && Startup::skip_gpu_requested()) || (abort_flag != nullptr && !abort_flag->load(std::memory_order_acquire))) {
+		if (abort_flag != nullptr && !abort_flag->load(std::memory_order_acquire)) {
 			return VK_ERROR_INITIALIZATION_FAILED;
 		}
 		const bool warm = loaded_bytes_ > 0U;
-		TimingRecord timing = read_timing_file(active_shader_name_);
+		TimingRecord timing = read_timing_file(active_shader_name_, active_opt_level_);
 		const double recorded_seconds = warm ? timing.warm_seconds : timing.cold_seconds;
 		const bool has_recorded_timing = warm ? (recorded_seconds > 0.01) : (recorded_seconds > 0.1);
 
@@ -613,7 +670,10 @@ public:
 
 		const auto started = std::chrono::steady_clock::now();
 		const VkPipelineCache cache_handle = cache_;
-		const VkComputePipelineCreateInfo info_copy = pipeline_info;
+		VkComputePipelineCreateInfo info_copy = pipeline_info;
+		if (active_opt_level_ == ShaderOptimizationLevel::DevFastCompile) {
+			info_copy.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+		}
 		auto task = std::make_shared<CompileTask>();
 		task->device = device;
 		abandoned_task_.reset();
@@ -696,17 +756,13 @@ public:
 				cpu_seconds = std::max(last_cpu_seconds, query_compile_cpu_seconds(*task));
 			}
 			const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-			const bool skip_requested = report_progress && Startup::skip_gpu_requested();
 			const bool aborted = abort_flag != nullptr && !abort_flag->load(std::memory_order_acquire);
-			if (skip_requested || aborted) {
+			if (aborted) {
 				std::lock_guard<std::mutex> lock(task->mutex);
 				if (!task->finished) {
 					task->abandoned = true;
 					abandoned_task_ = task;
 					register_abandoned_task(task);
-					if (skip_requested) {
-						Startup::set_compilation_state(false, 0.0f, "GPU shader compilation skipped", elapsed, false, cpu_seconds);
-					}
 					return VK_ERROR_INITIALIZATION_FAILED;
 				}
 				break;
@@ -761,8 +817,20 @@ public:
 				timing.warm_seconds = total_elapsed;
 			} else {
 				timing.cold_seconds = total_elapsed;
+				timing.ema_cold_seconds = (timing.ema_cold_seconds > 0.0)
+					? (0.7 * timing.ema_cold_seconds + 0.3 * total_elapsed)
+					: total_elapsed;
 			}
-			write_timing_file(active_shader_name_, timing);
+			timing.last_compile_timestamp = static_cast<int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+			timing.cpu_seconds = last_cpu_seconds;
+			timing.last_spirv_bytes = static_cast<uint64_t>(active_spirv_bytes_);
+			if (cache_ != VK_NULL_HANDLE) {
+				size_t pso_sz = 0;
+				if (vkGetPipelineCacheData(device, cache_, &pso_sz, nullptr) == VK_SUCCESS) {
+					timing.pso_cache_bytes = static_cast<uint64_t>(pso_sz);
+				}
+			}
+			write_timing_file(active_shader_name_, timing, active_opt_level_);
 			if (report_progress) {
 				const double total_ms = total_elapsed * 1000.0;
 				char text[128];

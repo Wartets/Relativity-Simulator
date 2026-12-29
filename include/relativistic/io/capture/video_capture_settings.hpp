@@ -317,10 +317,10 @@ struct VideoSequenceSettings {
 	}
 
 	void write_settings(SettingsWriter& writer) const {
-		writer.real("frames_per_second", frames_per_second);
-		writer.real("duration_seconds", duration_seconds);
+		writer.real("frames_per_second", static_cast<double>(frames_per_second));
+		writer.real("duration_seconds", static_cast<double>(duration_seconds));
 		writer.unsigned_value("fixed_frame_count", fixed_frame_count);
-		writer.real("resolution_scale", resolution_scale);
+		writer.real("resolution_scale", static_cast<double>(resolution_scale));
 		writer.enumeration("frame_format", frame_format);
 		writer.enumeration("mode", mode);
 		writer.enumeration("trigger", trigger);
@@ -329,7 +329,7 @@ struct VideoSequenceSettings {
 		writer.unsigned_value("ticks_per_frame", ticks_per_frame);
 		writer.real("simulation_seconds_per_video_second", simulation_seconds_per_video_second);
 		writer.unsigned_value("temporal_samples", temporal_samples);
-		writer.real("shutter_fraction", shutter_fraction);
+		writer.real("shutter_fraction", static_cast<double>(shutter_fraction));
 		writer.unsigned_value("fade_in_frames", fade_in_frames);
 		writer.unsigned_value("fade_out_frames", fade_out_frames);
 		writer.unsigned_value("start_frame_index", start_frame_index);
@@ -345,12 +345,12 @@ struct VideoSequenceSettings {
 		writer.unsigned_value("crf", crf);
 		writer.unsigned_value("target_bitrate_kbps", target_bitrate_kbps);
 		writer.text("pixel_format", pixel_format);
-		writer.real("encode_frames_per_second", encode_frames_per_second);
+		writer.real("encode_frames_per_second", static_cast<double>(encode_frames_per_second));
 		writer.flag("loop_output", loop_output);
 		writer.flag("assemble_video_after_capture", assemble_video_after_capture);
 		writer.flag("delete_frames_after_assembly", delete_frames_after_assembly);
 		writer.text("ffmpeg_executable", ffmpeg_executable);
-		writer.real("shutter_phase", shutter_phase);
+		writer.real("shutter_phase", static_cast<double>(shutter_phase));
 		writer.real("script_time_offset_seconds", script_time_offset_seconds);
 		writer.real("script_speed", script_speed);
 		writer.text("custom_video_filters", custom_video_filters);
@@ -359,10 +359,10 @@ struct VideoSequenceSettings {
 	}
 
 	void read_settings(const SettingsReader& reader) {
-		frames_per_second = static_cast<float>(reader.real("frames_per_second", frames_per_second));
-		duration_seconds = static_cast<float>(reader.real("duration_seconds", duration_seconds));
+		frames_per_second = static_cast<float>(reader.real("frames_per_second", static_cast<double>(frames_per_second)));
+		duration_seconds = static_cast<float>(reader.real("duration_seconds", static_cast<double>(duration_seconds)));
 		fixed_frame_count = reader.wide_value("fixed_frame_count", fixed_frame_count);
-		resolution_scale = static_cast<float>(reader.real("resolution_scale", resolution_scale));
+		resolution_scale = static_cast<float>(reader.real("resolution_scale", static_cast<double>(resolution_scale)));
 		frame_format = reader.enumeration("frame_format", frame_format, ScreenshotFormat::PAM);
 		mode = reader.enumeration("mode", mode, SequenceCaptureMode::RealTime);
 		trigger = reader.enumeration("trigger", trigger, SequenceCaptureTrigger::PathDuration);
@@ -371,7 +371,7 @@ struct VideoSequenceSettings {
 		ticks_per_frame = reader.unsigned_value("ticks_per_frame", ticks_per_frame);
 		simulation_seconds_per_video_second = reader.real("simulation_seconds_per_video_second", simulation_seconds_per_video_second);
 		temporal_samples = reader.unsigned_value("temporal_samples", temporal_samples);
-		shutter_fraction = static_cast<float>(reader.real("shutter_fraction", shutter_fraction));
+		shutter_fraction = static_cast<float>(reader.real("shutter_fraction", static_cast<double>(shutter_fraction)));
 		fade_in_frames = reader.unsigned_value("fade_in_frames", fade_in_frames);
 		fade_out_frames = reader.unsigned_value("fade_out_frames", fade_out_frames);
 		start_frame_index = reader.wide_value("start_frame_index", start_frame_index);
@@ -387,12 +387,12 @@ struct VideoSequenceSettings {
 		crf = reader.unsigned_value("crf", crf);
 		target_bitrate_kbps = reader.unsigned_value("target_bitrate_kbps", target_bitrate_kbps);
 		pixel_format = reader.text("pixel_format", pixel_format);
-		encode_frames_per_second = static_cast<float>(reader.real("encode_frames_per_second", encode_frames_per_second));
+		encode_frames_per_second = static_cast<float>(reader.real("encode_frames_per_second", static_cast<double>(encode_frames_per_second)));
 		loop_output = reader.flag("loop_output", loop_output);
 		assemble_video_after_capture = reader.flag("assemble_video_after_capture", assemble_video_after_capture);
 		delete_frames_after_assembly = reader.flag("delete_frames_after_assembly", delete_frames_after_assembly);
 		ffmpeg_executable = reader.text("ffmpeg_executable", ffmpeg_executable);
-		shutter_phase = std::clamp(static_cast<float>(reader.real("shutter_phase", shutter_phase)), -1.0f, 1.0f);
+		shutter_phase = std::clamp(static_cast<float>(reader.real("shutter_phase", static_cast<double>(shutter_phase))), -1.0f, 1.0f);
 		script_time_offset_seconds = std::clamp(reader.real("script_time_offset_seconds", script_time_offset_seconds), 0.0, 86400.0);
 		script_speed = std::clamp(reader.real("script_speed", script_speed), 0.01, 100.0);
 		custom_video_filters = sanitize_command_fragment(reader.text("custom_video_filters", custom_video_filters), true);

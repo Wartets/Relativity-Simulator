@@ -516,7 +516,7 @@ private:
 					draw_list->AddRectFilled(
 						ImVec2(pos.x - 3.0f, pos.y - 1.0f),
 						ImVec2(pos.x + sz.x + 3.0f, pos.y + sz.y + 1.0f),
-						IM_COL32(8, 10, 18, clamp8(item.bg_opacity * 255.0f)),
+						IM_COL32(8, 10, 18, clamp8(static_cast<double>(item.bg_opacity) * 255.0)),
 						3.0f
 					);
 				}

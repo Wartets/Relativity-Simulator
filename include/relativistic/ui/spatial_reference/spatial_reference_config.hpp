@@ -43,16 +43,16 @@ enum class SpatialCorner : uint32_t {
 namespace SpatialPersistence {
 
 inline void write_color(IO::SettingsWriter& writer, const std::string& key, const std::array<float, 4>& color) {
-	writer.real(key + ".r", color[0]);
-	writer.real(key + ".g", color[1]);
-	writer.real(key + ".b", color[2]);
-	writer.real(key + ".a", color[3]);
+	writer.real(key + ".r", static_cast<double>(color[0]));
+	writer.real(key + ".g", static_cast<double>(color[1]));
+	writer.real(key + ".b", static_cast<double>(color[2]));
+	writer.real(key + ".a", static_cast<double>(color[3]));
 }
 
 inline void read_color(const IO::SettingsReader& reader, const std::string& key, std::array<float, 4>& color) {
 	for (size_t i = 0; i < 4; ++i) {
 		static constexpr std::array<const char*, 4> suffixes{".r", ".g", ".b", ".a"};
-		color[i] = std::clamp(static_cast<float>(reader.real(key + suffixes[i], color[i])), 0.0f, 1.0f);
+		color[i] = std::clamp(static_cast<float>(reader.real(key + suffixes[i], static_cast<double>(color[i]))), 0.0f, 1.0f);
 	}
 }
 
@@ -79,15 +79,15 @@ struct SpatialLineStyle {
 	void write(IO::SettingsWriter& writer, const std::string& prefix) const {
 		writer.flag(prefix + "enabled", enabled);
 		SpatialPersistence::write_color(writer, prefix + "color", color);
-		writer.real(prefix + "thickness", thickness);
-		writer.real(prefix + "opacity", opacity);
+		writer.real(prefix + "thickness", static_cast<double>(thickness));
+		writer.real(prefix + "opacity", static_cast<double>(opacity));
 	}
 
 	void read(const IO::SettingsReader& reader, const std::string& prefix) {
 		enabled = reader.flag(prefix + "enabled", enabled);
 		SpatialPersistence::read_color(reader, prefix + "color", color);
-		thickness = std::clamp(static_cast<float>(reader.real(prefix + "thickness", thickness)), 0.25f, 16.0f);
-		opacity = std::clamp(static_cast<float>(reader.real(prefix + "opacity", opacity)), 0.0f, 1.0f);
+		thickness = std::clamp(static_cast<float>(reader.real(prefix + "thickness", static_cast<double>(thickness))), 0.25f, 16.0f);
+		opacity = std::clamp(static_cast<float>(reader.real(prefix + "opacity", static_cast<double>(opacity))), 0.0f, 1.0f);
 	}
 };
 
@@ -216,7 +216,7 @@ struct SpatialReferenceConfig {
 		writer.flag(p + "enabled", enabled);
 		writer.flag(p + "show_raytraced", show_in_raytraced_view);
 		writer.flag(p + "show_schematic", show_in_schematic_view);
-		writer.real(p + "opacity", global_opacity);
+		writer.real(p + "opacity", static_cast<double>(global_opacity));
 		writer.enumeration(p + "center_mode", center_mode);
 		SpatialPersistence::write_vector(writer, p + "custom_center", custom_center);
 		writer.unsigned_value(p + "center_body", center_body_id);
@@ -225,7 +225,7 @@ struct SpatialReferenceConfig {
 		writer.flag(p + "depth_fade", depth_fade_enabled);
 		writer.enumeration(p + "depth_fade_mode", depth_fade_mode);
 		writer.real(p + "depth_fade_reference", depth_fade_reference);
-		writer.real(p + "depth_fade_minimum", depth_fade_minimum);
+		writer.real(p + "depth_fade_minimum", static_cast<double>(depth_fade_minimum));
 		writer.unsigned_value(p + "subdivisions", curve_subdivisions);
 		writer.unsigned_value(p + "max_lines", max_lines_per_direction);
 		writer.unsigned_value(p + "max_ticks", max_ticks_per_axis);
@@ -236,13 +236,13 @@ struct SpatialReferenceConfig {
 		writer.enumeration(p + "axis_length_mode", axis_length_mode);
 		writer.real(p + "axis_length", axis_length);
 		writer.flag(p + "axis_arrows", axis_arrowheads);
-		writer.real(p + "axis_arrow_size", axis_arrow_size_px);
+		writer.real(p + "axis_arrow_size", static_cast<double>(axis_arrow_size_px));
 		writer.flag(p + "axis_labels", axis_labels);
 		writer.flag(p + "ticks", ticks_enabled);
 		writer.enumeration(p + "tick_spacing_mode", tick_spacing_mode);
 		writer.real(p + "tick_spacing", tick_spacing);
-		writer.real(p + "tick_length", tick_length_px);
-		writer.real(p + "tick_thickness", tick_thickness_px);
+		writer.real(p + "tick_length", static_cast<double>(tick_length_px));
+		writer.real(p + "tick_thickness", static_cast<double>(tick_thickness_px));
 		writer.flag(p + "tick_labels", tick_labels);
 		writer.unsigned_value(p + "tick_label_interval", tick_label_interval);
 		for (size_t i = 0; i < grid_planes.size(); ++i) {
@@ -266,20 +266,20 @@ struct SpatialReferenceConfig {
 		writer.flag(p + "ring_labels", ring_labels);
 		writer.flag(p + "origin_marker", origin_marker_enabled);
 		writer.enumeration(p + "origin_shape", origin_marker_shape);
-		writer.real(p + "origin_size", origin_marker_size_px);
+		writer.real(p + "origin_size", static_cast<double>(origin_marker_size_px));
 		SpatialPersistence::write_color(writer, p + "origin_color", origin_marker_color);
 		writer.flag(p + "scale_bar", scale_bar_enabled);
 		writer.enumeration(p + "scale_bar_corner", scale_bar_corner);
-		writer.real(p + "scale_bar_margin", scale_bar_margin_px);
-		writer.real(p + "scale_bar_target", scale_bar_target_px);
-		writer.real(p + "scale_bar_thickness", scale_bar_thickness_px);
+		writer.real(p + "scale_bar_margin", static_cast<double>(scale_bar_margin_px));
+		writer.real(p + "scale_bar_target", static_cast<double>(scale_bar_target_px));
+		writer.real(p + "scale_bar_thickness", static_cast<double>(scale_bar_thickness_px));
 		SpatialPersistence::write_color(writer, p + "scale_bar_color", scale_bar_color);
 		writer.flag(p + "scale_bar_label", scale_bar_label);
-		writer.real(p + "label_scale", label_scale);
+		writer.real(p + "label_scale", static_cast<double>(label_scale));
 		writer.signed_value(p + "label_decimals", label_decimals);
 		writer.flag(p + "label_unit", label_unit_suffix);
 		writer.flag(p + "label_background", label_background);
-		writer.real(p + "label_background_opacity", label_background_opacity);
+		writer.real(p + "label_background_opacity", static_cast<double>(label_background_opacity));
 		SpatialPersistence::write_color(writer, p + "label_color", label_color);
 	}
 
@@ -288,7 +288,7 @@ struct SpatialReferenceConfig {
 		enabled = reader.flag(p + "enabled", enabled);
 		show_in_raytraced_view = reader.flag(p + "show_raytraced", show_in_raytraced_view);
 		show_in_schematic_view = reader.flag(p + "show_schematic", show_in_schematic_view);
-		global_opacity = static_cast<float>(reader.real(p + "opacity", global_opacity));
+		global_opacity = static_cast<float>(reader.real(p + "opacity", static_cast<double>(global_opacity)));
 		center_mode = reader.enumeration(p + "center_mode", center_mode, SpatialCenterMode::CameraSnapped);
 		SpatialPersistence::read_vector(reader, p + "custom_center", custom_center);
 		center_body_id = reader.unsigned_value(p + "center_body", center_body_id);
@@ -297,7 +297,7 @@ struct SpatialReferenceConfig {
 		depth_fade_enabled = reader.flag(p + "depth_fade", depth_fade_enabled);
 		depth_fade_mode = reader.enumeration(p + "depth_fade_mode", depth_fade_mode, SpatialSizeMode::Fixed);
 		depth_fade_reference = reader.real(p + "depth_fade_reference", depth_fade_reference);
-		depth_fade_minimum = static_cast<float>(reader.real(p + "depth_fade_minimum", depth_fade_minimum));
+		depth_fade_minimum = static_cast<float>(reader.real(p + "depth_fade_minimum", static_cast<double>(depth_fade_minimum)));
 		curve_subdivisions = reader.unsigned_value(p + "subdivisions", curve_subdivisions);
 		max_lines_per_direction = reader.unsigned_value(p + "max_lines", max_lines_per_direction);
 		max_ticks_per_axis = reader.unsigned_value(p + "max_ticks", max_ticks_per_axis);
@@ -308,13 +308,13 @@ struct SpatialReferenceConfig {
 		axis_length_mode = reader.enumeration(p + "axis_length_mode", axis_length_mode, SpatialSizeMode::Fixed);
 		axis_length = reader.real(p + "axis_length", axis_length);
 		axis_arrowheads = reader.flag(p + "axis_arrows", axis_arrowheads);
-		axis_arrow_size_px = static_cast<float>(reader.real(p + "axis_arrow_size", axis_arrow_size_px));
+		axis_arrow_size_px = static_cast<float>(reader.real(p + "axis_arrow_size", static_cast<double>(axis_arrow_size_px)));
 		axis_labels = reader.flag(p + "axis_labels", axis_labels);
 		ticks_enabled = reader.flag(p + "ticks", ticks_enabled);
 		tick_spacing_mode = reader.enumeration(p + "tick_spacing_mode", tick_spacing_mode, SpatialSizeMode::Fixed);
 		tick_spacing = reader.real(p + "tick_spacing", tick_spacing);
-		tick_length_px = static_cast<float>(reader.real(p + "tick_length", tick_length_px));
-		tick_thickness_px = static_cast<float>(reader.real(p + "tick_thickness", tick_thickness_px));
+		tick_length_px = static_cast<float>(reader.real(p + "tick_length", static_cast<double>(tick_length_px)));
+		tick_thickness_px = static_cast<float>(reader.real(p + "tick_thickness", static_cast<double>(tick_thickness_px)));
 		tick_labels = reader.flag(p + "tick_labels", tick_labels);
 		tick_label_interval = reader.unsigned_value(p + "tick_label_interval", tick_label_interval);
 		for (size_t i = 0; i < grid_planes.size(); ++i) {
@@ -338,20 +338,20 @@ struct SpatialReferenceConfig {
 		ring_labels = reader.flag(p + "ring_labels", ring_labels);
 		origin_marker_enabled = reader.flag(p + "origin_marker", origin_marker_enabled);
 		origin_marker_shape = reader.enumeration(p + "origin_shape", origin_marker_shape, SpatialMarkerShape::Ring);
-		origin_marker_size_px = static_cast<float>(reader.real(p + "origin_size", origin_marker_size_px));
+		origin_marker_size_px = static_cast<float>(reader.real(p + "origin_size", static_cast<double>(origin_marker_size_px)));
 		SpatialPersistence::read_color(reader, p + "origin_color", origin_marker_color);
 		scale_bar_enabled = reader.flag(p + "scale_bar", scale_bar_enabled);
 		scale_bar_corner = reader.enumeration(p + "scale_bar_corner", scale_bar_corner, SpatialCorner::BottomRight);
-		scale_bar_margin_px = static_cast<float>(reader.real(p + "scale_bar_margin", scale_bar_margin_px));
-		scale_bar_target_px = static_cast<float>(reader.real(p + "scale_bar_target", scale_bar_target_px));
-		scale_bar_thickness_px = static_cast<float>(reader.real(p + "scale_bar_thickness", scale_bar_thickness_px));
+		scale_bar_margin_px = static_cast<float>(reader.real(p + "scale_bar_margin", static_cast<double>(scale_bar_margin_px)));
+		scale_bar_target_px = static_cast<float>(reader.real(p + "scale_bar_target", static_cast<double>(scale_bar_target_px)));
+		scale_bar_thickness_px = static_cast<float>(reader.real(p + "scale_bar_thickness", static_cast<double>(scale_bar_thickness_px)));
 		SpatialPersistence::read_color(reader, p + "scale_bar_color", scale_bar_color);
 		scale_bar_label = reader.flag(p + "scale_bar_label", scale_bar_label);
-		label_scale = static_cast<float>(reader.real(p + "label_scale", label_scale));
+		label_scale = static_cast<float>(reader.real(p + "label_scale", static_cast<double>(label_scale)));
 		label_decimals = reader.signed_value(p + "label_decimals", label_decimals);
 		label_unit_suffix = reader.flag(p + "label_unit", label_unit_suffix);
 		label_background = reader.flag(p + "label_background", label_background);
-		label_background_opacity = static_cast<float>(reader.real(p + "label_background_opacity", label_background_opacity));
+		label_background_opacity = static_cast<float>(reader.real(p + "label_background_opacity", static_cast<double>(label_background_opacity)));
 		SpatialPersistence::read_color(reader, p + "label_color", label_color);
 		sanitize();
 	}

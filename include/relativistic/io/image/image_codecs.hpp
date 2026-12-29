@@ -74,7 +74,7 @@ private:
 
 			out.push_back(is_final ? 0x01 : 0x00);
 			const uint16_t len16 = static_cast<uint16_t>(block_len);
-			const uint16_t nlen16 = static_cast<uint16_t>(~len16 & 0xFFFFU);
+			const uint16_t nlen16 = static_cast<uint16_t>(~static_cast<uint32_t>(len16) & 0xFFFFU);
 			out.push_back(static_cast<uint8_t>(len16 & 0xFF));
 			out.push_back(static_cast<uint8_t>(len16 >> 8));
 			out.push_back(static_cast<uint8_t>(nlen16 & 0xFF));

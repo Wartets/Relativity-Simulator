@@ -946,7 +946,7 @@ inline void write_posix_report(int number, const siginfo_t* info, const void* co
 	std::fflush(out);
 	void* frames[96];
 	const int count = ::backtrace(frames, 96);
-	::backtrace_symbols_fd(frames, count, ::fileno(out));
+	::backtrace_symbols_fd(frames, count, fileno(out));
 	write_diagnosis(out, 0, -1, 0, nullptr);
 	write_application_section(out);
 	write_runtime_state_section(out, current_thread_id());
@@ -1028,7 +1028,7 @@ inline void write_target_stack(std::FILE* out, uint64_t thread_id) noexcept {
 	void* frames[96];
 	std::fflush(out);
 	const int count = ::backtrace(frames, 96);
-	::backtrace_symbols_fd(frames, count, ::fileno(out));
+	::backtrace_symbols_fd(frames, count, fileno(out));
 }
 
 inline void write_live_minidump(const char*) noexcept {

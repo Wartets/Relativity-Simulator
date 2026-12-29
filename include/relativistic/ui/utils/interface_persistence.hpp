@@ -147,7 +147,8 @@ private:
 		std::string key;
 		key.reserve(raw.size());
 		bool last_underscore = false;
-		for (unsigned char ch : raw) {
+		for (char raw_ch : raw) {
+			const auto ch = static_cast<unsigned char>(raw_ch);
 			if (std::isalnum(ch) != 0) {
 				key.push_back(static_cast<char>(std::tolower(ch)));
 				last_underscore = false;

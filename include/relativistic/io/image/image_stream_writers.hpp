@@ -296,7 +296,7 @@ private:
 		payload.push_back(final_block ? 1U : 0U);
 		const uint16_t length = static_cast<uint16_t>(block_.size());
 		append_le<uint16_t>(payload, length);
-		append_le<uint16_t>(payload, static_cast<uint16_t>(~length & 0xFFFFU));
+		append_le<uint16_t>(payload, static_cast<uint16_t>(~static_cast<uint32_t>(length) & 0xFFFFU));
 		payload.insert(payload.end(), block_.begin(), block_.end());
 		if (final_block) {
 			append_be<uint32_t>(payload, adler_);

@@ -330,9 +330,9 @@ struct alignas(64) PostNewtonianBody {
 		Render::GpuBodyData gpu{};
 		gpu.position = {position[0], position[1], position[2], 0.0};
 		gpu.velocity = {velocity[0], velocity[1], velocity[2], 0.0};
-		gpu.color_primary = {color[0], color[1], color[2], color[3]};
-		gpu.color_secondary = {color_secondary[0], color_secondary[1], color_secondary[2], color_secondary[3]};
-		gpu.atmosphere_color = {atmosphere_color[0], atmosphere_color[1], atmosphere_color[2], atmosphere_color[3]};
+		gpu.color_primary = {static_cast<double>(color[0]), static_cast<double>(color[1]), static_cast<double>(color[2]), static_cast<double>(color[3])};
+		gpu.color_secondary = {static_cast<double>(color_secondary[0]), static_cast<double>(color_secondary[1]), static_cast<double>(color_secondary[2]), static_cast<double>(color_secondary[3])};
+		gpu.atmosphere_color = {static_cast<double>(atmosphere_color[0]), static_cast<double>(atmosphere_color[1]), static_cast<double>(atmosphere_color[2]), static_cast<double>(atmosphere_color[3])};
 		gpu.radius = effective_radius();
 		gpu.mass = mass;
 		gpu.charge = charge;
@@ -348,7 +348,7 @@ struct alignas(64) PostNewtonianBody {
 		const std::array<double, 3> source_axis = spin_axis_unit();
 		gpu.spin_axis = {source_axis[0], source_axis[1], source_axis[2], 0.0};
 		gpu.orientation = normalized_orientation();
-		gpu.color_tertiary = {color_tertiary[0], color_tertiary[1], color_tertiary[2], color_tertiary[3]};
+		gpu.color_tertiary = {static_cast<double>(color_tertiary[0]), static_cast<double>(color_tertiary[1]), static_cast<double>(color_tertiary[2]), static_cast<double>(color_tertiary[3])};
 		gpu.texture_detail_scale = static_cast<double>(texture_detail_scale);
 		gpu.polar_cap_strength = static_cast<double>(polar_cap_strength);
 		gpu.ring_system_enabled = ring_system_enabled ? 1.0 : 0.0;

@@ -13,6 +13,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#include <vector>
 #endif
 
 namespace Relativistic::Startup {
@@ -83,6 +86,19 @@ public:
 		std::error_code ec;
 		const std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", ec);
 		return ec ? std::filesystem::path{} : executable.parent_path();
+#elif defined(__APPLE__)
+		uint32_t size = 0;
+		static_cast<void>(_NSGetExecutablePath(nullptr, &size));
+		if (size == 0) {
+			return {};
+		}
+		std::vector<char> buffer(size);
+		if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
+			return {};
+		}
+		std::error_code ec;
+		const std::filesystem::path executable = std::filesystem::weakly_canonical(std::filesystem::path(buffer.data()), ec);
+		return ec ? std::filesystem::path(buffer.data()).parent_path() : executable.parent_path();
 #else
 		return {};
 #endif

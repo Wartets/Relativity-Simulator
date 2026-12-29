@@ -292,7 +292,10 @@ private:
 				ec.clear();
 				const auto modified = std::filesystem::last_write_time(configuration.executable_path, ec);
 				if (!ec) {
-					const std::time_t converted = std::chrono::system_clock::to_time_t(std::chrono::clock_cast<std::chrono::system_clock>(modified));
+					const auto system_now = std::chrono::system_clock::now();
+					const auto file_now = std::filesystem::file_time_type::clock::now();
+					const auto system_modified = std::chrono::time_point_cast<std::chrono::system_clock::duration>(modified - file_now + system_now);
+					const std::time_t converted = std::chrono::system_clock::to_time_t(system_modified);
 					char stamp[48];
 					format_wall_clock(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", converted);
 					set_environment("executable.modified", stamp);

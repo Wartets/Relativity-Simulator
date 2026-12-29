@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.014
+	VERSION 0.5.4.015
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -219,7 +219,7 @@ include(FetchContent)
 FetchContent_Declare(
 	glfw
 	GIT_REPOSITORY https://github.com/glfw/glfw.git
-	GIT_TAG 3.3.8
+	GIT_TAG 3.5.1
 )
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -339,7 +339,7 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 	FetchContent_Declare(
 		lz4
 		GIT_REPOSITORY https://github.com/lz4/lz4.git
-		GIT_TAG v1.9.4
+		GIT_TAG v1.12.0
 		SOURCE_SUBDIR build/cmake
 		GIT_SHALLOW TRUE
 	)

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdint>
+#include <numbers>
 #include <random>
 
 namespace Relativistic::IO {

@@ -60,7 +60,7 @@ public:
 		};
 	}
 
-	[[nodiscard]] static constexpr ColorRGB apply_exposure(const ColorRGB& color, double exposure_ev) noexcept {
+	[[nodiscard]] static ColorRGB apply_exposure(const ColorRGB& color, double exposure_ev) noexcept {
 		const double factor = std::exp2(exposure_ev);
 		return ColorRGB{
 			.r = color.r * factor,

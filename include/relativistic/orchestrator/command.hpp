@@ -1614,7 +1614,7 @@ public:
 			else if (iequals_sv(token2, "sky_cluster_density")) ptype = ParameterType::SkyClusterDensity;
 			else if (iequals_sv(token2, "sky_cluster_brightness")) ptype = ParameterType::SkyClusterBrightness;
 			else if (iequals_sv(token2, "sky_cluster_scale")) ptype = ParameterType::SkyClusterSizeScale;
-			else if (iequals_sv(token2, "work_distribution") || iequals_sv(token2, "tiling")) ptype = ParameterType::WorkDistributionMode;
+			if (iequals_sv(token2, "work_distribution") || iequals_sv(token2, "tiling")) ptype = ParameterType::WorkDistributionMode;
 			else if (iequals_sv(token2, "force_realloc") || iequals_sv(token2, "realloc_texture")) ptype = ParameterType::ForceTextureReallocation;
 			else if (iequals_sv(token2, "space_skip") || iequals_sv(token2, "space_skip_enabled")) ptype = ParameterType::SpaceSkippingEnabled;
 			else if (iequals_sv(token2, "space_skip_radius")) ptype = ParameterType::SpaceSkipRadiusScale;
@@ -1671,7 +1671,7 @@ public:
 			else if (iequals_sv(token2, "constant_na") || iequals_sv(token2, "const_na")) ptype = ParameterType::ConstantSimNA;
 			else if (iequals_sv(token2, "constant_ke") || iequals_sv(token2, "const_ke")) ptype = ParameterType::ConstantSimKe;
 			else if (iequals_sv(token2, "constant_kcd") || iequals_sv(token2, "const_kcd")) ptype = ParameterType::ConstantSimKcd;
-			else if (iequals_sv(token2, "interaction_electricity") || iequals_sv(token2, "electricity")) ptype = ParameterType::InteractionElectricityEnabled;
+			if (iequals_sv(token2, "interaction_electricity") || iequals_sv(token2, "electricity")) ptype = ParameterType::InteractionElectricityEnabled;
 			else if (iequals_sv(token2, "interaction_magnetism") || iequals_sv(token2, "magnetism")) ptype = ParameterType::InteractionMagnetismEnabled;
 			else if (iequals_sv(token2, "interaction_collisions") || iequals_sv(token2, "collisions")) ptype = ParameterType::InteractionCollisionsEnabled;
 			else if (iequals_sv(token2, "interaction_thermo") || iequals_sv(token2, "thermodynamics")) ptype = ParameterType::InteractionThermodynamicsEnabled;

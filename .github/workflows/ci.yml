@@ -1,0 +1,151 @@
+name: Relativistic Engine Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-linux:
+    name: Tests (Linux, gcc-13)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build g++-13 gcc-13 \
+            libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev jq
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_CXX_COMPILER=g++-13
+
+      - name: Build
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Run Tests One by One
+        run: |
+          tests=$(ctest --test-dir build --show-only=json-v1 | jq -r '.tests[].name')
+          failed=0
+          {
+            echo "### Linux Test Results"
+            echo "| Test | Status |"
+            echo "| :--- | :--- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for t in $tests; do
+            echo "::group::Test: $t"
+            if ctest --test-dir build --output-on-failure -R "^${t}$"; then
+              echo "| $t | PASS |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| $t | FAIL |" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $failed
+
+  test-windows:
+    name: Tests (Windows, MSVC)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $installer = "$env:TEMP\VulkanSDK.exe"
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait
+          $sdkDir = Get-ChildItem -Path "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $sdkDir) {
+            throw "Vulkan SDK installation directory not found under C:\VulkanSDK"
+          }
+          $sdkPath = $sdkDir.FullName
+          "VULKAN_SDK=$sdkPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$sdkPath\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Configure CMake
+        shell: pwsh
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Run Tests One by One
+        shell: pwsh
+        run: |
+          $json = ctest --test-dir build -C Release --show-only=json-v1 | ConvertFrom-Json
+          $failed = $false
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Test Results"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Test | Status |"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| :--- | :--- |"
+          foreach ($t in $json.tests) {
+            $name = $t.name
+            Write-Output "::group::Test: $name"
+            ctest --test-dir build -C Release --output-on-failure -R "^$name$"
+            if ($LASTEXITCODE -eq 0) {
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $name | PASS |"
+            } else {
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $name | FAIL |"
+              $failed = $true
+            }
+            Write-Output "::endgroup::"
+          }
+          if ($failed) {
+            exit 1
+          }
+
+  test-macos:
+    name: Tests (macOS, Clang)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: brew install cmake ninja vulkan-headers vulkan-loader molten-vk glslang jq
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel $(sysctl -n hw.ncpu)
+
+      - name: Run Tests One by One
+        run: |
+          tests=$(ctest --test-dir build --show-only=json-v1 | jq -r '.tests[].name')
+          failed=0
+          {
+            echo "### macOS Test Results"
+            echo "| Test | Status |"
+            echo "| :--- | :--- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for t in $tests; do
+            echo "::group::Test: $t"
+            if ctest --test-dir build --output-on-failure -R "^${t}$"; then
+              echo "| $t | PASS |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| $t | FAIL |" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $failed

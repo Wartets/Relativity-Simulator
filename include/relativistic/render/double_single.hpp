@@ -397,7 +397,7 @@ inline void ds_sincos(const DoubleSingle& theta, DoubleSingle& out_sin, DoubleSi
 	return ds_atan2(xc, ds_sqrt(ds_max(ds_one - xc * xc, ds_zero)));
 }
 
-[[nodiscard]] inline constexpr DoubleSingle ds_floor(const DoubleSingle& val) noexcept {
+[[nodiscard]] inline DoubleSingle ds_floor(const DoubleSingle& val) noexcept {
 	const float f_hi = std::floor(val.hi);
 	if (f_hi == val.hi) {
 		return DoubleSingle::two_sum(f_hi, std::floor(val.lo));
@@ -422,7 +422,7 @@ inline void ds_sincos(const DoubleSingle& theta, DoubleSingle& out_sin, DoubleSi
 [[nodiscard]] inline DoubleSingle log(const DoubleSingle& x) noexcept { return ds_log(x); }
 [[nodiscard]] inline DoubleSingle pow(const DoubleSingle& base, const DoubleSingle& exponent) noexcept { return ds_pow(base, exponent); }
 [[nodiscard]] inline DoubleSingle cbrt(const DoubleSingle& x) noexcept { return ds_cbrt(x); }
-[[nodiscard]] inline constexpr DoubleSingle floor(const DoubleSingle& val) noexcept { return ds_floor(val); }
+[[nodiscard]] inline DoubleSingle floor(const DoubleSingle& val) noexcept { return ds_floor(val); }
 [[nodiscard]] inline bool isfinite(const DoubleSingle& val) noexcept { return ds_isfinite(val); }
 
 }

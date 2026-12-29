@@ -22,25 +22,25 @@ struct alignas(16) ColorRGB {
 
 class CIE1931Observer {
 private:
-	static constexpr double gaussian(double x, double alpha, double mu, double sigma1, double sigma2) noexcept {
+	static double gaussian(double x, double alpha, double mu, double sigma1, double sigma2) noexcept {
 		const double sigma = (x < mu) ? sigma1 : sigma2;
 		const double t = (x - mu) / sigma;
 		return alpha * std::exp(-0.5 * t * t);
 	}
 
 public:
-	[[nodiscard]] static constexpr double x_bar(double lambda_nm) noexcept {
+	[[nodiscard]] static double x_bar(double lambda_nm) noexcept {
 		return gaussian(lambda_nm, 1.056, 599.8, 37.9, 31.0)
 		     + gaussian(lambda_nm, 0.362, 442.0, 16.0, 26.7)
 		     - gaussian(lambda_nm, 0.065, 501.1, 20.4, 26.2);
 	}
 
-	[[nodiscard]] static constexpr double y_bar(double lambda_nm) noexcept {
+	[[nodiscard]] static double y_bar(double lambda_nm) noexcept {
 		return gaussian(lambda_nm, 0.821, 568.8, 46.9, 40.5)
 		     + gaussian(lambda_nm, 0.286, 530.9, 16.3, 31.1);
 	}
 
-	[[nodiscard]] static constexpr double z_bar(double lambda_nm) noexcept {
+	[[nodiscard]] static double z_bar(double lambda_nm) noexcept {
 		return gaussian(lambda_nm, 1.217, 437.0, 11.8, 36.0)
 		     + gaussian(lambda_nm, 0.681, 459.0, 26.0, 13.8);
 	}
@@ -86,21 +86,21 @@ public:
 		};
 	}
 
-	[[nodiscard]] static constexpr double linear_to_srgb_component(double val) noexcept {
+	[[nodiscard]] static double linear_to_srgb_component(double val) noexcept {
 		if (val <= 0.0031308) {
 			return 12.92 * val;
 		}
 		return 1.055 * std::pow(val, 1.0 / 2.4) - 0.055;
 	}
 
-	[[nodiscard]] static constexpr double srgb_to_linear_component(double val) noexcept {
+	[[nodiscard]] static double srgb_to_linear_component(double val) noexcept {
 		if (val <= 0.04045) {
 			return val / 12.92;
 		}
 		return std::pow((val + 0.055) / 1.055, 2.4);
 	}
 
-	[[nodiscard]] static constexpr ColorRGB linear_to_srgb(const ColorRGB& linear) noexcept {
+	[[nodiscard]] static ColorRGB linear_to_srgb(const ColorRGB& linear) noexcept {
 		return ColorRGB{
 			.r = std::clamp(linear_to_srgb_component(linear.r), 0.0, 1.0),
 			.g = std::clamp(linear_to_srgb_component(linear.g), 0.0, 1.0),

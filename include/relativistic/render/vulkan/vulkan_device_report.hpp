@@ -2,6 +2,7 @@
 
 #include "relativistic/core/diagnostics/diagnostics_registry.hpp"
 #include <vulkan/vulkan.h>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>

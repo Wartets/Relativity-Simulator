@@ -3,6 +3,7 @@
 #include "relativistic/distributed/cluster_node.hpp"
 #include "relativistic/distributed/packet_protocol.hpp"
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>

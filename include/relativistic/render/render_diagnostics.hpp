@@ -2,6 +2,7 @@
 
 #include "relativistic/core/diagnostics/diagnostics_registry.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>

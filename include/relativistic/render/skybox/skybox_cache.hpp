@@ -8,7 +8,9 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <cstring>
 #include <memory>
 #include <mutex>

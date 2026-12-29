@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <span>
@@ -896,7 +897,7 @@ public:
 			} else {
 				double hubble = 0.0;
 				if constexpr (requires { metric.profile(); }) {
-					const auto shell = metric.profile().shell(std::max(std::abs(x(1)), static_cast<ComputeScalar>(1e-9)), x(0));
+					const auto shell = metric.profile().shell(static_cast<double>(std::max(std::abs(x(1)), static_cast<ComputeScalar>(1e-9))), static_cast<double>(x(0)));
 					hubble = static_cast<double>(shell.velocity) / std::max(static_cast<double>(shell.radius), 1e-12);
 				}
 				const double scale = std::min(areal, 0.1 / std::max(hubble, 1e-6));
@@ -1138,7 +1139,7 @@ public:
 				const ComputeScalar present = metric.present_time();
 				ComputeScalar comoving = radius_s;
 				for (int iteration = 0; iteration < 8; ++iteration) {
-					const auto state = metric.profile().derivatives(comoving, present);
+					const auto state = metric.profile().derivatives(static_cast<double>(comoving), static_cast<double>(present));
 					const ComputeScalar state_r = static_cast<ComputeScalar>(state.radius);
 					const ComputeScalar state_rr = static_cast<ComputeScalar>(state.radius_r);
 					if (!state.regular || std::abs(state_rr) < static_cast<ComputeScalar>(1e-9)) break;

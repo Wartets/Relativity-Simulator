@@ -5,6 +5,7 @@
 #include "relativistic/render/skybox/skybox_settings.hpp"
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <algorithm>
@@ -745,7 +746,7 @@ private:
 			const uint32_t s_center = std::clamp(static_cast<uint32_t>(phi_dir / kTwoPi * static_cast<double>(s_count)), 0U, s_count - 1U);
 
 			for (int ds = -1; ds <= 1; ++ds) {
-				const uint32_t s_idx = (s_center + s_count + ds) % s_count;
+				const uint32_t s_idx = static_cast<uint32_t>(static_cast<int32_t>(s_center + s_count) + ds) % s_count;
 				const uint64_t cell_hash = SphericalPartition::hash_coords(r_idx, s_idx, base_seed);
 
 				if (SphericalPartition::hash_to_unit(cell_hash) > presence_threshold) continue;
@@ -931,7 +932,7 @@ private:
 			const uint32_t s_center = std::clamp(static_cast<uint32_t>(phi_dir / kTwoPi * static_cast<double>(s_count)), 0U, s_count - 1U);
 
 			for (int ds = -1; ds <= 1; ++ds) {
-				const uint32_t s_idx = (s_center + s_count + ds) % s_count;
+				const uint32_t s_idx = static_cast<uint32_t>(static_cast<int32_t>(s_center + s_count) + ds) % s_count;
 				const uint64_t cell_hash = SphericalPartition::hash_coords(r_idx, s_idx, base_seed);
 
 				if (SphericalPartition::hash_to_unit(cell_hash) > presence_threshold) continue;

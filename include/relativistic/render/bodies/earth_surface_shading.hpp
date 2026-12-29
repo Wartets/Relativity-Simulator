@@ -3,6 +3,7 @@
 #include "relativistic/optics/textures/earth_texture_catalog.hpp"
 #include <algorithm>
 #include <array>
+#include <cstddef>
 
 namespace Relativistic::Render {
 

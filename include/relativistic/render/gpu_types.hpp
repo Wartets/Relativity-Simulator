@@ -733,7 +733,7 @@ struct GpuSkyProfile {
 		p.grid_orientation_pitch_deg = s.grid_orientation_pitch_deg;
 		p.grid_orientation_roll_deg = s.grid_orientation_roll_deg;
 
-		for (int i = 0; i < 3; ++i) {
+		for (size_t i = 0; i < 3; ++i) {
 			p.nebula_plane_normal[i] = static_cast<float>(s.nebula_plane_normal[i]);
 			p.nebula_asymmetry_dir[i] = static_cast<float>(s.nebula_asymmetry_dir[i]);
 			p.nebula_emission_color[i] = s.nebula_emission_color[i];
@@ -955,7 +955,7 @@ struct GpuSkyProfile {
 		s.grid_orientation_pitch_deg = grid_orientation_pitch_deg;
 		s.grid_orientation_roll_deg = grid_orientation_roll_deg;
 
-		for (int i = 0; i < 3; ++i) {
+		for (size_t i = 0; i < 3; ++i) {
 			s.nebula_plane_normal[i] = static_cast<double>(nebula_plane_normal[i]);
 			s.nebula_asymmetry_dir[i] = static_cast<double>(nebula_asymmetry_dir[i]);
 			s.nebula_emission_color[i] = nebula_emission_color[i];

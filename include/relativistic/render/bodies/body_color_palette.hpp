@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <numbers>
 #include <unordered_map>
+#include <utility>
 
 namespace Relativistic::Render {
 

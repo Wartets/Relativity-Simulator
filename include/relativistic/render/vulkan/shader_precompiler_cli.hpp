@@ -7,8 +7,12 @@
 #include "relativistic/render/vulkan/vulkan_context.hpp"
 #include "relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <csignal>
+#include <cstddef>
+#include <span>
+#include <utility>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

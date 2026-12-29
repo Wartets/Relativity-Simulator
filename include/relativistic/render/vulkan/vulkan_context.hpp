@@ -13,6 +13,7 @@
 #include <vector>
 #include <optional>
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #if defined(__APPLE__)

@@ -17,10 +17,16 @@
 #include <cmath>
 #include <mutex>
 #include <condition_variable>
+#include <array>
 #include <atomic>
 #include <thread>
 #include <algorithm>
+#include <filesystem>
 #include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "relativistic/distributed/cluster_telemetry.hpp"
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "relativistic/distributed/compute_payloads.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <memory>

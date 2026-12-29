@@ -16,7 +16,9 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <numbers>
 #include <span>
 #include <thread>
@@ -843,7 +845,7 @@ struct RaytraceCommon {
 					const double dir_y = n_local[0] * fwd_y + n_local[2] * rgt_y + n_local[1] * up_y;
 					const double dir_z = n_local[0] * fwd_z + n_local[2] * rgt_z + n_local[1] * up_z;
 					const auto sky_rgb = compute_sky_radiance(dir_x, dir_y, dir_z, params);
-					const auto mapped = ColorTonemapping::apply_tonemapping({sky_rgb[0], sky_rgb[1], sky_rgb[2]}, params.tonemapping_mode, params.camera_exposure);
+					const auto mapped = ColorTonemapping::apply_tonemapping({static_cast<double>(sky_rgb[0]), static_cast<double>(sky_rgb[1]), static_cast<double>(sky_rgb[2])}, params.tonemapping_mode, params.camera_exposure);
 					const size_t idx = (y - rows.first) * width + x;
 					if (idx < output_framebuffer.size()) {
 						output_framebuffer[idx] = GpuPixelOutput{.r = mapped[0], .g = mapped[1], .b = mapped[2], .a = 1.0f, .redshift = 1.0f, .affine_parameter = 0.0f, .status_flags = PixelFlags::CELESTIAL_HIT, .iterations_used = 0};
@@ -990,7 +992,7 @@ struct RaytraceCommon {
 					}
 				}
 				const auto sky_rgb = compute_sky_radiance(deflected_dir[0], deflected_dir[1], deflected_dir[2], params);
-				const auto mapped_srgb = ColorTonemapping::apply_tonemapping({sky_rgb[0], sky_rgb[1], sky_rgb[2]}, params.tonemapping_mode, params.camera_exposure);
+				const auto mapped_srgb = ColorTonemapping::apply_tonemapping({static_cast<double>(sky_rgb[0]), static_cast<double>(sky_rgb[1]), static_cast<double>(sky_rgb[2])}, params.tonemapping_mode, params.camera_exposure);
 				output_framebuffer[idx] = GpuPixelOutput{
 					.r = mapped_srgb[0],
 					.g = mapped_srgb[1],

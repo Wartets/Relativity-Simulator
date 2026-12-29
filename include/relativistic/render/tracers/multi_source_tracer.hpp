@@ -339,7 +339,7 @@ public:
 		if (!isfinite(x4[0]) || !isfinite(x4[1]) || !isfinite(x4[2]) || ms_inside_horizon<Scalar>(ms, x4)) return false;
 		ms_rhs<Scalar>(ms, x4, {p[0] + dt * k3p[0], p[1] + dt * k3p[1], p[2] + dt * k3p[2]}, k4x, k4p);
 		const Scalar sixth = dt / static_cast<Scalar>(6.0);
-		for (int i = 0; i < 3; ++i) {
+		for (size_t i = 0; i < 3; ++i) {
 			x[i] += sixth * (k1x[i] + two_s * k2x[i] + two_s * k3x[i] + k4x[i]);
 			p[i] += sixth * (k1p[i] + two_s * k2p[i] + two_s * k3p[i] + k4p[i]);
 		}
@@ -410,18 +410,18 @@ public:
 
 		const Scalar eps_norm = static_cast<Scalar>(1e-30);
 		const Scalar e1_norm = sqrt(std::max(ms_metric_dot<Scalar>(potential_cache, direction_cache, ms.count, e1, e1), eps_norm));
-		for (int j = 0; j < 4; ++j) e1[j] /= e1_norm;
+		for (size_t j = 0; j < 4; ++j) e1[j] /= e1_norm;
 
 		const Scalar e2_dot_e1 = ms_metric_dot<Scalar>(potential_cache, direction_cache, ms.count, e2, e1);
-		for (int j = 0; j < 4; ++j) e2[j] -= e2_dot_e1 * e1[j];
+		for (size_t j = 0; j < 4; ++j) e2[j] -= e2_dot_e1 * e1[j];
 		const Scalar e2_norm = sqrt(std::max(ms_metric_dot<Scalar>(potential_cache, direction_cache, ms.count, e2, e2), eps_norm));
-		for (int j = 0; j < 4; ++j) e2[j] /= e2_norm;
+		for (size_t j = 0; j < 4; ++j) e2[j] /= e2_norm;
 
 		const Scalar e3_dot_e1 = ms_metric_dot<Scalar>(potential_cache, direction_cache, ms.count, e3, e1);
 		const Scalar e3_dot_e2 = ms_metric_dot<Scalar>(potential_cache, direction_cache, ms.count, e3, e2);
-		for (int j = 0; j < 4; ++j) e3[j] -= e3_dot_e1 * e1[j] + e3_dot_e2 * e2[j];
+		for (size_t j = 0; j < 4; ++j) e3[j] -= e3_dot_e1 * e1[j] + e3_dot_e2 * e2[j];
 		const Scalar e3_norm = sqrt(std::max(ms_metric_dot<Scalar>(potential_cache, direction_cache, ms.count, e3, e3), eps_norm));
-		for (int j = 0; j < 4; ++j) e3[j] /= e3_norm;
+		for (size_t j = 0; j < 4; ++j) e3[j] /= e3_norm;
 
 		const std::array<Scalar, 4> v = {
 			u0 - outward[0] * e1[0] - outward[1] * e2[0] - outward[2] * e3[0],

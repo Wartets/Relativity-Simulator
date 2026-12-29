@@ -33,8 +33,10 @@
 #include "relativistic/render/skybox/skybox_renderer.hpp"
 #include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/units/unit_system.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <string_view>

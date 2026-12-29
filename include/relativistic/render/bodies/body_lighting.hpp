@@ -167,16 +167,16 @@ public:
 				place(observer_position(params), false);
 				break;
 			case LightSourceMode::FixedDirection: {
-				const double dx = params.light_direction_x;
-				const double dy = params.light_direction_y;
-				const double dz = params.light_direction_z;
+				const double dx = static_cast<double>(params.light_direction_x);
+				const double dy = static_cast<double>(params.light_direction_y);
+				const double dz = static_cast<double>(params.light_direction_z);
 				const double length = std::sqrt(dx * dx + dy * dy + dz * dz);
 				sample.direction = (length > 1e-9) ? std::array<double, 3>{dx / length, dy / length, dz / length} : std::array<double, 3>{0.0, 0.0, 1.0};
 				sample.distance = kInfiniteDistance;
 				break;
 			}
 			case LightSourceMode::FixedPoint:
-				place({params.light_position_x, params.light_position_y, params.light_position_z}, false);
+				place({static_cast<double>(params.light_position_x), static_cast<double>(params.light_position_y), static_cast<double>(params.light_position_z)}, false);
 				break;
 			case LightSourceMode::NearestEmissiveBody:
 			case LightSourceMode::SpecificBody: {

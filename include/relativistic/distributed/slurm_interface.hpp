@@ -2,6 +2,8 @@
 
 #include "relativistic/distributed/cluster_config.hpp"
 #include "relativistic/distributed/worker_options.hpp"
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>

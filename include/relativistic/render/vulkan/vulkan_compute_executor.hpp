@@ -20,8 +20,11 @@
 #include <array>
 #include <string>
 #include <optional>
+#include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <cstdint>
+#include <filesystem>
 #include <algorithm>
 #include <span>
 #include <atomic>

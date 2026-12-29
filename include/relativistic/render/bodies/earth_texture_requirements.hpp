@@ -2,6 +2,8 @@
 
 #include "relativistic/optics/textures/earth_texture_catalog.hpp"
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 

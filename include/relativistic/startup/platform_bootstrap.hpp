@@ -146,6 +146,8 @@ public:
 			std::fprintf(stderr, "[ERROR] %.*s\n", static_cast<int>(message.size()), message.data());
 #if defined(_WIN32)
 			MessageBoxW(nullptr, widen_utf8(message).c_str(), widen_utf8(title).c_str(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+#else
+			static_cast<void>(title);
 #endif
 		} catch (...) {
 		}

@@ -274,9 +274,9 @@ struct JetSettings {
 
 	template <typename Entries>
 	void store(Entries& out) const {
-		const auto put = [&out](const char* key, double value) {
+		const auto put = [&out](const char* key, auto value) {
 			char buffer[40];
-			std::snprintf(buffer, sizeof(buffer), "%.9g", value);
+			std::snprintf(buffer, sizeof(buffer), "%.9g", static_cast<double>(value));
 			out[key] = buffer;
 		};
 		put("jet_enabled", enabled ? 1.0 : 0.0);

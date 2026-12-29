@@ -341,6 +341,10 @@ struct UserSettings {
 		return (it != kv.end()) ? std::strtod(it->second.c_str(), nullptr) : fallback;
 	}
 
+	static float get_flt(const std::unordered_map<std::string, std::string>& kv, const char* key, float fallback) {
+		return static_cast<float>(get_dbl(kv, key, static_cast<double>(fallback)));
+	}
+
 	static bool get_bool(const std::unordered_map<std::string, std::string>& kv, const char* key, bool fallback) {
 		auto it = kv.find(key);
 		if (it == kv.end()) return fallback;
@@ -447,13 +451,13 @@ struct UserSettings {
 		camera_controls.gamepad.enabled = get_bool(kv, "gp_enabled", camera_controls.gamepad.enabled);
 		camera_controls.gamepad.selected_joystick = get_i32(kv, "gp_selected_joystick", camera_controls.gamepad.selected_joystick);
 		camera_controls.gamepad.button_style = static_cast<UI::GamepadButtonStyle>(std::min<uint32_t>(get_u32(kv, "gp_button_style", static_cast<uint32_t>(camera_controls.gamepad.button_style)), 2U));
-		camera_controls.gamepad.axes.left_stick_deadzone = static_cast<float>(get_dbl(kv, "gp_left_deadzone", camera_controls.gamepad.axes.left_stick_deadzone));
-		camera_controls.gamepad.axes.right_stick_deadzone = static_cast<float>(get_dbl(kv, "gp_right_deadzone", camera_controls.gamepad.axes.right_stick_deadzone));
-		camera_controls.gamepad.axes.trigger_deadzone = static_cast<float>(get_dbl(kv, "gp_trigger_deadzone", camera_controls.gamepad.axes.trigger_deadzone));
-		camera_controls.gamepad.axes.look_sensitivity_x = static_cast<float>(get_dbl(kv, "gp_look_sens_x", camera_controls.gamepad.axes.look_sensitivity_x));
-		camera_controls.gamepad.axes.look_sensitivity_y = static_cast<float>(get_dbl(kv, "gp_look_sens_y", camera_controls.gamepad.axes.look_sensitivity_y));
-		camera_controls.gamepad.axes.move_sensitivity = static_cast<float>(get_dbl(kv, "gp_move_sens", camera_controls.gamepad.axes.move_sensitivity));
-		camera_controls.gamepad.axes.roll_sensitivity = static_cast<float>(get_dbl(kv, "gp_roll_sens", camera_controls.gamepad.axes.roll_sensitivity));
+		camera_controls.gamepad.axes.left_stick_deadzone = get_flt(kv, "gp_left_deadzone", camera_controls.gamepad.axes.left_stick_deadzone);
+		camera_controls.gamepad.axes.right_stick_deadzone = get_flt(kv, "gp_right_deadzone", camera_controls.gamepad.axes.right_stick_deadzone);
+		camera_controls.gamepad.axes.trigger_deadzone = get_flt(kv, "gp_trigger_deadzone", camera_controls.gamepad.axes.trigger_deadzone);
+		camera_controls.gamepad.axes.look_sensitivity_x = get_flt(kv, "gp_look_sens_x", camera_controls.gamepad.axes.look_sensitivity_x);
+		camera_controls.gamepad.axes.look_sensitivity_y = get_flt(kv, "gp_look_sens_y", camera_controls.gamepad.axes.look_sensitivity_y);
+		camera_controls.gamepad.axes.move_sensitivity = get_flt(kv, "gp_move_sens", camera_controls.gamepad.axes.move_sensitivity);
+		camera_controls.gamepad.axes.roll_sensitivity = get_flt(kv, "gp_roll_sens", camera_controls.gamepad.axes.roll_sensitivity);
 		camera_controls.gamepad.axes.invert_look_y = get_bool(kv, "gp_invert_y", camera_controls.gamepad.axes.invert_look_y);
 		camera_controls.gamepad.axes.invert_look_x = get_bool(kv, "gp_invert_x", camera_controls.gamepad.axes.invert_look_x);
 		camera_controls.gamepad.axes.invert_roll = get_bool(kv, "gp_invert_roll", camera_controls.gamepad.axes.invert_roll);
@@ -484,8 +488,8 @@ struct UserSettings {
 
 			const std::string tap_key = "kb_" + std::to_string(i) + "_tap";
 			const std::string dbl_key = "kb_" + std::to_string(i) + "_dbl";
-			const float tap_dur = static_cast<float>(get_dbl(kv, tap_key.c_str(), current_bind.tap_duration_seconds));
-			const float dbl_win = static_cast<float>(get_dbl(kv, dbl_key.c_str(), current_bind.double_tap_window_seconds));
+			const float tap_dur = get_flt(kv, tap_key.c_str(), current_bind.tap_duration_seconds);
+			const float dbl_win = get_flt(kv, dbl_key.c_str(), current_bind.double_tap_window_seconds);
 			camera_controls.keybinds.set_timing(action, tap_dur, dbl_win);
 
 			if (i < camera_controls.gamepad.bindings.size()) {
@@ -498,8 +502,8 @@ struct UserSettings {
 				gpb.button = get_i32(kv, gp_b_key.c_str(), gpb.button);
 				gpb.modifier_button = get_i32(kv, gp_m_key.c_str(), gpb.modifier_button);
 				gpb.mode = get_u32(kv, gp_mode_key.c_str(), gpb.mode);
-				gpb.tap_duration_seconds = static_cast<float>(get_dbl(kv, gp_tap_key.c_str(), gpb.tap_duration_seconds));
-				gpb.double_tap_window_seconds = static_cast<float>(get_dbl(kv, gp_dbl_key.c_str(), gpb.double_tap_window_seconds));
+				gpb.tap_duration_seconds = get_flt(kv, gp_tap_key.c_str(), gpb.tap_duration_seconds);
+				gpb.double_tap_window_seconds = get_flt(kv, gp_dbl_key.c_str(), gpb.double_tap_window_seconds);
 			}
 		}
 	}
@@ -678,47 +682,20 @@ struct UserSettings {
 		sky.grid_spacing_deg = get_dbl(kv, "sky_grid_spacing_deg", sky.grid_spacing_deg);
 		sky.grid_subdivisions = get_u32(kv, "sky_grid_subdivisions", sky.grid_subdivisions);
 		sky.grid_glow = get_dbl(kv, "sky_grid_glow", sky.grid_glow);
-		sky.grid_major_color[0] = static_cast<float>(get_dbl(kv, "sky_grid_major_color_r", sky.grid_major_color[0]));
-		sky.grid_major_color[1] = static_cast<float>(get_dbl(kv, "sky_grid_major_color_g", sky.grid_major_color[1]));
-		sky.grid_major_color[2] = static_cast<float>(get_dbl(kv, "sky_grid_major_color_b", sky.grid_major_color[2]));
-		sky.grid_minor_color[0] = static_cast<float>(get_dbl(kv, "sky_grid_minor_color_r", sky.grid_minor_color[0]));
-		sky.grid_minor_color[1] = static_cast<float>(get_dbl(kv, "sky_grid_minor_color_g", sky.grid_minor_color[1]));
-		sky.grid_minor_color[2] = static_cast<float>(get_dbl(kv, "sky_grid_minor_color_b", sky.grid_minor_color[2]));
-		sky.grid_show_polar_caps = get_bool(kv, "sky_grid_show_polar_caps", sky.grid_show_polar_caps);
-		sky.grid_show_equator = get_bool(kv, "sky_grid_show_equator", sky.grid_show_equator);
-		sky.grid_show_meridians = get_bool(kv, "sky_grid_show_meridians", sky.grid_show_meridians);
-		sky.grid_cell_fill_mode = get_u32(kv, "sky_grid_cell_fill_mode", sky.grid_cell_fill_mode);
-		sky.grid_cell_opacity = get_dbl(kv, "sky_grid_cell_opacity", sky.grid_cell_opacity);
-		sky.grid_tick_width = get_dbl(kv, "sky_grid_tick_width", sky.grid_tick_width);
-		sky.grid_equator_width = get_dbl(kv, "sky_grid_equator_width", sky.grid_equator_width);
-		sky.grid_equator_opacity = get_dbl(kv, "sky_grid_equator_opacity", sky.grid_equator_opacity);
-		sky.grid_polar_width = get_dbl(kv, "sky_grid_polar_width", sky.grid_polar_width);
-		sky.grid_polar_opacity = get_dbl(kv, "sky_grid_polar_opacity", sky.grid_polar_opacity);
-		sky.grid_meridian_width = get_dbl(kv, "sky_grid_meridian_width", sky.grid_meridian_width);
-		sky.grid_meridian_opacity = get_dbl(kv, "sky_grid_meridian_opacity", sky.grid_meridian_opacity);
-		sky.grid_major_width = get_dbl(kv, "sky_grid_major_width", sky.grid_major_width);
-		sky.grid_minor_width = get_dbl(kv, "sky_grid_minor_width", sky.grid_minor_width);
-		sky.grid_equator_color[0] = static_cast<float>(get_dbl(kv, "sky_grid_equator_color_r", sky.grid_equator_color[0]));
-		sky.grid_equator_color[1] = static_cast<float>(get_dbl(kv, "sky_grid_equator_color_g", sky.grid_equator_color[1]));
-		sky.grid_equator_color[2] = static_cast<float>(get_dbl(kv, "sky_grid_equator_color_b", sky.grid_equator_color[2]));
-		sky.grid_polar_color[0] = static_cast<float>(get_dbl(kv, "sky_grid_polar_color_r", sky.grid_polar_color[0]));
-		sky.grid_polar_color[1] = static_cast<float>(get_dbl(kv, "sky_grid_polar_color_g", sky.grid_polar_color[1]));
-		sky.grid_polar_color[2] = static_cast<float>(get_dbl(kv, "sky_grid_polar_color_b", sky.grid_polar_color[2]));
-		sky.grid_meridian_color[0] = static_cast<float>(get_dbl(kv, "sky_grid_meridian_color_r", sky.grid_meridian_color[0]));
-		sky.grid_meridian_color[1] = static_cast<float>(get_dbl(kv, "sky_grid_meridian_color_g", sky.grid_meridian_color[1]));
-		sky.grid_meridian_color[2] = static_cast<float>(get_dbl(kv, "sky_grid_meridian_color_b", sky.grid_meridian_color[2]));
-		sky.grid_tick_color[0] = static_cast<float>(get_dbl(kv, "sky_grid_tick_color_r", sky.grid_tick_color[0]));
-		sky.grid_tick_color[1] = static_cast<float>(get_dbl(kv, "sky_grid_tick_color_g", sky.grid_tick_color[1]));
-		sky.grid_tick_color[2] = static_cast<float>(get_dbl(kv, "sky_grid_tick_color_b", sky.grid_tick_color[2]));
-		sky.grid_cell_color_count = get_u32(kv, "sky_grid_cell_color_count", sky.grid_cell_color_count);
-		for (size_t c = 0; c < Render::ProceduralSkySettings::kMaxGridCellColors; ++c) {
-			const std::string pr = "sky_grid_cell_color_" + std::to_string(c) + "_r";
-			const std::string pg = "sky_grid_cell_color_" + std::to_string(c) + "_g";
-			const std::string pb = "sky_grid_cell_color_" + std::to_string(c) + "_b";
-			sky.grid_cell_colors[c][0] = static_cast<float>(get_dbl(kv, pr.c_str(), sky.grid_cell_colors[c][0]));
-			sky.grid_cell_colors[c][1] = static_cast<float>(get_dbl(kv, pg.c_str(), sky.grid_cell_colors[c][1]));
-			sky.grid_cell_colors[c][2] = static_cast<float>(get_dbl(kv, pb.c_str(), sky.grid_cell_colors[c][2]));
-		}
+		sky.snr_shell_color[0] = get_flt(kv, "sky_snr_shell_color_r", sky.snr_shell_color[0]);
+		sky.snr_shell_color[1] = get_flt(kv, "sky_snr_shell_color_g", sky.snr_shell_color[1]);
+		sky.snr_shell_color[2] = get_flt(kv, "sky_snr_shell_color_b", sky.snr_shell_color[2]);
+		sky.snr_interior_color[0] = get_flt(kv, "sky_snr_interior_color_r", sky.snr_interior_color[0]);
+		sky.snr_interior_color[1] = get_flt(kv, "sky_snr_interior_color_g", sky.snr_interior_color[1]);
+		sky.snr_interior_color[2] = get_flt(kv, "sky_snr_interior_color_b", sky.snr_interior_color[2]);
+		sky.star_size_scale = get_dbl(kv, "sky_star_size_scale", sky.star_size_scale);
+		sky.pulsar_brightness = get_dbl(kv, "sky_pulsar_brightness", sky.pulsar_brightness);
+		sky.snr_size = get_dbl(kv, "sky_snr_size", sky.snr_size);
+		sky.hue_shift_deg = get_dbl(kv, "sky_hue_shift_deg", sky.hue_shift_deg);
+		sky.saturation = get_dbl(kv, "sky_saturation", sky.saturation);
+		sky.background_color[0] = get_flt(kv, "sky_background_color_r", sky.background_color[0]);
+		sky.background_color[1] = get_flt(kv, "sky_background_color_g", sky.background_color[1]);
+		sky.background_color[2] = get_flt(kv, "sky_background_color_b", sky.background_color[2]);
 		sky.grid_orientation_yaw_deg = get_dbl(kv, "sky_grid_orientation_yaw_deg", sky.grid_orientation_yaw_deg);
 		sky.grid_orientation_pitch_deg = get_dbl(kv, "sky_grid_orientation_pitch_deg", sky.grid_orientation_pitch_deg);
 		sky.grid_orientation_roll_deg = get_dbl(kv, "sky_grid_orientation_roll_deg", sky.grid_orientation_roll_deg);
@@ -806,21 +783,21 @@ struct UserSettings {
 				if (kv.contains(named_prefix + field)) return get_u32(kv, (named_prefix + field).c_str(), fallback);
 				return get_u32(kv, (legacy_prefix + field).c_str(), fallback);
 			};
-			const auto read_dbl_pref = [&](const char* field, double fallback) {
-				if (kv.contains(named_prefix + field)) return get_dbl(kv, (named_prefix + field).c_str(), fallback);
-				return get_dbl(kv, (legacy_prefix + field).c_str(), fallback);
+			const auto read_flt_pref = [&](const char* field, float fallback) {
+				if (kv.contains(named_prefix + field)) return get_flt(kv, (named_prefix + field).c_str(), fallback);
+				return get_flt(kv, (legacy_prefix + field).c_str(), fallback);
 			};
 			style.enabled = read_bool_pref("enabled", style.enabled);
 			style.anchor = static_cast<UI::HudAnchor>(read_u32_pref("anchor", static_cast<uint32_t>(style.anchor)));
-			style.offset_x = static_cast<float>(read_dbl_pref("offset_x", style.offset_x));
-			style.offset_y = static_cast<float>(read_dbl_pref("offset_y", style.offset_y));
-			style.scale = static_cast<float>(read_dbl_pref("scale", style.scale));
-			style.text_color[0] = static_cast<float>(read_dbl_pref("color_r", style.text_color[0]));
-			style.text_color[1] = static_cast<float>(read_dbl_pref("color_g", style.text_color[1]));
-			style.text_color[2] = static_cast<float>(read_dbl_pref("color_b", style.text_color[2]));
-			style.text_color[3] = static_cast<float>(read_dbl_pref("color_a", style.text_color[3]));
+			style.offset_x = read_flt_pref("offset_x", style.offset_x);
+			style.offset_y = read_flt_pref("offset_y", style.offset_y);
+			style.scale = read_flt_pref("scale", style.scale);
+			style.text_color[0] = read_flt_pref("color_r", style.text_color[0]);
+			style.text_color[1] = read_flt_pref("color_g", style.text_color[1]);
+			style.text_color[2] = read_flt_pref("color_b", style.text_color[2]);
+			style.text_color[3] = read_flt_pref("color_a", style.text_color[3]);
 			style.show_background = read_bool_pref("show_background", style.show_background);
-			style.background_opacity = static_cast<float>(read_dbl_pref("background_opacity", style.background_opacity));
+			style.background_opacity = read_flt_pref("background_opacity", style.background_opacity);
 		}
 
 		window_chrome.read(kv);
@@ -846,7 +823,7 @@ struct UserSettings {
 			slot.tonemapping_mode = get_i32(kv, (prefix + "tonemapping_mode").c_str(), slot.tonemapping_mode);
 			slot.projection_mode = get_i32(kv, (prefix + "projection_mode").c_str(), slot.projection_mode);
 			slot.max_steps = get_i32(kv, (prefix + "max_steps").c_str(), slot.max_steps);
-			slot.resolution_scale = static_cast<float>(get_dbl(kv, (prefix + "resolution_scale").c_str(), slot.resolution_scale));
+			slot.resolution_scale = get_flt(kv, (prefix + "resolution_scale").c_str(), slot.resolution_scale);
 			slot.follow_primary = get_bool(kv, (prefix + "follow_primary").c_str(), slot.follow_primary);
 			slot.follow_offset_theta = get_dbl(kv, (prefix + "follow_offset_theta").c_str(), slot.follow_offset_theta);
 			slot.follow_offset_phi = get_dbl(kv, (prefix + "follow_offset_phi").c_str(), slot.follow_offset_phi);
@@ -858,21 +835,21 @@ struct UserSettings {
 		viewport_display.resize_mode = static_cast<Render::ViewportResizeMode>(get_u32(kv, "vp_resize_mode", static_cast<uint32_t>(viewport_display.resize_mode)));
 		viewport_display.fov_scaling_mode = static_cast<Render::ViewportFovScalingMode>(get_u32(kv, "vp_fov_scaling_mode", static_cast<uint32_t>(viewport_display.fov_scaling_mode)));
 		viewport_display.aspect_preset = static_cast<Render::ViewportAspectPreset>(get_u32(kv, "vp_aspect_preset", static_cast<uint32_t>(viewport_display.aspect_preset)));
-		viewport_display.custom_aspect_width = static_cast<float>(get_dbl(kv, "vp_custom_aspect_w", viewport_display.custom_aspect_width));
-		viewport_display.custom_aspect_height = static_cast<float>(get_dbl(kv, "vp_custom_aspect_h", viewport_display.custom_aspect_height));
+		viewport_display.custom_aspect_width = get_flt(kv, "vp_custom_aspect_w", viewport_display.custom_aspect_width);
+		viewport_display.custom_aspect_height = get_flt(kv, "vp_custom_aspect_h", viewport_display.custom_aspect_height);
 		viewport_display.fixed_width = get_u32(kv, "vp_fixed_width", viewport_display.fixed_width);
 		viewport_display.fixed_height = get_u32(kv, "vp_fixed_height", viewport_display.fixed_height);
 		viewport_display.fixed_scale_to_fit = get_bool(kv, "vp_fixed_scale_to_fit", viewport_display.fixed_scale_to_fit);
 		viewport_display.preserve_aspect_during_drag = get_bool(kv, "vp_preserve_aspect_during_drag", viewport_display.preserve_aspect_during_drag);
 		viewport_display.allsky_preserve_aspect = get_bool(kv, "vp_allsky_preserve_aspect", viewport_display.allsky_preserve_aspect);
-		viewport_display.letterbox_color[0] = static_cast<float>(get_dbl(kv, "vp_letterbox_r", viewport_display.letterbox_color[0]));
-		viewport_display.letterbox_color[1] = static_cast<float>(get_dbl(kv, "vp_letterbox_g", viewport_display.letterbox_color[1]));
-		viewport_display.letterbox_color[2] = static_cast<float>(get_dbl(kv, "vp_letterbox_b", viewport_display.letterbox_color[2]));
+		viewport_display.letterbox_color[0] = get_flt(kv, "vp_letterbox_r", viewport_display.letterbox_color[0]);
+		viewport_display.letterbox_color[1] = get_flt(kv, "vp_letterbox_g", viewport_display.letterbox_color[1]);
+		viewport_display.letterbox_color[2] = get_flt(kv, "vp_letterbox_b", viewport_display.letterbox_color[2]);
 		viewport_display.pixel_filter = static_cast<Render::ViewportPixelFilterMode>(get_u32(kv, "vp_pixel_filter", static_cast<uint32_t>(viewport_display.pixel_filter)));
-		viewport_display.filter_radius = static_cast<float>(get_dbl(kv, "vp_filter_radius", viewport_display.filter_radius));
-		viewport_display.filter_sigma = static_cast<float>(get_dbl(kv, "vp_filter_sigma", viewport_display.filter_sigma));
-		viewport_display.filter_mitchell_b = static_cast<float>(get_dbl(kv, "vp_filter_mitchell_b", viewport_display.filter_mitchell_b));
-		viewport_display.filter_mitchell_c = static_cast<float>(get_dbl(kv, "vp_filter_mitchell_c", viewport_display.filter_mitchell_c));
+		viewport_display.filter_radius = get_flt(kv, "vp_filter_radius", viewport_display.filter_radius);
+		viewport_display.filter_sigma = get_flt(kv, "vp_filter_sigma", viewport_display.filter_sigma);
+		viewport_display.filter_mitchell_b = get_flt(kv, "vp_filter_mitchell_b", viewport_display.filter_mitchell_b);
+		viewport_display.filter_mitchell_c = get_flt(kv, "vp_filter_mitchell_c", viewport_display.filter_mitchell_c);
 		viewport_display.filter_anti_ringing = get_bool(kv, "vp_filter_anti_ringing", viewport_display.filter_anti_ringing);
 		viewport_display.sanitize();
 	}
@@ -944,11 +921,11 @@ struct UserSettings {
 		body_manager_sort_mode = get_u32(kv, "body_manager_sort_mode", body_manager_sort_mode);
 		body_manager_sort_descending = get_bool(kv, "body_manager_sort_descending", body_manager_sort_descending);
 		body_manager_search_filter = get_str(kv, "body_manager_search_filter", body_manager_search_filter);
-		body_manager_list_pane_width = static_cast<float>(get_dbl(kv, "body_manager_list_pane_width", body_manager_list_pane_width));
+		body_manager_list_pane_width = get_flt(kv, "body_manager_list_pane_width", body_manager_list_pane_width);
 		body_manager_source_sort_mode = get_u32(kv, "body_manager_source_sort_mode", body_manager_source_sort_mode);
 		body_manager_source_sort_descending = get_bool(kv, "body_manager_source_sort_descending", body_manager_source_sort_descending);
 		body_manager_source_search_filter = get_str(kv, "body_manager_source_search_filter", body_manager_source_search_filter);
-		body_manager_source_list_pane_width = static_cast<float>(get_dbl(kv, "body_manager_source_list_pane_width", body_manager_source_list_pane_width));
+		body_manager_source_list_pane_width = get_flt(kv, "body_manager_source_list_pane_width", body_manager_source_list_pane_width);
 		body_manager_bulk_parameter_index = get_u32(kv, "body_manager_bulk_parameter_index", body_manager_bulk_parameter_index);
 		body_manager_new_body_mass_log_mode = get_bool(kv, "body_manager_new_body_mass_log_mode", body_manager_new_body_mass_log_mode);
 		body_manager_new_body_radius_log_mode = get_bool(kv, "body_manager_new_body_radius_log_mode", body_manager_new_body_radius_log_mode);

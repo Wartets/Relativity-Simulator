@@ -471,7 +471,6 @@ private:
 
 	double selected_wavelength_nm_{550.0};
 	float selected_slider_value_{0.0f};
-	float last_slider_value_{0.0f};
 	bool plot_refit_{true};
 	bool has_spectrum_{false};
 	std::string status_message_{};

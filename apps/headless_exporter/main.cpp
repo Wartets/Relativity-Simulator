@@ -348,8 +348,8 @@ int main(int argc, char* argv[]) {
 			gb.radius = b.radius;
 			gb.position = {0.0, b.initial_position[1], b.initial_position[2], b.initial_position[3]};
 			gb.velocity = {0.0, b.initial_velocity[1], b.initial_velocity[2], b.initial_velocity[3]};
-			gb.color_primary = {b.color[0], b.color[1], b.color[2], 1.0};
-			gb.color_secondary = {b.color_secondary[0], b.color_secondary[1], b.color_secondary[2], 1.0};
+			gb.color_primary = {static_cast<double>(b.color[0]), static_cast<double>(b.color[1]), static_cast<double>(b.color[2]), 1.0};
+			gb.color_secondary = {static_cast<double>(b.color_secondary[0]), static_cast<double>(b.color_secondary[1]), static_cast<double>(b.color_secondary[2]), 1.0};
 			gpu_bodies.push_back(gb);
 		}
 

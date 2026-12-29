@@ -42,7 +42,6 @@ private:
 	bool sec_hazard_open_{false};
 
 	GeometricPatternConfig pattern_config_{};
-	int pattern_preset_index_{0};
 	bool pattern_radial_thickness_log_mode_{false};
 	bool pattern_scale_height_log_mode_{false};
 	bool pattern_min_mass_log_mode_{true};

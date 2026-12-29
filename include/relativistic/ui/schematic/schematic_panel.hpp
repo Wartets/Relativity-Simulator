@@ -43,7 +43,7 @@ private:
 
 			if (style.shape == SchematicObjectShape::Point) {
 				float pr = static_cast<float>(style.point_pixel_radius);
-				if (slider_float_with_input("Marker Pixel Radius", &pr, 1.0f, 20.0f, "%.1f")) style.point_pixel_radius = pr;
+				if (slider_float_with_input("Marker Pixel Radius", &pr, 1.0f, 20.0f, "%.1f")) style.point_pixel_radius = static_cast<double>(pr);
 			} else {
 				const char* sphere_styles[] = {"Opaque", "Translucent", "Wireframe Cage", "Realistic Shaded", "Gradient Fill"};
 				int sphere_idx = static_cast<int>(style.sphere_style);
@@ -52,7 +52,7 @@ private:
 				}
 				if (style.sphere_style == SchematicSphereStyle::Translucent) {
 					float alpha = static_cast<float>(style.translucency_alpha);
-					if (slider_float_with_input("Translucency Alpha", &alpha, 0.05f, 0.95f, "%.2f")) style.translucency_alpha = alpha;
+					if (slider_float_with_input("Translucency Alpha", &alpha, 0.05f, 0.95f, "%.2f")) style.translucency_alpha = static_cast<double>(alpha);
 				}
 				if (style.sphere_style == SchematicSphereStyle::Wireframe) {
 					slider_int_with_input("Wireframe Rings", &style.wireframe_rings, 2, 16);
@@ -91,7 +91,7 @@ private:
 
 				if (style.shape == SchematicObjectShape::SphereFixedRadius) {
 					float rscale = static_cast<float>(style.radius_scale);
-					if (slider_float_with_input("Physical Radius Scale", &rscale, 0.1f, 10.0f, "%.2fx")) style.radius_scale = rscale;
+					if (slider_float_with_input("Physical Radius Scale", &rscale, 0.1f, 10.0f, "%.2fx")) style.radius_scale = static_cast<double>(rscale);
 				} else {
 					const char* sources[] = {"Mass", "Speed", "Kinetic Energy", "Spin Magnitude", "Physical Radius"};
 					int src_idx = static_cast<int>(style.parameter_source);
@@ -99,13 +99,13 @@ private:
 						style.parameter_source = static_cast<SchematicSphereParameterSource>(src_idx);
 					}
 					float pscale = static_cast<float>(style.parameter_pixel_scale);
-					if (slider_float_with_input("Parameter Pixel Scale", &pscale, 0.001f, 50.0f, "%.4f")) style.parameter_pixel_scale = pscale;
+					if (slider_float_with_input("Parameter Pixel Scale", &pscale, 0.001f, 50.0f, "%.4f")) style.parameter_pixel_scale = static_cast<double>(pscale);
 				}
 
 				float min_px = static_cast<float>(style.sphere_min_pixel_radius);
-				if (slider_float_with_input("Min Pixel Radius", &min_px, 1.0f, 50.0f, "%.1f")) style.sphere_min_pixel_radius = min_px;
+				if (slider_float_with_input("Min Pixel Radius", &min_px, 1.0f, 50.0f, "%.1f")) style.sphere_min_pixel_radius = static_cast<double>(min_px);
 				float max_px = static_cast<float>(style.sphere_max_pixel_radius);
-				if (slider_float_with_input("Max Pixel Radius", &max_px, 10.0f, 400.0f, "%.1f")) style.sphere_max_pixel_radius = max_px;
+				if (slider_float_with_input("Max Pixel Radius", &max_px, 10.0f, 400.0f, "%.1f")) style.sphere_max_pixel_radius = static_cast<double>(max_px);
 			}
 
 			if (ImGui::TreeNode("Body Outline & Glow Style")) {
@@ -280,7 +280,7 @@ private:
 				if (style.orientation_mode == SchematicVectorOrientationMode::FixedWorldAxis) {
 					float dir[3] = {static_cast<float>(style.fixed_direction[0]), static_cast<float>(style.fixed_direction[1]), static_cast<float>(style.fixed_direction[2])};
 					if (ImGui::InputFloat3("Fixed Direction", dir)) {
-						style.fixed_direction = {dir[0], dir[1], dir[2]};
+						style.fixed_direction = {static_cast<double>(dir[0]), static_cast<double>(dir[1]), static_cast<double>(dir[2])};
 					}
 				}
 				const char* length_modes[] = {"Screen Pixels", "World Simulation Units"};
@@ -734,14 +734,14 @@ private:
 		ImGui::Checkbox("Show Trajectory Trails", &schematic_cfg.show_trails);
 		if (schematic_cfg.show_trails) {
 			float duration = static_cast<float>(schematic_cfg.trail_duration_seconds);
-			if (slider_float_with_input("Trail Duration (Sim Time)", &duration, 1.0f, 600.0f, "%.1f")) schematic_cfg.trail_duration_seconds = duration;
+			if (slider_float_with_input("Trail Duration (Sim Time)", &duration, 1.0f, 600.0f, "%.1f")) schematic_cfg.trail_duration_seconds = static_cast<double>(duration);
 			slider_int_with_input("Max Trail Points", &schematic_cfg.trail_max_points, 16, 2000);
 			float interval = static_cast<float>(schematic_cfg.trail_sample_interval_seconds);
-			if (slider_float_with_input("Sample Interval", &interval, 0.005f, 5.0f, "%.3f")) schematic_cfg.trail_sample_interval_seconds = interval;
+			if (slider_float_with_input("Sample Interval", &interval, 0.005f, 5.0f, "%.3f")) schematic_cfg.trail_sample_interval_seconds = static_cast<double>(interval);
 			float fade_power = static_cast<float>(schematic_cfg.trail_fade_power);
-			if (slider_float_with_input("Fade Curve Power", &fade_power, 0.2f, 5.0f, "%.2f")) schematic_cfg.trail_fade_power = fade_power;
+			if (slider_float_with_input("Fade Curve Power", &fade_power, 0.2f, 5.0f, "%.2f")) schematic_cfg.trail_fade_power = static_cast<double>(fade_power);
 			float thickness = static_cast<float>(schematic_cfg.trail_line_thickness);
-			if (slider_float_with_input("Trail Thickness", &thickness, 0.5f, 6.0f, "%.1f")) schematic_cfg.trail_line_thickness = thickness;
+			if (slider_float_with_input("Trail Thickness", &thickness, 0.5f, 6.0f, "%.1f")) schematic_cfg.trail_line_thickness = static_cast<double>(thickness);
 			ImGui::Checkbox("Use Body Color For Trails", &schematic_cfg.trail_use_body_color);
 			if (!schematic_cfg.trail_use_body_color) {
 				ImGui::ColorEdit4("Uniform Trail Color", schematic_cfg.trail_uniform_color.data());
@@ -755,12 +755,12 @@ private:
 			render_setting_tooltip("Uses the active Post-Newtonian N-Body integrator, dark matter field, and electromagnetic interactions instead of a simplified central two-body approximation.");
 			slider_int_with_input("Prediction Segments", &schematic_cfg.orbit_prediction_segments, 16, 2000);
 			float pred_dur = static_cast<float>(schematic_cfg.orbit_prediction_duration);
-			if (slider_float_with_input("Prediction Horizon", &pred_dur, 1.0f, 3600.0f, "%.1f")) schematic_cfg.orbit_prediction_duration = pred_dur;
+			if (slider_float_with_input("Prediction Horizon", &pred_dur, 1.0f, 3600.0f, "%.1f")) schematic_cfg.orbit_prediction_duration = static_cast<double>(pred_dur);
 			slider_int_with_input("Prediction Substeps", &schematic_cfg.orbit_prediction_substeps, 1, 32);
 			float op_opacity = static_cast<float>(schematic_cfg.orbit_prediction_opacity);
-			if (slider_float_with_input("Orbit Line Opacity", &op_opacity, 0.05f, 1.0f, "%.2f")) schematic_cfg.orbit_prediction_opacity = op_opacity;
+			if (slider_float_with_input("Orbit Line Opacity", &op_opacity, 0.05f, 1.0f, "%.2f")) schematic_cfg.orbit_prediction_opacity = static_cast<double>(op_opacity);
 			float op_thick = static_cast<float>(schematic_cfg.orbit_prediction_thickness);
-			if (slider_float_with_input("Orbit Line Thickness", &op_thick, 0.5f, 6.0f, "%.1f")) schematic_cfg.orbit_prediction_thickness = op_thick;
+			if (slider_float_with_input("Orbit Line Thickness", &op_thick, 0.5f, 6.0f, "%.1f")) schematic_cfg.orbit_prediction_thickness = static_cast<double>(op_thick);
 			ImGui::Checkbox("Use Body Color For Predictions", &schematic_cfg.orbit_prediction_use_body_color);
 			if (!schematic_cfg.orbit_prediction_use_body_color) {
 				ImGui::ColorEdit4("Prediction Line Color", schematic_cfg.orbit_prediction_color.data());
@@ -768,9 +768,9 @@ private:
 			ImGui::Checkbox("Show Uncertainty Band", &schematic_cfg.show_orbit_prediction_uncertainty);
 			if (schematic_cfg.show_orbit_prediction_uncertainty) {
 				float u_growth = static_cast<float>(schematic_cfg.orbit_prediction_uncertainty_growth);
-				if (slider_float_with_input("Uncertainty Growth Rate", &u_growth, 0.0f, 0.5f, "%.4f")) schematic_cfg.orbit_prediction_uncertainty_growth = u_growth;
+				if (slider_float_with_input("Uncertainty Growth Rate", &u_growth, 0.0f, 0.5f, "%.4f")) schematic_cfg.orbit_prediction_uncertainty_growth = static_cast<double>(u_growth);
 				float u_op = static_cast<float>(schematic_cfg.orbit_prediction_uncertainty_opacity);
-				if (slider_float_with_input("Uncertainty Band Opacity", &u_op, 0.0f, 1.0f, "%.2f")) schematic_cfg.orbit_prediction_uncertainty_opacity = u_op;
+				if (slider_float_with_input("Uncertainty Band Opacity", &u_op, 0.0f, 1.0f, "%.2f")) schematic_cfg.orbit_prediction_uncertainty_opacity = static_cast<double>(u_op);
 			}
 		}
 
@@ -814,11 +814,11 @@ private:
 			slider_int_with_input("Seed Line Count", &fl.line_count, 4, 200);
 			slider_int_with_input("Integration Steps", &fl.steps_per_line, 8, 160);
 			float step_sz = static_cast<float>(fl.step_size);
-			if (slider_float_with_input("Step Size Factor", &step_sz, 0.05f, 2.0f, "%.2f")) fl.step_size = step_sz;
+			if (slider_float_with_input("Step Size Factor", &step_sz, 0.05f, 2.0f, "%.2f")) fl.step_size = static_cast<double>(step_sz);
 			float ext = static_cast<float>(fl.extent_scale);
-			if (slider_float_with_input("Extent Scale", &ext, 2.0f, 200.0f, "%.1fx")) fl.extent_scale = ext;
+			if (slider_float_with_input("Extent Scale", &ext, 2.0f, 200.0f, "%.1fx")) fl.extent_scale = static_cast<double>(ext);
 			float op = static_cast<float>(fl.opacity);
-			if (slider_float_with_input("Field Line Opacity", &op, 0.05f, 1.0f, "%.2f")) fl.opacity = op;
+			if (slider_float_with_input("Field Line Opacity", &op, 0.05f, 1.0f, "%.2f")) fl.opacity = static_cast<double>(op);
 			slider_float_with_input("Line Thickness", &fl.thickness, 0.5f, 4.0f, "%.1f px");
 			ImGui::Checkbox("Direction Arrows", &fl.inward_arrows);
 			if (fl.inward_arrows) {
@@ -860,12 +860,12 @@ private:
 			ImGui::Checkbox("Show Background Grid", &schematic_cfg.show_background_grid);
 			if (schematic_cfg.show_background_grid) {
 				float grid_opacity = static_cast<float>(schematic_cfg.grid_opacity);
-				if (slider_float_with_input("Grid Opacity", &grid_opacity, 0.0f, 1.0f, "%.2f")) schematic_cfg.grid_opacity = grid_opacity;
+				if (slider_float_with_input("Grid Opacity", &grid_opacity, 0.0f, 1.0f, "%.2f")) schematic_cfg.grid_opacity = static_cast<double>(grid_opacity);
 				slider_int_with_input("Latitude Lines", &schematic_cfg.grid_latitude_lines, 1, 24);
 				slider_int_with_input("Longitude Lines", &schematic_cfg.grid_longitude_lines, 1, 36);
 				slider_int_with_input("Grid Segments", &schematic_cfg.grid_segments, 8, 128);
 				float grid_scale = static_cast<float>(schematic_cfg.grid_radius_scale);
-				if (slider_float_with_input("Grid Radius Scale", &grid_scale, 2.0f, 200.0f, "%.1fx")) schematic_cfg.grid_radius_scale = grid_scale;
+				if (slider_float_with_input("Grid Radius Scale", &grid_scale, 2.0f, 200.0f, "%.1fx")) schematic_cfg.grid_radius_scale = static_cast<double>(grid_scale);
 				slider_float_with_input("Grid Line Thickness", &schematic_cfg.grid_thickness, 0.4f, 4.0f, "%.1f px");
 				ImGui::ColorEdit4("Grid Major Color", schematic_cfg.grid_major_color.data());
 				ImGui::ColorEdit4("Grid Minor Color", schematic_cfg.grid_minor_color.data());
@@ -984,18 +984,18 @@ private:
 					ImGui::ColorEdit4("Fixed Indicator Color", offscreen.fixed_color.data());
 				}
 				float base_size = static_cast<float>(offscreen.base_size_px);
-				if (slider_float_with_input("Base Size (px)", &base_size, 2.0f, 40.0f, "%.1f")) offscreen.base_size_px = base_size;
+				if (slider_float_with_input("Base Size (px)", &base_size, 2.0f, 40.0f, "%.1f")) offscreen.base_size_px = static_cast<double>(base_size);
 				ImGui::Checkbox("Scale Size With Distance", &offscreen.scale_with_distance);
 				if (offscreen.scale_with_distance) {
 					float min_size = static_cast<float>(offscreen.min_size_px);
-					if (slider_float_with_input("Min Size (px)", &min_size, 1.0f, 40.0f, "%.1f")) offscreen.min_size_px = min_size;
+					if (slider_float_with_input("Min Size (px)", &min_size, 1.0f, 40.0f, "%.1f")) offscreen.min_size_px = static_cast<double>(min_size);
 					float max_size = static_cast<float>(offscreen.max_size_px);
-					if (slider_float_with_input("Max Size (px)", &max_size, 1.0f, 80.0f, "%.1f")) offscreen.max_size_px = max_size;
+					if (slider_float_with_input("Max Size (px)", &max_size, 1.0f, 80.0f, "%.1f")) offscreen.max_size_px = static_cast<double>(max_size);
 				}
 				ImGui::Checkbox("Fade Opacity With Distance", &offscreen.fade_with_distance);
 				if (offscreen.fade_with_distance) {
 					float fade_ref = static_cast<float>(offscreen.fade_reference_distance);
-					if (slider_float_with_input("Fade Reference Distance", &fade_ref, 1.0f, 2000.0f, "%.1f", &offscreen_fade_log_, 1.0f, 2000.0f)) offscreen.fade_reference_distance = fade_ref;
+					if (slider_float_with_input("Fade Reference Distance", &fade_ref, 1.0f, 2000.0f, "%.1f", &offscreen_fade_log_, 1.0f, 2000.0f)) offscreen.fade_reference_distance = static_cast<double>(fade_ref);
 				}
 				ImGui::Checkbox("Show Label", &offscreen.show_label);
 				if (offscreen.show_label) {
@@ -1003,7 +1003,7 @@ private:
 					ImGui::Checkbox("Include Distance In Label", &offscreen.show_distance_in_label);
 				}
 				float edge_margin = static_cast<float>(offscreen.edge_margin_px);
-				if (slider_float_with_input("Screen Edge Margin (px)", &edge_margin, 5.0f, 150.0f, "%.1f")) offscreen.edge_margin_px = edge_margin;
+				if (slider_float_with_input("Screen Edge Margin (px)", &edge_margin, 5.0f, 150.0f, "%.1f")) offscreen.edge_margin_px = static_cast<double>(edge_margin);
 			}
 		}
 

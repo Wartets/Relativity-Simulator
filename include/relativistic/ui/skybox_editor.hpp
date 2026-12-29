@@ -324,7 +324,7 @@ inline void render_skybox_editor(Orchestrator::SimulationOrchestrator<1024>& orc
 
 			float plane_norm[3] = {static_cast<float>(sky.nebula_plane_normal[0]), static_cast<float>(sky.nebula_plane_normal[1]), static_cast<float>(sky.nebula_plane_normal[2])};
 			if (ImGui::InputFloat3("Galactic Plane Normal", plane_norm, "%.3f")) {
-				sky.nebula_plane_normal = {plane_norm[0], plane_norm[1], plane_norm[2]};
+				sky.nebula_plane_normal = {static_cast<double>(plane_norm[0]), static_cast<double>(plane_norm[1]), static_cast<double>(plane_norm[2])};
 				changed = true;
 			}
 			render_setting_tooltip("Direction vector perpendicular to the central galactic plane.");
@@ -335,7 +335,7 @@ inline void render_skybox_editor(Orchestrator::SimulationOrchestrator<1024>& orc
 
 			float asym_dir[3] = {static_cast<float>(sky.nebula_asymmetry_dir[0]), static_cast<float>(sky.nebula_asymmetry_dir[1]), static_cast<float>(sky.nebula_asymmetry_dir[2])};
 			if (ImGui::InputFloat3("Asymmetry Direction Vector", asym_dir, "%.3f")) {
-				sky.nebula_asymmetry_dir = {asym_dir[0], asym_dir[1], asym_dir[2]};
+				sky.nebula_asymmetry_dir = {static_cast<double>(asym_dir[0]), static_cast<double>(asym_dir[1]), static_cast<double>(asym_dir[2])};
 				changed = true;
 			}
 

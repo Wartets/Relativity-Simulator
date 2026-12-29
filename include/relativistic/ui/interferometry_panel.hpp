@@ -148,8 +148,8 @@ private:
 		}
 		render_setting_tooltip("Loads the black hole mass, distance, sky position, total flux and jet position angle of a reference source.");
 
-		slider_double_with_input("Black Hole Mass (M_sun)", &mass_msun_, 1e3, 1e12, "%.4e", &log_mass_, 1e3f, 1e12f);
-		slider_double_with_input("Distance (pc)", &distance_pc_, 1.0, 1e10, "%.4e", &log_distance_, 1.0f, 1e10f);
+		slider_double_with_input("Black Hole Mass (M_sun)", &mass_msun_, 1e3, 1e12, "%.4e", &log_mass_, 1e3, 1e12);
+		slider_double_with_input("Distance (pc)", &distance_pc_, 1.0, 1e10, "%.4e", &log_distance_, 1.0, 1e10);
 		ImGui::SameLine();
 		if (ImGui::Button("Use Simulation Mass")) {
 			const double mass_kg = orchestrator.parameters().mass * orchestrator.constants_engine().mass_scale();
@@ -220,7 +220,7 @@ private:
 			if (station.kind != Interferometry::StationKind::SpaceOrbit) continue;
 			ImGui::PushID(static_cast<int>(i) + 5000);
 			ImGui::TextDisabled("Orbit of %s", station.telescope.c_str());
-			slider_double_with_input("Orbit Altitude (km)", &station.orbit_altitude_km, 300.0, 400000.0, "%.0f", &log_altitude_, 300.0f, 400000.0f);
+			slider_double_with_input("Orbit Altitude (km)", &station.orbit_altitude_km, 300.0, 400000.0, "%.0f", &log_altitude_, 300.0, 400000.0);
 			slider_double_with_input("Inclination (deg)", &station.orbit_inclination_deg, 0.0, 180.0, "%.1f");
 			slider_double_with_input("RAAN (deg)", &station.orbit_raan_deg, 0.0, 360.0, "%.1f");
 			slider_double_with_input("Initial Phase (deg)", &station.orbit_phase_deg, 0.0, 360.0, "%.1f");
@@ -232,8 +232,8 @@ private:
 		ImGui::Separator();
 		ImGui::TextColored(ImVec4(0.6f, 0.9f, 0.6f, 1.0f), "Observation Schedule And Noise");
 
-		slider_double_with_input("Observing Frequency (GHz)", &frequency_ghz_, 1.0, 1000.0, "%.2f", &log_frequency_, 1.0f, 1000.0f);
-		slider_double_with_input("Bandwidth (GHz)", &bandwidth_ghz_, 0.01, 32.0, "%.3f", &log_bandwidth_, 0.01f, 32.0f);
+		slider_double_with_input("Observing Frequency (GHz)", &frequency_ghz_, 1.0, 1000.0, "%.2f", &log_frequency_, 1.0, 1000.0);
+		slider_double_with_input("Bandwidth (GHz)", &bandwidth_ghz_, 0.01, 32.0, "%.3f", &log_bandwidth_, 0.01, 32.0);
 		slider_double_with_input("Integration Time (s)", &integration_time_s_, 0.5, 300.0, "%.1f");
 		render_setting_tooltip("Accumulation time per raw visibility record. Standard EHT continuum scans use 10 seconds.");
 
@@ -270,7 +270,7 @@ private:
 		ImGui::Checkbox("Auto-Calibrate Pixel Scale From Simulation Viewport", &auto_pixel_scale_);
 		render_setting_tooltip("When checked, one mass unit M in the viewport corresponds to theta_g on the sky. When unchecked, the manual pixel scale below is used.");
 		if (!auto_pixel_scale_) {
-			slider_double_with_input("Manual Pixel Scale (microarcseconds)", &manual_pixel_scale_uas_, 0.01, 100.0, "%.3f", &log_scale_, 0.01f, 100.0f);
+			slider_double_with_input("Manual Pixel Scale (microarcseconds)", &manual_pixel_scale_uas_, 0.01, 100.0, "%.3f", &log_scale_, 0.01, 100.0);
 		}
 	}
 

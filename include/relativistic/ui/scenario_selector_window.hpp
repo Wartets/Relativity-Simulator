@@ -43,7 +43,6 @@ private:
 	bool is_open_{true};
 	Orchestrator::SimulationOrchestrator<1024>& orchestrator_;
 	IO::UserSettings& user_settings_;
-	InteractiveCameraController* camera_controller_{nullptr};
 	std::vector<ScenarioFileItem> presets_{};
 	int selected_index_{0};
 	char search_filter_[64]{};
@@ -157,8 +156,8 @@ public:
 		persist_settings_callback_ = std::move(callback);
 	}
 
-	explicit ScenarioSelectorWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator, IO::UserSettings& user_settings, InteractiveCameraController* cam_ctrl = nullptr)
-		: orchestrator_(orchestrator), user_settings_(user_settings), camera_controller_(cam_ctrl) {
+	explicit ScenarioSelectorWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator, IO::UserSettings& user_settings, InteractiveCameraController* = nullptr)
+		: orchestrator_(orchestrator), user_settings_(user_settings) {
 		scan_scenario_directory();
 		const auto& sv = user_settings_.session_values;
 		if (const auto it = sv.find("ui_scen_active_tab"); it != sv.end()) {

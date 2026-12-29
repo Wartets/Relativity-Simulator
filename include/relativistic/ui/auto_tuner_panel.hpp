@@ -527,10 +527,10 @@ inline void render_auto_tuner_analysis_tab(
 			changed |= ImGui::Checkbox("Enforce Minimum FPS Floor", &w.enforce_minimum_fps);
 
 			if (changed) {
-				w.fps = wf; w.stability = ws; w.simulation_tick = wt;
-				w.render_quality = wq; w.calculation_accuracy = wa;
-				w.responsiveness = wr; w.efficiency = we;
-				w.target_fps = tfps; w.minimum_acceptable_fps = mfps;
+				w.fps = static_cast<double>(wf); w.stability = static_cast<double>(ws); w.simulation_tick = static_cast<double>(wt);
+				w.render_quality = static_cast<double>(wq); w.calculation_accuracy = static_cast<double>(wa);
+				w.responsiveness = static_cast<double>(wr); w.efficiency = static_cast<double>(we);
+				w.target_fps = static_cast<double>(tfps); w.minimum_acceptable_fps = static_cast<double>(mfps);
 				tuner.rescore_evaluated_candidates();
 			}
 			ImGui::EndTabItem();

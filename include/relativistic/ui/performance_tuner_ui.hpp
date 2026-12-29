@@ -261,19 +261,19 @@ inline void render_auto_tuner_analysis_tab(
 		float w_resp = static_cast<float>(w.responsiveness);
 		float w_eff = static_cast<float>(w.efficiency);
 
-		if (ImGui::SliderFloat("FPS Weight", &w_fps, 0.0f, 5.0f, "%.2f")) { w.fps = w_fps; weights_edited = true; }
-		if (ImGui::SliderFloat("Stability Weight", &w_stab, 0.0f, 5.0f, "%.2f")) { w.stability = w_stab; weights_edited = true; }
-		if (ImGui::SliderFloat("Sim Tick Weight", &w_tick, 0.0f, 5.0f, "%.2f")) { w.simulation_tick = w_tick; weights_edited = true; }
-		if (ImGui::SliderFloat("Render Quality Weight", &w_qual, 0.0f, 5.0f, "%.2f")) { w.render_quality = w_qual; weights_edited = true; }
-		if (ImGui::SliderFloat("Accuracy Weight", &w_acc, 0.0f, 5.0f, "%.2f")) { w.calculation_accuracy = w_acc; weights_edited = true; }
-		if (ImGui::SliderFloat("Responsiveness Weight", &w_resp, 0.0f, 5.0f, "%.2f")) { w.responsiveness = w_resp; weights_edited = true; }
-		if (ImGui::SliderFloat("Efficiency Weight", &w_eff, 0.0f, 5.0f, "%.2f")) { w.efficiency = w_eff; weights_edited = true; }
+		if (ImGui::SliderFloat("FPS Weight", &w_fps, 0.0f, 5.0f, "%.2f")) { w.fps = static_cast<double>(w_fps); weights_edited = true; }
+		if (ImGui::SliderFloat("Stability Weight", &w_stab, 0.0f, 5.0f, "%.2f")) { w.stability = static_cast<double>(w_stab); weights_edited = true; }
+		if (ImGui::SliderFloat("Sim Tick Weight", &w_tick, 0.0f, 5.0f, "%.2f")) { w.simulation_tick = static_cast<double>(w_tick); weights_edited = true; }
+		if (ImGui::SliderFloat("Render Quality Weight", &w_qual, 0.0f, 5.0f, "%.2f")) { w.render_quality = static_cast<double>(w_qual); weights_edited = true; }
+		if (ImGui::SliderFloat("Accuracy Weight", &w_acc, 0.0f, 5.0f, "%.2f")) { w.calculation_accuracy = static_cast<double>(w_acc); weights_edited = true; }
+		if (ImGui::SliderFloat("Responsiveness Weight", &w_resp, 0.0f, 5.0f, "%.2f")) { w.responsiveness = static_cast<double>(w_resp); weights_edited = true; }
+		if (ImGui::SliderFloat("Efficiency Weight", &w_eff, 0.0f, 5.0f, "%.2f")) { w.efficiency = static_cast<double>(w_eff); weights_edited = true; }
 
 		ImGui::NextColumn();
 		float tgt_fps = static_cast<float>(w.target_fps);
 		float min_fps = static_cast<float>(w.minimum_acceptable_fps);
-		if (ImGui::SliderFloat("Target FPS", &tgt_fps, 15.0f, 240.0f, "%.0f FPS")) { w.target_fps = tgt_fps; weights_edited = true; }
-		if (ImGui::SliderFloat("Minimum Acceptable FPS", &min_fps, 5.0f, tgt_fps, "%.0f FPS")) { w.minimum_acceptable_fps = min_fps; weights_edited = true; }
+		if (ImGui::SliderFloat("Target FPS", &tgt_fps, 15.0f, 240.0f, "%.0f FPS")) { w.target_fps = static_cast<double>(tgt_fps); weights_edited = true; }
+		if (ImGui::SliderFloat("Minimum Acceptable FPS", &min_fps, 5.0f, tgt_fps, "%.0f FPS")) { w.minimum_acceptable_fps = static_cast<double>(min_fps); weights_edited = true; }
 		if (ImGui::Checkbox("Enforce Minimum FPS Floor", &w.enforce_minimum_fps)) { weights_edited = true; }
 
 		const char* depth_labels[] = {
@@ -301,15 +301,15 @@ inline void render_auto_tuner_analysis_tab(
 		}
 		float calm_s = static_cast<float>(w.calm_interval_seconds);
 		if (ImGui::SliderFloat("Calm Interval (s)", &calm_s, 0.0f, 2.0f, "%.2f s")) {
-			w.calm_interval_seconds = calm_s;
+			w.calm_interval_seconds = static_cast<double>(calm_s);
 		}
 		float conv_thr = static_cast<float>(w.convergence_threshold);
 		if (ImGui::SliderFloat("Convergence Threshold", &conv_thr, 0.01f, 2.0f, "%.2f pts")) {
-			w.convergence_threshold = conv_thr;
+			w.convergence_threshold = static_cast<double>(conv_thr);
 		}
 		float max_dur = static_cast<float>(w.max_duration_seconds);
 		if (ImGui::SliderFloat("Time Budget (0=Unlimited)", &max_dur, 0.0f, 1800.0f, "%.0f s")) {
-			w.max_duration_seconds = max_dur;
+			w.max_duration_seconds = static_cast<double>(max_dur);
 		}
 		ImGui::Checkbox("Joint Synergy Search", &w.joint_interaction_search);
 		ImGui::SameLine();

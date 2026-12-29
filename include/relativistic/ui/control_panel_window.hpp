@@ -51,7 +51,6 @@ private:
 	HudLayoutConfig& hud_layout_;
 	SchematicViewConfig& schematic_cfg_;
 	SpatialReferenceConfig& spatial_cfg_;
-	bool& hud_manager_open_;
 	bool& keybind_settings_open_;
 
 	float mass_{60.0f};
@@ -114,8 +113,8 @@ private:
 	SchematicPanel schematic_panel_{};
 
 public:
-	explicit ControlPanelWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator, InteractiveCameraController& camera_controller, HudLayoutConfig& hud_layout, SchematicViewConfig& schematic_cfg, SpatialReferenceConfig& spatial_cfg, bool& hud_manager_open, bool& keybind_settings_open, IO::UserSettings* user_settings = nullptr)
-		: orchestrator_(orchestrator), camera_controller_(camera_controller), hud_layout_(hud_layout), schematic_cfg_(schematic_cfg), spatial_cfg_(spatial_cfg), hud_manager_open_(hud_manager_open), keybind_settings_open_(keybind_settings_open), user_settings_(user_settings) {
+	explicit ControlPanelWindow(Orchestrator::SimulationOrchestrator<1024>& orchestrator, InteractiveCameraController& camera_controller, HudLayoutConfig& hud_layout, SchematicViewConfig& schematic_cfg, SpatialReferenceConfig& spatial_cfg, bool&, bool& keybind_settings_open, IO::UserSettings* user_settings = nullptr)
+		: orchestrator_(orchestrator), camera_controller_(camera_controller), hud_layout_(hud_layout), schematic_cfg_(schematic_cfg), spatial_cfg_(spatial_cfg), keybind_settings_open_(keybind_settings_open), user_settings_(user_settings) {
 		sync_from_orchestrator();
 		initialize_tab_bar();
 		if (user_settings_ != nullptr) {
@@ -1044,7 +1043,7 @@ private:
 			slider_double_with_input(height_label.c_str(), &profile.walker_height, 1e-4 * unit, 1.0 * unit, "%.6g", &walk_height_log_mode_);
 			render_setting_tooltip("Total height of the walker. The camera sits at the eye height fraction below.");
 			float eye_fraction = static_cast<float>(profile.eye_height_fraction);
-			if (slider_float_with_input("Eye Height Fraction", &eye_fraction, 0.5f, 1.0f, "%.3f")) profile.eye_height_fraction = eye_fraction;
+			if (slider_float_with_input("Eye Height Fraction", &eye_fraction, 0.5f, 1.0f, "%.3f")) profile.eye_height_fraction = static_cast<double>(eye_fraction);
 			render_setting_tooltip("Fraction of the walker height at which the camera is placed.");
 			const std::string speed_label = std::string("Walking Speed (") + (relative ? "body radii/s" : vel_sfx) + ")";
 			slider_double_with_input(speed_label.c_str(), &profile.walk_speed, 1e-4 * unit, 10.0 * unit, "%.6g", &walk_speed_log_mode_);

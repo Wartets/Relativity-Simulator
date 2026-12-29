@@ -774,7 +774,7 @@ public:
 				ImGui::TextDisabled("Projection and field of view are fixed by the selected role.");
 			}
 			float exposure = static_cast<float>(exposure_);
-			if (ImGui::SliderFloat("Exposure", &exposure, -6.0f, 6.0f, "%.2f EV")) exposure_ = exposure;
+			if (ImGui::SliderFloat("Exposure", &exposure, -6.0f, 6.0f, "%.2f EV")) exposure_ = static_cast<double>(exposure);
 			const char* tonemappers[] = {"Linear Unclamped", "ACES Filmic Curve", "Logarithmic Extended HDR", "Reinhard Modified"};
 			ImGui::Combo("Tonemapper", &tonemapping_mode_, tonemappers, IM_ARRAYSIZE(tonemappers));
 

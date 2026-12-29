@@ -1522,18 +1522,18 @@ public:
 			else if (key == "preset" || key == "preset_3d") b.preset_3d = parse_body_preset(val);
 			else if (key == "texture" || key == "texture_mode" || key == "surface_texture_mode") b.surface_texture_mode = parse_texture_mode(val);
 			else if (key == "geometry" || key == "geometry_model") b.geometry_model = parse_geometry_model(val);
-			else if (key == "surface_noise_scale" || key == "noise_scale") b.surface_noise_scale = static_cast<float>(ScenarioValueSampler::sample(val, b.surface_noise_scale));
-			else if (key == "surface_roughness" || key == "roughness") b.surface_roughness = static_cast<float>(ScenarioValueSampler::sample(val, b.surface_roughness));
-			else if (key == "texture_detail_scale" || key == "detail_scale") b.texture_detail_scale = static_cast<float>(ScenarioValueSampler::sample(val, b.texture_detail_scale));
-			else if (key == "polar_cap_strength" || key == "polar_cap") b.polar_cap_strength = static_cast<float>(ScenarioValueSampler::sample(val, b.polar_cap_strength));
-			else if (key == "night_side_light_intensity" || key == "night_lights") b.night_side_light_intensity = static_cast<float>(ScenarioValueSampler::sample(val, b.night_side_light_intensity));
+			else if (key == "surface_noise_scale" || key == "noise_scale") b.surface_noise_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.surface_noise_scale)));
+			else if (key == "surface_roughness" || key == "roughness") b.surface_roughness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.surface_roughness)));
+			else if (key == "texture_detail_scale" || key == "detail_scale") b.texture_detail_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.texture_detail_scale)));
+			else if (key == "polar_cap_strength" || key == "polar_cap") b.polar_cap_strength = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.polar_cap_strength)));
+			else if (key == "night_side_light_intensity" || key == "night_lights") b.night_side_light_intensity = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.night_side_light_intensity)));
 			else if (key == "ring_system_enabled" || key == "ring_system" || key == "rings") b.ring_system_enabled = (val == "true");
 			else if (key == "atmosphere_mode" || key == "atmosphere") b.atmosphere_mode = parse_atmosphere_mode(val);
-			else if (key == "atmosphere_thickness") b.atmosphere_thickness = static_cast<float>(ScenarioValueSampler::sample(val, b.atmosphere_thickness));
+			else if (key == "atmosphere_thickness") b.atmosphere_thickness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.atmosphere_thickness)));
 			else if (key == "atmosphere_color") b.atmosphere_color = parse_color(val);
-			else if (key == "emission_intensity" || key == "emission") b.emission_intensity = static_cast<float>(ScenarioValueSampler::sample(val, b.emission_intensity));
-			else if (key == "specular_roughness") b.specular_roughness = static_cast<float>(ScenarioValueSampler::sample(val, b.specular_roughness));
-			else if (key == "rotation_speed_3d") b.rotation_speed_3d = static_cast<float>(ScenarioValueSampler::sample(val, b.rotation_speed_3d));
+			else if (key == "emission_intensity" || key == "emission") b.emission_intensity = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.emission_intensity)));
+			else if (key == "specular_roughness") b.specular_roughness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.specular_roughness)));
+			else if (key == "rotation_speed_3d") b.rotation_speed_3d = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(b.rotation_speed_3d)));
 			else if (key == "rotation_axis_3d") { auto v = parse_vec4(val); b.rotation_axis_3d = {v[0], v[1], v[2]}; }
 			else if (key == "orientation_euler" || key == "orientation") { auto v = parse_vec4(val); b.orientation_euler = {v[0], v[1], v[2]}; }
 			else if (key == "spin_axis") { auto v = parse_vec4(val); b.spin_axis = {v[0], v[1], v[2]}; }
@@ -1712,32 +1712,32 @@ public:
 			if (current_section == Section::PrimaryDisk) {
 				s.has_primary_disk = true;
 				if (key == "enabled") s.primary_disk.enabled = (val != "false");
-				else if (key == "inner_radius_scale") s.primary_disk.inner_radius_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.inner_radius_scale));
-				else if (key == "outer_radius_mass_units") s.primary_disk.outer_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.outer_radius_mass_units));
-				else if (key == "peak_temperature_k") s.primary_disk.peak_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.peak_temperature_k));
-				else if (key == "floor_temperature_k") s.primary_disk.floor_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.floor_temperature_k));
-				else if (key == "brightness") s.primary_disk.brightness = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.brightness));
-				else if (key == "opacity_scale") s.primary_disk.opacity_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.opacity_scale));
-				else if (key == "doppler_beaming_exponent") s.primary_disk.doppler_beaming_exponent = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.doppler_beaming_exponent));
-				else if (key == "color_saturation") s.primary_disk.color_saturation = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.color_saturation));
-				else if (key == "edge_softness") s.primary_disk.edge_softness = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.edge_softness));
-				else if (key == "temperature_exponent") s.primary_disk.temperature_exponent = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.temperature_exponent));
-				else if (key == "zero_torque_strength" || key == "zero_torque") s.primary_disk.zero_torque_strength = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.zero_torque_strength));
-				else if (key == "tint_strength") s.primary_disk.tint_strength = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.tint_strength));
+				else if (key == "inner_radius_scale") s.primary_disk.inner_radius_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.inner_radius_scale)));
+				else if (key == "outer_radius_mass_units") s.primary_disk.outer_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.outer_radius_mass_units)));
+				else if (key == "peak_temperature_k") s.primary_disk.peak_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.peak_temperature_k)));
+				else if (key == "floor_temperature_k") s.primary_disk.floor_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.floor_temperature_k)));
+				else if (key == "brightness") s.primary_disk.brightness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.brightness)));
+				else if (key == "opacity_scale") s.primary_disk.opacity_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.opacity_scale)));
+				else if (key == "doppler_beaming_exponent") s.primary_disk.doppler_beaming_exponent = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.doppler_beaming_exponent)));
+				else if (key == "color_saturation") s.primary_disk.color_saturation = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.color_saturation)));
+				else if (key == "edge_softness") s.primary_disk.edge_softness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.edge_softness)));
+				else if (key == "temperature_exponent") s.primary_disk.temperature_exponent = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.temperature_exponent)));
+				else if (key == "zero_torque_strength" || key == "zero_torque") s.primary_disk.zero_torque_strength = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.zero_torque_strength)));
+				else if (key == "tint_strength") s.primary_disk.tint_strength = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.tint_strength)));
 				else if (key == "tint") { auto c = parse_color(val); s.primary_disk.tint = {c[0], c[1], c[2]}; }
-				else if (key == "rotation_speed_scale" || key == "pattern_rotation") s.primary_disk.rotation_speed_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.rotation_speed_scale));
-				else if (key == "ring_amplitude") s.primary_disk.ring_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.ring_amplitude));
-				else if (key == "ring_frequency") s.primary_disk.ring_frequency = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.ring_frequency));
-				else if (key == "ring_sharpness") s.primary_disk.ring_sharpness = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.ring_sharpness));
+				else if (key == "rotation_speed_scale" || key == "pattern_rotation") s.primary_disk.rotation_speed_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.rotation_speed_scale)));
+				else if (key == "ring_amplitude") s.primary_disk.ring_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.ring_amplitude)));
+				else if (key == "ring_frequency") s.primary_disk.ring_frequency = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.ring_frequency)));
+				else if (key == "ring_sharpness") s.primary_disk.ring_sharpness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.ring_sharpness)));
 				else if (key == "spiral_arm_count" || key == "spiral_arms") s.primary_disk.spiral_arm_count = static_cast<int>(ScenarioValueSampler::sample(val, s.primary_disk.spiral_arm_count));
-				else if (key == "spiral_amplitude") s.primary_disk.spiral_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.spiral_amplitude));
-				else if (key == "spiral_pitch") s.primary_disk.spiral_pitch = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.spiral_pitch));
-				else if (key == "turbulence_amplitude" || key == "turbulence") s.primary_disk.turbulence_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.turbulence_amplitude));
-				else if (key == "turbulence_scale") s.primary_disk.turbulence_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.turbulence_scale));
+				else if (key == "spiral_amplitude") s.primary_disk.spiral_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.spiral_amplitude)));
+				else if (key == "spiral_pitch") s.primary_disk.spiral_pitch = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.spiral_pitch)));
+				else if (key == "turbulence_amplitude" || key == "turbulence") s.primary_disk.turbulence_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.turbulence_amplitude)));
+				else if (key == "turbulence_scale") s.primary_disk.turbulence_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.turbulence_scale)));
 				else if (key == "turbulence_octaves") s.primary_disk.turbulence_octaves = static_cast<int>(ScenarioValueSampler::sample(val, s.primary_disk.turbulence_octaves));
-				else if (key == "radial_stretch") s.primary_disk.radial_stretch = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.radial_stretch));
-				else if (key == "grain_amplitude" || key == "grain") s.primary_disk.grain_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.grain_amplitude));
-				else if (key == "grain_scale") s.primary_disk.grain_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.grain_scale));
+				else if (key == "radial_stretch") s.primary_disk.radial_stretch = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.radial_stretch)));
+				else if (key == "grain_amplitude" || key == "grain") s.primary_disk.grain_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.grain_amplitude)));
+				else if (key == "grain_scale") s.primary_disk.grain_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.grain_scale)));
 				else if (key == "noise_seed") s.primary_disk.noise_seed = static_cast<uint32_t>(ScenarioValueSampler::sample(val, s.primary_disk.noise_seed));
 				else if (key == "hydro_model" || key == "model") {
 					std::string m = lower_str(unquote(val));
@@ -1745,47 +1745,47 @@ public:
 					else if (m == "fishbone_moncrief" || m == "torus" || m == "2") s.primary_disk.hydro_model = 2U;
 					else s.primary_disk.hydro_model = 0U;
 				}
-				else if (key == "accretion_rate_scale" || key == "accretion_rate") s.primary_disk.accretion_rate_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.accretion_rate_scale));
-				else if (key == "torus_inner_radius") s.primary_disk.torus_inner_radius = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.torus_inner_radius));
-				else if (key == "torus_center_radius") s.primary_disk.torus_center_radius = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.torus_center_radius));
-				else if (key == "adiabatic_index") s.primary_disk.adiabatic_index = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.adiabatic_index));
-				else if (key == "optical_depth_scale") s.primary_disk.optical_depth_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.optical_depth_scale));
-				else if (key == "hydro_sampling_density") s.primary_disk.hydro_sampling_density = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_disk.hydro_sampling_density));
+				else if (key == "accretion_rate_scale" || key == "accretion_rate") s.primary_disk.accretion_rate_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.accretion_rate_scale)));
+				else if (key == "torus_inner_radius") s.primary_disk.torus_inner_radius = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.torus_inner_radius)));
+				else if (key == "torus_center_radius") s.primary_disk.torus_center_radius = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.torus_center_radius)));
+				else if (key == "adiabatic_index") s.primary_disk.adiabatic_index = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.adiabatic_index)));
+				else if (key == "optical_depth_scale") s.primary_disk.optical_depth_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.optical_depth_scale)));
+				else if (key == "hydro_sampling_density") s.primary_disk.hydro_sampling_density = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_disk.hydro_sampling_density)));
 				continue;
 			}
 
 			if (current_section == Section::PrimaryJet) {
 				s.has_primary_jet = true;
 				if (key == "enabled") s.primary_jet.enabled = (val != "false");
-				else if (key == "footpoint_edge_deg") s.primary_jet.footpoint_edge_deg = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.footpoint_edge_deg));
-				else if (key == "outer_radius_mass_units") s.primary_jet.outer_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.outer_radius_mass_units));
-				else if (key == "lorentz_factor_max") s.primary_jet.lorentz_factor_max = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.lorentz_factor_max));
-				else if (key == "horizon_field_tesla") s.primary_jet.horizon_field_tesla = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.horizon_field_tesla));
-				else if (key == "core_density_scale") s.primary_jet.core_density_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.core_density_scale));
+				else if (key == "footpoint_edge_deg") s.primary_jet.footpoint_edge_deg = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.footpoint_edge_deg)));
+				else if (key == "outer_radius_mass_units") s.primary_jet.outer_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.outer_radius_mass_units)));
+				else if (key == "lorentz_factor_max") s.primary_jet.lorentz_factor_max = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.lorentz_factor_max)));
+				else if (key == "horizon_field_tesla") s.primary_jet.horizon_field_tesla = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.horizon_field_tesla)));
+				else if (key == "core_density_scale") s.primary_jet.core_density_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.core_density_scale)));
 				else if (key == "geometry") {
 					std::string g = lower_str(unquote(val));
 					if (g == "paraboloidal" || g == "1") s.primary_jet.geometry = 1U;
 					else if (g == "splitmonopole" || g == "split" || g == "2") s.primary_jet.geometry = 2U;
 					else s.primary_jet.geometry = 0U;
 				}
-				else if (key == "field_line_index") s.primary_jet.field_line_index = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.field_line_index));
+				else if (key == "field_line_index") s.primary_jet.field_line_index = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.field_line_index)));
 				else if (key == "angular_velocity_law") {
 					std::string a = lower_str(unquote(val));
 					if (a == "fixed" || a == "constant" || a == "1") s.primary_jet.angular_velocity_law = 1U;
 					else s.primary_jet.angular_velocity_law = 0U;
 				}
-				else if (key == "angular_velocity_fraction") s.primary_jet.angular_velocity_fraction = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.angular_velocity_fraction));
-				else if (key == "angular_velocity_variation") s.primary_jet.angular_velocity_variation = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.angular_velocity_variation));
-				else if (key == "fixed_angular_velocity") s.primary_jet.fixed_angular_velocity = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.fixed_angular_velocity));
-				else if (key == "toroidal_field_scale") s.primary_jet.toroidal_field_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.toroidal_field_scale));
-				else if (key == "rotation_coupling") s.primary_jet.rotation_coupling = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.rotation_coupling));
-				else if (key == "magnetization" || key == "sigma") s.primary_jet.magnetization = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.magnetization));
-				else if (key == "magnetization_index") s.primary_jet.magnetization_index = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.magnetization_index));
-				else if (key == "inner_radius_scale") s.primary_jet.inner_radius_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.inner_radius_scale));
-				else if (key == "footpoint_softness_deg") s.primary_jet.footpoint_softness_deg = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.footpoint_softness_deg));
-				else if (key == "lorentz_factor_inner") s.primary_jet.lorentz_factor_inner = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.lorentz_factor_inner));
-				else if (key == "acceleration_radius_mass_units") s.primary_jet.acceleration_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.acceleration_radius_mass_units));
-				else if (key == "acceleration_index") s.primary_jet.acceleration_index = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.acceleration_index));
+				else if (key == "angular_velocity_fraction") s.primary_jet.angular_velocity_fraction = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.angular_velocity_fraction)));
+				else if (key == "angular_velocity_variation") s.primary_jet.angular_velocity_variation = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.angular_velocity_variation)));
+				else if (key == "fixed_angular_velocity") s.primary_jet.fixed_angular_velocity = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.fixed_angular_velocity)));
+				else if (key == "toroidal_field_scale") s.primary_jet.toroidal_field_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.toroidal_field_scale)));
+				else if (key == "rotation_coupling") s.primary_jet.rotation_coupling = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.rotation_coupling)));
+				else if (key == "magnetization" || key == "sigma") s.primary_jet.magnetization = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.magnetization)));
+				else if (key == "magnetization_index") s.primary_jet.magnetization_index = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.magnetization_index)));
+				else if (key == "inner_radius_scale") s.primary_jet.inner_radius_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.inner_radius_scale)));
+				else if (key == "footpoint_softness_deg") s.primary_jet.footpoint_softness_deg = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.footpoint_softness_deg)));
+				else if (key == "lorentz_factor_inner") s.primary_jet.lorentz_factor_inner = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.lorentz_factor_inner)));
+				else if (key == "acceleration_radius_mass_units") s.primary_jet.acceleration_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.acceleration_radius_mass_units)));
+				else if (key == "acceleration_index") s.primary_jet.acceleration_index = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.acceleration_index)));
 				else if (key == "doppler_beaming_enabled") s.primary_jet.doppler_beaming_enabled = (val != "false");
 				else if (key == "gravitational_redshift_enabled") s.primary_jet.gravitational_redshift_enabled = (val != "false");
 				else if (key == "emission_model") {
@@ -1794,24 +1794,24 @@ public:
 					else if (em == "hybrid" || em == "hybridthermalnonthermal" || em == "2") s.primary_jet.emission_model = 2U;
 					else s.primary_jet.emission_model = 0U;
 				}
-				else if (key == "power_law_index") s.primary_jet.power_law_index = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.power_law_index));
-				else if (key == "minimum_lorentz_factor") s.primary_jet.minimum_lorentz_factor = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.minimum_lorentz_factor));
-				else if (key == "non_thermal_fraction") s.primary_jet.non_thermal_fraction = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.non_thermal_fraction));
-				else if (key == "electron_temperature_k") s.primary_jet.electron_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.electron_temperature_k));
-				else if (key == "temperature_index") s.primary_jet.temperature_index = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.temperature_index));
-				else if (key == "observing_frequency_hz") s.primary_jet.observing_frequency_hz = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.observing_frequency_hz));
-				else if (key == "absorption_scale") s.primary_jet.absorption_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.absorption_scale));
-				else if (key == "faraday_scale") s.primary_jet.faraday_scale = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.faraday_scale));
+				else if (key == "power_law_index") s.primary_jet.power_law_index = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.power_law_index)));
+				else if (key == "minimum_lorentz_factor") s.primary_jet.minimum_lorentz_factor = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.minimum_lorentz_factor)));
+				else if (key == "non_thermal_fraction") s.primary_jet.non_thermal_fraction = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.non_thermal_fraction)));
+				else if (key == "electron_temperature_k") s.primary_jet.electron_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.electron_temperature_k)));
+				else if (key == "temperature_index") s.primary_jet.temperature_index = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.temperature_index)));
+				else if (key == "observing_frequency_hz") s.primary_jet.observing_frequency_hz = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.observing_frequency_hz)));
+				else if (key == "absorption_scale") s.primary_jet.absorption_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.absorption_scale)));
+				else if (key == "faraday_scale") s.primary_jet.faraday_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.faraday_scale)));
 				else if (key == "display_mode") s.primary_jet.display_mode = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
 				else if (key == "auto_normalization") s.primary_jet.auto_normalization = (val != "false");
-				else if (key == "reference_brightness_temperature_k") s.primary_jet.reference_brightness_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.reference_brightness_temperature_k));
-				else if (key == "brightness") s.primary_jet.brightness = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.brightness));
+				else if (key == "reference_brightness_temperature_k") s.primary_jet.reference_brightness_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.reference_brightness_temperature_k)));
+				else if (key == "brightness") s.primary_jet.brightness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.brightness)));
 				else if (key == "tint") { auto c = parse_color(val); s.primary_jet.tint = {c[0], c[1], c[2]}; }
-				else if (key == "polarization_coherence") s.primary_jet.polarization_coherence = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.polarization_coherence));
-				else if (key == "sampling_density") s.primary_jet.sampling_density = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.sampling_density));
+				else if (key == "polarization_coherence") s.primary_jet.polarization_coherence = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.polarization_coherence)));
+				else if (key == "sampling_density") s.primary_jet.sampling_density = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.sampling_density)));
 				else if (key == "max_samples") s.primary_jet.max_samples = static_cast<int>(ScenarioValueSampler::sample(val, s.primary_jet.max_samples));
 				else if (key == "use_engine_length_scale") s.primary_jet.use_engine_length_scale = (val != "false");
-				else if (key == "meters_per_length_unit") s.primary_jet.meters_per_length_unit = static_cast<float>(ScenarioValueSampler::sample(val, s.primary_jet.meters_per_length_unit));
+				else if (key == "meters_per_length_unit") s.primary_jet.meters_per_length_unit = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(s.primary_jet.meters_per_length_unit)));
 				continue;
 			}
 
@@ -2055,32 +2055,32 @@ public:
 						cur_b.has_disk_detail = true;
 						auto& d = cur_b.disk_detail;
 						if (key == "enabled") d.enabled = (val == "true");
-						else if (key == "inner_radius_scale") d.inner_radius_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.inner_radius_scale));
-						else if (key == "outer_radius_mass_units") d.outer_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, d.outer_radius_mass_units));
-						else if (key == "peak_temperature_k") d.peak_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, d.peak_temperature_k));
-						else if (key == "floor_temperature_k") d.floor_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, d.floor_temperature_k));
-						else if (key == "brightness") d.brightness = static_cast<float>(ScenarioValueSampler::sample(val, d.brightness));
-						else if (key == "opacity_scale") d.opacity_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.opacity_scale));
-						else if (key == "doppler_beaming_exponent") d.doppler_beaming_exponent = static_cast<float>(ScenarioValueSampler::sample(val, d.doppler_beaming_exponent));
-						else if (key == "color_saturation") d.color_saturation = static_cast<float>(ScenarioValueSampler::sample(val, d.color_saturation));
-						else if (key == "edge_softness") d.edge_softness = static_cast<float>(ScenarioValueSampler::sample(val, d.edge_softness));
-						else if (key == "temperature_exponent") d.temperature_exponent = static_cast<float>(ScenarioValueSampler::sample(val, d.temperature_exponent));
-						else if (key == "zero_torque_strength") d.zero_torque_strength = static_cast<float>(ScenarioValueSampler::sample(val, d.zero_torque_strength));
-						else if (key == "tint_strength") d.tint_strength = static_cast<float>(ScenarioValueSampler::sample(val, d.tint_strength));
+						else if (key == "inner_radius_scale") d.inner_radius_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.inner_radius_scale)));
+						else if (key == "outer_radius_mass_units") d.outer_radius_mass_units = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.outer_radius_mass_units)));
+						else if (key == "peak_temperature_k") d.peak_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.peak_temperature_k)));
+						else if (key == "floor_temperature_k") d.floor_temperature_k = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.floor_temperature_k)));
+						else if (key == "brightness") d.brightness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.brightness)));
+						else if (key == "opacity_scale") d.opacity_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.opacity_scale)));
+						else if (key == "doppler_beaming_exponent") d.doppler_beaming_exponent = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.doppler_beaming_exponent)));
+						else if (key == "color_saturation") d.color_saturation = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.color_saturation)));
+						else if (key == "edge_softness") d.edge_softness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.edge_softness)));
+						else if (key == "temperature_exponent") d.temperature_exponent = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.temperature_exponent)));
+						else if (key == "zero_torque_strength") d.zero_torque_strength = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.zero_torque_strength)));
+						else if (key == "tint_strength") d.tint_strength = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.tint_strength)));
 						else if (key == "tint") { auto c = parse_color(val); d.tint = {c[0], c[1], c[2]}; }
-						else if (key == "rotation_speed_scale") d.rotation_speed_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.rotation_speed_scale));
-						else if (key == "ring_amplitude") d.ring_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.ring_amplitude));
-						else if (key == "ring_frequency") d.ring_frequency = static_cast<float>(ScenarioValueSampler::sample(val, d.ring_frequency));
-						else if (key == "ring_sharpness") d.ring_sharpness = static_cast<float>(ScenarioValueSampler::sample(val, d.ring_sharpness));
+						else if (key == "rotation_speed_scale") d.rotation_speed_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.rotation_speed_scale)));
+						else if (key == "ring_amplitude") d.ring_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.ring_amplitude)));
+						else if (key == "ring_frequency") d.ring_frequency = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.ring_frequency)));
+						else if (key == "ring_sharpness") d.ring_sharpness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.ring_sharpness)));
 						else if (key == "spiral_arm_count") d.spiral_arm_count = static_cast<int>(ScenarioValueSampler::sample(val, d.spiral_arm_count));
-						else if (key == "spiral_amplitude") d.spiral_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.spiral_amplitude));
-						else if (key == "spiral_pitch") d.spiral_pitch = static_cast<float>(ScenarioValueSampler::sample(val, d.spiral_pitch));
-						else if (key == "turbulence_amplitude") d.turbulence_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.turbulence_amplitude));
-						else if (key == "turbulence_scale") d.turbulence_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.turbulence_scale));
+						else if (key == "spiral_amplitude") d.spiral_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.spiral_amplitude)));
+						else if (key == "spiral_pitch") d.spiral_pitch = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.spiral_pitch)));
+						else if (key == "turbulence_amplitude") d.turbulence_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.turbulence_amplitude)));
+						else if (key == "turbulence_scale") d.turbulence_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.turbulence_scale)));
 						else if (key == "turbulence_octaves") d.turbulence_octaves = static_cast<int>(ScenarioValueSampler::sample(val, d.turbulence_octaves));
-						else if (key == "radial_stretch") d.radial_stretch = static_cast<float>(ScenarioValueSampler::sample(val, d.radial_stretch));
-						else if (key == "grain_amplitude") d.grain_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, d.grain_amplitude));
-						else if (key == "grain_scale") d.grain_scale = static_cast<float>(ScenarioValueSampler::sample(val, d.grain_scale));
+						else if (key == "radial_stretch") d.radial_stretch = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.radial_stretch)));
+						else if (key == "grain_amplitude") d.grain_amplitude = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.grain_amplitude)));
+						else if (key == "grain_scale") d.grain_scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(d.grain_scale)));
 						else if (key == "noise_seed") d.noise_seed = static_cast<uint32_t>(ScenarioValueSampler::sample(val, d.noise_seed));
 						continue;
 					}
@@ -2102,14 +2102,14 @@ public:
 							else if (key == "blend") l.blend = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
 							else if (key == "mask") l.mask = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
 							else if (key == "color") { auto c = parse_color(val); l.color = {c[0], c[1], c[2]}; }
-							else if (key == "opacity") l.opacity = static_cast<float>(ScenarioValueSampler::sample(val, l.opacity));
-							else if (key == "scale") l.scale = static_cast<float>(ScenarioValueSampler::sample(val, l.scale));
-							else if (key == "contrast") l.contrast = static_cast<float>(ScenarioValueSampler::sample(val, l.contrast));
-							else if (key == "threshold") l.threshold = static_cast<float>(ScenarioValueSampler::sample(val, l.threshold));
-							else if (key == "softness") l.softness = static_cast<float>(ScenarioValueSampler::sample(val, l.softness));
-							else if (key == "mask_width") l.mask_width = static_cast<float>(ScenarioValueSampler::sample(val, l.mask_width));
-							else if (key == "rotation_factor") l.rotation_factor = static_cast<float>(ScenarioValueSampler::sample(val, l.rotation_factor));
-							else if (key == "emission") l.emission = static_cast<float>(ScenarioValueSampler::sample(val, l.emission));
+							else if (key == "opacity") l.opacity = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.opacity)));
+							else if (key == "scale") l.scale = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.scale)));
+							else if (key == "contrast") l.contrast = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.contrast)));
+							else if (key == "threshold") l.threshold = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.threshold)));
+							else if (key == "softness") l.softness = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.softness)));
+							else if (key == "mask_width") l.mask_width = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.mask_width)));
+							else if (key == "rotation_factor") l.rotation_factor = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.rotation_factor)));
+							else if (key == "emission") l.emission = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(l.emission)));
 							else if (key == "octaves") l.octaves = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 4.0));
 							else if (key == "seed") l.seed = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
 						}
@@ -2117,12 +2117,12 @@ public:
 					}
 					if (body_sub == BodySubSection::EmissionConfig) {
 						auto& em = cur_b.emission_config;
-						if (key == "self_glow_multiplier") em.self_glow_multiplier = static_cast<float>(ScenarioValueSampler::sample(val, em.self_glow_multiplier));
+						if (key == "self_glow_multiplier") em.self_glow_multiplier = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(em.self_glow_multiplier)));
 						else if (key == "color_mode") em.color_mode = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
 						else if (key == "color") { auto c = parse_color(val); em.color = {c[0], c[1], c[2]}; }
 						else if (key == "illuminates_others") em.illuminates_others = (val == "true");
-						else if (key == "falloff_exponent") em.falloff_exponent = static_cast<float>(ScenarioValueSampler::sample(val, em.falloff_exponent));
-						else if (key == "max_range") em.max_range = static_cast<float>(ScenarioValueSampler::sample(val, em.max_range));
+						else if (key == "falloff_exponent") em.falloff_exponent = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(em.falloff_exponent)));
+						else if (key == "max_range") em.max_range = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(em.max_range)));
 						continue;
 					}
 					if (body_sub == BodySubSection::ExtendedPhysics || body_sub == BodySubSection::InternalLayers) {
@@ -2155,14 +2155,14 @@ public:
 						if (indent == 6) body_sub = BodySubSection::ExtendedPhysics;
 						if (key == "atmo_detail_level") ep.atmo_detail_level = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
 						else if (key == "atmo_profile_type") ep.atmo_profile_type = static_cast<uint32_t>(ScenarioValueSampler::sample(val, 0.0));
-						else if (key == "atmo_scale_height") ep.atmo_scale_height = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_scale_height));
-						else if (key == "atmo_surface_density") ep.atmo_surface_density = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_surface_density));
-						else if (key == "atmo_refractive_index_n0") ep.atmo_refractive_index_n0 = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_refractive_index_n0));
+						else if (key == "atmo_scale_height") ep.atmo_scale_height = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(ep.atmo_scale_height)));
+						else if (key == "atmo_surface_density") ep.atmo_surface_density = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(ep.atmo_surface_density)));
+						else if (key == "atmo_refractive_index_n0") ep.atmo_refractive_index_n0 = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(ep.atmo_refractive_index_n0)));
 						else if (key == "atmo_rayleigh_coefficients") { auto c = parse_color(val); ep.atmo_rayleigh_coefficients = {c[0], c[1], c[2]}; }
-						else if (key == "atmo_mie_density") ep.atmo_mie_density = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_mie_density));
-						else if (key == "atmo_mie_anisotropy") ep.atmo_mie_anisotropy = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_mie_anisotropy));
+						else if (key == "atmo_mie_density") ep.atmo_mie_density = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(ep.atmo_mie_density)));
+						else if (key == "atmo_mie_anisotropy") ep.atmo_mie_anisotropy = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(ep.atmo_mie_anisotropy)));
 						else if (key == "atmo_absorption_coefficients") { auto c = parse_color(val); ep.atmo_absorption_coefficients = {c[0], c[1], c[2]}; }
-						else if (key == "atmo_adiabatic_index") ep.atmo_adiabatic_index = static_cast<float>(ScenarioValueSampler::sample(val, ep.atmo_adiabatic_index));
+						else if (key == "atmo_adiabatic_index") ep.atmo_adiabatic_index = static_cast<float>(ScenarioValueSampler::sample(val, static_cast<double>(ep.atmo_adiabatic_index)));
 						else if (key == "internal_structure_enabled") ep.internal_structure_enabled = (val == "true");
 						else if (key == "thermal_inertia_enabled") ep.thermal_inertia_enabled = (val == "true");
 						else if (key == "thermal_inertia") ep.thermal_inertia = ScenarioValueSampler::sample(val, ep.thermal_inertia);

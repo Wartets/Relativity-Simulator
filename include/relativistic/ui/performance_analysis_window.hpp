@@ -60,7 +60,6 @@ private:
 	std::array<bool, kStageCount> plotted_stages_{};
 	char benchmark_search_filter_[64]{};
 	std::vector<char> column_visible_{};
-	int table_generation_{0};
 	bool delete_requested_{false};
 	int delete_index_{-1};
 	bool rename_requested_{false};

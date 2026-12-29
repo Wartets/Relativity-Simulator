@@ -363,8 +363,9 @@ struct BodyHierarchyNode {
 		}
 
 		if (best_parent >= 0) {
+			const size_t best_parent_idx = static_cast<size_t>(best_parent);
 			nodes[i].parent_body_index = best_parent;
-			nodes[i].parent_id = static_cast<int>(all_bodies[best_parent].id);
+			nodes[i].parent_id = static_cast<int>(all_bodies[best_parent_idx].id);
 			nodes[i].distance_to_parent = best_d;
 			nodes[i].relative_speed = best_v;
 			nodes[i].relative_eccentricity = best_ecc;
@@ -373,14 +374,14 @@ struct BodyHierarchyNode {
 			nodes[i].hill_occupancy_pct = (best_d / std::max(best_r_hill, 1e-9)) * 100.0;
 			nodes[i].dominance_ratio = best_dominance;
 			nodes[i].bound_to_parent = best_bound;
-			nodes[i].parent_name = BodyManagerContext::display_name(all_bodies[best_parent]);
+			nodes[i].parent_name = BodyManagerContext::display_name(all_bodies[best_parent_idx]);
 		}
 	}
 
 	for (size_t i = 0; i < count; ++i) {
 		const int p = nodes[i].parent_body_index;
 		if (p >= 0 && static_cast<size_t>(p) < count) {
-			nodes[p].children_indices.push_back(i);
+			nodes[static_cast<size_t>(p)].children_indices.push_back(i);
 		}
 	}
 
@@ -389,7 +390,7 @@ struct BodyHierarchyNode {
 		int depth = 0;
 		while (p >= 0 && depth < 10) {
 			++depth;
-			p = (static_cast<size_t>(p) < count) ? nodes[p].parent_body_index : -1;
+			p = (static_cast<size_t>(p) < count) ? nodes[static_cast<size_t>(p)].parent_body_index : -1;
 		}
 		nodes[i].tier = depth;
 	}
@@ -812,7 +813,7 @@ inline void flatten_tree_branch(
 				if (matching_mask[i] != 0U) {
 					const int p = hierarchy[i].parent_body_index;
 					if (p >= 0 && static_cast<size_t>(p) < bodies.size()) {
-						matching_mask[p] = 1U;
+						matching_mask[static_cast<size_t>(p)] = 1U;
 					}
 				}
 			}
@@ -823,7 +824,7 @@ inline void flatten_tree_branch(
 			if (matching_mask[i] == 0U) continue;
 			if (bodies[i].is_spacetime_source != sources) continue;
 			const int p = hierarchy[i].parent_body_index;
-			if (p < 0 || static_cast<size_t>(p) >= bodies.size() || bodies[p].is_spacetime_source != sources || matching_mask[p] == 0U) {
+			if (p < 0 || static_cast<size_t>(p) >= bodies.size() || bodies[static_cast<size_t>(p)].is_spacetime_source != sources || matching_mask[static_cast<size_t>(p)] == 0U) {
 				top_level.push_back(i);
 			}
 		}
@@ -1536,7 +1537,7 @@ inline void apply_catalog_row_action(BodyManagerContext& ctx, const CatalogListR
 			const auto hierarchy = build_gravitational_hierarchy(sys.bodies(), central_mass, g_sim);
 			for (const auto& node : hierarchy) {
 				if (node.body_id == id && node.parent_body_index >= 0) {
-					const auto& parent_body = sys.bodies()[node.parent_body_index];
+					const auto& parent_body = sys.bodies()[static_cast<size_t>(node.parent_body_index)];
 					body->velocity = ctx.compute_circular_satellite_velocity(
 						body->position, body->velocity,
 						parent_body.position, parent_body.velocity,

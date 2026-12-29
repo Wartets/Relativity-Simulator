@@ -208,8 +208,8 @@ private:
 	[[nodiscard]] static double profile_temperature(const DiskBand& band, double radius) noexcept {
 		return Optics::DiskThermalProfile::profile_temperature_kelvin(
 			band.inner, radius,
-			band.profile.peak_temperature_k, band.profile.floor_temperature_k,
-			band.profile.temperature_exponent, band.profile.zero_torque_strength, band.profile.temperature_normalization
+			static_cast<double>(band.profile.peak_temperature_k), static_cast<double>(band.profile.floor_temperature_k),
+			static_cast<double>(band.profile.temperature_exponent), static_cast<double>(band.profile.zero_torque_strength), static_cast<double>(band.profile.temperature_normalization)
 		);
 	}
 

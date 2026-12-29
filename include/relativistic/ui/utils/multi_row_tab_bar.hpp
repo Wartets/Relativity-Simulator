@@ -830,8 +830,8 @@ private:
 
 		out_tier = best_tier;
 		out_rows.resize(2);
-		out_rows[0].assign(tab_order_.begin(), tab_order_.begin() + best_split);
-		out_rows[1].assign(tab_order_.begin() + best_split, tab_order_.end());
+		out_rows[0].assign(tab_order_.begin(), tab_order_.begin() + static_cast<std::ptrdiff_t>(best_split));
+		out_rows[1].assign(tab_order_.begin() + static_cast<std::ptrdiff_t>(best_split), tab_order_.end());
 	}
 
 	[[nodiscard]] int select_best_tier_for_rows(const std::vector<std::vector<int>>& rows, float avail_w, float inner_spacing, float pad_x) const {

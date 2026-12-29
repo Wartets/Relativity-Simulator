@@ -23,8 +23,8 @@ namespace HudPanelDetail {
 [[nodiscard]] inline std::string to_lower_copy(std::string_view input) {
 	std::string out;
 	out.reserve(input.size());
-	for (unsigned char c : input) {
-		out.push_back(static_cast<char>(std::tolower(c)));
+	for (char ch : input) {
+		out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
 	}
 	return out;
 }

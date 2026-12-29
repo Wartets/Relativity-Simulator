@@ -93,7 +93,7 @@ public:
 			if (ImGui::Button("Set Velocity For Scoped Bodies")) {
 				for (auto& body : sys.bodies()) {
 					if (body.enabled && matches_bulk_scope(body, current_scope, current_cat)) {
-						body.velocity = std::array<double, 3>{global_velocity_[0], global_velocity_[1], global_velocity_[2]};
+						body.velocity = std::array<double, 3>{static_cast<double>(global_velocity_[0]), static_cast<double>(global_velocity_[1]), static_cast<double>(global_velocity_[2])};
 					}
 				}
 				sys.update_accelerations();
@@ -111,7 +111,7 @@ public:
 			if (ImGui::Button("Set Spin For Scoped Bodies")) {
 				for (auto& body : sys.bodies()) {
 					if (body.enabled && matches_bulk_scope(body, current_scope, current_cat)) {
-						body.spin = std::array<double, 3>{global_spin_[0], global_spin_[1], global_spin_[2]};
+						body.spin = std::array<double, 3>{static_cast<double>(global_spin_[0]), static_cast<double>(global_spin_[1]), static_cast<double>(global_spin_[2])};
 					}
 				}
 				sys.update_accelerations();

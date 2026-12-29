@@ -370,7 +370,7 @@ private:
 		const double total = field.total_halo_mass();
 		ImGui::TextDisabled("Enabled Halo Mass: %.5g M | Central Mass In Effect: %.5g M | Halo To Central Ratio: %.4g", total, central, central > 0.0 ? total / central : 0.0);
 
-		slider_double_with_input("Target Total Halo Mass", &target_total_mass_, 1e-6, 1e12, "%.5g", &mass_log_, 1e-6f, 1e12f);
+		slider_double_with_input("Target Total Halo Mass", &target_total_mass_, 1e-6, 1e12, "%.5g", &mass_log_, 1e-6, 1e12);
 		if (ImGui::Button("Rescale Enabled Halos To Target", ImVec2(260.0f, 24.0f))) {
 			const double factor = field.rescale_total_mass(target_total_mass_);
 			status_ = "Rescaled enabled halo masses by a factor of " + std::to_string(factor).substr(0, 8) + ".";
@@ -454,7 +454,7 @@ private:
 		} else {
 			slider_double_with_input("Secondary To Primary Mass Ratio", &layout_.mass_ratio, 0.01, 10.0, "%.3f");
 		}
-		slider_double_with_input("Layout Extent (M)", &layout_.radius, 1e-2, 1e7, "%.5g", &scale_log_, 1e-2f, 1e7f);
+		slider_double_with_input("Layout Extent (M)", &layout_.radius, 1e-2, 1e7, "%.5g", &scale_log_, 1e-2, 1e7);
 		slider_double_with_input("Plane Inclination", &layout_.inclination_deg, -90.0, 90.0, "%.1f deg");
 		slider_double_with_input("Plane Node Angle", &layout_.node_deg, -180.0, 180.0, "%.1f deg");
 		slider_double_with_input("Random Jitter", &layout_.jitter, 0.0, 1.0, "%.2f");
@@ -506,7 +506,7 @@ private:
 			changed = true;
 		}
 		render_setting_tooltip("Chooses the mass unit that every preset and layout scales with. The central mass is used only when the active metric actually has one; otherwise the custom unit applies.");
-		changed = slider_double_with_input("Custom Unit Mass", &prefs.custom_unit_mass, 1e-6, 1e12, "%.5g", &mass_log_, 1e-6f, 1e12f) || changed;
+		changed = slider_double_with_input("Custom Unit Mass", &prefs.custom_unit_mass, 1e-6, 1e12, "%.5g", &mass_log_, 1e-6, 1e12) || changed;
 
 		const char* spawn_modes[] = {"World Origin", "Selected Halo Position", "In Front Of Camera"};
 		int spawn_mode = static_cast<int>(prefs.spawn_anchor_mode);
@@ -515,7 +515,7 @@ private:
 			changed = true;
 		}
 		if (prefs.spawn_anchor_mode == 2U) {
-			changed = slider_double_with_input("Camera Placement Distance (M)", &prefs.spawn_camera_distance, 1e-3, 1e9, "%.5g", &scale_log_, 1e-3f, 1e9f) || changed;
+			changed = slider_double_with_input("Camera Placement Distance (M)", &prefs.spawn_camera_distance, 1e-3, 1e9, "%.5g", &scale_log_, 1e-3, 1e9) || changed;
 		}
 		changed = ImGui::Checkbox("Enable Field When Spawning", &prefs.auto_enable_on_spawn) || changed;
 		ImGui::SameLine();
@@ -571,10 +571,10 @@ private:
 					"- Point Mass: Pure Keplerian perturber with core softening."
 				);
 
-				changed = slider_double_with_input("Enclosed Mass (M)", &halo.mass, 1e-6, 1e12, "%.5g", &mass_log_, 1e-6f, 1e12f) || changed;
+				changed = slider_double_with_input("Enclosed Mass (M)", &halo.mass, 1e-6, 1e12, "%.5g", &mass_log_, 1e-6, 1e12) || changed;
 				render_setting_tooltip("Mass enclosed inside the mass radius R_mass = min(concentration * scale_radius, truncation_radius). Normalization constant M0 is evaluated analytically from this.");
 
-				changed = slider_double_with_input("Characteristic Scale Radius a (M)", &halo.scale_radius, 1e-3, 1e9, "%.5g", &scale_log_, 1e-3f, 1e9f) || changed;
+				changed = slider_double_with_input("Characteristic Scale Radius a (M)", &halo.scale_radius, 1e-3, 1e9, "%.5g", &scale_log_, 1e-3, 1e9) || changed;
 				render_setting_tooltip("Characteristic scale length 'a' (or r_s) of the profile in geometric units M. Represents the turnover radius where the logarithmic density slope equals -2 in NFW.");
 
 				changed = slider_double_with_input("Halo Concentration (c)", &halo.concentration, 0.5, 200.0, "%.2f") || changed;
@@ -589,10 +589,10 @@ private:
 						: "Dehnen inner density slope gamma in [0, 3). gamma=1 corresponds to Hernquist; gamma=0 is a cored model; gamma=2 approaches Jaffe.");
 				}
 
-				changed = slider_double_with_input("Plummer Core Softening (M)", &halo.softening, 0.0, 1e6, "%.4g", &softening_log_, 1e-4f, 1e6f) || changed;
+				changed = slider_double_with_input("Plummer Core Softening (M)", &halo.softening, 0.0, 1e6, "%.4g", &softening_log_, 1e-4, 1e6) || changed;
 				render_setting_tooltip("Gravitational softening length epsilon applied in denominator sqrt(r^2 + epsilon^2) to regularize central singularities during ray kicks and body integration.");
 
-				changed = slider_double_with_input("Outer Truncation Radius (M)", &halo.truncation_radius, 0.0, 1e8, "%.4g", &truncation_log_, 1e-2f, 1e8f) || changed;
+				changed = slider_double_with_input("Outer Truncation Radius (M)", &halo.truncation_radius, 0.0, 1e8, "%.4g", &truncation_log_, 1e-2, 1e8) || changed;
 				render_setting_tooltip("Sharp spatial cutoff radius. For r > r_trunc, density drops to zero and enclosed mass remains constant. A value of 0.0 disables truncation (unbounded halo).");
 
 				ImGui::EndTabItem();
@@ -904,18 +904,18 @@ private:
 		ImGui::Combo("Subhalo Model Profile", &population_profile_, DarkMatter::kDarkMatterProfileNames.data(), static_cast<int>(DarkMatter::kDarkMatterProfileNames.size()));
 		population_.profile = static_cast<DarkMatter::DarkMatterProfileType>(population_profile_);
 
-		slider_double_with_input("Minimum Subhalo Mass M_min", &population_.minimum_mass, 1e-6, 1e6, "%.4g", &mass_log_, 1e-6f, 1e6f);
-		slider_double_with_input("Maximum Subhalo Mass M_max", &population_.maximum_mass, 1e-6, 1e6, "%.4g", &mass_log_, 1e-6f, 1e6f);
+		slider_double_with_input("Minimum Subhalo Mass M_min", &population_.minimum_mass, 1e-6, 1e6, "%.4g", &mass_log_, 1e-6, 1e6);
+		slider_double_with_input("Maximum Subhalo Mass M_max", &population_.maximum_mass, 1e-6, 1e6, "%.4g", &mass_log_, 1e-6, 1e6);
 		slider_double_with_input("Mass Function Slope alpha", &population_.mass_slope, 0.5, 3.5, "%.2f");
 		render_setting_tooltip("Differential mass function slope dN/dM ~ M^-alpha. Standard cold dark matter N-body simulations (Aquarius, Via Lactea) find alpha ~ 1.9.");
 
-		slider_double_with_input("Inner Distribution Radius", &population_.inner_radius, 1e-2, 1e7, "%.4g", &scale_log_, 1e-2f, 1e7f);
-		slider_double_with_input("Outer Distribution Radius", &population_.outer_radius, 1e-2, 1e7, "%.4g", &scale_log_, 1e-2f, 1e7f);
+		slider_double_with_input("Inner Distribution Radius", &population_.inner_radius, 1e-2, 1e7, "%.4g", &scale_log_, 1e-2, 1e7);
+		slider_double_with_input("Outer Distribution Radius", &population_.outer_radius, 1e-2, 1e7, "%.4g", &scale_log_, 1e-2, 1e7);
 		slider_double_with_input("Radial Spatial Density Slope", &population_.radial_slope, 0.0, 3.0, "%.2f");
 		slider_double_with_input("Vertical Triaxial Flattening q_z", &population_.flattening, 0.05, 1.0, "%.2f");
 
-		slider_double_with_input("Reference Mass M_ref", &population_.reference_mass, 1e-6, 1e6, "%.4g", &mass_log_, 1e-6f, 1e6f);
-		slider_double_with_input("Reference Scale Radius a_ref", &population_.reference_scale_radius, 1e-3, 1e6, "%.4g", &scale_log_, 1e-3f, 1e6f);
+		slider_double_with_input("Reference Mass M_ref", &population_.reference_mass, 1e-6, 1e6, "%.4g", &mass_log_, 1e-6, 1e6);
+		slider_double_with_input("Reference Scale Radius a_ref", &population_.reference_scale_radius, 1e-3, 1e6, "%.4g", &scale_log_, 1e-3, 1e6);
 		render_setting_tooltip("Sets self-similar scaling: a_sub = a_ref * (M_sub / M_ref)^(1/3).");
 
 		slider_double_with_input("Subhalo Concentration", &population_.concentration, 1.0, 100.0, "%.1f");
@@ -961,9 +961,9 @@ private:
 		const char* dist_modes[] = {"Planar Equatorial Disk", "Isotropic Spherical Shell", "Narrow Resonant Ring"};
 		ImGui::Combo("Orbital Distribution Geometry", &tracer_distribution_mode_, dist_modes, IM_ARRAYSIZE(dist_modes));
 
-		slider_double_with_input("Inner Orbit Radius (M)", &tracer_inner_radius_, 0.1, 1e7, "%.4g", &scale_log_, 0.1f, 1e7f);
-		slider_double_with_input("Outer Orbit Radius (M)", &tracer_outer_radius_, 0.1, 1e7, "%.4g", &scale_log_, 0.1f, 1e7f);
-		slider_double_with_input("Tracer Individual Mass (M)", &tracer_mass_, 1e-12, 1e3, "%.3e", &mass_log_, 1e-12f, 1e3f);
+		slider_double_with_input("Inner Orbit Radius (M)", &tracer_inner_radius_, 0.1, 1e7, "%.4g", &scale_log_, 0.1, 1e7);
+		slider_double_with_input("Outer Orbit Radius (M)", &tracer_outer_radius_, 0.1, 1e7, "%.4g", &scale_log_, 0.1, 1e7);
+		slider_double_with_input("Tracer Individual Mass (M)", &tracer_mass_, 1e-12, 1e3, "%.3e", &mass_log_, 1e-12, 1e3);
 		slider_double_with_input("Retrograde Counter-Rotating Fraction", &tracer_retrograde_fraction_, 0.0, 1.0, "%.2f");
 		render_setting_tooltip("Fraction of injected tracer particles initialized with retrograde orbital velocities.");
 

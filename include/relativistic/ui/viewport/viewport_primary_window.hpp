@@ -600,13 +600,13 @@ public:
 		query.far_field_step_scale = params.far_field_step_scale;
 		query.pole_guard_precision_scale = params.pole_guard_precision_scale;
 		query.disk_enabled = disk_profile.enabled > 0.5f;
-		query.disk_inner_radius_scale = disk_profile.inner_radius_scale;
-		query.disk_outer_radius_mass_units = disk_profile.outer_radius_mass_units;
-		query.disk_peak_temperature_k = disk_profile.peak_temperature_k;
-		query.disk_floor_temperature_k = disk_profile.floor_temperature_k;
-		query.disk_temperature_exponent = disk_profile.temperature_exponent;
-		query.disk_zero_torque_strength = disk_profile.zero_torque_strength;
-		query.disk_temperature_normalization = disk_profile.temperature_normalization;
+		query.disk_inner_radius_scale = static_cast<double>(disk_profile.inner_radius_scale);
+		query.disk_outer_radius_mass_units = static_cast<double>(disk_profile.outer_radius_mass_units);
+		query.disk_peak_temperature_k = static_cast<double>(disk_profile.peak_temperature_k);
+		query.disk_floor_temperature_k = static_cast<double>(disk_profile.floor_temperature_k);
+		query.disk_temperature_exponent = static_cast<double>(disk_profile.temperature_exponent);
+		query.disk_zero_torque_strength = static_cast<double>(disk_profile.zero_torque_strength);
+		query.disk_temperature_normalization = static_cast<double>(disk_profile.temperature_normalization);
 		query.pixel_x = pixel_x;
 		query.pixel_y = pixel_y;
 		return query;
@@ -1812,16 +1812,16 @@ public:
 		}
 
 		if (tb.look_at_target_combo) {
-			if (ImGui::Button("Look At Object", ImVec2(105.0f, 24.0f)) && selected_target_idx < static_cast<int>(dynamic_targets.size())) {
-				camera_controller_.look_at_target(dynamic_targets[selected_target_idx].position);
+			if (ImGui::Button("Look At Object", ImVec2(105.0f, 24.0f)) && selected_target_idx >= 0 && static_cast<size_t>(selected_target_idx) < dynamic_targets.size()) {
+				camera_controller_.look_at_target(dynamic_targets[static_cast<size_t>(selected_target_idx)].position);
 			}
 			render_setting_tooltip("Reorients camera gaze vector directly toward the selected target.");
 			ImGui::SameLine();
 		}
 
 		if (tb.jump_to_target) {
-			if (ImGui::Button("Jump to Target", ImVec2(100.0f, 24.0f)) && selected_target_idx < static_cast<int>(dynamic_targets.size())) {
-				const auto& tgt = dynamic_targets[selected_target_idx];
+			if (ImGui::Button("Jump to Target", ImVec2(100.0f, 24.0f)) && selected_target_idx >= 0 && static_cast<size_t>(selected_target_idx) < dynamic_targets.size()) {
+				const auto& tgt = dynamic_targets[static_cast<size_t>(selected_target_idx)];
 				auto& c = orchestrator_.camera();
 				c.position = {tgt.position[0], tgt.position[1] + tgt.recommended_distance, tgt.position[2]};
 				c.orbit_distance = tgt.recommended_distance;

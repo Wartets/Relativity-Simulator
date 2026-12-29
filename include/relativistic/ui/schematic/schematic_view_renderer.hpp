@@ -869,7 +869,7 @@ private:
 		const float r = std::clamp((bb_rgb[0] + comp_shift[0] + charge_r + redshift_r_add) * brightness_mult, 0.0f, 1.0f);
 		const float g = std::clamp((bb_rgb[1] + comp_shift[1] + charge_g) * brightness_mult, 0.0f, 1.0f);
 		const float b = std::clamp((bb_rgb[2] + comp_shift[2] + charge_b + spin_blue_add - redshift_b_sub) * brightness_mult, 0.0f, 1.0f);
-		return IM_COL32(clamp8(r * 255.0f), clamp8(g * 255.0f), clamp8(b * 255.0f), 255);
+		return IM_COL32(clamp8(static_cast<double>(r) * 255.0), clamp8(static_cast<double>(g) * 255.0), clamp8(static_cast<double>(b) * 255.0), 255);
 	}
 
 	[[nodiscard]] static ImU32 compute_coded_color(SchematicColorCodingMode mode, double value, double min_v, double max_v, const std::array<float, 4>& fallback_color) noexcept {
@@ -1032,7 +1032,7 @@ private:
 
 		if (shading.limb_darkening_power > 0.01f) {
 			const float limb_alpha = std::clamp(shading.limb_darkening_power * 0.65f, 0.0f, 0.95f);
-			const ImU32 limb_col = IM_COL32(8, 10, 18, clamp8(255.0f * limb_alpha));
+			const ImU32 limb_col = IM_COL32(8, 10, 18, clamp8(255.0 * static_cast<double>(limb_alpha)));
 			draw_list->AddPolyline(silhouette.data(), static_cast<int>(silhouette.size()), limb_col, ImDrawFlags_Closed, std::max(mean_px_r * 0.14f, 1.2f));
 		}
 	}

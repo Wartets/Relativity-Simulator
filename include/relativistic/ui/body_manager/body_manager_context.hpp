@@ -22,6 +22,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace Relativistic::UI {
 
@@ -2530,7 +2531,13 @@ inline void batch_hover_tooltip(const std::vector<Dynamics::PostNewtonianBody*>&
 		for (size_t i = 0; i < count; ++i) {
 			const auto* b = bodies[i];
 			const std::string name = BodyManagerContext::display_name(*b);
-			const std::string val_str = formatter(getter(*b));
+			const auto raw_val = getter(*b);
+			std::string val_str;
+			if constexpr (std::is_same_v<std::decay_t<decltype(raw_val)>, float>) {
+				val_str = formatter(static_cast<double>(raw_val));
+			} else {
+				val_str = formatter(raw_val);
+			}
 			ImGui::TextDisabled("[#%u %s]: %s", b->id, name.c_str(), val_str.c_str());
 		}
 		if (bodies.size() > kMaxDisplay) {

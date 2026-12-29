@@ -1372,9 +1372,9 @@ struct DarkMatterFieldSettings {
 			out[p + "bodies"] = flag(h.affects_bodies);
 			out[p + "visualize"] = flag(h.visualize);
 			out[p + "gain"] = real(h.visual_gain);
-			out[p + "tr"] = real(h.tint[0]);
-			out[p + "tg"] = real(h.tint[1]);
-			out[p + "tb"] = real(h.tint[2]);
+			out[p + "tr"] = real(static_cast<double>(h.tint[0]));
+			out[p + "tg"] = real(static_cast<double>(h.tint[1]));
+			out[p + "tb"] = real(static_cast<double>(h.tint[2]));
 			out[p + "orbit_on"] = flag(h.orbit.enabled);
 			out[p + "orbit_a"] = real(h.orbit.radius);
 			out[p + "orbit_e"] = real(h.orbit.eccentricity);

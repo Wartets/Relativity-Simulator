@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Read Version from CMakeLists.txt
         id: get_version
@@ -34,10 +36,13 @@ jobs:
 
   build-linux:
     name: Build Linux (x64)
+    needs: version
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Dependencies
         run: |
@@ -60,7 +65,35 @@ jobs:
         run: cmake --build build --target RelativisticEngine headless_exporter startup_preview cluster_worker --parallel $(nproc)
 
       - name: Package Artifacts
-        run: cpack --config build/CPackConfig.cmake -G "TGZ;DEB" -B dist-linux
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cpack --config build/CPackConfig.cmake -G "TGZ;DEB" -B dist-linux
+          for f in dist-linux/*.tar.gz; do
+            [ -f "$f" ] && mv "$f" "dist-linux/Relativity-Simulator_v${APP_VERSION}_Linux-x64.tar.gz"
+          done
+          for f in dist-linux/*.deb; do
+            [ -f "$f" ] && mv "$f" "dist-linux/Relativity-Simulator_v${APP_VERSION}_Linux-x64.deb"
+          done
+
+      - name: Generate Build Metadata
+        run: |
+          CMAKE_VER="$(cmake --version | head -n 1 | awk '{print $3}')"
+          CXX_VER="$(g++-13 --version | head -n 1)"
+          VULKAN_VER="$(dpkg-query -W -f='${Version}' libvulkan-dev 2>/dev/null || echo 'unknown')"
+          python3 -c '
+          import json, sys
+          data = {
+              "target": "linux-x64",
+              "cmake_version": sys.argv[1],
+              "cxx_compiler": sys.argv[2],
+              "vulkan_sdk": sys.argv[3],
+              "build_type": "Release",
+              "options": {"ENABLE_LTO": "ON", "ENGINE_ENABLE_DISTRIBUTED": "ON"}
+          }
+          with open("build-meta-linux.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          ' "$CMAKE_VER" "$CXX_VER" "$VULKAN_VER"
 
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v4
@@ -70,12 +103,27 @@ jobs:
             dist-linux/*.tar.gz
             dist-linux/*.deb
 
+      - name: Upload Compiled Shaders
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled-shaders
+          path: shaders/compiled/current/*.spv
+
+      - name: Upload Linux Build Metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-meta-linux
+          path: build-meta-linux.json
+
   build-windows:
     name: Build Windows (x64)
+    needs: version
     runs-on: windows-2022
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Vulkan SDK
         shell: pwsh
@@ -101,7 +149,36 @@ jobs:
 
       - name: Package Artifacts
         shell: pwsh
-        run: cpack --config build/CPackConfig.cmake -C Release -G ZIP -B dist-windows
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cpack --config build/CPackConfig.cmake -C Release -G ZIP -B dist-windows
+          $zipFile = Get-ChildItem -Path "dist-windows" -Filter "*.zip" | Select-Object -First 1
+          if (-not $zipFile) {
+            throw "Packaged Windows ZIP archive not found in dist-windows"
+          }
+          Rename-Item -Path $zipFile.FullName -NewName "Relativity-Simulator_v$($env:APP_VERSION)_Windows-x64.zip"
+
+      - name: Generate Build Metadata
+        shell: pwsh
+        run: |
+          $cmakeVer = (cmake --version | Select-Object -First 1) -replace '^cmake version ', ''
+          $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsVer = if (Test-Path $vsWhere) { (& $vsWhere -latest -property catalog_productDisplayVersion) | Select-Object -First 1 } else { "MSVC" }
+          $clVer = Get-ChildItem -Path "${env:ProgramFiles}\Microsoft Visual Studio\2022" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cxxStr = if ($clVer) { "MSVC $vsVer ($($clVer.VersionInfo.ProductVersion))" } else { "MSVC $vsVer" }
+          $vkVer = Split-Path -Leaf $env:VULKAN_SDK
+          @{
+            target = "windows-x64"
+            cmake_version = $cmakeVer
+            cxx_compiler = $cxxStr
+            vulkan_sdk = $vkVer
+            build_type = "Release"
+            options = @{
+              ENABLE_LTO = "OFF"
+              ENGINE_ENABLE_DISTRIBUTED = "ON"
+            }
+          } | ConvertTo-Json -Depth 4 | Out-File -FilePath "build-meta-windows.json" -Encoding utf8
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -109,12 +186,21 @@ jobs:
           name: release-windows
           path: dist-windows/*.zip
 
+      - name: Upload Windows Build Metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-meta-windows
+          path: build-meta-windows.json
+
   build-macos:
     name: Build macOS (arm64)
+    needs: version
     runs-on: macos-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Dependencies
         run: brew install cmake ninja vulkan-headers vulkan-loader molten-vk glslang
@@ -129,7 +215,35 @@ jobs:
         run: cmake --build build --target RelativisticEngine headless_exporter startup_preview cluster_worker --parallel $(sysctl -n hw.ncpu)
 
       - name: Package Artifacts
-        run: cpack --config build/CPackConfig.cmake -G "ZIP;TGZ" -B dist-macos
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cpack --config build/CPackConfig.cmake -G "ZIP;TGZ" -B dist-macos
+          for f in dist-macos/*.zip; do
+            [ -f "$f" ] && mv "$f" "dist-macos/Relativity-Simulator_v${APP_VERSION}_macOS-arm64.zip"
+          done
+          for f in dist-macos/*.tar.gz; do
+            [ -f "$f" ] && mv "$f" "dist-macos/Relativity-Simulator_v${APP_VERSION}_macOS-arm64.tar.gz"
+          done
+
+      - name: Generate Build Metadata
+        run: |
+          CMAKE_VER="$(cmake --version | head -n 1 | awk '{print $3}')"
+          CXX_VER="$(clang++ --version | head -n 1)"
+          VULKAN_VER="$(brew list --versions vulkan-headers molten-vk 2>/dev/null | tr '\n' ';' | sed 's/;$//')"
+          python3 -c '
+          import json, sys
+          data = {
+              "target": "macos-arm64",
+              "cmake_version": sys.argv[1],
+              "cxx_compiler": sys.argv[2],
+              "vulkan_sdk": sys.argv[3],
+              "build_type": "Release",
+              "options": {"ENABLE_LTO": "ON", "ENGINE_ENABLE_DISTRIBUTED": "ON"}
+          }
+          with open("build-meta-macos.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          ' "$CMAKE_VER" "$CXX_VER" "$VULKAN_VER"
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4
@@ -139,30 +253,189 @@ jobs:
             dist-macos/*.zip
             dist-macos/*.tar.gz
 
+      - name: Upload macOS Build Metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-meta-macos
+          path: build-meta-macos.json
+
   publish-release:
     name: Publish Unstable Release
     needs: [ version, build-linux, build-windows, build-macos ]
     runs-on: ubuntu-latest
     steps:
-      - name: Download All Artifacts
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Release Artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
+
+      - name: Download Compiled Shaders
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-shaders
+          path: bundle/shaders/compiled/current
+
+      - name: Download Build Metadata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: build-meta-*
+          path: meta
+          merge-multiple: true
+
+      - name: Generate Manifest, Third-Party Notices and Runtime Data Archive
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python3 -c '
+          import glob, json, os
+          targets = []
+          for p in sorted(glob.glob("meta/build-meta-*.json")):
+              with open(p, "r", encoding="utf-8-sig") as f:
+                  targets.append(json.load(f))
+          manifest = {
+              "product": "Relativity-Simulator",
+              "version": os.environ["APP_VERSION"],
+              "commit_sha": os.environ["COMMIT_SHA"],
+              "branch": os.environ["REF_NAME"],
+              "targets": targets
+          }
+          with open("dist/build-manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          '
+
+          cat << 'EOF' > dist/THIRD_PARTY_NOTICES.txt
+          THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
+
+          This project incorporates components from the following third-party projects:
+
+          1. GLFW (v3.5.1)
+             URL: https://github.com/glfw/glfw
+             License: zlib/libpng License
+
+          2. Dear ImGui (docking)
+             URL: https://github.com/ocornut/imgui
+             License: MIT License
+
+          3. ImPlot
+             URL: https://github.com/epezent/implot
+             License: MIT License
+
+          4. LZ4 (v1.12.0)
+             URL: https://github.com/lz4/lz4
+             License: BSD 2-Clause License
+
+          5. ENet (v1.3.18)
+             URL: https://github.com/lsalzman/enet
+             License: MIT License
+
+          6. Vulkan SDK / Vulkan-Headers / Vulkan-Loader / glslang / MoltenVK
+             URL: https://www.khronos.org/vulkan/
+             License: Apache License 2.0 / MIT License
+          EOF
+
+          mkdir -p bundle
+          if [ -d assets ]; then
+            cp -r assets bundle/
+            rm -rf bundle/assets/media
+          fi
+          if [ -d docs ]; then
+            cp -r docs bundle/
+          fi
+          if [ -d scenarios ]; then
+            cp -r scenarios bundle/
+          fi
+          if [ -d textures ]; then
+            cp -r textures bundle/
+          fi
+          if [ -f LICENSE ]; then
+            cp LICENSE bundle/
+          fi
+          if [ -f README.md ]; then
+            cp README.md bundle/
+          fi
+          cp dist/build-manifest.json bundle/
+          cp dist/THIRD_PARTY_NOTICES.txt bundle/
+          (cd bundle && zip -r "../dist/Relativity-Simulator_v${APP_VERSION}_Runtime-Data.zip" .)
+          rm -rf bundle meta
 
       - name: Recreate Unstable Release
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ needs.version.outputs.version }}
           COMMIT_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if gh release view unstable --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release delete unstable --repo "${{ github.repository }}" --yes --cleanup-tag
+          COMMIT_SHORT="${COMMIT_SHA:0:7}"
+          COMMIT_URL="${SERVER_URL}/${REPO}/commit/${COMMIT_SHA}"
+          COMMIT_SUBJECT="$(git log -1 --pretty=%s "$COMMIT_SHA" 2>/dev/null || echo 'N/A')"
+          COMMIT_AUTHOR="$(git log -1 --pretty=%an "$COMMIT_SHA" 2>/dev/null || echo 'N/A')"
+          BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+
+          PREV_TAG="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+          if [ -z "$PREV_TAG" ]; then
+            PREV_TAG="$(gh release list --repo "$REPO" --exclude-drafts --limit 10 --json tagName --jq '[.[] | select(.tagName != "unstable")][0].tagName // empty' 2>/dev/null || true)"
+          fi
+
+          {
+            echo "## Relativity-Simulator v${APP_VERSION}"
+            echo ""
+            echo "Automated unstable pre-release build generated from \`${REF_NAME}\`."
+            echo ""
+            echo "### Build Information"
+            echo "- **Version:** \`${APP_VERSION}\`"
+            echo "- **Branch:** \`${REF_NAME}\`"
+            echo "- **Commit:** [\`${COMMIT_SHORT}\`](${COMMIT_URL}) (\`${COMMIT_SHA}\`)"
+            echo "- **Commit Message:** ${COMMIT_SUBJECT}"
+            echo "- **Author:** ${COMMIT_AUTHOR}"
+            echo "- **Build Date:** ${BUILD_DATE}"
+            echo ""
+            echo "### Included Packages"
+            echo "| Artifact | Target / Contents |"
+            echo "| :--- | :--- |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Windows-x64.zip\` | Windows x64 binaries |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Linux-x64.tar.gz\` | Linux x64 portable archive |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Linux-x64.deb\` | Linux x64 Debian package |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_macOS-arm64.zip\` | macOS Apple Silicon (arm64) ZIP archive |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_macOS-arm64.tar.gz\` | macOS Apple Silicon (arm64) tarball |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Runtime-Data.zip\` | Runtime data (\`assets\` excluding \`assets/media\`, \`docs\`, \`scenarios\`, \`textures\`, \`shaders/compiled/current/*.spv\`, \`LICENSE\`, \`README.md\`, \`build-manifest.json\`, \`THIRD_PARTY_NOTICES.txt\`) |"
+            echo "| \`build-manifest.json\` | Build metadata (commit SHA, CMake, compiler, Vulkan SDK versions, CMake options) |"
+            echo "| \`THIRD_PARTY_NOTICES.txt\` | Licenses of bundled third-party dependencies |"
+            echo ""
+            echo "> Extract \`Relativity-Simulator_v${APP_VERSION}_Runtime-Data.zip\` into the same directory as the executable before launching."
+            echo ""
+            if [ -n "$PREV_TAG" ]; then
+              COMPARE_URL="${SERVER_URL}/${REPO}/compare/${PREV_TAG}...${COMMIT_SHA}"
+              RECENT_COMMITS="$(git log "${PREV_TAG}..${COMMIT_SHA}" --pretty=format:"- [\`%h\`](${SERVER_URL}/${REPO}/commit/%H) %s (%an)" -n 20 2>/dev/null || true)"
+              if [ -n "$RECENT_COMMITS" ]; then
+                echo "### Changes Since \`${PREV_TAG}\`"
+                echo "$RECENT_COMMITS"
+                echo ""
+              fi
+              echo "**Full Changelog**: [${PREV_TAG}...${COMMIT_SHORT}](${COMPARE_URL})"
+            else
+              echo "**Full Changelog**: [Commits up to \`${COMMIT_SHORT}\`](${SERVER_URL}/${REPO}/commits/${COMMIT_SHA})"
+            fi
+          } > release_notes.md
+
+          if gh release view unstable --repo "$REPO" >/dev/null 2>&1; then
+            gh release delete unstable --repo "$REPO" --yes --cleanup-tag
           fi
           gh release create unstable dist/* \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --target "$COMMIT_SHA" \
-            --title "Relativistic Engine v${APP_VERSION} (Unstable)" \
-            --notes "Automated unstable build from \`main\` at commit \`${COMMIT_SHA}\` (CMake project version \`${APP_VERSION}\`)." \
+            --title "Relativity-Simulator v${APP_VERSION}" \
+            --notes-file release_notes.md \
             --prerelease \
             --latest=false
+          rm -f release_notes.md

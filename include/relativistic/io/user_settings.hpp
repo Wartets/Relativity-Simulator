@@ -504,16 +504,52 @@ struct UserSettings {
 		}
 	}
 
+	struct PreviousSessionMarker {
+		bool present{false};
+		std::string session_id{};
+		std::string started_at{};
+		uint64_t pid{0};
+	};
+
 	[[nodiscard]] static bool previous_session_crashed() noexcept {
 		std::error_code ec;
 		return std::filesystem::exists(crash_guard_path(), ec);
 	}
 
-	static void mark_session_started() {
+	[[nodiscard]] static PreviousSessionMarker read_previous_session_marker() noexcept {
+		PreviousSessionMarker info;
+		try {
+			std::error_code ec;
+			if (!std::filesystem::exists(crash_guard_path(), ec)) {
+				return info;
+			}
+			info.present = true;
+			const auto kv = parse_kv_file(crash_guard_path());
+			info.session_id = get_str(kv, "session_id", {});
+			info.started_at = get_str(kv, "started_at", {});
+			info.pid = std::strtoull(get_str(kv, "pid", "0").c_str(), nullptr, 10);
+		} catch (...) {
+		}
+		return info;
+	}
+
+	static void mark_session_started(std::string_view session_id = {}, uint64_t pid = 0, std::string_view started_at = {}) {
 		std::error_code ec;
 		std::filesystem::create_directories(crash_guard_path().parent_path(), ec);
 		std::ofstream marker(crash_guard_path(), std::ios::trunc);
-		marker << "1";
+		if (!marker.is_open()) {
+			return;
+		}
+		marker << "active=1\n";
+		if (!session_id.empty()) {
+			marker << "session_id=" << session_id << "\n";
+		}
+		if (pid > 0) {
+			marker << "pid=" << pid << "\n";
+		}
+		if (!started_at.empty()) {
+			marker << "started_at=" << started_at << "\n";
+		}
 	}
 
 	static void mark_session_ended_cleanly() noexcept {

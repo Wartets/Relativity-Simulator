@@ -158,7 +158,44 @@ private:
 			std::getline(marker, folder);
 		}
 		std::replace(folder.begin(), folder.end(), '\\', '/');
-		log_warning("The previous session terminated with a crash. Its report folder was: " + folder);
+		std::string summary;
+		const std::filesystem::path report_file = std::filesystem::path(folder) / "report.txt";
+		if (std::filesystem::exists(report_file, ec)) {
+			std::ifstream report(report_file);
+			std::string line;
+			std::string source_str;
+			std::string code_str;
+			std::string module_str;
+			std::string phase_str;
+			while (std::getline(report, line)) {
+				auto extract_field = [&](std::string_view prefix) -> std::string {
+					const size_t pos = line.find(prefix);
+					if (pos == std::string::npos) return {};
+					std::string val = line.substr(pos + prefix.size());
+					while (!val.empty() && (val.front() == ' ' || val.front() == ':' || val.front() == '\t')) val.erase(val.begin());
+					while (!val.empty() && (val.back() == '\r' || val.back() == '\n')) val.pop_back();
+					return val;
+				};
+				if (source_str.empty()) source_str = extract_field("Detection source");
+				if (code_str.empty()) code_str = extract_field("Code");
+				if (code_str.empty()) code_str = extract_field("Signal");
+				if (module_str.empty()) module_str = extract_field("Faulting module");
+				if (phase_str.empty()) phase_str = extract_field("Phase");
+				if (!source_str.empty() && !code_str.empty() && !module_str.empty() && !phase_str.empty()) {
+					break;
+				}
+			}
+			if (!code_str.empty()) summary += "cause=" + code_str;
+			if (!phase_str.empty()) summary += (summary.empty() ? "" : ", ") + std::string("phase=") + phase_str;
+			if (!module_str.empty()) summary += (summary.empty() ? "" : ", ") + std::string("module=") + module_str;
+			if (!source_str.empty()) summary += (summary.empty() ? "" : ", ") + std::string("source=") + source_str;
+		}
+		set_environment("previous.crash.summary", summary.empty() ? std::string("unavailable") : summary);
+		log_warning(
+			"The previous session terminated abnormally. Crash report saved to: " + folder
+			+ (summary.empty() ? std::string("") : (" [" + summary + "]"))
+			+ ". Inspect report.txt and session.log inside this folder for full stack traces and diagnostics."
+		);
 		set_environment("previous.crash.folder", folder);
 		record_milestone("previous session crash marker found: " + folder);
 		const std::filesystem::path acknowledged = paths_.root_directory / "last_crash_acknowledged.txt";
@@ -337,9 +374,33 @@ public:
 			}
 			publish_startup_snapshot(text);
 			note_startup_stage(snapshot);
-			std::string line;
-			append_format(line, "Startup %5.1f%% [%s] %s", static_cast<double>(snapshot.fraction) * 100.0, snapshot.stage.c_str(), snapshot.detail.c_str());
-			log_trace(line);
+			static std::mutex trace_guard;
+			static int last_logged_percent = -1;
+			static std::string last_logged_stage;
+			static Startup::StartupPhase last_logged_phase = Startup::StartupPhase::Running;
+			static bool last_logged_compiling = false;
+			const int current_percent = static_cast<int>(snapshot.fraction * 100.0f + 0.5f);
+			bool should_log = false;
+			{
+				std::lock_guard<std::mutex> lock(trace_guard);
+				const bool compiling_toggled = (snapshot.compiling_shaders != last_logged_compiling);
+				const bool stage_or_phase_changed = (snapshot.stage != last_logged_stage) || (snapshot.phase != last_logged_phase);
+				const bool percent_changed = snapshot.compiling_shaders
+					? ((current_percent >= last_logged_percent + 5) || (current_percent == 100 && last_logged_percent != 100))
+					: (current_percent != last_logged_percent);
+				if (compiling_toggled || stage_or_phase_changed || percent_changed || !snapshot.error.empty()) {
+					last_logged_percent = current_percent;
+					last_logged_stage = snapshot.stage;
+					last_logged_phase = snapshot.phase;
+					last_logged_compiling = snapshot.compiling_shaders;
+					should_log = true;
+				}
+			}
+			if (should_log) {
+				std::string line;
+				append_format(line, "Startup %5.1f%% [%s] %s", static_cast<double>(snapshot.fraction) * 100.0, snapshot.stage.c_str(), snapshot.detail.c_str());
+				log_trace(line);
+			}
 		});
 	}
 

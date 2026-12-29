@@ -86,18 +86,23 @@ private:
 		ArchivePrev = 13,
 		ArchiveNext = 14,
 		LaunchSelected = 15,
-		LaunchCpu = 16
+		CompileAll = 16,
+		HardwareInfo = 17
 	};
 
 	struct Surface {
 		HDC device{nullptr};
 		HBITMAP bitmap{nullptr};
 		HGDIOBJ previous{nullptr};
+		int width{0};
+		int height{0};
 
-		void create(HDC reference, int width, int height) noexcept {
+		void create(HDC reference, int target_width, int target_height) noexcept {
 			device = CreateCompatibleDC(reference);
-			bitmap = CreateCompatibleBitmap(reference, width, height);
+			bitmap = CreateCompatibleBitmap(reference, target_width, target_height);
 			previous = (device != nullptr && bitmap != nullptr) ? SelectObject(device, bitmap) : nullptr;
+			width = target_width;
+			height = target_height;
 		}
 
 		void destroy() noexcept {
@@ -113,6 +118,12 @@ private:
 			device = nullptr;
 			bitmap = nullptr;
 			previous = nullptr;
+			width = 0;
+			height = 0;
+		}
+
+		[[nodiscard]] bool matches(int target_width, int target_height) const noexcept {
+			return device != nullptr && bitmap != nullptr && previous != nullptr && width == target_width && height == target_height;
 		}
 
 		[[nodiscard]] bool valid() const noexcept {
@@ -123,6 +134,7 @@ private:
 	struct Fonts {
 		HFONT title{nullptr};
 		HFONT body{nullptr};
+		HFONT body_bold{nullptr};
 		HFONT caption{nullptr};
 		HFONT caption_italic{nullptr};
 	};
@@ -146,7 +158,7 @@ private:
 		bool indeterminate{false};
 	};
 
-	static constexpr int kLogicalWidth = 620;
+	static constexpr int kLogicalWidth = 660;
 	static constexpr int kLogicalHeight = 245;
 	static constexpr size_t kMaxVisibleSubtasks = 3;
 	static constexpr UINT kMessageUpdate = WM_APP + 1U;
@@ -172,7 +184,10 @@ private:
 	HINSTANCE instance_{nullptr};
 	std::chrono::steady_clock::time_point start_time_{};
 	std::chrono::steady_clock::time_point end_time_{};
+	std::chrono::steady_clock::time_point pause_started_{};
+	std::chrono::steady_clock::duration paused_elapsed_{};
 	bool clock_running_{true};
+	bool clock_paused_for_selection_{false};
 
 	UINT dpi_{96};
 	int client_width_{kLogicalWidth};
@@ -201,19 +216,25 @@ private:
 
 	RECT selection_panel_rect_{};
 	RECT selection_hw_rect_{};
+	RECT selection_hw_detail_rect_{};
+	RECT prec_label_rect_{};
 	RECT prec_fp64_rect_{};
 	RECT prec_ds_rect_{};
 	RECT prec_fp32_rect_{};
 	RECT prec_cpu_rect_{};
+	RECT prec_desc_rect_{};
+	RECT opt_label_rect_{};
 	RECT opt_dev_rect_{};
 	RECT opt_balanced_rect_{};
 	RECT opt_max_rect_{};
+	RECT opt_desc_rect_{};
+	RECT archive_title_rect_{};
 	RECT archive_label_rect_{};
 	RECT archive_prev_rect_{};
 	RECT archive_next_rect_{};
 	RECT selection_estimate_rect_{};
 	RECT launch_selected_rect_{};
-	RECT launch_cpu_rect_{};
+	RECT compile_all_rect_{};
 
 	RECT footer_line_rect_{};
 	RECT developer_rect_{};
@@ -237,6 +258,7 @@ private:
 	bool ease_timer_active_{false};
 	bool cancelling_{false};
 	bool selection_mode_{false};
+	bool compile_all_armed_{false};
 	StartupCatalogSummary catalog_summary_{};
 	StartupShaderSelection selection_{};
 	int archive_index_{-1};
@@ -485,7 +507,7 @@ private:
 	}
 
 	void destroy_fonts() noexcept {
-		for (HFONT* font : {&fonts_.title, &fonts_.body, &fonts_.caption, &fonts_.caption_italic}) {
+		for (HFONT* font : {&fonts_.title, &fonts_.body, &fonts_.body_bold, &fonts_.caption, &fonts_.caption_italic}) {
 			if (*font != nullptr) {
 				DeleteObject(*font);
 				*font = nullptr;
@@ -496,6 +518,7 @@ private:
 	void create_fonts() noexcept {
 		fonts_.title = create_font(17, FW_BOLD, FALSE);
 		fonts_.body = create_font(12, FW_NORMAL, FALSE);
+		fonts_.body_bold = create_font(12, FW_BOLD, FALSE);
 		fonts_.caption = create_font(11, FW_NORMAL, FALSE);
 		fonts_.caption_italic = create_font(11, FW_NORMAL, TRUE);
 	}
@@ -549,76 +572,102 @@ private:
 		hero_subtitle_rect_ = rect_from(text_x, hero_top + px(24), text_width, px(16));
 		hero_tags_rect_ = rect_from(text_x, hero_top + px(43), text_width, px(14));
 
-		const int progress_top = hero_top + px(57) + px(20);
+		const int progress_top = hero_top + px(57) + px(18);
 		const int metric_gap = px(12);
-		const int percent_width = px(140);
+		const int percent_width = px(160);
 		stage_rect_ = rect_from(pad_x, progress_top, content_width - percent_width - metric_gap, px(17));
 		percent_rect_ = rect_from(client_width_ - pad_x - percent_width, progress_top, percent_width, px(17));
-		detail_rect_ = rect_from(pad_x, progress_top + px(21), content_width, px(15));
-		bar_rect_ = rect_from(pad_x, progress_top + px(43), content_width, std::max(3, px(4)));
+		detail_rect_ = rect_from(pad_x, progress_top + px(21), content_width, px(30));
+		bar_rect_ = rect_from(pad_x, progress_top + px(56), content_width, std::max(5, px(6)));
 
 		int content_bottom = bar_rect_.bottom;
 		if (selection_mode_) {
-			const int panel_top = bar_rect_.bottom + px(12);
+			const int panel_top = bar_rect_.bottom + px(14);
+			const int card_pad = px(12);
 			int cursor_y = panel_top;
-			selection_hw_rect_ = rect_from(pad_x, cursor_y, content_width, px(16));
-			cursor_y += px(22);
 
-			const int p_gap = px(8);
-			const int p_w = (content_width - 3 * p_gap) / 4;
-			const int btn_h = px(26);
-			prec_fp64_rect_ = rect_from(pad_x, cursor_y, p_w, btn_h);
-			prec_ds_rect_ = rect_from(pad_x + (p_w + p_gap), cursor_y, p_w, btn_h);
-			prec_fp32_rect_ = rect_from(pad_x + 2 * (p_w + p_gap), cursor_y, p_w, btn_h);
-			prec_cpu_rect_ = rect_from(pad_x + 3 * (p_w + p_gap), cursor_y, content_width - 3 * (p_w + p_gap), btn_h);
-			cursor_y += btn_h + px(8);
+			selection_hw_rect_ = rect_from(pad_x + card_pad, cursor_y + px(8), content_width - 2 * card_pad, px(16));
+			selection_hw_detail_rect_ = rect_from(pad_x + card_pad, cursor_y + px(25), content_width - 2 * card_pad, px(28));
+			const int hw_box_h = px(58);
+			cursor_y += hw_box_h + px(12);
 
-			const int o_w = (content_width - 2 * p_gap) / 3;
-			opt_dev_rect_ = rect_from(pad_x, cursor_y, o_w, btn_h);
-			opt_balanced_rect_ = rect_from(pad_x + o_w + p_gap, cursor_y, o_w, btn_h);
-			opt_max_rect_ = rect_from(pad_x + 2 * (o_w + p_gap), cursor_y, content_width - 2 * (o_w + p_gap), btn_h);
-			cursor_y += btn_h + px(8);
+			const int seg_h = px(28);
+			prec_label_rect_ = rect_from(pad_x, cursor_y, content_width, px(16));
+			cursor_y += px(19);
+
+			const int p_w = content_width / 4;
+			prec_fp64_rect_ = rect_from(pad_x, cursor_y, p_w, seg_h);
+			prec_ds_rect_ = rect_from(pad_x + p_w, cursor_y, p_w, seg_h);
+			prec_fp32_rect_ = rect_from(pad_x + 2 * p_w, cursor_y, p_w, seg_h);
+			prec_cpu_rect_ = rect_from(pad_x + 3 * p_w, cursor_y, content_width - 3 * p_w, seg_h);
+			cursor_y += seg_h + px(5);
+
+			prec_desc_rect_ = rect_from(pad_x, cursor_y, content_width, px(28));
+			cursor_y += px(34);
+
+			opt_label_rect_ = rect_from(pad_x, cursor_y, content_width, px(16));
+			cursor_y += px(19);
+
+			const int o_w = content_width / 3;
+			opt_dev_rect_ = rect_from(pad_x, cursor_y, o_w, seg_h);
+			opt_balanced_rect_ = rect_from(pad_x + o_w, cursor_y, o_w, seg_h);
+			opt_max_rect_ = rect_from(pad_x + 2 * o_w, cursor_y, content_width - 2 * o_w, seg_h);
+			cursor_y += seg_h + px(5);
+
+			opt_desc_rect_ = rect_from(pad_x, cursor_y, content_width, px(28));
+			cursor_y += px(34);
 
 			if (catalog_summary_.has_archives && !catalog_summary_.archives.empty()) {
+				archive_title_rect_ = rect_from(pad_x, cursor_y, content_width, px(16));
+				cursor_y += px(19);
 				const int nav_w = px(28);
-				archive_prev_rect_ = rect_from(pad_x, cursor_y, nav_w, px(22));
-				archive_next_rect_ = rect_from(pad_x + content_width - nav_w, cursor_y, nav_w, px(22));
-				archive_label_rect_ = rect_from(pad_x + nav_w + px(8), cursor_y, content_width - 2 * (nav_w + px(8)), px(22));
-				cursor_y += px(28);
+				archive_next_rect_ = rect_from(pad_x + content_width - nav_w, cursor_y, nav_w, px(26));
+				archive_prev_rect_ = rect_from(archive_next_rect_.left - nav_w, cursor_y, nav_w, px(26));
+				archive_label_rect_ = rect_from(pad_x + card_pad, cursor_y, archive_prev_rect_.left - pad_x - card_pad - px(6), px(26));
+				cursor_y += px(34);
 			} else {
+				archive_title_rect_ = RECT{};
 				archive_prev_rect_ = RECT{};
 				archive_next_rect_ = RECT{};
 				archive_label_rect_ = RECT{};
 			}
 
-			selection_estimate_rect_ = rect_from(pad_x, cursor_y, content_width, px(16));
-			cursor_y += px(22);
+			selection_estimate_rect_ = rect_from(pad_x + card_pad, cursor_y + px(8), content_width - 2 * card_pad, px(28));
+			cursor_y += px(44) + px(12);
 
-			const int action_w = (content_width - p_gap) / 2;
-			launch_selected_rect_ = rect_from(pad_x, cursor_y, action_w, px(28));
-			launch_cpu_rect_ = rect_from(pad_x + action_w + p_gap, cursor_y, content_width - action_w - p_gap, px(28));
+			const int btn_gap = px(10);
+			const int action_w = px(175);
+			const int compile_all_w = px(175);
+			launch_selected_rect_ = rect_from(client_width_ - pad_x - action_w, cursor_y, action_w, px(28));
+			compile_all_rect_ = rect_from(launch_selected_rect_.left - btn_gap - compile_all_w, cursor_y, compile_all_w, px(28));
 			cursor_y += px(28);
 
-			selection_panel_rect_ = rect_from(pad_x, panel_top, content_width, cursor_y - panel_top);
+			selection_panel_rect_ = rect_from(pad_x, panel_top, content_width, hw_box_h);
 			subtasks_separator_rect_ = RECT{};
 			content_bottom = cursor_y;
 		} else {
 			selection_panel_rect_ = RECT{};
+			selection_hw_detail_rect_ = RECT{};
+			prec_label_rect_ = RECT{};
+			prec_desc_rect_ = RECT{};
+			opt_label_rect_ = RECT{};
+			opt_desc_rect_ = RECT{};
+			archive_title_rect_ = RECT{};
 			const int visible_rows = static_cast<int>(std::min(visible_subtask_count_, kMaxVisibleSubtasks));
 			if (visible_rows > 0) {
 				const int sep_y = bar_rect_.bottom + px(14);
 				subtasks_separator_rect_ = rect_from(pad_x, sep_y, content_width, 1);
-				const int rows_top = sep_y + px(15);
-				const int row_stride = px(50);
-				const int sub_metric_width = px(128);
+				const int rows_top = sep_y + px(14);
+				const int row_stride = px(64);
+				const int sub_metric_width = px(155);
 				for (size_t i = 0; i < kMaxVisibleSubtasks; ++i) {
 					const int row_y = rows_top + static_cast<int>(i) * row_stride;
 					subtask_rows_[i].title = rect_from(pad_x, row_y, content_width - sub_metric_width - metric_gap, px(16));
 					subtask_rows_[i].metric = rect_from(pad_x + content_width - sub_metric_width, row_y, sub_metric_width, px(16));
-					subtask_rows_[i].detail = rect_from(pad_x, row_y + px(18), content_width, px(15));
-					subtask_rows_[i].bar = rect_from(pad_x, row_y + px(38), content_width, std::max(2, px(2)));
+					subtask_rows_[i].detail = rect_from(pad_x, row_y + px(19), content_width, px(28));
+					subtask_rows_[i].bar = rect_from(pad_x, row_y + px(51), content_width, std::max(3, px(4)));
 				}
-				content_bottom = rows_top + (visible_rows - 1) * row_stride + px(40);
+				content_bottom = rows_top + (visible_rows - 1) * row_stride + px(55);
 			} else {
 				subtasks_separator_rect_ = RECT{};
 			}
@@ -674,7 +723,7 @@ private:
 	}
 
 	void ensure_surfaces(HDC reference) noexcept {
-		if (backdrop_.valid() && frame_.valid()) {
+		if (backdrop_.matches(client_width_, client_height_) && frame_.matches(client_width_, client_height_)) {
 			return;
 		}
 		release_surfaces();
@@ -685,6 +734,38 @@ private:
 			return;
 		}
 		render_backdrop();
+	}
+
+	void resize_and_keep_in_workarea(HWND hwnd) noexcept {
+		RECT rc{};
+		GetWindowRect(hwnd, &rc);
+		const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+		MONITORINFO info{};
+		info.cbSize = sizeof(info);
+		int target_x = rc.left;
+		int target_y = rc.top;
+		UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+		if (GetMonitorInfoW(monitor, &info) != FALSE) {
+			const RECT& work = info.rcWork;
+			if (target_x + client_width_ > work.right) {
+				target_x = std::max(work.left, work.right - client_width_);
+				flags &= ~SWP_NOMOVE;
+			}
+			if (target_y + client_height_ > work.bottom) {
+				target_y = std::max(work.top, work.bottom - client_height_);
+				flags &= ~SWP_NOMOVE;
+			}
+			if (target_x < work.left) {
+				target_x = work.left;
+				flags &= ~SWP_NOMOVE;
+			}
+			if (target_y < work.top) {
+				target_y = work.top;
+				flags &= ~SWP_NOMOVE;
+			}
+		}
+		SetWindowPos(hwnd, nullptr, target_x, target_y, client_width_, client_height_, flags);
+		RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
 	}
 
 	void render_backdrop() noexcept {
@@ -765,8 +846,14 @@ private:
 		const UINT single_line = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
 		const int percent = static_cast<int>(std::clamp(displayed_fraction_, 0.0f, 1.0f) * 100.0f + 0.5f);
 
-		const auto reference_time = clock_running_ ? std::chrono::steady_clock::now() : end_time_;
-		const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(reference_time - start_time_).count();
+		auto reference_time = clock_running_ ? std::chrono::steady_clock::now() : end_time_;
+		if (clock_running_ && clock_paused_for_selection_) {
+			reference_time = pause_started_;
+		}
+		const auto raw_elapsed = (reference_time > start_time_ + paused_elapsed_)
+			? (reference_time - start_time_ - paused_elapsed_)
+			: std::chrono::steady_clock::duration::zero();
+		const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(raw_elapsed).count();
 		const double seconds = static_cast<double>(elapsed_ms) / 1000.0;
 		wchar_t time_buffer[32];
 		if (seconds >= 60.0) {
@@ -776,8 +863,10 @@ private:
 			swprintf_s(time_buffer, L"%.1f s", seconds);
 		}
 
-		const std::wstring metrics = std::to_wstring(percent) + L"% \u00B7 " + time_buffer;
-		draw_text(device, metrics, fonts_.body, StartupPalette::kAccentSymbol, percent_rect_, single_line | DT_RIGHT);
+		const std::wstring metrics = selection_mode_
+			? (L"Paused (" + std::wstring(time_buffer) + L")")
+			: (std::to_wstring(percent) + L"% (" + time_buffer + L")");
+		draw_text(device, metrics, fonts_.body_bold, StartupPalette::kAccentSymbol, percent_rect_, single_line | DT_RIGHT);
 
 		const std::wstring stage = stage_text_.empty() ? std::wstring(L"Initializing") : stage_text_;
 		draw_text(device, stage, fonts_.body, StartupPalette::kTextHighlight, stage_rect_, single_line | DT_LEFT);
@@ -791,7 +880,7 @@ private:
 			detail_color = StartupPalette::kTextWarning;
 			detail_font = fonts_.caption_italic;
 		}
-		draw_text(device, detail_text_, detail_font, detail_color, detail_rect_, single_line | DT_LEFT);
+		draw_text(device, detail_text_, detail_font, detail_color, detail_rect_, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
 	}
 
 	void draw_progress_bar(HDC device) const noexcept {
@@ -813,6 +902,7 @@ private:
 			}
 			fill_solid(device, fill, bar_color);
 		}
+		draw_border(device, bar_rect_, StartupPalette::kPanelBorder);
 	}
 
 	void draw_subtasks(HDC device) const noexcept {
@@ -829,12 +919,13 @@ private:
 
 			COLORREF title_color = StartupPalette::kTextPrimary;
 			COLORREF metric_color = StartupPalette::kAccentSymbol;
-			COLORREF detail_color = StartupPalette::kTextMuted;
+			COLORREF detail_color = StartupPalette::kTextSecondary;
 			COLORREF fill_color = StartupPalette::kAccentBar;
 
 			if (task.status == SubtaskStatus::Completed) {
 				title_color = StartupPalette::kTextSecondary;
 				metric_color = StartupPalette::kTextSuccess;
+				detail_color = StartupPalette::kTextMuted;
 				fill_color = StartupPalette::kAccentCompleted;
 			} else if (task.status == SubtaskStatus::Failed) {
 				title_color = StartupPalette::kTextError;
@@ -850,15 +941,15 @@ private:
 			} else if (task.indeterminate && task.status == SubtaskStatus::Active) {
 				metric_text = L"Compiling...";
 			} else if (task.total_steps > 0) {
-				metric_text = std::to_wstring(task.current_step) + L"/" + std::to_wstring(task.total_steps) + L" \u00B7 " + std::to_wstring(task_percent) + L"%";
+				metric_text = L"Step " + std::to_wstring(task.current_step) + L"/" + std::to_wstring(task.total_steps) + L" (" + std::to_wstring(task_percent) + L"%)";
 			} else {
 				metric_text = std::to_wstring(task_percent) + L"%";
 			}
 
-			draw_text(device, task.title, fonts_.body, title_color, row.title, left_line);
+			draw_text(device, task.title, fonts_.body_bold, title_color, row.title, left_line);
 			draw_text(device, metric_text, fonts_.caption, metric_color, row.metric, right_line);
 			HFONT sub_detail_font = (task.status == SubtaskStatus::Failed) ? fonts_.caption_italic : fonts_.caption;
-			draw_text(device, task.detail, sub_detail_font, detail_color, row.detail, left_line);
+			draw_text(device, task.detail, sub_detail_font, detail_color, row.detail, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
 
 			fill_solid(device, row.bar, StartupPalette::kPanelInset);
 			const int total_width = row.bar.right - row.bar.left;
@@ -882,6 +973,7 @@ private:
 					fill_solid(device, fill, fill_color);
 				}
 			}
+			draw_border(device, row.bar, StartupPalette::kSeparator);
 		}
 	}
 
@@ -906,60 +998,183 @@ private:
 			: (selected ? StartupPalette::kAccentBar : (down ? StartupPalette::kButtonPressed : (hot ? StartupPalette::kButtonHover : StartupPalette::kButtonFill)));
 		const COLORREF border = !enabled
 			? StartupPalette::kSeparator
-			: (selected ? StartupPalette::kTextHighlight : (hot ? StartupPalette::kTextHighlight : StartupPalette::kButtonBorder));
+			: (selected ? StartupPalette::kAccentSymbol : (hot ? StartupPalette::kTextHighlight : StartupPalette::kButtonBorder));
 		const COLORREF text_color = !enabled
 			? StartupPalette::kTextMuted
 			: (selected ? StartupPalette::kTextHighlight : (hot ? StartupPalette::kTextHighlight : StartupPalette::kTextPrimary));
 		fill_solid(device, rect, fill);
 		draw_border(device, rect, border);
-		draw_text(device, label, fonts_.caption, text_color, rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+		draw_text(device, label, selected ? fonts_.body_bold : fonts_.caption, text_color, rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	}
+
+	void draw_segment_cell(HDC device, Control control, const RECT& rect, const wchar_t* label, bool selected, bool enabled, bool draw_right_divider) const noexcept {
+		if (rect.right <= rect.left) return;
+		const bool hot = enabled && is_hot(control);
+		const bool down = enabled && is_down(control);
+		const COLORREF fill = !enabled
+			? StartupPalette::kPanelInset
+			: (selected ? StartupPalette::kPanelHeader : (down ? StartupPalette::kButtonPressed : (hot ? StartupPalette::kButtonHover : StartupPalette::kPanelInset)));
+		const COLORREF text_color = !enabled
+			? StartupPalette::kTextMuted
+			: (selected ? StartupPalette::kTextHighlight : (hot ? StartupPalette::kTextPrimary : StartupPalette::kTextSecondary));
+		fill_solid(device, rect, fill);
+		if (selected && enabled) {
+			const int accent_h = std::max(2, px(2));
+			const RECT underline{rect.left + 1, rect.bottom - accent_h, rect.right - 1, rect.bottom};
+			fill_solid(device, underline, StartupPalette::kAccentBar);
+		}
+		if (draw_right_divider) {
+			const RECT divider{rect.right - 1, rect.top + px(4), rect.right, rect.bottom - px(4)};
+			fill_solid(device, divider, StartupPalette::kSeparator);
+		}
+		draw_text(device, label, selected ? fonts_.body_bold : fonts_.caption, text_color, rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	}
+
+	[[nodiscard]] static std::wstring format_duration_with_uncertainty(double mean_s, double uncertainty_s, uint32_t samples) {
+		auto fmt_val = [](double sec, wchar_t* out, size_t cap) {
+			if (sec >= 60.0) {
+				const int mins = static_cast<int>(sec / 60.0);
+				const double rem = sec - 60.0 * static_cast<double>(mins);
+				swprintf_s(out, cap, L"%d m %.0f s", mins, rem);
+			} else if (sec < 1.0) {
+				swprintf_s(out, cap, L"%.2f s", sec);
+			} else {
+				swprintf_s(out, cap, L"%.1f s", sec);
+			}
+		};
+		wchar_t mean_buf[32]{};
+		wchar_t unc_buf[32]{};
+		fmt_val(mean_s, mean_buf, 32);
+		fmt_val(uncertainty_s, unc_buf, 32);
+		std::wstring res = mean_buf;
+		if (uncertainty_s > 0.0) {
+			res += L" \u00B1 ";
+			res += unc_buf;
+		}
+		if (samples > 0U) {
+			res += L" (" + std::to_wstring(samples) + (samples == 1U ? L" run)" : L" runs)");
+		}
+		return res;
 	}
 
 	void draw_selection_panel(HDC device) const noexcept {
 		if (!selection_mode_) return;
 		const UINT left_line = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+		const UINT wrap_top = DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX;
+
+		fill_solid(device, selection_panel_rect_, StartupPalette::kPanelBackground);
+		draw_border(device, selection_panel_rect_, StartupPalette::kPanelBorder);
 
 		std::wstring hw_line;
+		std::wstring hw_detail;
 		if (!catalog_summary_.vulkan_available) {
-			hw_line = L"GPU: Unavailable (CPU rendering only)";
+			hw_line = L"Compute Hardware: No Vulkan compute GPU detected";
+			hw_detail = L"The engine will use the multi-threaded CPU geodesic renderer.";
 		} else {
-			hw_line = L"GPU: " + widen_utf8(catalog_summary_.device_name) + (catalog_summary_.supports_fp64 ? L" [FP64 Ready]" : L" [No FP64]");
+			hw_line = L"Compute Hardware: " + widen_utf8(catalog_summary_.device_name);
+			hw_detail = catalog_summary_.supports_fp64
+				? L"Hardware IEEE 754 Float64, Double-Single, and Float32 shaders are supported."
+				: L"Hardware Float64 is unsupported on this device; Double-Single is recommended for high accuracy.";
 		}
-		draw_text(device, hw_line, fonts_.body, catalog_summary_.vulkan_available ? StartupPalette::kAccentSymbol : StartupPalette::kTextWarning, selection_hw_rect_, left_line);
+		draw_text(device, hw_line, fonts_.body_bold, catalog_summary_.vulkan_available ? StartupPalette::kAccentSymbol : StartupPalette::kTextWarning, selection_hw_rect_, left_line);
+		draw_text(device, hw_detail, fonts_.caption, StartupPalette::kTextSecondary, selection_hw_detail_rect_, wrap_top);
 
 		const uint32_t opt = std::min<uint32_t>(selection_.opt_level, 2U);
 		const bool fp64_ok = catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
 		const bool ds_ok = catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
 		const bool fp32_ok = catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
 
-		draw_choice_button(device, Control::PrecFp64, prec_fp64_rect_, L"FP64 Native", !selection_.use_cpu_only && selection_.precision_mode == 0U, fp64_ok);
-		draw_choice_button(device, Control::PrecDs, prec_ds_rect_, L"Double-Single", !selection_.use_cpu_only && selection_.precision_mode == 1U, ds_ok);
-		draw_choice_button(device, Control::PrecFp32, prec_fp32_rect_, L"FP32 Fast", !selection_.use_cpu_only && selection_.precision_mode == 2U, fp32_ok);
-		draw_choice_button(device, Control::PrecCpu, prec_cpu_rect_, L"CPU Only", selection_.use_cpu_only, true);
+		draw_text(device, L"Arithmetic Precision", fonts_.body_bold, StartupPalette::kTextPrimary, prec_label_rect_, left_line);
+		draw_segment_cell(device, Control::PrecFp64, prec_fp64_rect_, L"FP64 Native", !selection_.use_cpu_only && selection_.precision_mode == 0U, fp64_ok, true);
+		draw_segment_cell(device, Control::PrecDs, prec_ds_rect_, L"Double-Single", !selection_.use_cpu_only && selection_.precision_mode == 1U, ds_ok, true);
+		draw_segment_cell(device, Control::PrecFp32, prec_fp32_rect_, L"FP32 Fast", !selection_.use_cpu_only && selection_.precision_mode == 2U, fp32_ok, true);
+		draw_segment_cell(device, Control::PrecCpu, prec_cpu_rect_, L"CPU Only", selection_.use_cpu_only, true, false);
+		draw_border(device, RECT{prec_fp64_rect_.left, prec_fp64_rect_.top, prec_cpu_rect_.right, prec_cpu_rect_.bottom}, StartupPalette::kPanelBorder);
+
+		std::wstring prec_desc;
+		if (selection_.use_cpu_only) {
+			prec_desc = L"Bypasses GPU shader compilation and runs exclusively on the multi-threaded CPU renderer (starts immediately).";
+		} else if (selection_.precision_mode == 0U) {
+			prec_desc = fp64_ok
+				? L"Native 64-bit floating point: highest geodesic accuracy near event horizons; longest GPU compile and execution time."
+				: L"Unavailable on this GPU (lacks shaderFloat64). Select Double-Single or FP32 Fast.";
+		} else if (selection_.precision_mode == 1U) {
+			prec_desc = L"Double-Single (~48-bit precision via paired FP32 ops): high accuracy near photon spheres with broad GPU compatibility.";
+		} else {
+			prec_desc = L"Single 32-bit precision: fastest shader compilation and highest frame rate, with minor precision loss at strong curvature.";
+		}
+		draw_text(device, prec_desc, fonts_.caption, StartupPalette::kTextSecondary, prec_desc_rect_, wrap_top);
 
 		const bool opt_enabled = catalog_summary_.vulkan_available && !selection_.use_cpu_only;
-		draw_choice_button(device, Control::OptDev, opt_dev_rect_, L"Dev Fast", selection_.opt_level == 0U, opt_enabled);
-		draw_choice_button(device, Control::OptBalanced, opt_balanced_rect_, L"Balanced", selection_.opt_level == 1U, opt_enabled);
-		draw_choice_button(device, Control::OptMax, opt_max_rect_, L"Max Perf", selection_.opt_level == 2U, opt_enabled);
+		draw_text(device, L"Shader Optimization", fonts_.body_bold, opt_enabled ? StartupPalette::kTextPrimary : StartupPalette::kTextMuted, opt_label_rect_, left_line);
+		draw_segment_cell(device, Control::OptDev, opt_dev_rect_, L"Dev Fast", selection_.opt_level == 0U, opt_enabled, true);
+		draw_segment_cell(device, Control::OptBalanced, opt_balanced_rect_, L"Balanced", selection_.opt_level == 1U, opt_enabled, true);
+		draw_segment_cell(device, Control::OptMax, opt_max_rect_, L"Max Perf", selection_.opt_level == 2U, opt_enabled, false);
+		draw_border(device, RECT{opt_dev_rect_.left, opt_dev_rect_.top, opt_max_rect_.right, opt_max_rect_.bottom}, opt_enabled ? StartupPalette::kPanelBorder : StartupPalette::kSeparator);
+
+		std::wstring opt_desc;
+		if (!opt_enabled) {
+			opt_desc = L"Shader optimization applies only when GPU compute is selected.";
+		} else if (selection_.opt_level == 0U) {
+			opt_desc = L"Disables driver shader optimizations for rapid startup compilation at the cost of lower runtime frame rates.";
+		} else if (selection_.opt_level == 1U) {
+			opt_desc = L"Enables standard driver optimization without background metric-specialized pipeline compilation.";
+		} else {
+			opt_desc = L"Full driver optimization plus cached metric-specialized pipelines for maximum rendering throughput.";
+		}
+		draw_text(device, opt_desc, fonts_.caption, StartupPalette::kTextSecondary, opt_desc_rect_, wrap_top);
 
 		if (catalog_summary_.has_archives && !catalog_summary_.archives.empty()) {
-			draw_choice_button(device, Control::ArchivePrev, archive_prev_rect_, L"<", false, opt_enabled);
-			draw_choice_button(device, Control::ArchiveNext, archive_next_rect_, L">", false, opt_enabled);
-			std::wstring arch_text = L"Source: Current Build SPIR-V";
+			draw_text(device, L"Shader Binary Source", fonts_.body_bold, opt_enabled ? StartupPalette::kTextPrimary : StartupPalette::kTextMuted, archive_title_rect_, left_line);
+			const RECT arch_box{prec_fp64_rect_.left, archive_prev_rect_.top, archive_next_rect_.right, archive_next_rect_.bottom};
+			fill_solid(device, arch_box, StartupPalette::kPanelInset);
+			std::wstring arch_text = L"Current Build SPIR-V";
 			if (archive_index_ >= 0 && static_cast<size_t>(archive_index_) < catalog_summary_.archives.size()) {
 				const auto& item = catalog_summary_.archives[static_cast<size_t>(archive_index_)];
-				arch_text = L"Archive: " + widen_utf8(item.label) + L" (" + widen_utf8(item.status_text) + L")";
+				arch_text = widen_utf8(item.label) + L" (" + widen_utf8(item.status_text) + L")";
 			}
-			draw_text(device, arch_text, fonts_.caption, StartupPalette::kTextSecondary, archive_label_rect_, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+			draw_text(device, arch_text, fonts_.caption, opt_enabled ? StartupPalette::kTextPrimary : StartupPalette::kTextMuted, archive_label_rect_, left_line);
+			draw_segment_cell(device, Control::ArchivePrev, archive_prev_rect_, L"<", false, opt_enabled, true);
+			draw_segment_cell(device, Control::ArchiveNext, archive_next_rect_, L">", false, opt_enabled, false);
+			draw_border(device, arch_box, opt_enabled ? StartupPalette::kPanelBorder : StartupPalette::kSeparator);
 		}
+
+		const RECT est_box{
+			selection_estimate_rect_.left - px(12),
+			selection_estimate_rect_.top - px(8),
+			selection_estimate_rect_.right + px(12),
+			selection_estimate_rect_.bottom + px(8)
+		};
+		fill_solid(device, est_box, StartupPalette::kPanelInset);
+		draw_border(device, est_box, StartupPalette::kPanelBorder);
 
 		std::wstring est_line;
 		COLORREF est_color = StartupPalette::kTextSecondary;
+		bool archive_compatible = true;
 		if (selection_.use_cpu_only) {
-			est_line = L"CPU software renderer selected (no GPU shader compilation).";
+			est_line = L"CPU Software Path: Ready immediately with zero GPU shader compilation.";
+			est_color = StartupPalette::kTextSuccess;
 		} else if (!catalog_summary_.vulkan_available) {
-			est_line = L"No Vulkan compute GPU detected; only CPU mode is available.";
+			est_line = L"No Vulkan compute GPU detected; start in CPU mode to continue.";
 			est_color = StartupPalette::kTextWarning;
+		} else if (archive_index_ >= 0 && static_cast<size_t>(archive_index_) < catalog_summary_.archives.size()) {
+			const auto& item = catalog_summary_.archives[static_cast<size_t>(archive_index_)];
+			archive_compatible = item.compatible;
+			if (!item.compatible) {
+				est_line = widen_utf8(item.reason.empty() ? item.status_text : item.reason);
+				est_color = StartupPalette::kTextError;
+			} else if (item.warm_cache_ready) {
+				est_line = (item.estimated_seconds > 0.0)
+					? (L"Archive Warm Cache Ready: Estimated load time " + format_duration_with_uncertainty(item.estimated_seconds, item.estimated_uncertainty, item.sample_count))
+					: L"Archive Warm Cache Ready: Driver PSO cache present (load duration not yet measured).";
+				est_color = StartupPalette::kTextSuccess;
+			} else if (item.estimated_seconds > 0.0) {
+				est_line = L"Archive Cold Compile Required: Estimated time " + format_duration_with_uncertainty(item.estimated_seconds, item.estimated_uncertainty, item.sample_count);
+				est_color = StartupPalette::kTextWarning;
+			} else {
+				est_line = L"Archive Cold Compile Required: First-time compilation on this GPU/driver (duration not yet measured).";
+				est_color = StartupPalette::kTextWarning;
+			}
 		} else {
 			const auto& sum = (selection_.precision_mode == 0U)
 				? catalog_summary_.fp64[opt]
@@ -968,26 +1183,33 @@ private:
 				est_line = widen_utf8(sum.reason);
 				est_color = StartupPalette::kTextWarning;
 			} else if (sum.warm_cache_ready) {
-				wchar_t buf[128];
-				swprintf_s(buf, L"Warm cache ready (estimated load: %.1f s).", std::max(sum.estimated_warm_seconds, 0.1));
-				est_line = buf;
+				est_line = (sum.estimated_warm_seconds > 0.0)
+					? (L"Warm Cache Ready: Estimated load time " + format_duration_with_uncertainty(sum.estimated_warm_seconds, sum.estimated_warm_uncertainty, sum.warm_sample_count))
+					: L"Warm Cache Ready: Driver PSO cache present (load duration not yet measured).";
 				est_color = StartupPalette::kTextSuccess;
-			} else if (sum.estimated_cold_seconds > 0.1) {
-				wchar_t buf[128];
-				swprintf_s(buf, L"Cold compilation required (last recorded: %.1f s).", sum.estimated_cold_seconds);
-				est_line = buf;
+			} else if (sum.estimated_cold_seconds > 0.0) {
+				est_line = L"Cold Compile Required: Estimated time " + format_duration_with_uncertainty(sum.estimated_cold_seconds, sum.estimated_cold_uncertainty, sum.cold_sample_count);
 				est_color = StartupPalette::kTextWarning;
 			} else {
-				est_line = L"First-time cold compilation required (duration unknown).";
+				est_line = L"Cold Compile Required: First-time driver compilation for this configuration (duration not yet measured).";
 				est_color = StartupPalette::kTextWarning;
 			}
 		}
-		draw_text(device, est_line, fonts_.caption, est_color, selection_estimate_rect_, left_line);
+		if (compile_all_armed_) {
+			const wchar_t* opt_name = (selection_.opt_level == 0U) ? L"Dev Fast" : ((selection_.opt_level == 1U) ? L"Balanced" : L"Max Perf");
+			std::wstring confirm_msg = L"Click Confirm Compile All to build FP64, Double-Single, and FP32 shaders in ";
+			confirm_msg += opt_name;
+			confirm_msg += L" mode. Cold builds may take several minutes.";
+			est_line = std::move(confirm_msg);
+			est_color = StartupPalette::kTextWarning;
+		}
+		draw_text(device, est_line, fonts_.caption, est_color, selection_estimate_rect_, wrap_top);
 
 		const bool can_launch_gpu = selection_.use_cpu_only
-			|| (catalog_summary_.vulkan_available && ((selection_.precision_mode == 0U && fp64_ok) || (selection_.precision_mode == 1U && ds_ok) || (selection_.precision_mode == 2U && fp32_ok)));
-		draw_choice_button(device, Control::LaunchSelected, launch_selected_rect_, L"Launch with Selection", false, can_launch_gpu);
-		draw_choice_button(device, Control::LaunchCpu, launch_cpu_rect_, L"Start in CPU Only", false, true);
+			|| (archive_compatible && catalog_summary_.vulkan_available && ((selection_.precision_mode == 0U && fp64_ok) || (selection_.precision_mode == 1U && ds_ok) || (selection_.precision_mode == 2U && fp32_ok)));
+		const bool can_compile_all = catalog_summary_.vulkan_available && (fp64_ok || ds_ok || fp32_ok);
+		draw_choice_button(device, Control::CompileAll, compile_all_rect_, compile_all_armed_ ? L"Confirm Compile All?" : L"Compile All", compile_all_armed_, can_compile_all);
+		draw_choice_button(device, Control::LaunchSelected, launch_selected_rect_, L"Continue", true, can_launch_gpu);
 	}
 
 	void draw_footer_actions(HDC device) const noexcept {
@@ -1019,6 +1241,7 @@ private:
 		if (PtInRect(&minimize_rect_, point) != FALSE) return Control::Minimize;
 		if (PtInRect(&close_rect_, point) != FALSE) return Control::Close;
 		if (selection_mode_) {
+			if (PtInRect(&selection_hw_rect_, point) != FALSE) return Control::HardwareInfo;
 			if (PtInRect(&prec_fp64_rect_, point) != FALSE) return Control::PrecFp64;
 			if (PtInRect(&prec_ds_rect_, point) != FALSE) return Control::PrecDs;
 			if (PtInRect(&prec_fp32_rect_, point) != FALSE) return Control::PrecFp32;
@@ -1029,7 +1252,7 @@ private:
 			if (PtInRect(&archive_prev_rect_, point) != FALSE) return Control::ArchivePrev;
 			if (PtInRect(&archive_next_rect_, point) != FALSE) return Control::ArchiveNext;
 			if (PtInRect(&launch_selected_rect_, point) != FALSE) return Control::LaunchSelected;
-			if (PtInRect(&launch_cpu_rect_, point) != FALSE) return Control::LaunchCpu;
+			if (PtInRect(&compile_all_rect_, point) != FALSE) return Control::CompileAll;
 		}
 		if (PtInRect(&repository_rect_, point) != FALSE) return Control::Repository;
 		if (PtInRect(&docs_rect_, point) != FALSE) return Control::Documentation;
@@ -1061,14 +1284,27 @@ private:
 	}
 
 	[[nodiscard]] std::wstring tooltip_text_for(Control control) const {
+		const uint32_t opt = std::min<uint32_t>(selection_.opt_level, 2U);
 		switch (control) {
+			case Control::HardwareInfo:
+				if (!catalog_summary_.probe_details.empty()) {
+					return widen_utf8(catalog_summary_.probe_details);
+				}
+				return catalog_summary_.vulkan_available
+					? (L"Selected Vulkan compute device: " + widen_utf8(catalog_summary_.device_name))
+					: L"No compatible Vulkan compute device was found.";
 			case Control::PrecFp64:
 				if (!catalog_summary_.vulkan_available) return L"No Vulkan compute GPU detected.";
 				if (!catalog_summary_.supports_fp64) return L"Disabled: this GPU does not support hardware shaderFloat64. Use Double-Single or FP32.";
+				if (!catalog_summary_.fp64[opt].binary_available) return widen_utf8(catalog_summary_.fp64[opt].reason);
 				return L"Native IEEE 754 64-bit precision. Highest geodesic accuracy; slower compilation and execution on consumer GPUs.";
 			case Control::PrecDs:
+				if (!catalog_summary_.vulkan_available) return L"No Vulkan compute GPU detected.";
+				if (!catalog_summary_.ds[opt].binary_available) return widen_utf8(catalog_summary_.ds[opt].reason);
 				return L"Double-Single (~48-bit) emulated precision using paired FP32 arithmetic. Recommended when hardware FP64 is slow or unsupported.";
 			case Control::PrecFp32:
+				if (!catalog_summary_.vulkan_available) return L"No Vulkan compute GPU detected.";
+				if (!catalog_summary_.fp32[opt].binary_available) return widen_utf8(catalog_summary_.fp32[opt].reason);
 				return L"Native 32-bit single precision. Fastest GPU compilation and highest frame rate with minor precision loss near photon spheres.";
 			case Control::PrecCpu:
 				return L"Bypass Vulkan GPU initialization and run exclusively on the multi-threaded CPU SIMD/scalar renderer.";
@@ -1078,10 +1314,23 @@ private:
 				return L"Balanced: full driver optimization without automatic background specialization.";
 			case Control::OptMax:
 				return L"Max Performance: full driver optimization plus metric-specialized pipeline compilation.";
+			case Control::ArchivePrev:
+			case Control::ArchiveNext:
+				return L"Cycle between Current Build SPIR-V and archived shader versions. Incompatible ABI archives are blocked for GPU safety.";
 			case Control::LaunchSelected:
 				return L"Confirm the active precision and optimization level and proceed with engine startup.";
-			case Control::LaunchCpu:
-				return L"Skip GPU shader compilation and start immediately on the CPU renderer.";
+			case Control::CompileAll:
+				return L"Compile all supported GPU precisions (FP64, Double-Single, FP32) in the selected optimization level.";
+			case Control::Minimize:
+				return L"Minimize initialization window.";
+			case Control::Close:
+				return L"Cancel startup and exit.";
+			case Control::Repository:
+				return L"Open GitHub repository.";
+			case Control::Documentation:
+				return L"Open online documentation.";
+			case Control::License:
+				return L"View MIT License.";
 			default:
 				return {};
 		}
@@ -1114,6 +1363,7 @@ private:
 				request_cancel();
 				break;
 			case Control::PrecFp64:
+				compile_all_armed_ = false;
 				if (catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available) {
 					selection_.use_cpu_only = false;
 					selection_.precision_mode = 0U;
@@ -1121,6 +1371,7 @@ private:
 				}
 				break;
 			case Control::PrecDs:
+				compile_all_armed_ = false;
 				if (catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available) {
 					selection_.use_cpu_only = false;
 					selection_.precision_mode = 1U;
@@ -1128,6 +1379,7 @@ private:
 				}
 				break;
 			case Control::PrecFp32:
+				compile_all_armed_ = false;
 				if (catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available) {
 					selection_.use_cpu_only = false;
 					selection_.precision_mode = 2U;
@@ -1135,53 +1387,96 @@ private:
 				}
 				break;
 			case Control::PrecCpu:
+				compile_all_armed_ = false;
 				selection_.use_cpu_only = true;
 				InvalidateRect(hwnd, nullptr, FALSE);
 				break;
 			case Control::OptDev:
+				compile_all_armed_ = false;
 				if (catalog_summary_.vulkan_available && !selection_.use_cpu_only) {
 					selection_.opt_level = 0U;
 					InvalidateRect(hwnd, nullptr, FALSE);
 				}
 				break;
 			case Control::OptBalanced:
+				compile_all_armed_ = false;
 				if (catalog_summary_.vulkan_available && !selection_.use_cpu_only) {
 					selection_.opt_level = 1U;
 					InvalidateRect(hwnd, nullptr, FALSE);
 				}
 				break;
 			case Control::OptMax:
+				compile_all_armed_ = false;
 				if (catalog_summary_.vulkan_available && !selection_.use_cpu_only) {
 					selection_.opt_level = 2U;
 					InvalidateRect(hwnd, nullptr, FALSE);
 				}
 				break;
 			case Control::ArchivePrev:
+				compile_all_armed_ = false;
 				if (!catalog_summary_.archives.empty()) {
 					if (archive_index_ < 0) archive_index_ = static_cast<int>(catalog_summary_.archives.size()) - 1;
 					else archive_index_ = (archive_index_ == 0) ? -1 : (archive_index_ - 1);
-					selection_.archived_entry_id = (archive_index_ >= 0) ? catalog_summary_.archives[static_cast<size_t>(archive_index_)].entry_id : std::string{};
+					if (archive_index_ >= 0) {
+						const auto& item = catalog_summary_.archives[static_cast<size_t>(archive_index_)];
+						selection_.archived_entry_id = item.entry_id;
+						selection_.precision_mode = item.precision;
+						selection_.opt_level = item.opt_level;
+						selection_.use_cpu_only = false;
+					} else {
+						selection_.archived_entry_id.clear();
+					}
 					InvalidateRect(hwnd, nullptr, FALSE);
 				}
 				break;
 			case Control::ArchiveNext:
+				compile_all_armed_ = false;
 				if (!catalog_summary_.archives.empty()) {
 					if (archive_index_ + 1 >= static_cast<int>(catalog_summary_.archives.size())) archive_index_ = -1;
 					else ++archive_index_;
-					selection_.archived_entry_id = (archive_index_ >= 0) ? catalog_summary_.archives[static_cast<size_t>(archive_index_)].entry_id : std::string{};
+					if (archive_index_ >= 0) {
+						const auto& item = catalog_summary_.archives[static_cast<size_t>(archive_index_)];
+						selection_.archived_entry_id = item.entry_id;
+						selection_.precision_mode = item.precision;
+						selection_.opt_level = item.opt_level;
+						selection_.use_cpu_only = false;
+					} else {
+						selection_.archived_entry_id.clear();
+					}
 					InvalidateRect(hwnd, nullptr, FALSE);
 				}
 				break;
 			case Control::LaunchSelected:
+				compile_all_armed_ = false;
 				if (progress_ != nullptr) {
-					progress_->submit_startup_shader_selection(selection_);
+					const bool fp64_ok = catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
+					const bool ds_ok = catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
+					const bool fp32_ok = catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
+					const bool archive_ok = (archive_index_ < 0) || (static_cast<size_t>(archive_index_) < catalog_summary_.archives.size() && catalog_summary_.archives[static_cast<size_t>(archive_index_)].compatible);
+					const bool can_launch = selection_.use_cpu_only || (archive_ok && catalog_summary_.vulkan_available && ((selection_.precision_mode == 0U && fp64_ok) || (selection_.precision_mode == 1U && ds_ok) || (selection_.precision_mode == 2U && fp32_ok)));
+					if (can_launch) {
+						StartupShaderSelection sel = selection_;
+						sel.compile_all_precisions = false;
+						progress_->submit_startup_shader_selection(sel);
+					}
 				}
 				break;
-			case Control::LaunchCpu:
-				if (progress_ != nullptr) {
-					StartupShaderSelection cpu_sel = selection_;
-					cpu_sel.use_cpu_only = true;
-					progress_->submit_startup_shader_selection(cpu_sel);
+			case Control::CompileAll:
+				if (catalog_summary_.vulkan_available && progress_ != nullptr) {
+					if (!compile_all_armed_) {
+						compile_all_armed_ = true;
+						InvalidateRect(hwnd, nullptr, FALSE);
+					} else {
+						compile_all_armed_ = false;
+						StartupShaderSelection all_sel = selection_;
+						all_sel.use_cpu_only = false;
+						all_sel.compile_all_precisions = true;
+						if (all_sel.precision_mode == 0U && !catalog_summary_.supports_fp64) {
+							all_sel.precision_mode = 1U;
+						}
+						all_sel.archived_entry_id.clear();
+						progress_->submit_startup_shader_selection(all_sel);
+					}
 				}
 				break;
 			case Control::Repository:
@@ -1235,9 +1530,22 @@ private:
 			}
 			if (next_selection_mode != selection_mode_) {
 				selection_mode_ = next_selection_mode;
+				if (selection_mode_) {
+					if (!clock_paused_for_selection_) {
+						pause_started_ = std::chrono::steady_clock::now();
+						clock_paused_for_selection_ = true;
+						KillTimer(hwnd, kClockTimerId);
+					}
+				} else if (clock_paused_for_selection_) {
+					paused_elapsed_ += std::chrono::steady_clock::now() - pause_started_;
+					clock_paused_for_selection_ = false;
+					if (clock_running_) {
+						SetTimer(hwnd, kClockTimerId, kClockIntervalMs, nullptr);
+					}
+				}
 				rebuild_layout();
 				release_surfaces();
-				SetWindowPos(hwnd, nullptr, 0, 0, client_width_, client_height_, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+				resize_and_keep_in_workarea(hwnd);
 			}
 			stage_text_ = widen_utf8(snapshot.stage);
 			if (cancelling_) {
@@ -1306,7 +1614,7 @@ private:
 				visible_subtask_count_ = subtasks_.size();
 				rebuild_layout();
 				release_surfaces();
-				SetWindowPos(hwnd, nullptr, 0, 0, client_width_, client_height_, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+				resize_and_keep_in_workarea(hwnd);
 			}
 		} catch (...) {
 			return;
@@ -1450,6 +1758,18 @@ private:
 					InvalidateRect(hwnd, &percent_rect_, FALSE);
 				}
 				return 0;
+			case WM_SIZE: {
+				const int actual_w = static_cast<int>(LOWORD(lparam));
+				const int actual_h = static_cast<int>(HIWORD(lparam));
+				if (actual_w > 0 && actual_h > 0 && (actual_w != frame_.width || actual_h != frame_.height)) {
+					release_surfaces();
+					InvalidateRect(hwnd, nullptr, FALSE);
+				}
+				return 0;
+			}
+			case WM_EXITSIZEMOVE:
+				InvalidateRect(hwnd, nullptr, FALSE);
+				return 0;
 			case WM_DPICHANGED:
 				on_dpi_changed(hwnd, wparam, lparam);
 				return 0;
@@ -1535,7 +1855,7 @@ private:
 
 		WNDCLASSEXW window_class{};
 		window_class.cbSize = sizeof(window_class);
-		window_class.style = CS_DROPSHADOW;
+		window_class.style = CS_HREDRAW | CS_VREDRAW;
 		window_class.lpfnWndProc = &StartupWindow::window_procedure;
 		window_class.hInstance = instance_;
 		window_class.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
@@ -1631,6 +1951,9 @@ public:
 		if (!opened) {
 			thread_.join();
 			progress_ = nullptr;
+			progress.set_interactive_window_open(false);
+		} else {
+			progress.set_interactive_window_open(true);
 		}
 		return opened;
 	}
@@ -1649,6 +1972,9 @@ public:
 	void close() noexcept {
 		if (!thread_.joinable()) {
 			return;
+		}
+		if (progress_ != nullptr) {
+			progress_->set_interactive_window_open(false);
 		}
 		const HWND hwnd = hwnd_.load(std::memory_order_acquire);
 		if (hwnd != nullptr) {

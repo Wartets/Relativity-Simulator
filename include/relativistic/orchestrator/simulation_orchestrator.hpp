@@ -2917,7 +2917,8 @@ public:
 		bool export_fits_enabled = true,
 		bool export_hdf5_enabled = true,
 		bool export_vtk_enabled = true,
-		std::string_view export_directory = "./output"
+		std::string_view export_directory = "./output",
+		bool record_milestone_entry = true
 	) noexcept {
 		const IO::ScenarioDefinition s = build_scenario_definition(
 			author, created_at, version_tag, description,
@@ -2934,7 +2935,9 @@ public:
 		out << yaml_str;
 		res.success = true;
 		std::strncpy(res.message, "Scenario saved successfully", sizeof(res.message) - 1);
-		Core::Diagnostics::record_milestone(std::string("scenario saved: ") + filepath);
+		if (record_milestone_entry) {
+			Core::Diagnostics::record_milestone(std::string("scenario saved: ") + filepath);
+		}
 	}
 
 	void set_physical_param(ParameterType param, double val, const char* custom_name = nullptr) noexcept {

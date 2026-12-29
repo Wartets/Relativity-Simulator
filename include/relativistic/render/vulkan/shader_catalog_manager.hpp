@@ -5,6 +5,7 @@
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/vulkan/vulkan_context.hpp"
 #include "relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
+#include "relativistic/startup/startup_progress.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -65,7 +66,11 @@ struct ShaderCatalogEntry {
 	std::string spirv_sha256{};
 	int64_t timestamp{0};
 	double cold_compile_seconds{0.0};
+	double cold_uncertainty_seconds{0.0};
+	uint32_t cold_sample_count{0};
 	double warm_load_seconds{0.0};
+	double warm_uncertainty_seconds{0.0};
+	uint32_t warm_sample_count{0};
 	uint64_t spirv_bytes{0};
 	uint64_t cache_bytes{0};
 	std::string label{};
@@ -376,8 +381,15 @@ public:
 				}
 				cur.cache_path = cp;
 				const auto timing = VulkanPipelineCache::read_timing_file(shader_name, opt);
-				cur.cold_compile_seconds = (timing.ema_cold_seconds > 0.0) ? timing.ema_cold_seconds : timing.cold_seconds;
-				cur.warm_load_seconds = timing.warm_seconds;
+				const bool device_matches = (ctx == nullptr || !ctx->has_compute_device() || timing.device_id == 0U || (timing.device_id == ctx->device_info().device_id && timing.driver_version == ctx->device_info().driver_version));
+				if (device_matches) {
+					cur.cold_compile_seconds = (timing.cold_mean_seconds > 0.0) ? timing.cold_mean_seconds : ((timing.ema_cold_seconds > 0.0) ? timing.ema_cold_seconds : timing.cold_seconds);
+					cur.cold_sample_count = timing.cold_samples;
+					cur.cold_uncertainty_seconds = VulkanPipelineCache::compute_uncertainty(cur.cold_compile_seconds, timing.cold_m2, timing.cold_samples, false);
+					cur.warm_load_seconds = (timing.warm_mean_seconds > 0.0) ? timing.warm_mean_seconds : timing.warm_seconds;
+					cur.warm_sample_count = timing.warm_samples;
+					cur.warm_uncertainty_seconds = VulkanPipelineCache::compute_uncertainty(cur.warm_load_seconds, timing.warm_m2, timing.warm_samples, true);
+				}
 				cur.timestamp = timing.last_compile_timestamp;
 				evaluate_entry_status(cur, ctx);
 				entries_.push_back(std::move(cur));
@@ -640,6 +652,48 @@ public:
 			}
 		}
 		return removed;
+	}
+
+	[[nodiscard]] Startup::StartupCatalogSummary build_startup_summary(const VulkanContext& ctx) const {
+		Startup::StartupCatalogSummary summary{};
+		summary.vulkan_available = ctx.has_compute_device();
+		summary.device_name = ctx.device_info().device_name;
+		summary.probe_details = ctx.probe_details();
+		summary.supports_fp64 = ctx.supports_fp64();
+		summary.has_archives = has_any_archived_versions();
+		for (const auto& e : entries_) {
+			if (e.origin == ShaderOrigin::CurrentBuild) {
+				const uint32_t oi = std::min<uint32_t>(static_cast<uint32_t>(e.opt_level), 2U);
+				Startup::StartupPrecisionSummary* target = (e.precision == PrecisionMode::NativeFloat64)
+					? &summary.fp64[oi]
+					: ((e.precision == PrecisionMode::DoubleSingleEmulation) ? &summary.ds[oi] : &summary.fp32[oi]);
+				target->supported = (e.status != ShaderCacheStatus::DeviceIncompatible);
+				target->binary_available = (e.status != ShaderCacheStatus::MissingBinary);
+				target->warm_cache_ready = (e.status == ShaderCacheStatus::WarmCacheReady);
+				target->estimated_cold_seconds = e.cold_compile_seconds;
+				target->estimated_cold_uncertainty = e.cold_uncertainty_seconds;
+				target->cold_sample_count = e.cold_sample_count;
+				target->estimated_warm_seconds = e.warm_load_seconds;
+				target->estimated_warm_uncertainty = e.warm_uncertainty_seconds;
+				target->warm_sample_count = e.warm_sample_count;
+				target->reason = e.status_reason;
+			} else {
+				Startup::StartupArchiveItem item{};
+				item.entry_id = e.entry_id;
+				item.label = e.label.empty() ? e.entry_id : e.label;
+				item.precision = static_cast<uint32_t>(e.precision);
+				item.opt_level = static_cast<uint32_t>(e.opt_level);
+				item.compatible = (e.status != ShaderCacheStatus::AbiIncompatible && e.status != ShaderCacheStatus::DeviceIncompatible && e.status != ShaderCacheStatus::Corrupted);
+				item.warm_cache_ready = (e.status == ShaderCacheStatus::WarmCacheReady);
+				item.estimated_seconds = item.warm_cache_ready ? e.warm_load_seconds : e.cold_compile_seconds;
+				item.estimated_uncertainty = item.warm_cache_ready ? e.warm_uncertainty_seconds : e.cold_uncertainty_seconds;
+				item.sample_count = item.warm_cache_ready ? e.warm_sample_count : e.cold_sample_count;
+				item.status_text = status_label(e.status);
+				item.reason = e.status_reason;
+				summary.archives.push_back(std::move(item));
+			}
+		}
+		return summary;
 	}
 };
 

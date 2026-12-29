@@ -1061,6 +1061,30 @@ private:
 							}
 						}
 
+						if (entry.origin == Render::ShaderOrigin::CurrentBuild && entry.status == Render::ShaderCacheStatus::WarmCacheReady) {
+							ImGui::SameLine();
+							if (ImGui::SmallButton("Arch")) {
+								static_cast<void>(render_pipeline_->archive_current_shader(entry.precision, entry.opt_level));
+								static_cast<void>(render_pipeline_->enforce_shader_retention(static_cast<uint32_t>(shader_retention_limit_)));
+							}
+							if (ImGui::IsItemHovered()) {
+								ImGui::SetTooltip("Archive this SPIR-V and warm driver cache snapshot.");
+							}
+						}
+
+						if (entry.origin == Render::ShaderOrigin::CurrentBuild && entry.status == Render::ShaderCacheStatus::ColdCompileRequired && entry.opt_level == static_cast<Render::ShaderOptimizationLevel>(shader_opt_level_)) {
+							ImGui::SameLine();
+							const bool compiling_this = render_pipeline_->is_compiling_precision(entry.precision);
+							if (compiling_this) ImGui::BeginDisabled(true);
+							if (ImGui::SmallButton("Warm")) {
+								render_pipeline_->precompile_precision_background(entry.precision);
+							}
+							if (compiling_this) ImGui::EndDisabled();
+							if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+								ImGui::SetTooltip(compiling_this ? "Compilation already in progress." : "Precompile this shader pipeline in the background to warm the driver cache.");
+							}
+						}
+
 						if (!entry.active && (entry.origin == Render::ShaderOrigin::ArchivedVersion || entry.cache_bytes > 0U)) {
 							ImGui::SameLine();
 							if (ImGui::SmallButton("Del")) {

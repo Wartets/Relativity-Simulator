@@ -75,7 +75,11 @@ struct StartupPrecisionSummary {
 	bool warm_cache_ready{false};
 	bool binary_available{false};
 	double estimated_cold_seconds{0.0};
+	double estimated_cold_uncertainty{0.0};
+	uint32_t cold_sample_count{0};
 	double estimated_warm_seconds{0.0};
+	double estimated_warm_uncertainty{0.0};
+	uint32_t warm_sample_count{0};
 	std::string reason{};
 };
 
@@ -87,6 +91,8 @@ struct StartupArchiveItem {
 	bool compatible{true};
 	bool warm_cache_ready{false};
 	double estimated_seconds{0.0};
+	double estimated_uncertainty{0.0};
+	uint32_t sample_count{0};
 	std::string status_text{};
 	std::string reason{};
 };
@@ -105,6 +111,7 @@ struct StartupCatalogSummary {
 
 struct StartupShaderSelection {
 	bool use_cpu_only{false};
+	bool compile_all_precisions{false};
 	uint32_t precision_mode{0};
 	uint32_t opt_level{2};
 	std::string archived_entry_id{};
@@ -148,6 +155,8 @@ private:
 	float creep_limit_{0.0f};
 	StartupPhase phase_{StartupPhase::Running};
 	std::atomic<bool> cancel_requested_{false};
+	std::atomic<bool> interactive_window_open_{false};
+	std::atomic<bool> auto_start_if_warm_{false};
 	std::condition_variable decision_cv_{};
 	StartupDecisionState decision_state_{StartupDecisionState::NotStarted};
 	StartupCatalogSummary catalog_summary_{};
@@ -362,6 +371,35 @@ public:
 		return cancel_requested_.load(std::memory_order_acquire);
 	}
 
+	void set_interactive_window_open(bool open) noexcept {
+		interactive_window_open_.store(open, std::memory_order_release);
+		if (!open) {
+			decision_cv_.notify_all();
+		}
+	}
+
+	[[nodiscard]] bool is_interactive_window_open() const noexcept {
+		return interactive_window_open_.load(std::memory_order_acquire);
+	}
+
+	void set_auto_start_if_warm(bool enabled) noexcept {
+		auto_start_if_warm_.store(enabled, std::memory_order_release);
+	}
+
+	[[nodiscard]] bool auto_start_if_warm() const noexcept {
+		return auto_start_if_warm_.load(std::memory_order_acquire);
+	}
+
+	void set_default_shader_selection(const StartupShaderSelection& selection) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		selected_shader_ = selection;
+	}
+
+	[[nodiscard]] StartupShaderSelection default_shader_selection() const {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return selected_shader_;
+	}
+
 	void set_catalog_summary(const StartupCatalogSummary& summary) {
 		update([&]() {
 			catalog_summary_ = summary;
@@ -380,7 +418,7 @@ public:
 	}
 
 	[[nodiscard]] StartupShaderSelection await_startup_shader_selection(bool interactive_window_open) {
-		if (!interactive_window_open) {
+		if (!interactive_window_open || !interactive_window_open_.load(std::memory_order_acquire)) {
 			std::lock_guard<std::mutex> lock(mutex_);
 			if (decision_state_ == StartupDecisionState::NotStarted || decision_state_ == StartupDecisionState::WaitingForShaderSelection) {
 				decision_state_ = selected_shader_.use_cpu_only ? StartupDecisionState::BypassedToCpu : StartupDecisionState::SelectionConfirmed;
@@ -421,10 +459,10 @@ public:
 				const float stage_progress = indeterminate ? 0.25f : (0.25f + 0.65f * compilation_fraction_);
 				fraction_ = std::max(fraction_, StartupStage::RenderBackend.at(stage_progress));
 				stage_.assign(StartupStage::RenderBackend.title);
-				if (!stage_text.empty()) {
-					detail_.assign(stage_text);
+				if (external_subtasks) {
+					detail_.assign("Preparing shader compute pipelines");
 				} else {
-					detail_.assign("Building Vulkan compute pipeline");
+					detail_.assign(indeterminate ? "Compiling GPU compute pipeline from SPIR-V" : "Building Vulkan compute pipeline");
 				}
 
 				if (!external_subtasks) {

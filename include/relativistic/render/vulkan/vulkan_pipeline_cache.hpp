@@ -78,11 +78,19 @@ private:
 	struct TimingRecord {
 		double cold_seconds{0.0};
 		double ema_cold_seconds{0.0};
+		double cold_mean_seconds{0.0};
+		double cold_m2{0.0};
+		uint32_t cold_samples{0};
 		double warm_seconds{0.0};
+		double warm_mean_seconds{0.0};
+		double warm_m2{0.0};
+		uint32_t warm_samples{0};
 		int64_t last_compile_timestamp{0};
 		double cpu_seconds{0.0};
 		uint64_t last_spirv_bytes{0};
 		uint64_t pso_cache_bytes{0};
+		uint32_t device_id{0};
+		uint32_t driver_version{0};
 	};
 
 	static std::mutex& abandoned_tasks_mutex() noexcept {
@@ -100,6 +108,8 @@ private:
 	std::string active_shader_name_{};
 	size_t active_spirv_bytes_{0};
 	ShaderOptimizationLevel active_opt_level_{ShaderOptimizationLevel::MaxPerformance};
+	uint32_t active_device_id_{0};
+	uint32_t active_driver_version_{0};
 	std::shared_ptr<CompileTask> abandoned_task_{};
 	mutable std::mutex store_mutex_{};
 
@@ -157,6 +167,18 @@ public:
 		bool indeterminate{false};
 		std::string_view stage{};
 	};
+
+	[[nodiscard]] static double compute_uncertainty(double mean, double m2, uint32_t samples, bool is_warm) noexcept {
+		if (samples == 0U || mean <= 0.0) {
+			return 0.0;
+		}
+		if (samples == 1U) {
+			return std::max(mean * (is_warm ? 0.25 : 0.20), is_warm ? 0.05 : 0.5);
+		}
+		const double variance = std::max(m2 / static_cast<double>(samples - 1U), 0.0);
+		const double stddev = std::sqrt(variance);
+		return std::max(stddev, mean * 0.08);
+	}
 
 	VulkanPipelineCache() = default;
 
@@ -428,13 +450,55 @@ public:
 			}
 			std::ifstream in(path);
 			if (in.is_open()) {
-				in >> rec.cold_seconds >> rec.warm_seconds;
-				if (!(in >> rec.ema_cold_seconds >> rec.last_compile_timestamp >> rec.cpu_seconds >> rec.last_spirv_bytes >> rec.pso_cache_bytes)) {
-					rec.ema_cold_seconds = rec.cold_seconds;
+				std::string first_line;
+				if (std::getline(in, first_line)) {
+					if (!first_line.empty() && first_line.back() == '\r') first_line.pop_back();
+					if (first_line.find('=') != std::string::npos) {
+						auto apply_kv = [&](const std::string& line) {
+							const size_t eq = line.find('=');
+							if (eq == std::string::npos) return;
+							const std::string k = line.substr(0, eq);
+							const std::string v = line.substr(eq + 1);
+							if (k == "cold_seconds") rec.cold_seconds = std::strtod(v.c_str(), nullptr);
+							else if (k == "ema_cold_seconds") rec.ema_cold_seconds = std::strtod(v.c_str(), nullptr);
+							else if (k == "cold_mean_seconds") rec.cold_mean_seconds = std::strtod(v.c_str(), nullptr);
+							else if (k == "cold_m2") rec.cold_m2 = std::strtod(v.c_str(), nullptr);
+							else if (k == "cold_samples") rec.cold_samples = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+							else if (k == "warm_seconds") rec.warm_seconds = std::strtod(v.c_str(), nullptr);
+							else if (k == "warm_mean_seconds") rec.warm_mean_seconds = std::strtod(v.c_str(), nullptr);
+							else if (k == "warm_m2") rec.warm_m2 = std::strtod(v.c_str(), nullptr);
+							else if (k == "warm_samples") rec.warm_samples = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+							else if (k == "last_compile_timestamp") rec.last_compile_timestamp = std::strtoll(v.c_str(), nullptr, 10);
+							else if (k == "cpu_seconds") rec.cpu_seconds = std::strtod(v.c_str(), nullptr);
+							else if (k == "last_spirv_bytes") rec.last_spirv_bytes = std::strtoull(v.c_str(), nullptr, 10);
+							else if (k == "pso_cache_bytes") rec.pso_cache_bytes = std::strtoull(v.c_str(), nullptr, 10);
+							else if (k == "device_id") rec.device_id = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+							else if (k == "driver_version") rec.driver_version = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+						};
+						apply_kv(first_line);
+						std::string line;
+						while (std::getline(in, line)) {
+							if (!line.empty() && line.back() == '\r') line.pop_back();
+							apply_kv(line);
+						}
+					} else {
+						in.clear();
+						in.seekg(0);
+						in >> rec.cold_seconds >> rec.warm_seconds;
+						if (!(in >> rec.ema_cold_seconds >> rec.last_compile_timestamp >> rec.cpu_seconds >> rec.last_spirv_bytes >> rec.pso_cache_bytes)) {
+							rec.ema_cold_seconds = rec.cold_seconds;
+						}
+					}
 				}
 				if (!std::isfinite(rec.cold_seconds) || rec.cold_seconds < 0.0) rec.cold_seconds = 0.0;
 				if (!std::isfinite(rec.ema_cold_seconds) || rec.ema_cold_seconds < 0.0) rec.ema_cold_seconds = rec.cold_seconds;
+				if (!std::isfinite(rec.cold_mean_seconds) || rec.cold_mean_seconds < 0.0) rec.cold_mean_seconds = rec.ema_cold_seconds;
+				if (rec.cold_samples == 0U && rec.cold_mean_seconds > 0.0) rec.cold_samples = 1U;
+				if (!std::isfinite(rec.cold_m2) || rec.cold_m2 < 0.0) rec.cold_m2 = 0.0;
 				if (!std::isfinite(rec.warm_seconds) || rec.warm_seconds < 0.0) rec.warm_seconds = 0.0;
+				if (!std::isfinite(rec.warm_mean_seconds) || rec.warm_mean_seconds < 0.0) rec.warm_mean_seconds = rec.warm_seconds;
+				if (rec.warm_samples == 0U && rec.warm_mean_seconds > 0.0) rec.warm_samples = 1U;
+				if (!std::isfinite(rec.warm_m2) || rec.warm_m2 < 0.0) rec.warm_m2 = 0.0;
 				if (!std::isfinite(rec.cpu_seconds) || rec.cpu_seconds < 0.0) rec.cpu_seconds = 0.0;
 			}
 		} catch (...) {
@@ -457,13 +521,21 @@ public:
 				if (!out.is_open()) {
 					return;
 				}
-				out << rec.cold_seconds << ' '
-					<< rec.warm_seconds << ' '
-					<< rec.ema_cold_seconds << ' '
-					<< rec.last_compile_timestamp << ' '
-					<< rec.cpu_seconds << ' '
-					<< rec.last_spirv_bytes << ' '
-					<< rec.pso_cache_bytes << '\n';
+				out << "cold_seconds=" << rec.cold_seconds << '\n'
+					<< "ema_cold_seconds=" << rec.ema_cold_seconds << '\n'
+					<< "cold_mean_seconds=" << rec.cold_mean_seconds << '\n'
+					<< "cold_m2=" << rec.cold_m2 << '\n'
+					<< "cold_samples=" << rec.cold_samples << '\n'
+					<< "warm_seconds=" << rec.warm_seconds << '\n'
+					<< "warm_mean_seconds=" << rec.warm_mean_seconds << '\n'
+					<< "warm_m2=" << rec.warm_m2 << '\n'
+					<< "warm_samples=" << rec.warm_samples << '\n'
+					<< "last_compile_timestamp=" << rec.last_compile_timestamp << '\n'
+					<< "cpu_seconds=" << rec.cpu_seconds << '\n'
+					<< "last_spirv_bytes=" << rec.last_spirv_bytes << '\n'
+					<< "pso_cache_bytes=" << rec.pso_cache_bytes << '\n'
+					<< "device_id=" << rec.device_id << '\n'
+					<< "driver_version=" << rec.driver_version << '\n';
 				if (!out.good()) {
 					return;
 				}
@@ -538,6 +610,10 @@ public:
 	void create(VkDevice device, VkPhysicalDevice physical_device, std::string_view shader_name, bool report_progress = true, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) {
 		loaded_bytes_ = 0;
 		active_opt_level_ = opt_level;
+		VkPhysicalDeviceProperties dev_props{};
+		vkGetPhysicalDeviceProperties(physical_device, &dev_props);
+		active_device_id_ = dev_props.deviceID;
+		active_driver_version_ = dev_props.driverVersion;
 		std::filesystem::path cache_path = cache_file_path(shader_name, opt_level);
 		std::error_code ec;
 		if (!std::filesystem::exists(cache_path, ec) && opt_level == ShaderOptimizationLevel::MaxPerformance) {
@@ -653,7 +729,12 @@ public:
 		}
 		const bool warm = loaded_bytes_ > 0U;
 		TimingRecord timing = read_timing_file(active_shader_name_, active_opt_level_);
-		const double recorded_seconds = warm ? timing.warm_seconds : timing.cold_seconds;
+		if (timing.device_id != 0U && active_device_id_ != 0U && (timing.device_id != active_device_id_ || timing.driver_version != active_driver_version_)) {
+			timing = TimingRecord{};
+		}
+		const double recorded_seconds = warm
+			? ((timing.warm_mean_seconds > 0.0) ? timing.warm_mean_seconds : timing.warm_seconds)
+			: ((timing.cold_mean_seconds > 0.0) ? timing.cold_mean_seconds : timing.cold_seconds);
 		const bool has_recorded_timing = warm ? (recorded_seconds > 0.01) : (recorded_seconds > 0.1);
 
 		if (report_progress) {
@@ -815,12 +896,24 @@ public:
 			out_pipeline = task->pipeline;
 			if (warm) {
 				timing.warm_seconds = total_elapsed;
+				++timing.warm_samples;
+				const double delta = total_elapsed - timing.warm_mean_seconds;
+				timing.warm_mean_seconds += delta / static_cast<double>(timing.warm_samples);
+				const double delta2 = total_elapsed - timing.warm_mean_seconds;
+				timing.warm_m2 += delta * delta2;
 			} else {
 				timing.cold_seconds = total_elapsed;
 				timing.ema_cold_seconds = (timing.ema_cold_seconds > 0.0)
 					? (0.7 * timing.ema_cold_seconds + 0.3 * total_elapsed)
 					: total_elapsed;
+				++timing.cold_samples;
+				const double delta = total_elapsed - timing.cold_mean_seconds;
+				timing.cold_mean_seconds += delta / static_cast<double>(timing.cold_samples);
+				const double delta2 = total_elapsed - timing.cold_mean_seconds;
+				timing.cold_m2 += delta * delta2;
 			}
+			timing.device_id = active_device_id_;
+			timing.driver_version = active_driver_version_;
 			timing.last_compile_timestamp = static_cast<int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 			timing.cpu_seconds = last_cpu_seconds;
 			timing.last_spirv_bytes = static_cast<uint64_t>(active_spirv_bytes_);

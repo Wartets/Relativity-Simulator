@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.012
+	VERSION 0.5.4.013
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -547,17 +547,20 @@ if (Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
 			set(SPLIT_NAME "geodesic_${SPLIT_KIND}_${SPLIT_PREC}")
 			set(SPLIT_RAW "${CMAKE_CURRENT_BINARY_DIR}/${SPLIT_NAME}.raw.spv")
 			set(SPLIT_SPV "${CMAKE_CURRENT_SOURCE_DIR}/shaders/compiled/current/${SPLIT_NAME}.comp.spv")
+			set(SPLIT_HPP "${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders/${SPLIT_NAME}.spv.hpp")
 			add_custom_command(
-				OUTPUT ${SPLIT_SPV}
+				OUTPUT ${SPLIT_SPV} ${SPLIT_HPP}
+				COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/include/relativistic/shaders
 				COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${SPLIT_EXT_DEF} ${SPLIT_CMP_DEF} ${SPLIT_SRC} -o ${SPLIT_RAW}
 				COMMAND $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:${RELATIVISTIC_SPIRV_OPT_CMD}> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--merge-return> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--eliminate-dead-branches> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--eliminate-dead-code-aggressive> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--eliminate-dead-functions> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--simplify-instructions> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:--compact-ids> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:${SPLIT_RAW}> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:-o> $<$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>:${SPLIT_SPV}>
 				COMMAND $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:${CMAKE_COMMAND}> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:-E> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:copy> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:${SPLIT_RAW}> $<$<NOT:$<BOOL:${RELATIVISTIC_SPIRV_OPT_CMD}>>:${SPLIT_SPV}>
+				COMMAND ${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE} -V --target-env vulkan1.2 ${SPLIT_EXT_DEF} ${SPLIT_CMP_DEF} --vn ${SPLIT_NAME}_spv ${SPLIT_SRC} -o ${SPLIT_HPP}
 				DEPENDS ${SPLIT_SRC} ${RELATIVISTIC_GEODESIC_SHADER_DEPS}
-				COMMENT "Compiling ${SPLIT_NAME}.comp to SPIR-V"
+				COMMENT "Compiling ${SPLIT_NAME}.comp to SPIR-V and embedded C++ header"
 				COMMAND_EXPAND_LISTS
 				VERBATIM
 			)
-			list(APPEND RELATIVISTIC_SPLIT_SPV_OUTPUTS ${SPLIT_SPV})
+			list(APPEND RELATIVISTIC_SPLIT_SPV_OUTPUTS ${SPLIT_SPV} ${SPLIT_HPP})
 		endforeach()
 	endforeach()
 

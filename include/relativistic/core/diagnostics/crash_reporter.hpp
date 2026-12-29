@@ -66,11 +66,14 @@ struct State {
 	std::array<char, kTextCapacity> manual_reason{};
 	std::array<char, 2048> manual_detail{};
 	std::atomic<uint32_t> reports_written{0};
+	std::atomic<bool> fatal_report_written{false};
 	std::atomic<bool> report_in_progress{false};
 	std::atomic<bool> terminate_in_progress{false};
 	std::atomic<bool> dialog_shown{false};
+	std::atomic<bool> fatal_reported{false};
 	std::atomic<unsigned long long> last_code{0};
 	std::atomic<unsigned long long> last_address{0};
+	std::atomic<int64_t> last_report_ns{0};
 };
 
 inline State g_state{};
@@ -507,7 +510,14 @@ inline void write_windows_report(const WindowsReportRequest& request) noexcept {
 	const unsigned long long code = static_cast<unsigned long long>(record->ExceptionCode);
 	const unsigned long long address = static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(record->ExceptionAddress));
 
-	if (g_state.reports_written.load(std::memory_order_acquire) > 0 && g_state.last_code.load() == code && g_state.last_address.load() == address) {
+	if (g_state.fatal_report_written.load(std::memory_order_acquire)) {
+		return;
+	}
+	if (g_state.fatal_reported.load(std::memory_order_acquire)) {
+		return;
+	}
+	const int64_t now_ns = monotonic_nanoseconds();
+	if (g_state.reports_written.load(std::memory_order_acquire) > 0 && ((g_state.last_code.load(std::memory_order_acquire) == code && g_state.last_address.load(std::memory_order_acquire) == address) || (!request.first_chance && (now_ns - g_state.last_report_ns.load(std::memory_order_acquire)) < 10000000000LL))) {
 		return;
 	}
 	if (g_state.reports_written.load(std::memory_order_acquire) >= kMaximumReports) {
@@ -515,6 +525,10 @@ inline void write_windows_report(const WindowsReportRequest& request) noexcept {
 	}
 	bool expected = false;
 	if (!g_state.report_in_progress.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+		return;
+	}
+	if (g_state.fatal_report_written.load(std::memory_order_acquire) || (g_state.reports_written.load(std::memory_order_acquire) > 0 && ((g_state.last_code.load(std::memory_order_acquire) == code && g_state.last_address.load(std::memory_order_acquire) == address) || (!request.first_chance && (now_ns - g_state.last_report_ns.load(std::memory_order_acquire)) < 10000000000LL)))) {
+		g_state.report_in_progress.store(false, std::memory_order_release);
 		return;
 	}
 
@@ -655,8 +669,12 @@ inline void write_windows_report(const WindowsReportRequest& request) noexcept {
 		}
 	}
 	std::fprintf(stderr, "[FATAL] Crash report written to %s\n", folder);
-	g_state.last_code.store(code);
-	g_state.last_address.store(address);
+	g_state.last_code.store(code, std::memory_order_release);
+	g_state.last_address.store(address, std::memory_order_release);
+	g_state.last_report_ns.store(monotonic_nanoseconds(), std::memory_order_release);
+	if (!request.first_chance) {
+		g_state.fatal_report_written.store(true, std::memory_order_release);
+	}
 	g_state.reports_written.fetch_add(1, std::memory_order_acq_rel);
 	g_state.report_in_progress.store(false, std::memory_order_release);
 }
@@ -700,6 +718,12 @@ inline void show_crash_dialog() noexcept {
 }
 
 inline void report_manual_windows(const char* reason, const char* detail) noexcept {
+	if (g_state.fatal_report_written.load(std::memory_order_acquire)) {
+		return;
+	}
+	if (g_state.reports_written.load(std::memory_order_acquire) > 0 && (monotonic_nanoseconds() - g_state.last_report_ns.load(std::memory_order_acquire)) < 10000000000LL) {
+		return;
+	}
 	copy_text(g_state.manual_reason.data(), g_state.manual_reason.size(), reason);
 	copy_text(g_state.manual_detail.data(), g_state.manual_detail.size(), detail);
 	CONTEXT context{};
@@ -717,13 +741,22 @@ inline LONG WINAPI vectored_handler(EXCEPTION_POINTERS* info) noexcept {
 	if (info == nullptr || info->ExceptionRecord == nullptr || !is_fatal_exception(static_cast<unsigned long>(info->ExceptionRecord->ExceptionCode))) {
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
+	if (g_state.fatal_report_written.load(std::memory_order_acquire) || g_state.reports_written.load(std::memory_order_acquire) > 0) {
+		return EXCEPTION_CONTINUE_SEARCH;
+	}
 	dispatch_windows_report(info, "vectored exception handler", true);
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
 inline LONG WINAPI unhandled_filter(EXCEPTION_POINTERS* info) noexcept {
 	if (info != nullptr && info->ExceptionRecord != nullptr) {
-		dispatch_windows_report(info, "unhandled exception filter", false);
+		const unsigned long long code = static_cast<unsigned long long>(info->ExceptionRecord->ExceptionCode);
+		const unsigned long long address = static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress));
+		const int64_t age_ns = monotonic_nanoseconds() - g_state.last_report_ns.load(std::memory_order_acquire);
+		const bool duplicate = g_state.reports_written.load(std::memory_order_acquire) > 0 && ((g_state.last_code.load(std::memory_order_acquire) == code && g_state.last_address.load(std::memory_order_acquire) == address) || age_ns < 10000000000LL);
+		if (!g_state.fatal_report_written.load(std::memory_order_acquire) && !duplicate) {
+			dispatch_windows_report(info, "unhandled exception filter", false);
+		}
 	}
 	show_crash_dialog();
 	return EXCEPTION_EXECUTE_HANDLER;
@@ -955,7 +988,7 @@ inline void signal_handler(int number, siginfo_t* info, void* context) {
 	if (!g_state.report_in_progress.compare_exchange_strong(expected, true)) {
 		::_exit(128 + number);
 	}
-	if (!g_state.terminate_in_progress.load()) {
+	if (!g_state.terminate_in_progress.load() && !g_state.fatal_report_written.exchange(true, std::memory_order_acq_rel)) {
 		write_posix_report(number, info, context, "POSIX signal handler", nullptr);
 	}
 	std::signal(number, SIG_DFL);
@@ -981,7 +1014,7 @@ inline void terminate_handler() noexcept {
 	} catch (...) {
 	}
 	bool expected = false;
-	if (g_state.report_in_progress.compare_exchange_strong(expected, true)) {
+	if (g_state.report_in_progress.compare_exchange_strong(expected, true) && !g_state.fatal_report_written.exchange(true, std::memory_order_acq_rel)) {
 		write_posix_report(SIGABRT, nullptr, nullptr, "std::terminate", detail);
 	}
 	::_exit(3);

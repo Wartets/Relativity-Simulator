@@ -54,6 +54,7 @@ private:
 	int excluded_device_index_{-1};
 	int selected_device_index_{-1};
 	uint32_t enumerated_device_count_{0};
+	std::string probe_details_{};
 
 	[[nodiscard]] bool bring_up_vulkan_device(bool prefer_fp64, bool publish_diagnostics = true) noexcept {
 #if defined(__APPLE__)
@@ -155,8 +156,10 @@ private:
 			instance_info.ppEnabledExtensionNames = enabled_instance_extensions.data();
 		}
 
+		probe_details_.clear();
 		const VkResult instance_result = vkCreateInstance(&instance_info, nullptr, &instance_);
 		if (instance_result != VK_SUCCESS) {
+			probe_details_ = "Vulkan instance creation failed (VkResult " + std::to_string(static_cast<int>(instance_result)) + ").";
 			Core::log_warning("Vulkan instance creation failed (VkResult " + std::to_string(static_cast<int>(instance_result)) + "); no GPU compute path will be available.");
 			Core::Diagnostics::set_environment("gpu.instance.error", std::to_string(static_cast<int>(instance_result)));
 			Core::Diagnostics::publish_vulkan_snapshot("  Vulkan instance creation failed with VkResult " + std::to_string(static_cast<int>(instance_result)) + ". The loader or driver may be missing or incompatible.\n");
@@ -169,6 +172,7 @@ private:
 		vkEnumeratePhysicalDevices(instance_, &device_count, nullptr);
 		enumerated_device_count_ = device_count;
 		if (device_count == 0) {
+			probe_details_ = "Vulkan reported 0 physical devices.";
 			Core::log_warning("Vulkan reported no physical devices.");
 			return false;
 		}
@@ -180,15 +184,16 @@ private:
 		int best_candidate_index = -1;
 		for (size_t candidate_index = 0; candidate_index < devices.size(); ++candidate_index) {
 			const VkPhysicalDevice candidate = devices[candidate_index];
+			VkPhysicalDeviceProperties properties{};
+			vkGetPhysicalDeviceProperties(candidate, &properties);
 			if (preferred_device_index_ >= 0 && candidate_index != static_cast<size_t>(preferred_device_index_)) {
+				probe_details_ += "[" + std::to_string(candidate_index) + "] " + properties.deviceName + ": skipped (not requested index)\n";
 				continue;
 			}
 			if (excluded_device_index_ >= 0 && candidate_index == static_cast<size_t>(excluded_device_index_)) {
+				probe_details_ += "[" + std::to_string(candidate_index) + "] " + properties.deviceName + ": reserved as primary\n";
 				continue;
 			}
-			VkPhysicalDeviceProperties properties{};
-			vkGetPhysicalDeviceProperties(candidate, &properties);
-
 			VkPhysicalDeviceVulkan12Features supported_12{};
 			supported_12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 
@@ -230,9 +235,11 @@ private:
 			}
 
 			const bool has_scalar_layout = (supported_12.scalarBlockLayout != VK_FALSE) || cand_has_scalar_ext;
-			Core::log_trace(std::string("Vulkan device candidate: ") + properties.deviceName + " | type " + std::to_string(static_cast<int>(properties.deviceType)) + " | fp64 " + ((supported_features.features.shaderFloat64 != VK_FALSE) ? "yes" : "no") + " | scalar block layout " + (has_scalar_layout ? "yes" : "no"));
+			const bool has_fp64 = (supported_features.features.shaderFloat64 != VK_FALSE);
+			Core::log_trace(std::string("Vulkan device candidate: ") + properties.deviceName + " | type " + std::to_string(static_cast<int>(properties.deviceType)) + " | fp64 " + (has_fp64 ? "yes" : "no") + " | scalar block layout " + (has_scalar_layout ? "yes" : "no"));
 
 			if (!has_scalar_layout) {
+				probe_details_ += "[" + std::to_string(candidate_index) + "] " + properties.deviceName + ": rejected (missing scalarBlockLayout)\n";
 				continue;
 			}
 
@@ -249,8 +256,10 @@ private:
 				}
 			}
 			if (!compute_family.has_value()) {
+				probe_details_ += "[" + std::to_string(candidate_index) + "] " + properties.deviceName + ": rejected (no compute queue family)\n";
 				continue;
 			}
+			probe_details_ += "[" + std::to_string(candidate_index) + "] " + properties.deviceName + ": eligible (FP64: " + (has_fp64 ? "yes" : "no") + ")\n";
 
 			int score = 0;
 			if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
@@ -496,6 +505,10 @@ public:
 
 	[[nodiscard]] uint32_t enumerated_device_count() const noexcept {
 		return enumerated_device_count_;
+	}
+
+	[[nodiscard]] const std::string& probe_details() const noexcept {
+		return probe_details_;
 	}
 
 	~VulkanContext() noexcept {

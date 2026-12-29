@@ -2822,11 +2822,74 @@ private:
 			return compute_pipeline_;
 		}
 
+		if (selected_opt_level_ == ShaderOptimizationLevel::Balanced) {
+			last_spec_state_.store(SpecializationState::GenericFallback, std::memory_order_relaxed);
+			return compute_pipeline_;
+		}
+
 		spec_state_->pipelines.emplace(hk, SpecializedPipelineEntry{VK_NULL_HANDLE, true, false});
 		spec_state_->queue.push_back(key);
 		spec_state_->cv.notify_one();
 		last_spec_state_.store(SpecializationState::Compiling, std::memory_order_relaxed);
 		return compute_pipeline_;
+	}
+
+public:
+	[[nodiscard]] uint32_t precompile_specialization_presets(bool include_extended = false) {
+		if (!is_ready() || spec_state_ == nullptr || selected_shader_name_.find("fp64") != std::string::npos) {
+			return 0U;
+		}
+		std::vector<SpecializationKey> keys{
+			{1U, 0U, 0U, 0U, 0U, 0U, 0U},
+			{1U, 0U, 0U, 0U, 1U, 0U, 0U},
+			{1U, 0U, 0U, 0U, 1U, 1U, 0U},
+			{2U, 0U, 0U, 0U, 1U, 0U, 0U},
+			{2U, 0U, 1U, 0U, 1U, 0U, 0U}
+		};
+		if (include_extended) {
+			keys.push_back({8U, 0U, 0U, 0U, 0U, 0U, 0U});
+			keys.push_back({9U, 0U, 0U, 0U, 0U, 0U, 0U});
+		}
+		uint32_t compiled = 0U;
+		for (const auto& key : keys) {
+			const SpecializationData spec_data{1U, key.metric_type, key.has_dark_matter, key.has_jet, key.hydro_disk_model, key.has_primary_disk, key.has_bodies, key.has_complex_bodies};
+			const std::array<VkSpecializationMapEntry, 8> map_entries{{
+				{0U, offsetof(SpecializationData, specialized), sizeof(uint32_t)},
+				{1U, offsetof(SpecializationData, metric_type), sizeof(uint32_t)},
+				{2U, offsetof(SpecializationData, has_dark_matter), sizeof(uint32_t)},
+				{3U, offsetof(SpecializationData, has_jet), sizeof(uint32_t)},
+				{4U, offsetof(SpecializationData, hydro_disk_model), sizeof(uint32_t)},
+				{5U, offsetof(SpecializationData, has_primary_disk), sizeof(uint32_t)},
+				{6U, offsetof(SpecializationData, has_bodies), sizeof(uint32_t)},
+				{7U, offsetof(SpecializationData, has_complex_bodies), sizeof(uint32_t)}
+			}};
+			VkSpecializationInfo spec_info{};
+			spec_info.mapEntryCount = static_cast<uint32_t>(map_entries.size());
+			spec_info.pMapEntries = map_entries.data();
+			spec_info.dataSize = sizeof(SpecializationData);
+			spec_info.pData = &spec_data;
+			VkPipelineShaderStageCreateInfo stage_info{};
+			stage_info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+			stage_info.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+			stage_info.module = shader_module_;
+			stage_info.pName = "main";
+			stage_info.pSpecializationInfo = &spec_info;
+			VkComputePipelineCreateInfo ci{};
+			ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+			ci.stage = stage_info;
+			ci.layout = pipeline_layout_;
+			VkPipeline p{VK_NULL_HANDLE};
+			if (vkCreateComputePipelines(device_, pipeline_cache_.handle(), 1, &ci, nullptr, &p) == VK_SUCCESS && p != VK_NULL_HANDLE) {
+				++compiled;
+				std::lock_guard<std::mutex> lock(spec_state_->mutex);
+				spec_state_->pipelines[key.hash_key()] = SpecializedPipelineEntry{p, false, false};
+			}
+		}
+		if (compiled > 0U) {
+			pipeline_cache_.store(device_, selected_shader_name_, false, selected_opt_level_);
+			specialized_pipeline_count_.fetch_add(compiled, std::memory_order_relaxed);
+		}
+		return compiled;
 	}
 
 	public:

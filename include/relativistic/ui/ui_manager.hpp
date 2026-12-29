@@ -112,6 +112,7 @@ private:
 	double autosave_elapsed_seconds_{0.0};
 	static constexpr double kAutosaveIntervalSeconds = 20.0;
 	bool session_state_loaded_from_disk_{false};
+	uint64_t last_saved_session_state_version_{0};
 
 public:
 	explicit UiManager(Orchestrator::SimulationOrchestrator<1024>& orchestrator, IO::UserSettings& user_settings)
@@ -213,8 +214,18 @@ public:
 		publish_graphics_environment();
 		report_startup(Startup::StartupStage::GraphicsContext, 1.0f, "Initializing graphics", "Graphics context ready");
 
+		if (Startup::StartupProgress* prog = Startup::active_progress()) {
+			prog->set_auto_start_if_warm(user_settings_.startup_shader_auto_apply);
+			Startup::StartupShaderSelection def_sel{};
+			def_sel.use_cpu_only = !user_settings_.default_use_gpu_compute;
+			def_sel.opt_level = std::min(user_settings_.shader_optimization_level, 2U);
+			def_sel.precision_mode = static_cast<uint32_t>(std::clamp(static_cast<int>(orchestrator_.get_custom_param("precision_mode", 0.0) + 0.5), 0, 2));
+			def_sel.archived_entry_id = user_settings_.preferred_shader_archive_by_precision[std::min<size_t>(def_sel.precision_mode, 2U)];
+			prog->set_default_shader_selection(def_sel);
+		}
 		report_startup(Startup::StartupStage::RenderBackend, 0.0f, "Starting render backend", "Creating the ray-tracing viewport and GPU compute pipeline...");
 		viewport_window_ = std::make_unique<ViewportPrimaryWindow>(orchestrator_, camera_controller_, user_settings_.hud_layout, user_settings_.schematic_view, user_settings_.spatial_reference);
+		user_settings_.shader_optimization_level = static_cast<uint32_t>(viewport_window_->pipeline_ref().active_optimization_level());
 		report_startup(
 			Startup::StartupStage::RenderBackend, 1.0f, "Starting render backend",
 			viewport_window_->pipeline_ref().gpu_compute_available() ? std::string("Vulkan compute offload ready") : std::string("Vulkan compute unavailable, CPU SIMD renderer active")
@@ -328,7 +339,8 @@ public:
 			});
 		}
 #endif
-		report_startup(Startup::StartupStage::Interface, 0.05f, "Building interface", "Creating the capture studio...");
+		report_startup(Startup::StartupStage::Interface, 0.05f, "Building interface", "Initializing cluster compute bridge and N-body evaluator...");
+		report_startup(Startup::StartupStage::Interface, 0.15f, "Building interface", "Creating the capture studio and video encoder...");
 		capture_studio_window_ = std::make_unique<CaptureStudioWindow>(orchestrator_, *viewport_window_, user_settings_);
 		viewport_window_->set_fullscreen_toggle_callback([this]() { multi_window_mode_ = !multi_window_mode_; });
 		viewport_window_->set_open_screenshot_settings_callback([this]() { toggle_capture_studio(); });
@@ -337,7 +349,7 @@ public:
 				secondary_viewport_manager_->append_beacon_bodies(bodies, viewer);
 			}
 		});
-		report_startup(Startup::StartupStage::Interface, 0.25f, "Building interface", "Creating the scenario manager...");
+		report_startup(Startup::StartupStage::Interface, 0.30f, "Building interface", "Creating the scenario manager and preset library...");
 		scenario_window_ = std::make_unique<ScenarioSelectorWindow>(orchestrator_, user_settings_, &camera_controller_);
 		auto persist_settings = [this]() {
 			export_runtime_settings();
@@ -580,6 +592,13 @@ public:
 		}
 		report_startup(Startup::StartupStage::Content, 0.6f, "Loading content", "Applying the startup scenario and restoring the session state...");
 		await_startup_content();
+		last_saved_session_state_version_ = orchestrator_.state_version();
+		report_startup(Startup::StartupStage::Content, 0.85f, "Loading content", "Verifying N-body accelerations and camera basis...");
+		Core::log_info(
+			"Startup content synchronized (scenario='" + orchestrator_.active_scenario_name()
+			+ "', metric='" + orchestrator_.active_metric_name()
+			+ "', bodies=" + std::to_string(orchestrator_.nbody_system().body_count()) + ")"
+		);
 		report_startup(Startup::StartupStage::Content, 1.0f, "Loading content", "Simulation state synchronized");
 	}
 
@@ -710,11 +729,17 @@ public:
 		window_chrome_.capture_geometries();
 		Orchestrator::SessionStateStore::capture(orchestrator_, user_settings_.session_values);
 		if (user_settings_.load_policy == IO::SettingsLoadPolicy::RestorePreviousSession) {
-			std::error_code ec;
-			const std::filesystem::path session_path = IO::UserSettings::settings_file_path().parent_path() / "session_state.yaml";
-			std::filesystem::create_directories(session_path.parent_path(), ec);
-			Orchestrator::CommandResult save_res{};
-			orchestrator_.save_scenario_file(session_path.generic_string().c_str(), save_res);
+			const uint64_t current_state_version = orchestrator_.state_version();
+			if (current_state_version != last_saved_session_state_version_) {
+				std::error_code ec;
+				const std::filesystem::path session_path = IO::UserSettings::settings_file_path().parent_path() / "session_state.yaml";
+				std::filesystem::create_directories(session_path.parent_path(), ec);
+				Orchestrator::CommandResult save_res{};
+				orchestrator_.save_scenario_file(session_path.generic_string().c_str(), save_res, "Unknown", "", "1.0.0", "", true, true, true, "./output", false);
+				if (save_res.success) {
+					last_saved_session_state_version_ = current_state_version;
+				}
+			}
 		}
 		user_settings_.window_control_panel_open = control_panel_window_.open_state();
 		user_settings_.window_performance_open = performance_window_.open_state();

@@ -1,18 +1,18 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 14,
-		"projectVersion": "0.5.4.012",
+		"version": 15,
+		"projectVersion": "0.5.4.013",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2026-12-29T01:05:56.8965624Z",
+		"generatedAtUtc": "2026-12-29T04:23:38.2438213Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "f0ad5c0c4d5524c5dc606a05805397c604a8a583",
-			"shortCommit": "f0ad5c0",
+			"commit": "3bfe72cd071b36e08784a3128bb0959be9c5d751",
+			"shortCommit": "3bfe72c",
 			"tag": null,
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
 			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
@@ -24,37 +24,37 @@
 		"cmakeProject": {
 			"file": "CMakeLists.txt",
 			"name": "RelativisticEngine",
-			"version": "0.5.4.012",
+			"version": "0.5.4.013",
 			"description": "Relativistic Physics and Raytracing Engine",
 			"cmakeMinimumVersion": "3.25",
 			"cxxStandard": "23"
 		},
 		"scanStats": {
-			"totalFiles": 499,
-			"cachedFiles": 481,
-			"analyzedFiles": 18,
+			"totalFiles": 500,
+			"cachedFiles": 478,
+			"analyzedFiles": 22,
 			"removedFiles": 0,
-			"totalSizeBytes": 8780933,
-			"totalSizeKB": 8575.13,
-			"totalSizeMB": 8.374,
-			"totalLines": 199840,
-			"totalCodeLines": 180542,
+			"totalSizeBytes": 8840975,
+			"totalSizeKB": 8633.76,
+			"totalSizeMB": 8.431,
+			"totalLines": 200960,
+			"totalCodeLines": 181607,
 			"totalCommentLines": 59,
-			"totalBlankLines": 19239,
-			"totalCharacters": 8780881,
-			"totalWords": 845319,
-			"totalInternalEdges": 1707,
+			"totalBlankLines": 19294,
+			"totalCharacters": 8840923,
+			"totalWords": 850219,
+			"totalInternalEdges": 1710,
 			"maxDependencyDepth": 21,
-			"durationMs": 18654
+			"durationMs": 20233
 		}
 	},
 	"summary": {
 		"byLanguage": {
 			"C++ Source": {
 				"files": 110,
-				"sizeBytes": 841351,
-				"lines": 19536,
-				"codeLines": 17505
+				"sizeBytes": 849378,
+				"lines": 19693,
+				"codeLines": 17653
 			},
 			"JavaScript": {
 				"files": 9,
@@ -64,15 +64,15 @@
 			},
 			"CMake": {
 				"files": 1,
-				"sizeBytes": 69920,
-				"lines": 1384,
-				"codeLines": 1220
+				"sizeBytes": 70339,
+				"lines": 1387,
+				"codeLines": 1223
 			},
 			"C++ Header": {
-				"files": 355,
-				"sizeBytes": 6947384,
-				"lines": 155654,
-				"codeLines": 140384
+				"files": 356,
+				"sizeBytes": 6998352,
+				"lines": 156583,
+				"codeLines": 141268
 			},
 			"C/C++ Header": {
 				"files": 1,
@@ -82,9 +82,9 @@
 			},
 			"GLSL Shader": {
 				"files": 17,
-				"sizeBytes": 608950,
-				"lines": 14439,
-				"codeLines": 13282
+				"sizeBytes": 609578,
+				"lines": 14470,
+				"codeLines": 13312
 			},
 			"Compute Shader": {
 				"files": 6,
@@ -97,14 +97,14 @@
 			"source": 110,
 			"javascript": 9,
 			"build": 1,
-			"header": 356,
+			"header": 357,
 			"shader": 23
 		},
 		"byExtension": {
 			".cpp": 110,
 			".js": 9,
 			".txt": 1,
-			".hpp": 355,
+			".hpp": 356,
 			".h": 1,
 			".glsl": 17,
 			".comp": 6
@@ -2644,7 +2644,7 @@
 				]
 			},
 			"span": {
-				"usageCount": 71,
+				"usageCount": 72,
 				"usedBy": [
 					"include/relativistic/capture/capture_coordinator.hpp",
 					"include/relativistic/capture/capture_post_process.hpp",
@@ -2703,6 +2703,7 @@
 					"include/relativistic/render/tracers/spacetime_extended_tracer.hpp",
 					"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
 					"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
+					"include/relativistic/startup/startup_preview_session.hpp",
 					"include/relativistic/ui/body_manager/body_catalog_list.hpp",
 					"include/relativistic/ui/body_manager/body_catalog_tab.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
@@ -2933,7 +2934,7 @@
 				]
 			},
 			"string_view": {
-				"usageCount": 88,
+				"usageCount": 89,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"apps/headless_exporter/main.cpp",
@@ -2991,6 +2992,7 @@
 					"include/relativistic/startup/platform_bootstrap.hpp",
 					"include/relativistic/startup/startup_preview_session.hpp",
 					"include/relativistic/startup/startup_progress.hpp",
+					"include/relativistic/startup/startup_sequence.hpp",
 					"include/relativistic/startup/startup_window.hpp",
 					"include/relativistic/ui/accretion_disk_editor.hpp",
 					"include/relativistic/ui/benchmark_workbench.hpp",
@@ -3239,7 +3241,7 @@
 				]
 			},
 			"vector": {
-				"usageCount": 158,
+				"usageCount": 157,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/camera_path.hpp",
@@ -3326,7 +3328,6 @@
 					"include/relativistic/render/vulkan/vulkan_context.hpp",
 					"include/relativistic/render/vulkan/vulkan_device_report.hpp",
 					"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
-					"include/relativistic/startup/startup_preview_session.hpp",
 					"include/relativistic/startup/startup_progress.hpp",
 					"include/relativistic/startup/startup_window.hpp",
 					"include/relativistic/ui/auto_tuner_panel.hpp",
@@ -4178,13 +4179,13 @@
 		"topLargestFiles": [
 			{
 				"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"sizeBytes": 241681,
-				"lines": 4890
+				"sizeBytes": 241759,
+				"lines": 4893
 			},
 			{
 				"path": "include/relativistic/io/user_settings.hpp",
-				"sizeBytes": 165213,
-				"lines": 2117
+				"sizeBytes": 166268,
+				"lines": 2153
 			},
 			{
 				"path": "include/relativistic/ui/schematic/schematic_view_renderer.hpp",
@@ -4203,8 +4204,8 @@
 			},
 			{
 				"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
-				"sizeBytes": 135266,
-				"lines": 2960
+				"sizeBytes": 141737,
+				"lines": 3068
 			},
 			{
 				"path": "include/relativistic/ui/control_panel_window.hpp",
@@ -4213,8 +4214,8 @@
 			},
 			{
 				"path": "include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
-				"sizeBytes": 115872,
-				"lines": 2854
+				"sizeBytes": 118814,
+				"lines": 2917
 			},
 			{
 				"path": "include/relativistic/capture/motion_script.hpp",
@@ -4265,7 +4266,7 @@
 				"dependentCount": 23
 			},
 			{
-				"path": "include/relativistic/orchestrator/command.hpp",
+				"path": "include/relativistic/dynamics/pn/pn_body.hpp",
 				"dependentCount": 22
 			}
 		],
@@ -4479,20 +4480,20 @@
 			"language": "C++ Source",
 			"category": "source",
 			"eol": "CRLF",
-			"sizeBytes": 18672,
-			"sizeKB": 18.23,
-			"characters": 18672,
-			"words": 1409,
-			"lines": 467,
-			"codeLines": 419,
+			"sizeBytes": 23355,
+			"sizeKB": 22.81,
+			"characters": 23355,
+			"words": 1835,
+			"lines": 546,
+			"codeLines": 495,
 			"commentLines": 0,
-			"blankLines": 48,
-			"sha256": "8f43fdc47cac32f327bf261d523d590194f240036e1f0c46e4288c5fc60651f7",
-			"lastModifiedUtc": "2026-12-29T00:36:07.5879233Z",
+			"blankLines": 51,
+			"sha256": "dd9a44410341e4e5d5c5ac43f7ca28044d5798c2df2eb35e53f0fb9cf849f1ab",
+			"lastModifiedUtc": "2026-12-29T03:20:23.6823164Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 2,
-			"symbolCount": 24,
+			"symbolCount": 26,
 			"includes": {
 				"raw": [
 					{
@@ -4935,7 +4936,7 @@
 			"includedBy": [],
 			"dependencyCount": 1,
 			"dependentCount": 0,
-			"dependencyDepth": 4,
+			"dependencyDepth": 9,
 			"isRoot": true,
 			"isLeaf": false,
 			"inCycle": false
@@ -5432,16 +5433,16 @@
 			"language": "CMake",
 			"category": "build",
 			"eol": "CRLF",
-			"sizeBytes": 69920,
-			"sizeKB": 68.28,
-			"characters": 69920,
-			"words": 3164,
-			"lines": 1384,
-			"codeLines": 1220,
+			"sizeBytes": 70339,
+			"sizeKB": 68.69,
+			"characters": 70339,
+			"words": 3189,
+			"lines": 1387,
+			"codeLines": 1223,
 			"commentLines": 0,
 			"blankLines": 164,
-			"sha256": "15947180674d4b82364dcd77d40e1943f612691400449a54b912c76b7c643395",
-			"lastModifiedUtc": "2026-12-29T00:55:48.7976188Z",
+			"sha256": "aa603962e7a254d24b1ae24f225bf6e03ba68cd794eb2396f3b50390d2ac226f",
+			"lastModifiedUtc": "2026-12-29T01:17:18.7954126Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -5752,6 +5753,10 @@
 				},
 				{
 					"path": "monte_carlo_shadow.c",
+					"kind": "cmake_file"
+				},
+				{
+					"path": ".spv.h",
 					"kind": "cmake_file"
 				},
 				{
@@ -6173,7 +6178,7 @@
 			],
 			"cmakeDetails": {
 				"projectName": "RelativisticEngine",
-				"projectVersion": "0.5.4.012",
+				"projectVersion": "0.5.4.013",
 				"projectDescription": "Relativistic Physics and Raytracing Engine",
 				"cmakeMinimumVersion": "3.25",
 				"cxxStandard": "23",
@@ -8365,20 +8370,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 51775,
-			"sizeKB": 50.56,
-			"characters": 51775,
-			"words": 4501,
-			"lines": 1176,
-			"codeLines": 1086,
+			"sizeBytes": 54286,
+			"sizeKB": 53.01,
+			"characters": 54286,
+			"words": 4651,
+			"lines": 1209,
+			"codeLines": 1119,
 			"commentLines": 0,
 			"blankLines": 90,
-			"sha256": "840006517ad23fac38ec012fbfd7c19b3884076d5867d056906158f77811304f",
-			"lastModifiedUtc": "2026-11-23T13:18:00.9114720Z",
+			"sha256": "a5d5fa87debe47bb3d69f87fa605dffeccdfc2b466de5b53931a2bf44b240706",
+			"lastModifiedUtc": "2026-12-29T03:18:56.5137236Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 78,
+			"symbolCount": 79,
 			"includes": {
 				"raw": [
 					{
@@ -8832,20 +8837,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 15219,
-			"sizeKB": 14.86,
-			"characters": 15219,
-			"words": 1134,
-			"lines": 369,
-			"codeLines": 345,
+			"sizeBytes": 18400,
+			"sizeKB": 17.97,
+			"characters": 18400,
+			"words": 1447,
+			"lines": 430,
+			"codeLines": 406,
 			"commentLines": 0,
 			"blankLines": 24,
-			"sha256": "4e14e2fbd1b46140a8092f28ea29efe2f863757c8689ab9af3276404cd6053db",
-			"lastModifiedUtc": "2026-11-23T13:36:05.5870481Z",
+			"sha256": "3732a681267bab4871713abade3689935610ae28122a927d6965a570b17cacb2",
+			"lastModifiedUtc": "2026-12-29T03:20:06.6497046Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 15,
+			"symbolCount": 22,
 			"includes": {
 				"raw": [
 					{
@@ -20678,20 +20683,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 165213,
-			"sizeKB": 161.34,
-			"characters": 165213,
-			"words": 11686,
-			"lines": 2117,
-			"codeLines": 2020,
+			"sizeBytes": 166268,
+			"sizeKB": 162.37,
+			"characters": 166268,
+			"words": 11801,
+			"lines": 2153,
+			"codeLines": 2054,
 			"commentLines": 0,
-			"blankLines": 97,
-			"sha256": "5d9cf39fbb0746ea2fd79f81debfd33e29c30cf37de03ce08eeec256a3c4188a",
-			"lastModifiedUtc": "2026-12-29T00:24:25.4364953Z",
+			"blankLines": 99,
+			"sha256": "30406091f4e329d93115b774ff2639e8485b333bf816018d3568a8e9b3f000d5",
+			"lastModifiedUtc": "2026-12-29T03:19:39.2685706Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 183,
+			"symbolCount": 185,
 			"includes": {
 				"raw": [
 					{
@@ -27667,20 +27672,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 241681,
-			"sizeKB": 236.02,
-			"characters": 241681,
-			"words": 16119,
-			"lines": 4890,
-			"codeLines": 4664,
+			"sizeBytes": 241759,
+			"sizeKB": 236.09,
+			"characters": 241759,
+			"words": 16127,
+			"lines": 4893,
+			"codeLines": 4667,
 			"commentLines": 0,
 			"blankLines": 226,
-			"sha256": "d1236ef882e1dc1d49724e488d34009a95ac70b79eb35d50c70c3366edb81387",
-			"lastModifiedUtc": "2026-12-29T00:24:52.6444650Z",
+			"sha256": "909c2bf02c4cae55c64ddeffe65f579273f00c5d3ef3f97c9230750c622cc277",
+			"lastModifiedUtc": "2026-12-29T02:37:02.9380695Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 402,
+			"symbolCount": 403,
 			"includes": {
 				"raw": [
 					{
@@ -29695,20 +29700,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 135266,
-			"sizeKB": 132.1,
-			"characters": 135262,
-			"words": 10424,
-			"lines": 2960,
-			"codeLines": 2709,
+			"sizeBytes": 141737,
+			"sizeKB": 138.42,
+			"characters": 141733,
+			"words": 10892,
+			"lines": 3068,
+			"codeLines": 2812,
 			"commentLines": 40,
-			"blankLines": 211,
-			"sha256": "7cd03635499a33e72ae95b8332f428b85c8b231f74e3539a23c736dbd2751b80",
-			"lastModifiedUtc": "2026-12-29T00:29:49.2155659Z",
+			"blankLines": 216,
+			"sha256": "1132ee19a9580e9d1b5cb9a0f84792defcdac8169a1525b192b45ce51a1aa193",
+			"lastModifiedUtc": "2026-12-29T04:14:03.3194288Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 248,
+			"symbolCount": 256,
 			"includes": {
 				"raw": [
 					{
@@ -29862,6 +29867,15 @@
 				"vector"
 			],
 			"shaderReferences": [
+				"geodesic_complex_fp64.comp.spv",
+				"geodesic_complex_fp32.comp.spv",
+				"geodesic_complex_ds.comp.spv",
+				"geodesic_extended_fp64.comp.spv",
+				"geodesic_extended_fp32.comp.spv",
+				"geodesic_extended_ds.comp.spv",
+				"geodesic_core_fp64.comp.spv",
+				"geodesic_core_fp32.comp.spv",
+				"geodesic_core_ds.comp.spv",
 				"geodesic_tracer_fp64.comp.spv",
 				"geodesic_tracer_fp32.comp.spv",
 				"geodesic_tracer_ds.comp.spv",
@@ -31716,20 +31730,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 25887,
-			"sizeKB": 25.28,
-			"characters": 25887,
-			"words": 2528,
-			"lines": 647,
-			"codeLines": 599,
+			"sizeBytes": 29306,
+			"sizeKB": 28.62,
+			"characters": 29306,
+			"words": 2759,
+			"lines": 701,
+			"codeLines": 652,
 			"commentLines": 0,
-			"blankLines": 48,
-			"sha256": "b25b2bdbd11adc4714d3768b50a63efd9e33a0881bcbad71621d712fcf7a8694",
-			"lastModifiedUtc": "2026-12-29T00:16:42.7315615Z",
+			"blankLines": 49,
+			"sha256": "adcacc8dbe19bc232b1bc4e169b35fbab496ec00473a35622bfdf6e3343caa3c",
+			"lastModifiedUtc": "2026-12-29T03:53:32.8607253Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 24,
+			"symbolCount": 27,
 			"includes": {
 				"raw": [
 					{
@@ -31750,6 +31764,10 @@
 					},
 					{
 						"path": "relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/startup/startup_progress.hpp",
 						"kind": "local"
 					},
 					{
@@ -31818,7 +31836,8 @@
 					"include/relativistic/render/embedded_shaders.hpp",
 					"include/relativistic/render/gpu_types.hpp",
 					"include/relativistic/render/vulkan/vulkan_context.hpp",
-					"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
+					"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
+					"include/relativistic/startup/startup_progress.hpp"
 				],
 				"external": [
 					"algorithm",
@@ -31874,16 +31893,18 @@
 				"include/relativistic/render/gpu_types.hpp",
 				"include/relativistic/render/vulkan/vulkan_context.hpp",
 				"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
+				"include/relativistic/startup/startup_progress.hpp",
 				"shaders/geodesic_tracer_ds.comp",
 				"shaders/geodesic_tracer_fp32.comp",
 				"shaders/geodesic_tracer_fp64.comp"
 			],
 			"includedBy": [
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
-				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp"
+				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
+				"include/relativistic/startup/startup_preview_session.hpp"
 			],
-			"dependencyCount": 8,
-			"dependentCount": 2,
+			"dependencyCount": 9,
+			"dependentCount": 3,
 			"dependencyDepth": 7,
 			"isRoot": false,
 			"isLeaf": false,
@@ -31897,16 +31918,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 11320,
-			"sizeKB": 11.05,
-			"characters": 11320,
-			"words": 1125,
-			"lines": 281,
-			"codeLines": 255,
+			"sizeBytes": 12235,
+			"sizeKB": 11.95,
+			"characters": 12235,
+			"words": 1210,
+			"lines": 297,
+			"codeLines": 270,
 			"commentLines": 0,
-			"blankLines": 26,
-			"sha256": "23fe02dc5cc0b166245e47056063e023da4977a5d392c2f154f7730c3818a08e",
-			"lastModifiedUtc": "2026-12-29T00:35:25.2179659Z",
+			"blankLines": 27,
+			"sha256": "7ae75954f6c47d3e0dd09296d78aa28f7d0266d17e5a3817d44ff79333933616",
+			"lastModifiedUtc": "2026-12-29T01:31:24.5032878Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -32021,9 +32042,12 @@
 			"shaderReferences": [
 				"cluster_tile_tracer_fp64.comp.spv",
 				"cluster_tile_tracer_ds.comp.spv",
-				"cluster_tile_tracer_fp32.comp.spv"
+				"cluster_tile_tracer_fp32.comp.spv",
+				"tile_prepass.comp.spv"
 			],
-			"resolvedShaders": [],
+			"resolvedShaders": [
+				"shaders/tile_prepass.comp"
+			],
 			"cmakeReferences": [],
 			"cmakeDetails": null,
 			"dependencies": [
@@ -32032,12 +32056,13 @@
 				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
 				"include/relativistic/render/vulkan/vulkan_context.hpp",
-				"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
+				"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
+				"shaders/tile_prepass.comp"
 			],
 			"includedBy": [
 				"apps/engine_cli/main.cpp"
 			],
-			"dependencyCount": 6,
+			"dependencyCount": 7,
 			"dependentCount": 1,
 			"dependencyDepth": 8,
 			"isRoot": false,
@@ -32052,20 +32077,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 115872,
-			"sizeKB": 113.16,
-			"characters": 115872,
-			"words": 8704,
-			"lines": 2854,
-			"codeLines": 2575,
+			"sizeBytes": 118814,
+			"sizeKB": 116.03,
+			"characters": 118814,
+			"words": 8933,
+			"lines": 2917,
+			"codeLines": 2636,
 			"commentLines": 0,
-			"blankLines": 279,
-			"sha256": "22e760b2940016c4a50b7bbbb1dec2ce21faa77697c5c9da1ac0a05ab7a70edc",
-			"lastModifiedUtc": "2026-12-29T00:26:09.1219416Z",
+			"blankLines": 281,
+			"sha256": "6eae68af8f3daa2039a62307f19064449e4e7b54cdae302e7ef2196992145c44",
+			"lastModifiedUtc": "2026-12-29T01:28:29.7202052Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 110,
+			"symbolCount": 111,
 			"includes": {
 				"raw": [
 					{
@@ -32300,20 +32325,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 24144,
-			"sizeKB": 23.58,
-			"characters": 24144,
-			"words": 1725,
-			"lines": 579,
-			"codeLines": 505,
+			"sizeBytes": 25200,
+			"sizeKB": 24.61,
+			"characters": 25200,
+			"words": 1848,
+			"lines": 592,
+			"codeLines": 518,
 			"commentLines": 0,
 			"blankLines": 74,
-			"sha256": "51f410dc0e5cb2c7f5f64bc632117c77526ca579d933da0269dc68c66a28bb17",
-			"lastModifiedUtc": "2026-12-28T22:07:31.7375556Z",
+			"sha256": "cfc2d474fdb1df65d671d9e126002994877bb5b345f26f6170b7feb958133e22",
+			"lastModifiedUtc": "2026-12-29T01:26:36.7359757Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 43,
+			"symbolCount": 44,
 			"includes": {
 				"raw": [
 					{
@@ -32439,10 +32464,11 @@
 				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
 				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
+				"include/relativistic/startup/startup_preview_session.hpp",
 				"src/distributed/gpu_nbody_executor.cpp"
 			],
 			"dependencyCount": 5,
-			"dependentCount": 6,
+			"dependentCount": 7,
 			"dependencyDepth": 6,
 			"isRoot": false,
 			"isLeaf": false,
@@ -32541,20 +32567,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 31768,
-			"sizeKB": 31.02,
-			"characters": 31766,
-			"words": 2793,
-			"lines": 861,
-			"codeLines": 813,
+			"sizeBytes": 37120,
+			"sizeKB": 36.25,
+			"characters": 37118,
+			"words": 3304,
+			"lines": 954,
+			"codeLines": 905,
 			"commentLines": 0,
-			"blankLines": 48,
-			"sha256": "b7f278089b349da497b114e730b4f8d907f6c3c66c6451a8f375c2ffa85367e8",
-			"lastModifiedUtc": "2026-12-29T00:10:34.8095664Z",
+			"blankLines": 49,
+			"sha256": "f24cc990662c1915d714e942dcf56e9cab03934531f21e1dd5b8ae2aff7acfbd",
+			"lastModifiedUtc": "2026-12-29T03:29:08.1960988Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 2,
-			"symbolCount": 49,
+			"symbolCount": 63,
 			"includes": {
 				"raw": [
 					{
@@ -33232,22 +33258,30 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 11749,
-			"sizeKB": 11.47,
-			"characters": 11749,
-			"words": 1073,
-			"lines": 283,
-			"codeLines": 248,
+			"sizeBytes": 10558,
+			"sizeKB": 10.31,
+			"characters": 10558,
+			"words": 862,
+			"lines": 244,
+			"codeLines": 210,
 			"commentLines": 0,
-			"blankLines": 35,
-			"sha256": "07fdca505c1c46c342870a19fc38807693fb2ae632e9ca85229b75f71c87aa63",
-			"lastModifiedUtc": "2026-12-29T00:19:41.9730583Z",
+			"blankLines": 34,
+			"sha256": "b8e94d284d17a4f26a713213ec6cc6c8f46c1f9862f8f4112e17fb40786ce20b",
+			"lastModifiedUtc": "2026-12-29T04:14:11.4550059Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 42,
+			"symbolCount": 36,
 			"includes": {
 				"raw": [
+					{
+						"path": "relativistic/render/vulkan/shader_catalog_manager.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/vulkan/vulkan_context.hpp",
+						"kind": "local"
+					},
 					{
 						"path": "relativistic/startup/application_info.hpp",
 						"kind": "local"
@@ -33258,6 +33292,10 @@
 					},
 					{
 						"path": "relativistic/startup/startup_progress.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/startup/startup_sequence.hpp",
 						"kind": "local"
 					},
 					{
@@ -33281,6 +33319,10 @@
 						"kind": "system"
 					},
 					{
+						"path": "span",
+						"kind": "system"
+					},
+					{
 						"path": "string",
 						"kind": "system"
 					},
@@ -33291,16 +33333,15 @@
 					{
 						"path": "thread",
 						"kind": "system"
-					},
-					{
-						"path": "vector",
-						"kind": "system"
 					}
 				],
 				"internal": [
+					"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
+					"include/relativistic/render/vulkan/vulkan_context.hpp",
 					"include/relativistic/startup/application_info.hpp",
 					"include/relativistic/startup/platform_bootstrap.hpp",
 					"include/relativistic/startup/startup_progress.hpp",
+					"include/relativistic/startup/startup_sequence.hpp",
 					"include/relativistic/startup/startup_window.hpp"
 				],
 				"external": [
@@ -33308,10 +33349,10 @@
 					"chrono",
 					"cstdlib",
 					"iostream",
+					"span",
 					"string",
 					"string_view",
-					"thread",
-					"vector"
+					"thread"
 				],
 				"unresolved": []
 			},
@@ -33320,40 +33361,30 @@
 				"chrono",
 				"cstdlib",
 				"iostream",
+				"span",
 				"string",
 				"string_view",
-				"thread",
-				"vector"
+				"thread"
 			],
-			"shaderReferences": [
-				"geodesic_tracer_fp64.comp",
-				"geodesic_tracer_fp32.comp",
-				"cluster_tile_tracer_fp64.comp",
-				"cluster_tile_tracer_fp32.comp",
-				"nbody_accel_fp64.comp"
-			],
-			"resolvedShaders": [
-				"shaders/geodesic_tracer_fp32.comp",
-				"shaders/geodesic_tracer_fp64.comp",
-				"shaders/nbody_accel_fp64.comp"
-			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
 			"cmakeReferences": [],
 			"cmakeDetails": null,
 			"dependencies": [
+				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
+				"include/relativistic/render/vulkan/vulkan_context.hpp",
 				"include/relativistic/startup/application_info.hpp",
 				"include/relativistic/startup/platform_bootstrap.hpp",
 				"include/relativistic/startup/startup_progress.hpp",
-				"include/relativistic/startup/startup_window.hpp",
-				"shaders/geodesic_tracer_fp32.comp",
-				"shaders/geodesic_tracer_fp64.comp",
-				"shaders/nbody_accel_fp64.comp"
+				"include/relativistic/startup/startup_sequence.hpp",
+				"include/relativistic/startup/startup_window.hpp"
 			],
 			"includedBy": [
 				"apps/startup_preview/main.cpp"
 			],
 			"dependencyCount": 7,
 			"dependentCount": 1,
-			"dependencyDepth": 3,
+			"dependencyDepth": 8,
 			"isRoot": false,
 			"isLeaf": false,
 			"inCycle": false
@@ -33366,20 +33397,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 17261,
-			"sizeKB": 16.86,
-			"characters": 17261,
-			"words": 1555,
-			"lines": 576,
-			"codeLines": 521,
+			"sizeBytes": 18658,
+			"sizeKB": 18.22,
+			"characters": 18658,
+			"words": 1647,
+			"lines": 614,
+			"codeLines": 553,
 			"commentLines": 0,
-			"blankLines": 55,
-			"sha256": "33297294be52b8f762affc69f39c74ac6c5f6a5e595692fb67d09c4182072ce3",
-			"lastModifiedUtc": "2026-12-29T00:19:12.7189130Z",
+			"blankLines": 61,
+			"sha256": "653503a1d2a926299daf04b1710cadf90c59833f958e729a49ffc1891011af9b",
+			"lastModifiedUtc": "2026-12-29T04:12:19.9370311Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 94,
+			"symbolCount": 105,
 			"includes": {
 				"raw": [
 					{
@@ -33459,17 +33490,80 @@
 				"apps/engine_cli/main.cpp",
 				"include/relativistic/core/diagnostics/diagnostics_session.hpp",
 				"include/relativistic/core/thread_pool.hpp",
+				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
 				"include/relativistic/render/vulkan/vulkan_context.hpp",
 				"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
 				"include/relativistic/startup/startup_preview_session.hpp",
+				"include/relativistic/startup/startup_sequence.hpp",
 				"include/relativistic/startup/startup_window.hpp",
 				"include/relativistic/ui/ui_manager.hpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 8,
+			"dependentCount": 10,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
+			"inCycle": false
+		},
+		"include/relativistic/startup/startup_sequence.hpp": {
+			"name": "startup_sequence.hpp",
+			"relativePath": "include/relativistic/startup/startup_sequence.hpp",
+			"directory": "include/relativistic/startup",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 3978,
+			"sizeKB": 3.88,
+			"characters": 3978,
+			"words": 376,
+			"lines": 75,
+			"codeLines": 62,
+			"commentLines": 0,
+			"blankLines": 13,
+			"sha256": "df4a74620adbab293915828703c7cab79cf779a2b0d0d1a11d135738eac2bc9e",
+			"lastModifiedUtc": "2026-12-29T03:53:03.6405066Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 3,
+			"includes": {
+				"raw": [
+					{
+						"path": "relativistic/startup/startup_progress.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "string_view",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/startup/startup_progress.hpp"
+				],
+				"external": [
+					"string_view"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"string_view"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/startup/startup_progress.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/startup/startup_preview_session.hpp"
+			],
+			"dependencyCount": 1,
+			"dependentCount": 1,
+			"dependencyDepth": 1,
+			"isRoot": false,
+			"isLeaf": false,
 			"inCycle": false
 		},
 		"include/relativistic/startup/startup_window.hpp": {
@@ -33480,20 +33574,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 64932,
-			"sizeKB": 63.41,
-			"characters": 64932,
-			"words": 6266,
-			"lines": 1688,
-			"codeLines": 1529,
+			"sizeBytes": 81523,
+			"sizeKB": 79.61,
+			"characters": 81523,
+			"words": 7814,
+			"lines": 2014,
+			"codeLines": 1842,
 			"commentLines": 0,
-			"blankLines": 159,
-			"sha256": "687edb95bb657084e2c4a69c586a996cf7a30c91c6cd5a04501be7c9239a19c6",
-			"lastModifiedUtc": "2026-12-29T00:23:37.8950582Z",
+			"blankLines": 172,
+			"sha256": "26d8188c526cf8e6adc41ec780cb676587694ff928564eb21933b12437f9cd3d",
+			"lastModifiedUtc": "2026-12-29T04:13:49.5502020Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 1,
-			"symbolCount": 166,
+			"symbolCount": 200,
 			"includes": {
 				"raw": [
 					{
@@ -39827,20 +39921,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 94443,
-			"sizeKB": 92.23,
-			"characters": 94436,
-			"words": 7660,
-			"lines": 1676,
-			"codeLines": 1548,
+			"sizeBytes": 95843,
+			"sizeKB": 93.6,
+			"characters": 95836,
+			"words": 7744,
+			"lines": 1700,
+			"codeLines": 1570,
 			"commentLines": 0,
-			"blankLines": 128,
-			"sha256": "922ea0609deda2a6d5051c602b9a8acd0d82b463d03815730d056a9bfae3dd6d",
-			"lastModifiedUtc": "2026-12-29T00:30:23.8027054Z",
+			"blankLines": 130,
+			"sha256": "b67111e13f3af5796550f0a95533c1ccef71e08b310081a1b22f10a179bfacbe",
+			"lastModifiedUtc": "2026-12-29T02:41:34.0045360Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 172,
+			"symbolCount": 173,
 			"includes": {
 				"raw": [
 					{
@@ -42313,16 +42407,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 101564,
-			"sizeKB": 99.18,
-			"characters": 101564,
-			"words": 6019,
-			"lines": 1908,
-			"codeLines": 1777,
+			"sizeBytes": 103377,
+			"sizeKB": 100.95,
+			"characters": 103377,
+			"words": 6131,
+			"lines": 1933,
+			"codeLines": 1802,
 			"commentLines": 0,
 			"blankLines": 131,
-			"sha256": "f11887fd4b50c1e4aa72285563726f4f63f2b9c7f5872e61a18e4aabca72d33c",
-			"lastModifiedUtc": "2026-12-29T00:30:56.1373588Z",
+			"sha256": "a2ecb838f3886068687d28f2c41d25143c256f67232763e15272d94aed099c70",
+			"lastModifiedUtc": "2026-12-29T03:24:38.0803684Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -46343,20 +46437,20 @@
 			"language": "GLSL Shader",
 			"category": "shader",
 			"eol": "CRLF",
-			"sizeBytes": 92577,
-			"sizeKB": 90.41,
-			"characters": 92577,
-			"words": 11455,
-			"lines": 1889,
-			"codeLines": 1752,
+			"sizeBytes": 92938,
+			"sizeKB": 90.76,
+			"characters": 92938,
+			"words": 11493,
+			"lines": 1907,
+			"codeLines": 1770,
 			"commentLines": 0,
 			"blankLines": 137,
-			"sha256": "5bc9abaa51eb249ff64ddfeabfd024271581164f532f940fbc14b86216b2ee2f",
-			"lastModifiedUtc": "2026-12-28T22:46:11.8594866Z",
+			"sha256": "03002509ddc1437dbc1ab740b2491a97b1160504d59c3a3f52bc5238b53b82af",
+			"lastModifiedUtc": "2026-12-29T02:39:33.1557221Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 749,
+			"symbolCount": 752,
 			"includes": {
 				"raw": [],
 				"internal": [],
@@ -46753,11 +46847,10 @@
 			"includedBy": [
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
-				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
-				"include/relativistic/startup/startup_preview_session.hpp"
+				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 4,
+			"dependentCount": 3,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -46809,11 +46902,10 @@
 			"includedBy": [
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
-				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
-				"include/relativistic/startup/startup_preview_session.hpp"
+				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 4,
+			"dependentCount": 3,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -46827,19 +46919,19 @@
 			"language": "GLSL Shader",
 			"category": "shader",
 			"eol": "CRLF",
-			"sizeBytes": 56338,
-			"sizeKB": 55.02,
-			"characters": 56338,
-			"words": 5574,
-			"lines": 1226,
-			"codeLines": 1152,
+			"sizeBytes": 56605,
+			"sizeKB": 55.28,
+			"characters": 56605,
+			"words": 5595,
+			"lines": 1239,
+			"codeLines": 1164,
 			"commentLines": 0,
-			"blankLines": 74,
-			"sha256": "860c09be7ca2dff3fdc639d767f5fbd904b7cf251c9f83275d09fdd55a54cfd2",
-			"lastModifiedUtc": "2026-12-28T22:48:39.7379437Z",
+			"blankLines": 75,
+			"sha256": "989358f649811e67c4a60eb834eee01dcc5ae87498846495ea65d8d2623f80fb",
+			"lastModifiedUtc": "2026-12-29T02:40:22.6747256Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
-			"defineCount": 181,
+			"defineCount": 183,
 			"symbolCount": 62,
 			"includes": {
 				"raw": [
@@ -47087,11 +47179,10 @@
 			"cmakeDetails": null,
 			"dependencies": [],
 			"includedBy": [
-				"include/relativistic/startup/startup_preview_session.hpp",
 				"src/distributed/gpu_nbody_executor.cpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 2,
+			"dependentCount": 1,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
@@ -47417,10 +47508,11 @@
 				"shaders/common_bindings.glsl"
 			],
 			"includedBy": [
+				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 1,
+			"dependentCount": 2,
 			"dependencyDepth": 1,
 			"isRoot": false,
 			"isLeaf": false,
@@ -49120,19 +49212,19 @@
 			"language": "C++ Source",
 			"category": "source",
 			"eol": "CRLF",
-			"sizeBytes": 1204,
-			"sizeKB": 1.18,
-			"characters": 1204,
-			"words": 77,
-			"lines": 45,
-			"codeLines": 36,
+			"sizeBytes": 2028,
+			"sizeKB": 1.98,
+			"characters": 2028,
+			"words": 119,
+			"lines": 69,
+			"codeLines": 60,
 			"commentLines": 0,
 			"blankLines": 9,
-			"sha256": "548edadd5c9bfba0d564b962179954953842c77c1335df84efc90c0b62c3e02a",
-			"lastModifiedUtc": "2026-12-29T00:34:55.4781199Z",
+			"sha256": "d9d7d7efa3d487655082ff73671573acad899c833df42775b37f8804955ab88a",
+			"lastModifiedUtc": "2026-12-29T01:25:35.7071212Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
-			"defineCount": 2,
+			"defineCount": 5,
 			"symbolCount": 1,
 			"includes": {
 				"raw": [
@@ -49147,6 +49239,18 @@
 					{
 						"path": "relativistic/shaders/cluster_tile_tracer_ds.spv.hpp",
 						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_core_ds.spv.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_extended_ds.spv.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_complex_ds.spv.hpp",
+						"kind": "local"
 					}
 				],
 				"internal": [
@@ -49155,6 +49259,9 @@
 				"external": [],
 				"unresolved": [
 					"relativistic/shaders/cluster_tile_tracer_ds.spv.hpp",
+					"relativistic/shaders/geodesic_complex_ds.spv.hpp",
+					"relativistic/shaders/geodesic_core_ds.spv.hpp",
+					"relativistic/shaders/geodesic_extended_ds.spv.hpp",
 					"relativistic/shaders/geodesic_tracer_ds.spv.hpp"
 				]
 			},
@@ -49182,19 +49289,19 @@
 			"language": "C++ Source",
 			"category": "source",
 			"eol": "CRLF",
-			"sizeBytes": 3300,
-			"sizeKB": 3.22,
-			"characters": 3300,
-			"words": 189,
-			"lines": 95,
-			"codeLines": 76,
+			"sizeBytes": 5820,
+			"sizeKB": 5.68,
+			"characters": 5820,
+			"words": 303,
+			"lines": 149,
+			"codeLines": 124,
 			"commentLines": 0,
-			"blankLines": 19,
-			"sha256": "f9eca2c7ab40e377ce46a99c9702377d04861b2a2dd3f127b3acb067dfa567af",
-			"lastModifiedUtc": "2026-12-29T00:34:45.2510560Z",
+			"blankLines": 25,
+			"sha256": "c2449e6c4c961f1bb5e32865b8740e9d420476a38e2790bb45da101dd363e07c",
+			"lastModifiedUtc": "2026-12-29T01:18:25.9651155Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
-			"defineCount": 5,
+			"defineCount": 11,
 			"symbolCount": 1,
 			"includes": {
 				"raw": [
@@ -49221,6 +49328,30 @@
 					{
 						"path": "relativistic/shaders/nbody_accel_fp64.spv.hpp",
 						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_core_fp64.spv.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_core_fp32.spv.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_extended_fp64.spv.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_extended_fp32.spv.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_complex_fp64.spv.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/shaders/geodesic_complex_fp32.spv.hpp",
+						"kind": "local"
 					}
 				],
 				"internal": [
@@ -49231,6 +49362,12 @@
 				"unresolved": [
 					"relativistic/shaders/cluster_tile_tracer_fp32.spv.hpp",
 					"relativistic/shaders/cluster_tile_tracer_fp64.spv.hpp",
+					"relativistic/shaders/geodesic_complex_fp32.spv.hpp",
+					"relativistic/shaders/geodesic_complex_fp64.spv.hpp",
+					"relativistic/shaders/geodesic_core_fp32.spv.hpp",
+					"relativistic/shaders/geodesic_core_fp64.spv.hpp",
+					"relativistic/shaders/geodesic_extended_fp32.spv.hpp",
+					"relativistic/shaders/geodesic_extended_fp64.spv.hpp",
 					"relativistic/shaders/geodesic_tracer_fp64.spv.hpp",
 					"relativistic/shaders/nbody_accel_fp64.spv.hpp"
 				]
@@ -57688,12 +57825,12 @@
 		"path": ".",
 		"stats": {
 			"directFiles": 2,
-			"totalFiles": 499,
-			"sizeBytes": 8780933,
-			"sizeKB": 8575.13,
-			"lines": 199840,
-			"codeLines": 180542,
-			"characters": 8780881,
+			"totalFiles": 500,
+			"sizeBytes": 8840975,
+			"sizeKB": 8633.76,
+			"lines": 200960,
+			"codeLines": 181607,
+			"characters": 8840923,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -57712,11 +57849,11 @@
 				"stats": {
 					"directFiles": 0,
 					"totalFiles": 4,
-					"sizeBytes": 49066,
-					"sizeKB": 47.92,
-					"lines": 1163,
-					"codeLines": 1049,
-					"characters": 49066,
+					"sizeBytes": 53749,
+					"sizeKB": 52.49,
+					"lines": 1242,
+					"codeLines": 1125,
+					"characters": 53749,
 					"languages": [
 						"C++ Source"
 					]
@@ -57760,11 +57897,11 @@
 						"stats": {
 							"directFiles": 1,
 							"totalFiles": 1,
-							"sizeBytes": 18672,
-							"sizeKB": 18.23,
-							"lines": 467,
-							"codeLines": 419,
-							"characters": 18672,
+							"sizeBytes": 23355,
+							"sizeKB": 22.81,
+							"lines": 546,
+							"codeLines": 495,
+							"characters": 23355,
 							"languages": [
 								"C++ Source"
 							]
@@ -57776,8 +57913,8 @@
 								"path": "apps/engine_cli/main.cpp",
 								"language": "C++ Source",
 								"category": "source",
-								"sizeBytes": 18672,
-								"lines": 467,
+								"sizeBytes": 23355,
+								"lines": 546,
 								"dependencyCount": 15,
 								"dependentCount": 0,
 								"dependencyDepth": 21
@@ -57842,7 +57979,7 @@
 								"lines": 6,
 								"dependencyCount": 1,
 								"dependentCount": 0,
-								"dependencyDepth": 4
+								"dependencyDepth": 9
 							}
 						]
 					}
@@ -58007,12 +58144,12 @@
 				"path": "include",
 				"stats": {
 					"directFiles": 0,
-					"totalFiles": 353,
-					"sizeBytes": 6923391,
-					"sizeKB": 6761.12,
-					"lines": 155087,
-					"codeLines": 139874,
-					"characters": 6923339,
+					"totalFiles": 354,
+					"sizeBytes": 6974359,
+					"sizeKB": 6810.9,
+					"lines": 156016,
+					"codeLines": 140758,
+					"characters": 6974307,
 					"languages": [
 						"C/C++ Header",
 						"C++ Header"
@@ -58025,12 +58162,12 @@
 						"path": "include/relativistic",
 						"stats": {
 							"directFiles": 0,
-							"totalFiles": 353,
-							"sizeBytes": 6923391,
-							"sizeKB": 6761.12,
-							"lines": 155087,
-							"codeLines": 139874,
-							"characters": 6923339,
+							"totalFiles": 354,
+							"sizeBytes": 6974359,
+							"sizeKB": 6810.9,
+							"lines": 156016,
+							"codeLines": 140758,
+							"characters": 6974307,
 							"languages": [
 								"C/C++ Header",
 								"C++ Header"
@@ -58207,11 +58344,11 @@
 								"stats": {
 									"directFiles": 16,
 									"totalFiles": 28,
-									"sizeBytes": 258127,
-									"sizeKB": 252.08,
-									"lines": 7362,
-									"codeLines": 6459,
-									"characters": 258127,
+									"sizeBytes": 263819,
+									"sizeKB": 257.64,
+									"lines": 7456,
+									"codeLines": 6553,
+									"characters": 263819,
 									"languages": [
 										"C++ Header"
 									]
@@ -58224,11 +58361,11 @@
 										"stats": {
 											"directFiles": 6,
 											"totalFiles": 6,
-											"sizeBytes": 121655,
-											"sizeKB": 118.8,
-											"lines": 3096,
-											"codeLines": 2859,
-											"characters": 121655,
+											"sizeBytes": 127347,
+											"sizeKB": 124.36,
+											"lines": 3190,
+											"codeLines": 2953,
+											"characters": 127347,
 											"languages": [
 												"C++ Header"
 											]
@@ -58240,8 +58377,8 @@
 												"path": "include/relativistic/core/diagnostics/crash_reporter.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 51775,
-												"lines": 1176,
+												"sizeBytes": 54286,
+												"lines": 1209,
 												"dependencyCount": 3,
 												"dependentCount": 4,
 												"dependencyDepth": 2
@@ -58276,8 +58413,8 @@
 												"path": "include/relativistic/core/diagnostics/diagnostics_session.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 15219,
-												"lines": 369,
+												"sizeBytes": 18400,
+												"lines": 430,
 												"dependencyCount": 8,
 												"dependentCount": 2,
 												"dependencyDepth": 4
@@ -59666,11 +59803,11 @@
 								"stats": {
 									"directFiles": 9,
 									"totalFiles": 22,
-									"sizeBytes": 508106,
-									"sizeKB": 496.2,
-									"lines": 9403,
-									"codeLines": 8668,
-									"characters": 508106,
+									"sizeBytes": 509161,
+									"sizeKB": 497.23,
+									"lines": 9439,
+									"codeLines": 8702,
+									"characters": 509161,
 									"languages": [
 										"C++ Header"
 									]
@@ -59979,8 +60116,8 @@
 										"path": "include/relativistic/io/user_settings.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 165213,
-										"lines": 2117,
+										"sizeBytes": 166268,
+										"lines": 2153,
 										"dependencyCount": 15,
 										"dependentCount": 9,
 										"dependencyDepth": 11
@@ -60895,11 +61032,11 @@
 								"stats": {
 									"directFiles": 9,
 									"totalFiles": 9,
-									"sizeBytes": 603008,
-									"sizeKB": 588.88,
-									"lines": 11725,
-									"codeLines": 10994,
-									"characters": 603008,
+									"sizeBytes": 603086,
+									"sizeKB": 588.95,
+									"lines": 11728,
+									"codeLines": 10997,
+									"characters": 603086,
 									"languages": [
 										"C++ Header"
 									]
@@ -61007,8 +61144,8 @@
 										"path": "include/relativistic/orchestrator/simulation_orchestrator.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 241681,
-										"lines": 4890,
+										"sizeBytes": 241759,
+										"lines": 4893,
 										"dependencyCount": 33,
 										"dependentCount": 51,
 										"dependencyDepth": 12
@@ -61022,11 +61159,11 @@
 								"stats": {
 									"directFiles": 9,
 									"totalFiles": 38,
-									"sizeBytes": 1118581,
-									"sizeKB": 1092.36,
-									"lines": 25168,
-									"codeLines": 22967,
-									"characters": 1118575,
+									"sizeBytes": 1138736,
+									"sizeKB": 1112.05,
+									"lines": 25515,
+									"codeLines": 23304,
+									"characters": 1138730,
 									"languages": [
 										"C++ Header"
 									]
@@ -61410,11 +61547,11 @@
 										"stats": {
 											"directFiles": 6,
 											"totalFiles": 6,
-											"sizeBytes": 219431,
-											"sizeKB": 214.29,
-											"lines": 5427,
-											"codeLines": 4930,
-											"characters": 219429,
+											"sizeBytes": 233115,
+											"sizeKB": 227.65,
+											"lines": 5666,
+											"codeLines": 5164,
+											"characters": 233113,
 											"languages": [
 												"C++ Header"
 											]
@@ -61426,10 +61563,10 @@
 												"path": "include/relativistic/render/vulkan/shader_catalog_manager.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 25887,
-												"lines": 647,
-												"dependencyCount": 8,
-												"dependentCount": 2,
+												"sizeBytes": 29306,
+												"lines": 701,
+												"dependencyCount": 9,
+												"dependentCount": 3,
 												"dependencyDepth": 7
 											},
 											{
@@ -61438,9 +61575,9 @@
 												"path": "include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 11320,
-												"lines": 281,
-												"dependencyCount": 6,
+												"sizeBytes": 12235,
+												"lines": 297,
+												"dependencyCount": 7,
 												"dependentCount": 1,
 												"dependencyDepth": 8
 											},
@@ -61450,8 +61587,8 @@
 												"path": "include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 115872,
-												"lines": 2854,
+												"sizeBytes": 118814,
+												"lines": 2917,
 												"dependencyCount": 16,
 												"dependentCount": 3,
 												"dependencyDepth": 7
@@ -61462,10 +61599,10 @@
 												"path": "include/relativistic/render/vulkan/vulkan_context.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 24144,
-												"lines": 579,
+												"sizeBytes": 25200,
+												"lines": 592,
 												"dependencyCount": 5,
-												"dependentCount": 6,
+												"dependentCount": 7,
 												"dependencyDepth": 6
 											},
 											{
@@ -61486,8 +61623,8 @@
 												"path": "include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 31768,
-												"lines": 861,
+												"sizeBytes": 37120,
+												"lines": 954,
 												"dependencyCount": 3,
 												"dependentCount": 4,
 												"dependencyDepth": 5
@@ -61536,8 +61673,8 @@
 										"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 135266,
-										"lines": 2960,
+										"sizeBytes": 141737,
+										"lines": 3068,
 										"dependencyCount": 18,
 										"dependentCount": 16,
 										"dependencyDepth": 11
@@ -61671,13 +61808,13 @@
 								"type": "directory",
 								"path": "include/relativistic/startup",
 								"stats": {
-									"directFiles": 7,
-									"totalFiles": 7,
-									"sizeBytes": 103241,
-									"sizeKB": 100.82,
-									"lines": 2874,
-									"codeLines": 2585,
-									"characters": 103240,
+									"directFiles": 8,
+									"totalFiles": 8,
+									"sizeBytes": 124016,
+									"sizeKB": 121.11,
+									"lines": 3274,
+									"codeLines": 2954,
+									"characters": 124015,
 									"languages": [
 										"C/C++ Header",
 										"C++ Header"
@@ -61738,11 +61875,11 @@
 										"path": "include/relativistic/startup/startup_preview_session.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 11749,
-										"lines": 283,
+										"sizeBytes": 10558,
+										"lines": 244,
 										"dependencyCount": 7,
 										"dependentCount": 1,
-										"dependencyDepth": 3
+										"dependencyDepth": 8
 									},
 									{
 										"name": "startup_progress.hpp",
@@ -61750,11 +61887,23 @@
 										"path": "include/relativistic/startup/startup_progress.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 17261,
-										"lines": 576,
+										"sizeBytes": 18658,
+										"lines": 614,
 										"dependencyCount": 0,
-										"dependentCount": 8,
+										"dependentCount": 10,
 										"dependencyDepth": 0
+									},
+									{
+										"name": "startup_sequence.hpp",
+										"type": "file",
+										"path": "include/relativistic/startup/startup_sequence.hpp",
+										"language": "C++ Header",
+										"category": "header",
+										"sizeBytes": 3978,
+										"lines": 75,
+										"dependencyCount": 1,
+										"dependentCount": 1,
+										"dependencyDepth": 1
 									},
 									{
 										"name": "startup_window.hpp",
@@ -61762,8 +61911,8 @@
 										"path": "include/relativistic/startup/startup_window.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 64932,
-										"lines": 1688,
+										"sizeBytes": 81523,
+										"lines": 2014,
 										"dependencyCount": 4,
 										"dependentCount": 2,
 										"dependencyDepth": 2
@@ -61777,11 +61926,11 @@
 								"stats": {
 									"directFiles": 33,
 									"totalFiles": 85,
-									"sizeBytes": 2683607,
-									"sizeKB": 2620.71,
-									"lines": 55142,
-									"codeLines": 50304,
-									"characters": 2683562,
+									"sizeBytes": 2686820,
+									"sizeKB": 2623.85,
+									"lines": 55191,
+									"codeLines": 50351,
+									"characters": 2686775,
 									"languages": [
 										"C++ Header"
 									]
@@ -62802,8 +62951,8 @@
 										"path": "include/relativistic/ui/performance_settings_window.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 94443,
-										"lines": 1676,
+										"sizeBytes": 95843,
+										"lines": 1700,
 										"dependencyCount": 13,
 										"dependentCount": 1,
 										"dependencyDepth": 14
@@ -62922,8 +63071,8 @@
 										"path": "include/relativistic/ui/ui_manager.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 101564,
-										"lines": 1908,
+										"sizeBytes": 103377,
+										"lines": 1933,
 										"dependencyCount": 33,
 										"dependentCount": 2,
 										"dependencyDepth": 20
@@ -63159,11 +63308,11 @@
 				"stats": {
 					"directFiles": 23,
 					"totalFiles": 23,
-					"sizeBytes": 626062,
-					"sizeKB": 611.39,
-					"lines": 14900,
-					"codeLines": 13679,
-					"characters": 626062,
+					"sizeBytes": 626690,
+					"sizeKB": 612,
+					"lines": 14931,
+					"codeLines": 13709,
+					"characters": 626690,
 					"languages": [
 						"Compute Shader",
 						"GLSL Shader"
@@ -63200,8 +63349,8 @@
 						"path": "shaders/body_intersection_pipeline.glsl",
 						"language": "GLSL Shader",
 						"category": "shader",
-						"sizeBytes": 92577,
-						"lines": 1889,
+						"sizeBytes": 92938,
+						"lines": 1907,
 						"dependencyCount": 0,
 						"dependentCount": 2,
 						"dependencyDepth": 0
@@ -63299,7 +63448,7 @@
 						"sizeBytes": 249,
 						"lines": 9,
 						"dependencyCount": 1,
-						"dependentCount": 4,
+						"dependentCount": 3,
 						"dependencyDepth": 2
 					},
 					{
@@ -63311,7 +63460,7 @@
 						"sizeBytes": 300,
 						"lines": 10,
 						"dependencyCount": 1,
-						"dependentCount": 4,
+						"dependentCount": 3,
 						"dependencyDepth": 2
 					},
 					{
@@ -63320,8 +63469,8 @@
 						"path": "shaders/geodesic_tracer_main.glsl",
 						"language": "GLSL Shader",
 						"category": "shader",
-						"sizeBytes": 56338,
-						"lines": 1226,
+						"sizeBytes": 56605,
+						"lines": 1239,
 						"dependencyCount": 16,
 						"dependentCount": 4,
 						"dependencyDepth": 1
@@ -63359,7 +63508,7 @@
 						"sizeBytes": 2500,
 						"lines": 92,
 						"dependencyCount": 0,
-						"dependentCount": 2,
+						"dependentCount": 1,
 						"dependencyDepth": 0
 					},
 					{
@@ -63443,7 +63592,7 @@
 						"sizeBytes": 6309,
 						"lines": 158,
 						"dependencyCount": 2,
-						"dependentCount": 1,
+						"dependentCount": 2,
 						"dependencyDepth": 1
 					}
 				]
@@ -63455,11 +63604,11 @@
 				"stats": {
 					"directFiles": 0,
 					"totalFiles": 19,
-					"sizeBytes": 308789,
-					"sizeKB": 301.55,
-					"lines": 8374,
-					"codeLines": 7580,
-					"characters": 308789,
+					"sizeBytes": 312133,
+					"sizeKB": 304.82,
+					"lines": 8452,
+					"codeLines": 7652,
+					"characters": 312133,
 					"languages": [
 						"C++ Source"
 					]
@@ -63695,11 +63844,11 @@
 						"stats": {
 							"directFiles": 2,
 							"totalFiles": 2,
-							"sizeBytes": 4504,
-							"sizeKB": 4.4,
-							"lines": 140,
-							"codeLines": 112,
-							"characters": 4504,
+							"sizeBytes": 7848,
+							"sizeKB": 7.66,
+							"lines": 218,
+							"codeLines": 184,
+							"characters": 7848,
 							"languages": [
 								"C++ Source"
 							]
@@ -63711,8 +63860,8 @@
 								"path": "src/render/embedded_ds_shaders.cpp",
 								"language": "C++ Source",
 								"category": "source",
-								"sizeBytes": 1204,
-								"lines": 45,
+								"sizeBytes": 2028,
+								"lines": 69,
 								"dependencyCount": 1,
 								"dependentCount": 0,
 								"dependencyDepth": 1
@@ -63723,8 +63872,8 @@
 								"path": "src/render/embedded_shaders.cpp",
 								"language": "C++ Source",
 								"category": "source",
-								"sizeBytes": 3300,
-								"lines": 95,
+								"sizeBytes": 5820,
+								"lines": 149,
 								"dependencyCount": 2,
 								"dependentCount": 0,
 								"dependencyDepth": 1
@@ -64858,8 +65007,8 @@
 				"path": "CMakeLists.txt",
 				"language": "CMake",
 				"category": "build",
-				"sizeBytes": 69920,
-				"lines": 1384,
+				"sizeBytes": 70339,
+				"lines": 1387,
 				"dependencyCount": 17,
 				"dependentCount": 0,
 				"dependencyDepth": 2

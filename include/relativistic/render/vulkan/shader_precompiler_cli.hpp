@@ -157,6 +157,9 @@ public:
 				std::cerr << " for --device " << opts.device_index;
 			}
 			std::cerr << ".\n";
+			if (!context.probe_details().empty()) {
+				std::cerr << "Detected devices:\n" << context.probe_details();
+			}
 			return EXIT_FAILURE;
 		}
 
@@ -168,7 +171,8 @@ public:
 
 		if (opts.clean_only) {
 			const size_t purged = catalog.purge_obsolete();
-			std::cout << "Purged " << purged << " obsolete or corrupted shader entries.\n";
+			const size_t trimmed = catalog.enforce_retention_limit(3U);
+			std::cout << "Purged " << purged << " obsolete/corrupted entries and trimmed " << trimmed << " old archives.\n";
 			return 0;
 		}
 
@@ -226,6 +230,10 @@ public:
 					all_ok = false;
 				} else {
 					std::cout << "[OK] Compiled " << shader_name << ".\n";
+					if (opts.specialize == "preset" || opts.specialize == "current") {
+						const uint32_t spec_count = executor.precompile_specialization_presets(opts.specialize == "preset");
+						std::cout << "  Precompiled " << spec_count << " specialized pipeline variant(s).\n";
+					}
 					if (!opts.archive_tag.empty()) {
 						const auto archived = catalog.archive_current_shader(pm, opt, &context, opts.archive_tag, opts.force);
 						if (archived.has_value()) {
@@ -256,6 +264,14 @@ public:
 					} else {
 						std::cout << "[OK] Compiled tile shader " << tile_name << ".\n";
 					}
+				}
+			}
+		}
+
+		if (opts.include_tiles && abort_flag_slot().load(std::memory_order_acquire)) {
+			if (const auto prepass_path = VulkanPipelineCache::find_named_spirv_path("tile_prepass.comp.spv")) {
+				if (const auto prepass_spv = VulkanPipelineCache::load_spirv_bytecode(*prepass_path)) {
+					std::cout << "[OK] Verified tile_prepass.comp.spv (" << prepass_spv->size() * sizeof(uint32_t) << " bytes).\n";
 				}
 			}
 		}

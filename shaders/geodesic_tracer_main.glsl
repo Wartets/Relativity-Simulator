@@ -1,3 +1,10 @@
+#ifndef ENABLE_EXTENDED_METRICS
+#define ENABLE_EXTENDED_METRICS 1
+#endif
+#ifndef ENABLE_COMPLEX_GEOMETRY
+#define ENABLE_COMPLEX_GEOMETRY 1
+#endif
+
 #include "common_bindings.glsl"
 layout(constant_id = 0) const uint SPEC_SPECIALIZED = 0u;
 layout(constant_id = 1) const uint SPEC_METRIC_TYPE = 1u;
@@ -21,13 +28,17 @@ uint effective_metric_type() {
 #include "camera_projection.glsl"
 #include "accretion_jet_radiative.glsl"
 #include "dark_matter_lensing.glsl"
+#if ENABLE_COMPLEX_GEOMETRY
 #include "body_complex_geometry.glsl"
+#endif
 #include "body_intersection_pipeline.glsl"
 #include "multi_source_tracer.glsl"
+#if ENABLE_EXTENDED_METRICS
 #include "spacetime_extended_tracer.glsl"
 #include "spacetime_teves_metric.glsl"
 #include "spacetime_spherical_tracer.glsl"
 #include "spacetime_quantum_tracer.glsl"
+#endif
 
 #if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 
@@ -623,6 +634,7 @@ void main() {
 #endif
 		}
 
+		#if ENABLE_EXTENDED_METRICS
 		if (!early_done && eff_metric_type >= 10u && eff_metric_type <= 16u && eff_metric_type != 11u && eff_metric_type != 12u) {
 #if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 			trace_spherical_spacetime(ray_dir, final_accum, final_status, final_iters, final_redshift, final_need_body, final_body_geom, final_body_throughput, final_need_sky, final_sky_dir, final_sky_throughput);
@@ -679,6 +691,7 @@ void main() {
 			early_done = true;
 #endif
 		}
+#endif
 
 		if (!early_done) {
 			RT_SCALAR raw_mass = RT_FROM_U64(metric_mass);

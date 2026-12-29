@@ -254,8 +254,14 @@ int run_interactive(const CommandLineOptions& options) {
 	bool session_marked = false;
 	bool cancelled = false;
 	std::string failure_message;
+	std::string startup_component = "runtime environment";
+	const auto set_startup_component = [&](const char* component) {
+		startup_component = component;
+		Core::Diagnostics::set_environment("startup.last.component", component);
+	};
 
 	try {
+		set_startup_component("runtime environment");
 		progress.report(Stage::Runtime, 0.0f, "Initializing process environment, DPI awareness, and working directory");
 		progress.report(Stage::Runtime, 0.3f, "Configuring diagnostics registry, crash guards, and high-resolution clock");
 		const unsigned int logical_processors = std::thread::hardware_concurrency();
@@ -268,11 +274,52 @@ int run_interactive(const CommandLineOptions& options) {
 		progress.report(Stage::Runtime, 0.9f, "Verifying shader, texture, and scenario asset search paths");
 		progress.throw_if_cancelled();
 
-		progress.report(Stage::Settings, 0.0f, "Reading user preferences from config/user_settings.cfg");
+		set_startup_component("user settings");
+		progress.report(Stage::Settings, 0.0f, "Reading user preferences from config/preferences");
 		user_settings = std::make_unique<IO::UserSettings>(IO::UserSettings::load_or_default());
 		progress.report(Stage::Settings, 0.4f, "Validated user settings schema (format version " + std::to_string(user_settings->format_version) + ")");
 		if (IO::UserSettings::previous_session_crashed()) {
-			Core::log_warning("The previous session did not terminate cleanly.");
+			const auto prev_marker = IO::UserSettings::read_previous_session_marker();
+			char crash_folder[512]{};
+			char crash_summary[512]{};
+			const bool has_crash_report = Core::Diagnostics::copy_environment_value("previous.crash.folder", crash_folder, sizeof(crash_folder))
+				&& crash_folder[0] != '\0'
+				&& std::string_view(crash_folder) != "none";
+			const bool has_crash_summary = Core::Diagnostics::copy_environment_value("previous.crash.summary", crash_summary, sizeof(crash_summary))
+				&& crash_summary[0] != '\0'
+				&& std::string_view(crash_summary) != "unavailable";
+
+			std::string prev_desc;
+			if (!prev_marker.session_id.empty()) {
+				prev_desc = "session " + prev_marker.session_id;
+				if (!prev_marker.started_at.empty()) {
+					prev_desc += " started at " + prev_marker.started_at;
+				}
+				if (prev_marker.pid > 0) {
+					prev_desc += ", PID " + std::to_string(prev_marker.pid);
+				}
+			} else {
+				prev_desc = "an earlier session";
+			}
+
+			std::string reason_detail;
+			if (has_crash_report) {
+				reason_detail = "A crash report was recorded in: " + std::string(crash_folder);
+				if (has_crash_summary) {
+					reason_detail += " (" + std::string(crash_summary) + ")";
+				}
+				reason_detail += ". Inspect report.txt and session.log inside that folder for the call stack and GPU/simulation state.";
+			} else {
+				const std::string sessions_dir = Core::Diagnostics::DiagnosticsSession::paths().sessions_directory.generic_string();
+				reason_detail = "No crash report was generated, which indicates the process was terminated externally (Task Manager / SIGKILL), its console window was closed directly, the system lost power, or a fatal driver reset terminated the process before handlers could run. Check the previous session log in '"
+					+ (sessions_dir.empty() ? std::string("logs/sessions") : sessions_dir) + "' to see the last completed operations.";
+			}
+
+			Core::log_warning(
+				"Unclean shutdown detected: " + prev_desc + " left the active session lock 'config/.session_active' on disk. "
+				+ reason_detail
+				+ " Automatic reload of the previous session performance profile has been disabled as a safety measure; you can restore it manually under Performance -> Overview & Presets."
+			);
 			progress.report(Stage::Settings, 0.7f, "Previous session ended unexpectedly; validating restored configuration state");
 		} else {
 			progress.report(
@@ -286,25 +333,43 @@ int run_interactive(const CommandLineOptions& options) {
 		Core::Diagnostics::set_environment("settings.default.scenario", user_settings->default_scenario_path);
 		Core::Diagnostics::set_environment("settings.load.scenario.on.startup", user_settings->load_scenario_on_startup ? "yes" : "no");
 		Core::Diagnostics::record_milestone("user settings loaded");
+		Core::log_info(
+			"Configuration loaded (format v" + std::to_string(user_settings->format_version)
+			+ ", GPU compute=" + (user_settings->default_use_gpu_compute ? "enabled" : "disabled")
+			+ ", policy=" + (user_settings->load_policy == IO::SettingsLoadPolicy::RestorePreviousSession ? "restore-session" : "reset-defaults")
+			+ ", default scenario='" + user_settings->default_scenario_path + "')"
+		);
 		progress.report(Stage::Settings, 0.9f, "Marking active session lock and synchronizing diagnostic environment");
-		IO::UserSettings::mark_session_started();
+		char started_stamp[48]{};
+		Core::Diagnostics::format_wall_clock(started_stamp, sizeof(started_stamp), "%Y-%m-%d %H:%M:%S", std::time(nullptr));
+		IO::UserSettings::mark_session_started(Core::Diagnostics::DiagnosticsSession::paths().session_id, Core::Diagnostics::current_process_id(), started_stamp);
 		session_marked = true;
 		progress.throw_if_cancelled();
 
+		set_startup_component("simulation orchestrator");
 		progress.report(Stage::Simulation, 0.0f, "Allocating lock-free SPSC command queues and deterministic scheduler");
 		orchestrator = std::make_unique<SimulationHost>();
 		progress.report(Stage::Simulation, 0.25f, "Initialized physical constants engine and Post-Newtonian N-body host");
 		progress.report(Stage::Simulation, 0.45f, "Restoring hardware performance profiler history from disk");
 		orchestrator->profiler().load_from_disk();
 		progress.report(Stage::Simulation, 0.70f, std::to_string(orchestrator->profiler().saved_runs().size()) + " benchmark runs restored; calibrating adaptive pacing");
+		set_startup_component("simulation thread & terminal REPL");
 		progress.report(Stage::Simulation, 0.85f, "Launching deterministic simulation thread and terminal REPL processor");
 		sim_thread = start_simulation_thread(*orchestrator);
 		repl = std::make_unique<TerminalRepl>(*orchestrator);
+		Core::log_info(
+			"Simulation host ready (metric='" + orchestrator->active_metric_name()
+			+ "', integrator='" + orchestrator->active_integrator_name()
+			+ "', saved profiler runs=" + std::to_string(orchestrator->profiler().saved_runs().size()) + ")"
+		);
+		set_startup_component("UI manager construction");
 		progress.report(Stage::Simulation, 1.0f, "Constructing user interface modules and GPU compute bridge");
 		ui_manager = std::make_unique<UI::UiManager>(*orchestrator, *user_settings);
 
+		set_startup_component("UI & graphics initialization");
 		ui_manager->initialize();
 
+		set_startup_component("finalizing workspace");
 		progress.report(Stage::Finalize, 0.0f, "Verifying simulation state, active metric, and N-body synchronization");
 		progress.throw_if_cancelled();
 		if (user_settings->show_system_console) {
@@ -318,15 +383,21 @@ int run_interactive(const CommandLineOptions& options) {
 		ui_manager->reveal_window();
 		progress.complete();
 		Core::Diagnostics::set_phase(Core::Diagnostics::AppPhase::Running);
-		Core::log_info("Startup completed in " + std::to_string(Core::Diagnostics::uptime_seconds()) + " s, workspace ready.");
+		Core::log_info(
+			"Startup completed in " + std::to_string(Core::Diagnostics::uptime_seconds())
+			+ " s (scenario='" + orchestrator->active_scenario_name()
+			+ "', metric='" + orchestrator->active_metric_name()
+			+ "', bodies=" + std::to_string(orchestrator->nbody_system().body_count())
+			+ "), workspace ready."
+		);
 		Startup::set_active_progress(nullptr);
 		splash.close();
 	} catch (const Startup::StartupCancelled&) {
 		cancelled = true;
 	} catch (const std::exception& ex) {
-		failure_message = ex.what();
+		failure_message = std::string("[") + startup_component + "] " + ex.what();
 	} catch (...) {
-		failure_message = "Unknown startup failure.";
+		failure_message = std::string("[") + startup_component + "] Unknown startup failure.";
 	}
 
 	if (progress.cancel_requested()) {
@@ -348,8 +419,16 @@ int run_interactive(const CommandLineOptions& options) {
 			IO::UserSettings::mark_session_ended_cleanly();
 		}
 		if (!cancelled) {
-			Core::log_error("Startup failed: " + failure_message);
-			Startup::PlatformBootstrap::show_fatal_error(Startup::ApplicationInfo::kProductName, "The application could not start.\n\n" + failure_message);
+			Core::Diagnostics::set_environment("startup.failure.component", startup_component);
+			Core::Diagnostics::set_environment("startup.failure.detail", failure_message);
+			Core::log_error("Startup failed at '" + startup_component + "': " + failure_message);
+			const std::string snapshot_folder = Core::Diagnostics::CrashReporter::capture_snapshot("startup initialization failure", failure_message.c_str());
+			std::string dialog_msg = "The application could not start during '" + startup_component + "'.\n\n" + failure_message;
+			if (!snapshot_folder.empty()) {
+				Core::log_info("Startup failure diagnostic snapshot written to: " + snapshot_folder);
+				dialog_msg += "\n\nDiagnostic snapshot saved to:\n" + snapshot_folder;
+			}
+			Startup::PlatformBootstrap::show_fatal_error(Startup::ApplicationInfo::kProductName, dialog_msg);
 			return EXIT_FAILURE;
 		}
 		return 0;

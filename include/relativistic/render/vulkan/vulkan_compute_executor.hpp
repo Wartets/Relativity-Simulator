@@ -1332,7 +1332,9 @@ public:
 				embedded_bytecode = std::vector<uint32_t>(fp64_tile_spv.begin(), fp64_tile_spv.end());
 			}
 		}
+		last_error_message_.clear();
 		if (!context.supports_fp64() && selected_shader_name.find("fp64") != std::string::npos) {
+			last_error_message_ = "Active Vulkan device does not support shaderFloat64 for " + selected_shader_name + ".";
 			return false;
 		}
 		if (report_progress) {
@@ -1353,6 +1355,7 @@ public:
 			bytecode = embedded_bytecode;
 		}
 		if (!bytecode.has_value()) {
+			last_error_message_ = "SPIR-V bytecode not found or invalid for " + selected_shader_name + ".";
 			if (report_progress) {
 				Startup::fail_subtask("shader.spirv", "SPIR-V bytecode not found");
 			}
@@ -1367,7 +1370,8 @@ public:
 		shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
 		shader_info.codeSize = bytecode->size() * sizeof(uint32_t);
 		shader_info.pCode = bytecode->data();
-		if (vkCreateShaderModule(device_, &shader_info, nullptr, &shader_module_) != VK_SUCCESS) {
+		if (const VkResult mod_res = vkCreateShaderModule(device_, &shader_info, nullptr, &shader_module_); mod_res != VK_SUCCESS) {
+			last_error_message_ = "vkCreateShaderModule failed for " + selected_shader_name + " (" + vk_result_name(mod_res) + " = " + std::to_string(static_cast<int>(mod_res)) + ").";
 			if (report_progress) {
 				Startup::fail_subtask("shader.spirv", "Failed to create VkShaderModule");
 			}
@@ -1485,7 +1489,11 @@ public:
 		pipeline_info.stage = stage_info;
 		pipeline_info.layout = pipeline_layout_;
 
-		if (pipeline_cache_.build_compute_pipeline(device_, pipeline_info, compute_pipeline_, report_progress, source.progress_callback, source.abort_flag) != VK_SUCCESS) {
+		if (const VkResult build_res = pipeline_cache_.build_compute_pipeline(device_, pipeline_info, compute_pipeline_, report_progress, source.progress_callback, source.abort_flag); build_res != VK_SUCCESS) {
+			last_error_message_ = "Compute pipeline compilation failed for " + selected_shader_name + " (" + vk_result_name(build_res) + " = " + std::to_string(static_cast<int>(build_res)) + ").";
+			if (report_progress) {
+				Startup::fail_subtask("shader.pipeline", last_error_message_);
+			}
 			if (auto abandoned = pipeline_cache_.take_abandoned_task()) {
 				std::lock_guard<std::mutex> task_lock(abandoned->mutex);
 				if (!abandoned->finished) {

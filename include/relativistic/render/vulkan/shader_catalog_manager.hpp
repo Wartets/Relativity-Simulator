@@ -336,7 +336,8 @@ public:
 		const VulkanContext* ctx,
 		PrecisionMode active_precision,
 		ShaderOptimizationLevel active_opt,
-		std::string_view active_archive_id = {}
+		std::string_view active_archive_id = {},
+		bool gpu_pipeline_active = true
 	) {
 		entries_.clear();
 		std::error_code ec;
@@ -356,7 +357,7 @@ public:
 				cur.opt_level = opt;
 				cur.shader_name = shader_name;
 				cur.origin = ShaderOrigin::CurrentBuild;
-				cur.active = (active_archive_id.empty() && pm == active_precision && opt == active_opt);
+				cur.active = (gpu_pipeline_active && active_archive_id.empty() && pm == active_precision && opt == active_opt);
 				cur.abi_hash = kShaderAbiHash;
 				cur.label = std::string("Current ") + precision_label(pm) + " (" + shader_optimization_level_label(opt) + ")";
 
@@ -448,7 +449,7 @@ public:
 					}
 					arch.spirv_path = item_dir.path() / arch.shader_name;
 					arch.cache_path = item_dir.path() / "pipeline.cache";
-					arch.active = (!active_archive_id.empty() && arch.entry_id == active_archive_id);
+					arch.active = (gpu_pipeline_active && !active_archive_id.empty() && arch.entry_id == active_archive_id);
 					evaluate_entry_status(arch, ctx);
 					entries_.push_back(std::move(arch));
 				}

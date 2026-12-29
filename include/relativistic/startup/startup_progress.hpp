@@ -122,6 +122,7 @@ struct StartupSnapshot {
 	std::string stage{};
 	std::string detail{};
 	std::string error{};
+	std::string selection_error{};
 	StartupPhase phase{StartupPhase::Running};
 	bool cancel_requested{false};
 	bool compiling_shaders{false};
@@ -151,6 +152,7 @@ private:
 	std::string stage_{};
 	std::string detail_{};
 	std::string error_{};
+	std::string selection_error_{};
 	float fraction_{0.0f};
 	float creep_limit_{0.0f};
 	StartupPhase phase_{StartupPhase::Running};
@@ -411,10 +413,27 @@ public:
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
 			selected_shader_ = selection;
+			selection_error_.clear();
 			decision_state_ = selection.use_cpu_only ? StartupDecisionState::BypassedToCpu : StartupDecisionState::SelectionConfirmed;
 		}
 		decision_cv_.notify_all();
 		update([]() {});
+	}
+
+	void report_startup_shader_failure(const StartupCatalogSummary& summary, std::string_view error_message) {
+		update([&]() {
+			catalog_summary_ = summary;
+			selection_error_.assign(error_message);
+			compiling_shaders_ = false;
+			compilation_indeterminate_ = false;
+			compilation_fraction_ = 0.0f;
+			compilation_stage_.clear();
+			subtasks_.clear();
+			decision_state_ = StartupDecisionState::WaitingForShaderSelection;
+			stage_.assign(StartupStage::RenderBackend.title);
+			detail_.assign("Shader compilation failed; select another pipeline or CPU mode");
+		});
+		decision_cv_.notify_all();
 	}
 
 	[[nodiscard]] StartupShaderSelection await_startup_shader_selection(bool interactive_window_open) {
@@ -510,6 +529,7 @@ public:
 			result.stage = stage_;
 			result.detail = detail_;
 			result.error = error_;
+			result.selection_error = selection_error_;
 			result.phase = phase_;
 			result.compiling_shaders = compiling_shaders_;
 			result.compilation_indeterminate = compilation_indeterminate_;

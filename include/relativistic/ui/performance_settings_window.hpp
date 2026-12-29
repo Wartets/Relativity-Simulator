@@ -223,6 +223,14 @@ public:
 
 	void attach_render_pipeline(Render::GeodesicComputePipeline& pipeline) noexcept {
 		render_pipeline_ = &pipeline;
+		if (pipeline.has_startup_selection()) {
+			const auto& sel = pipeline.startup_selection();
+			orchestrator_.set_physical_param(Orchestrator::ParameterType::UseGpuCompute, sel.use_cpu_only ? 0.0 : 1.0);
+			orchestrator_.set_physical_param(Orchestrator::ParameterType::PrecisionMode, static_cast<double>(sel.precision_mode));
+			orchestrator_.set_physical_param(Orchestrator::ParameterType::Custom, static_cast<double>(sel.opt_level), "shader_optimization_level");
+			orchestrator_.notify_state_changed();
+			sync_from_orchestrator();
+		}
 		render_pipeline_->set_cpu_fallback_during_compile(cpu_fallback_during_compile_);
 	}
 
@@ -370,6 +378,72 @@ private:
 		return (precision_mode_ == 1)
 			? Render::PrecisionMode::DoubleSingleEmulation
 			: ((precision_mode_ == 2) ? Render::PrecisionMode::NativeFloat32 : Render::PrecisionMode::NativeFloat64);
+	}
+
+	void render_compilation_progress_panel() const noexcept {
+		if (render_pipeline_ == nullptr) {
+			return;
+		}
+		const auto active_precision = active_precision_enum();
+		auto comp_status = render_pipeline_->precision_compilation_status(active_precision);
+		if (!comp_status.active) {
+			comp_status = render_pipeline_->any_compilation_status();
+		}
+		if (comp_status.active) {
+			const auto format_compile_duration = [](double seconds, char* buf, size_t buf_size) {
+				if (seconds >= 60.0) {
+					const int mins = static_cast<int>(seconds / 60.0);
+					const double rem = seconds - 60.0 * static_cast<double>(mins);
+					std::snprintf(buf, buf_size, "%d m %04.1f s", mins, rem);
+				} else {
+					std::snprintf(buf, buf_size, "%.1f s", seconds);
+				}
+			};
+			char elapsed_buf[32];
+			char cpu_buf[32];
+			char est_buf[32];
+			format_compile_duration(comp_status.elapsed_seconds, elapsed_buf, sizeof(elapsed_buf));
+			format_compile_duration(comp_status.cpu_seconds, cpu_buf, sizeof(cpu_buf));
+
+			const char* shader_str = comp_status.shader_name.empty() ? "GPU Compute Shader" : comp_status.shader_name.c_str();
+			const char* opt_str = Render::shader_optimization_level_label(comp_status.opt_level);
+			const char* cache_mode = comp_status.is_warm_cache ? "Warm Cache Load" : "Cold Driver Compile";
+			const char* stage_str = comp_status.stage.empty() ? "Compiling GPU compute shader" : comp_status.stage.c_str();
+			const char* mode_note = cpu_fallback_during_compile_ ? "CPU fallback active" : "viewport rendering paused";
+
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.14f, 0.19f, 0.92f));
+			if (ImGui::BeginChild("##ShaderCompileProgressPanel", ImVec2(0.0f, 76.0f), true)) {
+				ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Shader Pipeline Compiler: %s [%s] (%s)", shader_str, opt_str, cache_mode);
+				if (comp_status.estimated_total_seconds > 0.05) {
+					format_compile_duration(comp_status.estimated_total_seconds, est_buf, sizeof(est_buf));
+					ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "%s (%s) — Elapsed %s / ~%s · CPU %s", stage_str, mode_note, elapsed_buf, est_buf, cpu_buf);
+				} else {
+					ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "%s (%s) — Elapsed %s · CPU %s", stage_str, mode_note, elapsed_buf, cpu_buf);
+				}
+				if (comp_status.indeterminate) {
+					const float pulse = static_cast<float>(std::fmod(ImGui::GetTime() * 0.75, 2.0));
+					const float pos = (pulse <= 1.0f) ? pulse : (2.0f - pulse);
+					const float avail_w = ImGui::GetContentRegionAvail().x;
+					const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
+					const float bar_h = 8.0f;
+					ImDrawList* draw_list = ImGui::GetWindowDrawList();
+					draw_list->AddRectFilled(bar_pos, ImVec2(bar_pos.x + avail_w, bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_FrameBg), 2.0f);
+					const float seg_w = std::max(avail_w * 0.25f, 20.0f);
+					const float seg_x = bar_pos.x + pos * std::max(avail_w - seg_w, 0.0f);
+					draw_list->AddRectFilled(ImVec2(seg_x, bar_pos.y), ImVec2(std::min(bar_pos.x + avail_w, seg_x + seg_w), bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_PlotHistogram), 2.0f);
+					ImGui::Dummy(ImVec2(avail_w, bar_h));
+				} else {
+					char overlay[32];
+					std::snprintf(overlay, sizeof(overlay), "%.0f%%", static_cast<double>(comp_status.progress * 100.0f));
+					ImGui::ProgressBar(comp_status.progress, ImVec2(-1.0f, 12.0f), overlay);
+				}
+			}
+			ImGui::EndChild();
+			ImGui::PopStyleColor();
+		} else if (render_pipeline_->is_precision_failed(active_precision)) {
+			const std::string err = render_pipeline_->last_gpu_fallback_reason();
+			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "GPU compute shader failed for selected precision (%s); using CPU fallback.", err.empty() ? "compilation or device error" : err.c_str());
+		}
 	}
 
 	void render_overview_tab() noexcept {
@@ -553,7 +627,6 @@ private:
 		const bool gpu_platform_supported = is_gpu_platform_supported();
 		const bool startup_gpu_skipped = is_startup_gpu_skipped();
 		const bool use_gpu = p.use_gpu_compute && !startup_gpu_skipped;
-		const auto active_precision = active_precision_enum();
 
 		if (ImGui::CollapsingHeader("Resolution & Dynamic Scaling", ImGuiTreeNodeFlags_DefaultOpen)) {
 			if (slider_float_with_input("Internal Render Scale", &res_scale_, 0.01f, 2.00f, "%.3f", &res_scale_log_mode_, 0.01f, 2.00f)) {
@@ -646,42 +719,8 @@ private:
 			}
 
 			const bool compile_controls_disabled = !gpu_platform_supported || !use_gpu;
-			if (!compile_controls_disabled && render_pipeline_->is_compiling_precision(active_precision)) {
-				const auto comp_status = render_pipeline_->precision_compilation_status(active_precision);
-				const auto format_compile_duration = [](double seconds, char* buf, size_t buf_size) {
-					if (seconds >= 60.0) {
-						const int mins = static_cast<int>(seconds / 60.0);
-						const double rem = seconds - 60.0 * static_cast<double>(mins);
-						std::snprintf(buf, buf_size, "%d m %04.1f s", mins, rem);
-					} else {
-						std::snprintf(buf, buf_size, "%.1f s", seconds);
-					}
-				};
-				char elapsed_buf[32];
-				char cpu_buf[32];
-				format_compile_duration(comp_status.elapsed_seconds, elapsed_buf, sizeof(elapsed_buf));
-				format_compile_duration(comp_status.cpu_seconds, cpu_buf, sizeof(cpu_buf));
-				const char* stage_str = comp_status.stage.empty() ? "Compiling GPU compute shader" : comp_status.stage.c_str();
-				const char* mode_note = cpu_fallback_during_compile_ ? "CPU fallback active" : "rendering paused";
-				if (comp_status.indeterminate) {
-					ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %s · CPU %s", stage_str, mode_note, elapsed_buf, cpu_buf);
-					const float pulse = static_cast<float>(std::fmod(ImGui::GetTime() * 0.75, 2.0));
-					const float pos = (pulse <= 1.0f) ? pulse : (2.0f - pulse);
-					const float avail_w = ImGui::GetContentRegionAvail().x;
-					const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
-					const float bar_h = 4.0f;
-					ImDrawList* draw_list = ImGui::GetWindowDrawList();
-					draw_list->AddRectFilled(bar_pos, ImVec2(bar_pos.x + avail_w, bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_FrameBg), 2.0f);
-					const float seg_w = std::max(avail_w * 0.25f, 16.0f);
-					const float seg_x = bar_pos.x + pos * std::max(avail_w - seg_w, 0.0f);
-					draw_list->AddRectFilled(ImVec2(seg_x, bar_pos.y), ImVec2(std::min(bar_pos.x + avail_w, seg_x + seg_w), bar_pos.y + bar_h), ImGui::GetColorU32(ImGuiCol_PlotHistogram), 2.0f);
-					ImGui::Dummy(ImVec2(avail_w, bar_h));
-				} else {
-					ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s (%s) — %.0f%% · %s · CPU %s", stage_str, mode_note, static_cast<double>(comp_status.progress * 100.0f), elapsed_buf, cpu_buf);
-					ImGui::ProgressBar(comp_status.progress, ImVec2(-1.0f, 4.0f), "");
-				}
-			} else if (!compile_controls_disabled && render_pipeline_->is_precision_failed(active_precision)) {
-				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "GPU compute shader unavailable for selected precision; using CPU fallback.");
+			if (!compile_controls_disabled) {
+				render_compilation_progress_panel();
 			}
 
 			if (compile_controls_disabled) {
@@ -962,12 +1001,25 @@ private:
 			render_setting_tooltip("Maximum number of non-pinned archived shader versions kept per precision category (FP64, Double-Single, FP32).");
 
 			if (render_pipeline_ != nullptr) {
+				const std::string active_arch = render_pipeline_->active_archive_id();
+				const char* active_prec_str = Render::ShaderCatalogManager::precision_label(render_pipeline_->config().precision);
+				const char* active_opt_str = Render::shader_optimization_level_label(render_pipeline_->active_optimization_level());
+				if (startup_gpu_skipped || !use_gpu_setting) {
+					ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.55f, 1.0f), "Active Render Mode: CPU-Only (No GPU shader pipeline active)");
+				} else {
+					ImGui::TextColored(ImVec4(0.45f, 0.90f, 1.0f, 1.0f), "Active Shader: %s | %s | %s",
+						active_prec_str,
+						active_opt_str,
+						active_arch.empty() ? "Current Build" : active_arch.c_str());
+				}
+				render_compilation_progress_panel();
+
 				const char* prec_filters[] = {"All Precisions", "FP64 Native", "Double-Single", "FP32 Fast"};
-				ImGui::SetNextItemWidth(160.0f);
+				ImGui::SetNextItemWidth(150.0f);
 				ImGui::Combo("##ShaderPrecFilter", &shader_precision_filter_, prec_filters, IM_ARRAYSIZE(prec_filters));
 				ImGui::SameLine();
 				const char* sort_modes[] = {"Date (Newest)", "Precision", "Compile Time", "Disk Size", "Status"};
-				ImGui::SetNextItemWidth(150.0f);
+				ImGui::SetNextItemWidth(145.0f);
 				ImGui::Combo("##ShaderSortMode", &shader_sort_mode_, sort_modes, IM_ARRAYSIZE(sort_modes));
 				ImGui::SameLine();
 				ImGui::Checkbox("Compatible Only", &shader_compatible_only_);
@@ -975,6 +1027,7 @@ private:
 				if (ImGui::Button("Refresh")) {
 					render_pipeline_->refresh_shader_catalog();
 				}
+				render_setting_tooltip("Rescan disk shader caches and archived versions.");
 				ImGui::SameLine();
 				if (ImGui::Button("Purge Obsolete")) {
 					static_cast<void>(render_pipeline_->purge_obsolete_shaders());
@@ -992,103 +1045,184 @@ private:
 					static_cast<Render::ShaderSortMode>(std::clamp(shader_sort_mode_, 0, 4))
 				);
 
-				if (ImGui::BeginTable("##ShaderCatalogTable", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, 180.0f))) {
-					ImGui::TableSetupColumn("Pipeline / Version", ImGuiTableColumnFlags_WidthStretch);
-					ImGui::TableSetupColumn("Precision", ImGuiTableColumnFlags_WidthFixed, 92.0f);
-					ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 125.0f);
-					ImGui::TableSetupColumn("Timing", ImGuiTableColumnFlags_WidthFixed, 80.0f);
-					ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, 72.0f);
-					ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 145.0f);
+				if (ImGui::BeginTable("##ShaderCatalogTable", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY | ImGuiTableFlags_PadOuterX, ImVec2(0.0f, 220.0f))) {
+					ImGui::TableSetupScrollFreeze(0, 1);
+					ImGui::TableSetupColumn("Pipeline / Source", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+					ImGui::TableSetupColumn("Precision", ImGuiTableColumnFlags_WidthFixed, 106.0f);
+					ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 140.0f);
+					ImGui::TableSetupColumn("Est. Time", ImGuiTableColumnFlags_WidthFixed, 84.0f);
+					ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, 74.0f);
+					ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 188.0f);
 					ImGui::TableHeadersRow();
 
 					for (const auto& entry : entries) {
 						ImGui::TableNextRow();
 						ImGui::PushID(entry.entry_id.c_str());
 
+						const bool is_failed_entry = (entry.origin == Render::ShaderOrigin::CurrentBuild)
+							&& (entry.opt_level == render_pipeline_->active_optimization_level())
+							&& render_pipeline_->is_precision_failed(entry.precision);
+						const bool is_compiling_this = (entry.origin == Render::ShaderOrigin::CurrentBuild)
+							&& (entry.opt_level == render_pipeline_->active_optimization_level())
+							&& render_pipeline_->is_compiling_precision(entry.precision);
+						const bool is_unavailable = is_failed_entry
+							|| entry.status == Render::ShaderCacheStatus::AbiIncompatible
+							|| entry.status == Render::ShaderCacheStatus::DeviceIncompatible
+							|| entry.status == Render::ShaderCacheStatus::Corrupted
+							|| entry.status == Render::ShaderCacheStatus::MissingBinary;
+
+						if (is_unavailable) {
+							ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.55f);
+						}
+
 						ImGui::TableSetColumnIndex(0);
-						ImGui::TextUnformatted(entry.label.c_str());
 						if (entry.active) {
+							ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.45f, 1.0f), "[ACTIVE]");
 							ImGui::SameLine();
-							ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.45f, 1.0f), "[Active]");
+						}
+						if (entry.origin == Render::ShaderOrigin::CurrentBuild) {
+							ImGui::TextUnformatted(Render::shader_optimization_level_label(entry.opt_level));
+						} else {
+							ImGui::Text("[Archive] %s", entry.label.c_str());
 						}
 						if (entry.pinned) {
 							ImGui::SameLine();
 							ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.35f, 1.0f), "[Pinned]");
 						}
+						if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+							ImGui::SetTooltip("Shader: %s\nOptimization: %s\nSource: %s",
+								entry.shader_name.c_str(),
+								Render::shader_optimization_level_label(entry.opt_level),
+								entry.origin == Render::ShaderOrigin::CurrentBuild ? "Current Build SPIR-V" : entry.entry_id.c_str());
+						}
 
 						ImGui::TableSetColumnIndex(1);
-						ImGui::TextUnformatted(Render::ShaderCatalogManager::precision_label(entry.precision));
+						const char* short_prec = (entry.precision == Render::PrecisionMode::NativeFloat64)
+							? "FP64 Native"
+							: ((entry.precision == Render::PrecisionMode::DoubleSingleEmulation) ? "Double-Single" : "FP32 Fast");
+						ImGui::TextUnformatted(short_prec);
 
 						ImGui::TableSetColumnIndex(2);
 						ImVec4 st_col(0.8f, 0.8f, 0.8f, 1.0f);
-						if (entry.status == Render::ShaderCacheStatus::WarmCacheReady) st_col = ImVec4(0.35f, 0.95f, 0.45f, 1.0f);
-						else if (entry.status == Render::ShaderCacheStatus::ColdCompileRequired) st_col = ImVec4(1.0f, 0.80f, 0.30f, 1.0f);
-						else if (entry.status == Render::ShaderCacheStatus::AbiIncompatible || entry.status == Render::ShaderCacheStatus::Corrupted || entry.status == Render::ShaderCacheStatus::DeviceIncompatible) st_col = ImVec4(1.0f, 0.40f, 0.35f, 1.0f);
-						ImGui::TextColored(st_col, "%s", Render::ShaderCatalogManager::status_label(entry.status));
-						if (ImGui::IsItemHovered() && !entry.status_reason.empty()) {
-							ImGui::SetTooltip("%s", entry.status_reason.c_str());
+						const char* status_text = Render::ShaderCatalogManager::status_label(entry.status);
+						if (is_failed_entry) {
+							status_text = "Compilation Failed";
+							st_col = ImVec4(1.0f, 0.40f, 0.35f, 1.0f);
+						} else if (is_compiling_this) {
+							status_text = "Compiling...";
+							st_col = ImVec4(1.0f, 0.85f, 0.25f, 1.0f);
+						} else if (entry.status == Render::ShaderCacheStatus::WarmCacheReady) {
+							status_text = "Warm Cache";
+							st_col = ImVec4(0.35f, 0.95f, 0.45f, 1.0f);
+						} else if (entry.status == Render::ShaderCacheStatus::ColdCompileRequired) {
+							status_text = "Cold Compile";
+							st_col = ImVec4(1.0f, 0.80f, 0.30f, 1.0f);
+						} else if (is_unavailable) {
+							st_col = ImVec4(1.0f, 0.40f, 0.35f, 1.0f);
+						}
+						ImGui::TextColored(st_col, "%s", status_text);
+						if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+							if (is_failed_entry && !fallback_reason.empty()) {
+								ImGui::SetTooltip("%s", fallback_reason.c_str());
+							} else if (!entry.status_reason.empty()) {
+								ImGui::SetTooltip("%s", entry.status_reason.c_str());
+							}
 						}
 
 						ImGui::TableSetColumnIndex(3);
 						if (entry.status == Render::ShaderCacheStatus::WarmCacheReady && entry.warm_load_seconds > 0.0) {
-							ImGui::Text("%.2fs", entry.warm_load_seconds);
+							ImGui::Text("%.2fs warm", entry.warm_load_seconds);
+							if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+								ImGui::SetTooltip("Measured warm cache load: %.2f +/- %.2f s (%u runs)",
+									entry.warm_load_seconds, entry.warm_uncertainty_seconds, entry.warm_sample_count);
+							}
 						} else if (entry.cold_compile_seconds > 0.0) {
-							ImGui::Text("%.1fs", entry.cold_compile_seconds);
+							ImGui::Text("%.1fs cold", entry.cold_compile_seconds);
+							if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+								ImGui::SetTooltip("Measured cold driver compile: %.1f +/- %.1f s (%u runs)",
+									entry.cold_compile_seconds, entry.cold_uncertainty_seconds, entry.cold_sample_count);
+							}
 						} else {
 							ImGui::TextDisabled("-");
 						}
 
 						ImGui::TableSetColumnIndex(4);
 						const uint64_t total_kb = (entry.spirv_bytes + entry.cache_bytes) / 1024ULL;
-						ImGui::Text("%llu KiB", static_cast<unsigned long long>(total_kb));
+						if (total_kb >= 1024ULL) {
+							ImGui::Text("%.1f MiB", static_cast<double>(total_kb) / 1024.0);
+						} else {
+							ImGui::Text("%llu KiB", static_cast<unsigned long long>(total_kb));
+						}
+						if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+							ImGui::SetTooltip("SPIR-V: %llu KiB\nDriver PSO Cache: %llu KiB",
+								static_cast<unsigned long long>(entry.spirv_bytes / 1024ULL),
+								static_cast<unsigned long long>(entry.cache_bytes / 1024ULL));
+						}
+
+						if (is_unavailable) {
+							ImGui::PopStyleVar();
+						}
 
 						ImGui::TableSetColumnIndex(5);
-						const bool can_activate = (entry.status == Render::ShaderCacheStatus::WarmCacheReady || entry.status == Render::ShaderCacheStatus::ColdCompileRequired);
-						if (!can_activate || entry.active) ImGui::BeginDisabled(true);
-						if (ImGui::SmallButton("Use")) {
+						const bool can_activate = !is_unavailable && !is_compiling_this && !entry.active;
+						if (!can_activate) ImGui::BeginDisabled(true);
+						if (ImGui::SmallButton(entry.active ? "Active" : "Activate")) {
 							precision_mode_ = static_cast<int>(entry.precision);
 							shader_opt_level_ = static_cast<int>(entry.opt_level);
+							static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::UseGpuCompute, 1.0)));
 							static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::PrecisionMode, static_cast<double>(precision_mode_))));
 							std::optional<std::string> arch_opt = (entry.origin == Render::ShaderOrigin::ArchivedVersion) ? std::optional<std::string>(entry.entry_id) : std::nullopt;
 							render_pipeline_->switch_shader_pipeline(entry.precision, entry.opt_level, arch_opt);
+							if (settings_persist_callback_) settings_persist_callback_();
 						}
-						if (!can_activate || entry.active) ImGui::EndDisabled();
+						if (!can_activate) ImGui::EndDisabled();
+						if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+							if (entry.active) ImGui::SetTooltip("This pipeline is currently active.");
+							else if (is_compiling_this) ImGui::SetTooltip("Compilation is already in progress.");
+							else if (is_unavailable) ImGui::SetTooltip("%s", is_failed_entry ? (fallback_reason.empty() ? "Compilation failed." : fallback_reason.c_str()) : entry.status_reason.c_str());
+							else ImGui::SetTooltip("Switch the GPU renderer to this shader pipeline (compiles in background if cold, using CPU fallback meanwhile).");
+						}
 
 						if (entry.origin == Render::ShaderOrigin::ArchivedVersion) {
 							ImGui::SameLine();
 							if (ImGui::SmallButton(entry.pinned ? "Unpin" : "Pin")) {
 								static_cast<void>(render_pipeline_->pin_archived_shader(entry.entry_id, !entry.pinned));
 							}
+							if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+								ImGui::SetTooltip(entry.pinned ? "Unpin this archive so retention cleanup may prune it." : "Pin this archive to protect it from automatic retention cleanup.");
+							}
 						}
 
-						if (entry.origin == Render::ShaderOrigin::CurrentBuild && entry.status == Render::ShaderCacheStatus::WarmCacheReady) {
+						if (!is_unavailable && entry.origin == Render::ShaderOrigin::CurrentBuild && entry.status == Render::ShaderCacheStatus::WarmCacheReady) {
 							ImGui::SameLine();
-							if (ImGui::SmallButton("Arch")) {
+							if (ImGui::SmallButton("Archive")) {
 								static_cast<void>(render_pipeline_->archive_current_shader(entry.precision, entry.opt_level));
 								static_cast<void>(render_pipeline_->enforce_shader_retention(static_cast<uint32_t>(shader_retention_limit_)));
 							}
-							if (ImGui::IsItemHovered()) {
-								ImGui::SetTooltip("Archive this SPIR-V and warm driver cache snapshot.");
+							if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+								ImGui::SetTooltip("Save a versioned snapshot of this SPIR-V and warm driver PSO cache.");
 							}
 						}
 
-						if (entry.origin == Render::ShaderOrigin::CurrentBuild && entry.status == Render::ShaderCacheStatus::ColdCompileRequired && entry.opt_level == static_cast<Render::ShaderOptimizationLevel>(shader_opt_level_)) {
+						if (!is_unavailable && entry.origin == Render::ShaderOrigin::CurrentBuild && entry.status == Render::ShaderCacheStatus::ColdCompileRequired && entry.opt_level == static_cast<Render::ShaderOptimizationLevel>(shader_opt_level_)) {
 							ImGui::SameLine();
-							const bool compiling_this = render_pipeline_->is_compiling_precision(entry.precision);
-							if (compiling_this) ImGui::BeginDisabled(true);
-							if (ImGui::SmallButton("Warm")) {
+							if (is_compiling_this) ImGui::BeginDisabled(true);
+							if (ImGui::SmallButton("Precompile")) {
 								render_pipeline_->precompile_precision_background(entry.precision);
 							}
-							if (compiling_this) ImGui::EndDisabled();
+							if (is_compiling_this) ImGui::EndDisabled();
 							if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-								ImGui::SetTooltip(compiling_this ? "Compilation already in progress." : "Precompile this shader pipeline in the background to warm the driver cache.");
+								ImGui::SetTooltip(is_compiling_this ? "Compilation already in progress." : "Compile this shader pipeline in the background to warm the driver cache.");
 							}
 						}
 
 						if (!entry.active && (entry.origin == Render::ShaderOrigin::ArchivedVersion || entry.cache_bytes > 0U)) {
 							ImGui::SameLine();
-							if (ImGui::SmallButton("Del")) {
+							if (ImGui::SmallButton("Delete")) {
 								static_cast<void>(render_pipeline_->delete_catalog_entry(entry.entry_id));
+							}
+							if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+								ImGui::SetTooltip(entry.origin == Render::ShaderOrigin::ArchivedVersion ? "Delete this archived shader version from disk." : "Delete the cached driver PSO file for this pipeline.");
 							}
 						}
 

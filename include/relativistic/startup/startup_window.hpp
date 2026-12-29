@@ -261,6 +261,7 @@ private:
 	bool compile_all_armed_{false};
 	StartupCatalogSummary catalog_summary_{};
 	StartupShaderSelection selection_{};
+	std::wstring selection_error_{};
 	int archive_index_{-1};
 	HWND tooltip_hwnd_{nullptr};
 	Control tooltip_control_{Control::None};
@@ -1202,6 +1203,9 @@ private:
 			confirm_msg += L" mode. Cold builds may take several minutes.";
 			est_line = std::move(confirm_msg);
 			est_color = StartupPalette::kTextWarning;
+		} else if (!selection_error_.empty()) {
+			est_line = selection_error_;
+			est_color = StartupPalette::kTextError;
 		}
 		draw_text(device, est_line, fonts_.caption, est_color, selection_estimate_rect_, wrap_top);
 
@@ -1364,6 +1368,7 @@ private:
 				break;
 			case Control::PrecFp64:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available) {
 					selection_.use_cpu_only = false;
 					selection_.precision_mode = 0U;
@@ -1372,6 +1377,7 @@ private:
 				break;
 			case Control::PrecDs:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available) {
 					selection_.use_cpu_only = false;
 					selection_.precision_mode = 1U;
@@ -1380,6 +1386,7 @@ private:
 				break;
 			case Control::PrecFp32:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available) {
 					selection_.use_cpu_only = false;
 					selection_.precision_mode = 2U;
@@ -1388,11 +1395,13 @@ private:
 				break;
 			case Control::PrecCpu:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				selection_.use_cpu_only = true;
 				InvalidateRect(hwnd, nullptr, FALSE);
 				break;
 			case Control::OptDev:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (catalog_summary_.vulkan_available && !selection_.use_cpu_only) {
 					selection_.opt_level = 0U;
 					InvalidateRect(hwnd, nullptr, FALSE);
@@ -1400,6 +1409,7 @@ private:
 				break;
 			case Control::OptBalanced:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (catalog_summary_.vulkan_available && !selection_.use_cpu_only) {
 					selection_.opt_level = 1U;
 					InvalidateRect(hwnd, nullptr, FALSE);
@@ -1407,6 +1417,7 @@ private:
 				break;
 			case Control::OptMax:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (catalog_summary_.vulkan_available && !selection_.use_cpu_only) {
 					selection_.opt_level = 2U;
 					InvalidateRect(hwnd, nullptr, FALSE);
@@ -1414,6 +1425,7 @@ private:
 				break;
 			case Control::ArchivePrev:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (!catalog_summary_.archives.empty()) {
 					if (archive_index_ < 0) archive_index_ = static_cast<int>(catalog_summary_.archives.size()) - 1;
 					else archive_index_ = (archive_index_ == 0) ? -1 : (archive_index_ - 1);
@@ -1431,6 +1443,7 @@ private:
 				break;
 			case Control::ArchiveNext:
 				compile_all_armed_ = false;
+				selection_error_.clear();
 				if (!catalog_summary_.archives.empty()) {
 					if (archive_index_ + 1 >= static_cast<int>(catalog_summary_.archives.size())) archive_index_ = -1;
 					else ++archive_index_;
@@ -1519,14 +1532,34 @@ private:
 			const bool next_selection_mode = (snapshot.decision_state == StartupDecisionState::WaitingForShaderSelection) && !cancelling_ && phase_ == StartupPhase::Running;
 			if (next_selection_mode) {
 				catalog_summary_ = snapshot.catalog_summary;
+				selection_error_ = widen_utf8(snapshot.selection_error);
 				if (!selection_mode_) {
 					selection_ = snapshot.selected_shader;
+					compile_all_armed_ = false;
+					const uint32_t opt = std::min<uint32_t>(selection_.opt_level, 2U);
+					const bool fp64_ok = catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
+					const bool ds_ok = catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
+					const bool fp32_ok = catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
+					if (archive_index_ >= 0 && (static_cast<size_t>(archive_index_) >= catalog_summary_.archives.size() || !catalog_summary_.archives[static_cast<size_t>(archive_index_)].compatible)) {
+						archive_index_ = -1;
+						selection_.archived_entry_id.clear();
+					}
 					if (!catalog_summary_.vulkan_available) {
 						selection_.use_cpu_only = true;
-					} else if (selection_.precision_mode == 0U && !catalog_summary_.supports_fp64) {
-						selection_.precision_mode = 1U;
+					} else if (!selection_.use_cpu_only) {
+						const bool current_ok = (selection_.precision_mode == 0U && fp64_ok)
+							|| (selection_.precision_mode == 1U && ds_ok)
+							|| (selection_.precision_mode == 2U && fp32_ok);
+						if (!current_ok) {
+							if (fp64_ok) selection_.precision_mode = 0U;
+							else if (ds_ok) selection_.precision_mode = 1U;
+							else if (fp32_ok) selection_.precision_mode = 2U;
+							else selection_.use_cpu_only = true;
+						}
 					}
 				}
+			} else {
+				selection_error_.clear();
 			}
 			if (next_selection_mode != selection_mode_) {
 				selection_mode_ = next_selection_mode;

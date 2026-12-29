@@ -346,6 +346,10 @@ struct PrecisionCompilationStatus {
 	float progress{0.0f};
 	double elapsed_seconds{0.0};
 	double cpu_seconds{0.0};
+	double estimated_total_seconds{0.0};
+	bool is_warm_cache{false};
+	ShaderOptimizationLevel opt_level{ShaderOptimizationLevel::MaxPerformance};
+	std::string shader_name{};
 	std::string stage{};
 };
 
@@ -480,8 +484,13 @@ private:
 	std::atomic<float> compile_progress_{0.0f};
 	std::atomic<double> compile_elapsed_seconds_{0.0};
 	std::atomic<double> compile_cpu_seconds_{0.0};
+	std::atomic<double> compile_estimated_seconds_{0.0};
+	std::atomic<bool> compile_is_warm_{false};
 	mutable std::mutex compile_status_mutex_{};
 	std::string compile_stage_{};
+	std::string compile_shader_name_{};
+	bool has_startup_selection_{false};
+	Startup::StartupShaderSelection startup_selection_{};
 	std::jthread worker_thread_;
 	std::jthread prewarm_thread_;
 	static constexpr size_t kMaxGpuBackgroundBodies = 512;
@@ -776,16 +785,23 @@ private:
 		return false;
 	}
 
-	void ensure_executor_slot(
+	bool ensure_executor_slot(
 		std::unique_ptr<VulkanComputeExecutor>& slot,
 		std::string_view file_name,
 		std::span<const uint32_t> embedded,
 		bool tile_dispatch,
 		std::string_view failure_warning,
-		bool report_startup_progress = true
+		bool report_startup_progress = true,
+		std::string* out_error = nullptr
 	) noexcept {
-		if (slot != nullptr || !context_.has_compute_device()) {
-			return;
+		if (!context_.has_compute_device()) {
+			if (out_error != nullptr) {
+				*out_error = "No Vulkan compute device available.";
+			}
+			return false;
+		}
+		if (slot != nullptr && slot->is_ready()) {
+			return true;
 		}
 		try {
 			auto candidate = std::make_unique<VulkanComputeExecutor>();
@@ -795,6 +811,9 @@ private:
 			source.tile_dispatch = tile_dispatch;
 			source.report_startup_progress = report_startup_progress;
 			source.opt_level = opt_level_.load(std::memory_order_acquire);
+			if (report_startup_progress && Startup::active_progress() != nullptr) {
+				source.progress_callback = [](const VulkanPipelineCache::CompileProgress&) noexcept {};
+			}
 			{
 				std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
 				if (!tile_dispatch && !pending_archive_spirv_.empty() && !active_archive_id_.empty()) {
@@ -814,14 +833,29 @@ private:
 			}
 			if (candidate->initialize(context_, source)) {
 				slot = std::move(candidate);
-			} else if (!failure_warning.empty()) {
-				Core::log_warning(std::string(failure_warning));
+				return true;
 			}
+			const std::string detail = candidate->last_error_message();
+			if (out_error != nullptr) {
+				*out_error = detail.empty() ? ("Failed to initialize " + std::string(file_name)) : detail;
+			}
+			if (!failure_warning.empty()) {
+				Core::log_warning(detail.empty() ? std::string(failure_warning) : (std::string(failure_warning) + " (" + detail + ")"));
+			}
+			return false;
 		} catch (const std::exception& ex) {
+			if (out_error != nullptr) {
+				*out_error = ex.what();
+			}
 			Core::log_error(std::string("GPU compute pipeline initialization failed: ") + ex.what());
 			slot.reset();
+			return false;
 		} catch (...) {
+			if (out_error != nullptr) {
+				*out_error = "Unknown GPU compute pipeline initialization error.";
+			}
 			slot.reset();
+			return false;
 		}
 	}
 
@@ -883,12 +917,23 @@ private:
 			file_name = resolved.first;
 			embedded = resolved.second;
 		}
+		const ShaderOptimizationLevel current_opt = opt_level_.load(std::memory_order_acquire);
+		const std::filesystem::path expected_cache = VulkanPipelineCache::cache_file_path(file_name, current_opt);
+		std::error_code cache_ec;
+		const bool likely_warm = std::filesystem::exists(expected_cache, cache_ec);
+		const auto timing_rec = VulkanPipelineCache::read_timing_file(file_name, current_opt);
+		const double est_sec = likely_warm
+			? ((timing_rec.warm_mean_seconds > 0.0) ? timing_rec.warm_mean_seconds : timing_rec.warm_seconds)
+			: ((timing_rec.cold_mean_seconds > 0.0) ? timing_rec.cold_mean_seconds : timing_rec.cold_seconds);
 		compile_indeterminate_.store(true, std::memory_order_release);
 		compile_progress_.store(0.0f, std::memory_order_release);
 		compile_elapsed_seconds_.store(0.0, std::memory_order_release);
 		compile_cpu_seconds_.store(0.0, std::memory_order_release);
+		compile_estimated_seconds_.store(est_sec, std::memory_order_release);
+		compile_is_warm_.store(likely_warm, std::memory_order_release);
 		{
 			std::lock_guard<std::mutex> status_lock(compile_status_mutex_);
+			compile_shader_name_.assign(file_name);
 			compile_stage_ = "Initializing shader compilation";
 		}
 		compiling_precision_mask_.fetch_or(bit, std::memory_order_release);
@@ -930,6 +975,7 @@ private:
 			set_gpu_fallback_reason(std::string("GPU shader compilation failed for ") + std::string(file_name));
 		}
 		compiling_precision_mask_.fetch_and(~bit, std::memory_order_release);
+		refresh_shader_catalog();
 		if (!config_.headless && is_running_.load(std::memory_order_acquire) && (ok || last_render_route_.load(std::memory_order_acquire) == static_cast<int>(ExecutionRoute::SkippedForGpuCompile))) {
 			const PrecisionMode effective_active = effective_gpu_precision(precision_mode_.load(std::memory_order_acquire), context_.supports_fp64());
 			if (effective_active == mode || last_render_route_.load(std::memory_order_acquire) == static_cast<int>(ExecutionRoute::SkippedForGpuCompile)) {
@@ -2123,9 +2169,10 @@ public:
 					precision_mode_.store(config_.precision, std::memory_order_relaxed);
 					opt_level_.store(config_.opt_level, std::memory_order_relaxed);
 				}
-				const Startup::StartupCatalogSummary summary = build_startup_catalog_summary();
+
+				Startup::StartupCatalogSummary summary = build_startup_catalog_summary();
 				bool skip_selection = false;
-				if (config_.auto_start_if_warm && proceed_with_gpu) {
+				if (config_.auto_start_if_warm && proceed_with_gpu && !prog_def.use_cpu_only) {
 					std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
 					if (!config_.preferred_archive_id.empty()) {
 						if (const auto arch = catalog_.find_by_id(config_.preferred_archive_id)) {
@@ -2144,80 +2191,147 @@ public:
 						}
 					}
 				}
+
+				Startup::StartupShaderSelection initial_sel{};
+				initial_sel.use_cpu_only = !proceed_with_gpu || prog_def.use_cpu_only;
+				initial_sel.precision_mode = static_cast<uint32_t>(config_.precision);
+				initial_sel.opt_level = static_cast<uint32_t>(config_.opt_level);
+				initial_sel.archived_entry_id = config_.preferred_archive_id;
+				prog->set_default_shader_selection(initial_sel);
 				if (!skip_selection) {
-					Startup::StartupShaderSelection initial_sel{};
-					initial_sel.use_cpu_only = !proceed_with_gpu || prog_def.use_cpu_only;
-					initial_sel.precision_mode = static_cast<uint32_t>(config_.precision);
-					initial_sel.opt_level = static_cast<uint32_t>(config_.opt_level);
-					initial_sel.archived_entry_id = config_.preferred_archive_id;
-					prog->set_default_shader_selection(initial_sel);
 					prog->set_catalog_summary(summary);
-					const auto chosen = prog->await_startup_shader_selection(prog->is_interactive_window_open());
-					if (chosen.use_cpu_only) {
+				}
+
+				std::string accumulated_errors;
+				for (;;) {
+					prog->throw_if_cancelled();
+					Startup::StartupShaderSelection chosen = skip_selection
+						? initial_sel
+						: prog->await_startup_shader_selection(prog->is_interactive_window_open());
+					skip_selection = false;
+
+					startup_selection_ = chosen;
+					has_startup_selection_ = true;
+
+					if (chosen.use_cpu_only || !context_.has_compute_device()) {
 						proceed_with_gpu = false;
 						cpu_only_mode_.store(true, std::memory_order_release);
 						use_gpu_compute_.store(false, std::memory_order_relaxed);
 						Core::log_info("Startup shader selection: CPU-only mode chosen; GPU compute skipped.");
 						Core::Diagnostics::record_milestone("startup shader selection: CPU-only");
-					} else {
-						config_.precision = static_cast<PrecisionMode>(std::min<uint32_t>(chosen.precision_mode, 2U));
-						config_.opt_level = static_cast<ShaderOptimizationLevel>(std::min<uint32_t>(chosen.opt_level, 2U));
-						precision_mode_.store(config_.precision, std::memory_order_relaxed);
-						opt_level_.store(config_.opt_level, std::memory_order_relaxed);
-						if (!chosen.archived_entry_id.empty()) {
-							std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
-							if (const auto arch = catalog_.find_by_id(chosen.archived_entry_id)) {
-								if (arch->status != ShaderCacheStatus::AbiIncompatible && arch->status != ShaderCacheStatus::Corrupted) {
-									active_archive_id_ = arch->entry_id;
-									pending_archive_spirv_ = arch->spirv_path;
-								}
+						break;
+					}
+
+					config_.precision = static_cast<PrecisionMode>(std::min<uint32_t>(chosen.precision_mode, 2U));
+					config_.opt_level = static_cast<ShaderOptimizationLevel>(std::min<uint32_t>(chosen.opt_level, 2U));
+					precision_mode_.store(config_.precision, std::memory_order_relaxed);
+					opt_level_.store(config_.opt_level, std::memory_order_relaxed);
+					active_archive_id_.clear();
+					pending_archive_spirv_.clear();
+					if (!chosen.archived_entry_id.empty()) {
+						std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
+						if (const auto arch = catalog_.find_by_id(chosen.archived_entry_id)) {
+							if (arch->status != ShaderCacheStatus::AbiIncompatible && arch->status != ShaderCacheStatus::Corrupted) {
+								active_archive_id_ = arch->entry_id;
+								pending_archive_spirv_ = arch->spirv_path;
 							}
 						}
-						Core::log_info(std::string("Startup shader selection: ") + ShaderCatalogManager::precision_label(config_.precision) + " | " + shader_optimization_level_label(config_.opt_level) + (active_archive_id_.empty() ? std::string(" | Current Build") : (" | Archive: " + active_archive_id_)));
-						Core::Diagnostics::record_milestone(std::string("startup shader selection: ") + ShaderCatalogManager::precision_label(config_.precision));
 					}
-				} else {
-					Core::log_info(std::string("Auto-started with warm cached shader: ") + ShaderCatalogManager::precision_label(config_.precision) + " | " + shader_optimization_level_label(config_.opt_level));
-					Core::Diagnostics::record_milestone("startup shader auto-applied (warm cache)");
-				}
-			}
+					Core::log_info(std::string("Startup shader selection: ") + ShaderCatalogManager::precision_label(config_.precision) + " | " + shader_optimization_level_label(config_.opt_level) + (active_archive_id_.empty() ? std::string(" | Current Build") : (" | Archive: " + active_archive_id_)));
+					Core::Diagnostics::record_milestone(std::string("startup shader selection: ") + ShaderCatalogManager::precision_label(config_.precision));
 
-			bool compile_all_requested = false;
-			if (!config_.headless && Startup::active_progress() != nullptr) {
-				compile_all_requested = Startup::active_progress()->snapshot().selected_shader.compile_all_precisions;
-			}
-			if (proceed_with_gpu && context_.has_compute_device()) {
-				Startup::note("Initializing the GPU compute executor...");
-				std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
-				if (compile_all_requested) {
-					std::vector<PrecisionMode> all_modes;
-					if (context_.supports_fp64()) {
-						all_modes.push_back(PrecisionMode::NativeFloat64);
+					Startup::note("Initializing the GPU compute executor...");
+					std::vector<PrecisionMode> targets;
+					if (chosen.compile_all_precisions) {
+						if (context_.supports_fp64()) {
+							targets.push_back(PrecisionMode::NativeFloat64);
+						}
+						targets.push_back(PrecisionMode::DoubleSingleEmulation);
+						targets.push_back(PrecisionMode::NativeFloat32);
+					} else {
+						targets.push_back(effective_gpu_precision(config_.precision, context_.supports_fp64()));
 					}
-					all_modes.push_back(PrecisionMode::DoubleSingleEmulation);
-					all_modes.push_back(PrecisionMode::NativeFloat32);
-					for (size_t mi = 0; mi < all_modes.size(); ++mi) {
-						const PrecisionMode pm = all_modes[mi];
-						const auto src = resolve_variant_shader(pm, ShaderVariant::Core);
-						Startup::note("Compiling all precisions (" + std::to_string(mi + 1) + "/" + std::to_string(all_modes.size()) + "): " + std::string(ShaderCatalogManager::precision_label(pm)));
-						if (pm == PrecisionMode::NativeFloat32) {
-							ensure_executor_slot(fp32_gpu_executor_, src.first, src.second, false, "FP32 GPU compute pipeline could not be initialized; FP32 frames will use CPU rendering.");
-						} else if (pm == PrecisionMode::DoubleSingleEmulation) {
-							ensure_executor_slot(ds_gpu_executor_, src.first, src.second, false, "Double-single GPU compute pipeline could not be initialized; double-single frames will use CPU emulation.");
-						} else {
-							ensure_executor_slot(gpu_executor_, src.first, src.second, false, "Vulkan compute device detected but pipeline initialization failed; falling back to CPU rendering.");
+
+					bool all_targets_ok = true;
+					std::string round_error;
+					{
+						std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
+						for (size_t ti = 0; ti < targets.size(); ++ti) {
+							prog->throw_if_cancelled();
+							const PrecisionMode pm = targets[ti];
+							const auto src = resolve_variant_shader(pm, ShaderVariant::Core);
+							if (chosen.compile_all_precisions) {
+								Startup::note("Compiling all precisions (" + std::to_string(ti + 1) + "/" + std::to_string(targets.size()) + "): " + std::string(ShaderCatalogManager::precision_label(pm)));
+							}
+							auto& slot = (pm == PrecisionMode::NativeFloat32)
+								? fp32_gpu_executor_
+								: ((pm == PrecisionMode::DoubleSingleEmulation) ? ds_gpu_executor_ : gpu_executor_);
+							std::string slot_err;
+							const bool ok = ensure_executor_slot(slot, src.first, src.second, false, "", true, &slot_err);
+							if (ok) {
+								const size_t idx = std::min<size_t>(static_cast<size_t>(pm), 2U);
+								active_variant_by_precision_[idx].store(ShaderVariant::Core, std::memory_order_release);
+								target_variant_by_precision_[idx].store(ShaderVariant::Core, std::memory_order_release);
+							} else {
+								all_targets_ok = false;
+								failed_precision_mask_.fetch_or(precision_mask_bit(pm), std::memory_order_release);
+								const uint32_t oi = std::min<uint32_t>(static_cast<uint32_t>(config_.opt_level), 2U);
+								Startup::StartupPrecisionSummary* target_sum = (pm == PrecisionMode::NativeFloat64)
+									? &summary.fp64[oi]
+									: ((pm == PrecisionMode::DoubleSingleEmulation) ? &summary.ds[oi] : &summary.fp32[oi]);
+								target_sum->supported = false;
+								target_sum->reason = slot_err.empty() ? "Shader compilation failed." : slot_err;
+								if (!active_archive_id_.empty()) {
+									for (auto& arch_item : summary.archives) {
+										if (arch_item.entry_id == active_archive_id_) {
+											arch_item.compatible = false;
+											arch_item.status_text = "Failed";
+											arch_item.reason = target_sum->reason;
+										}
+									}
+								}
+								if (!round_error.empty()) round_error += " | ";
+								round_error += std::string(ShaderCatalogManager::precision_label(pm)) + ": " + target_sum->reason;
+							}
 						}
 					}
-				} else {
-					const PrecisionMode initial_effective = effective_gpu_precision(config_.precision, context_.supports_fp64());
-					const auto initial_src = resolve_variant_shader(initial_effective, ShaderVariant::Core);
-					if (initial_effective == PrecisionMode::NativeFloat32) {
-						ensure_executor_slot(fp32_gpu_executor_, initial_src.first, initial_src.second, false, "FP32 GPU compute pipeline could not be initialized; FP32 frames will use CPU rendering.");
-					} else if (initial_effective == PrecisionMode::DoubleSingleEmulation) {
-						ensure_executor_slot(ds_gpu_executor_, initial_src.first, initial_src.second, false, "Double-single GPU compute pipeline could not be initialized; double-single frames will use CPU emulation.");
-					} else {
-						ensure_executor_slot(gpu_executor_, initial_src.first, initial_src.second, false, "Vulkan compute device detected but pipeline initialization failed; falling back to CPU rendering.");
+
+					prog->throw_if_cancelled();
+					if (all_targets_ok) {
+						PrecisionMode initial_dispatched = config_.precision;
+						if (select_gpu_executor(config_.precision, false, initial_dispatched) != nullptr) {
+							use_gpu_compute_.store(true, std::memory_order_relaxed);
+							if (context_.enumerated_device_count() > 1U) {
+								secondary_context_.set_excluded_device_index(context_.selected_device_index());
+								static_cast<void>(secondary_context_.initialize(config_.headless, true, false));
+							}
+							break;
+						}
+						round_error = "Selected GPU compute executor is not ready after compilation.";
 					}
+
+					if (!accumulated_errors.empty()) accumulated_errors += "\n";
+					accumulated_errors += round_error;
+					set_gpu_fallback_reason(round_error);
+					Core::log_error("Startup shader compilation failed: " + round_error);
+					if (!prog->is_interactive_window_open()) {
+						proceed_with_gpu = false;
+						use_gpu_compute_.store(false, std::memory_order_relaxed);
+						break;
+					}
+					prog->report_startup_shader_failure(summary, round_error);
+				}
+			} else if (proceed_with_gpu && context_.has_compute_device()) {
+				Startup::note("Initializing the GPU compute executor...");
+				std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
+				const PrecisionMode initial_effective = effective_gpu_precision(config_.precision, context_.supports_fp64());
+				const auto initial_src = resolve_variant_shader(initial_effective, ShaderVariant::Core);
+				if (initial_effective == PrecisionMode::NativeFloat32) {
+					static_cast<void>(ensure_executor_slot(fp32_gpu_executor_, initial_src.first, initial_src.second, false, "FP32 GPU compute pipeline could not be initialized; FP32 frames will use CPU rendering."));
+				} else if (initial_effective == PrecisionMode::DoubleSingleEmulation) {
+					static_cast<void>(ensure_executor_slot(ds_gpu_executor_, initial_src.first, initial_src.second, false, "Double-single GPU compute pipeline could not be initialized; double-single frames will use CPU emulation."));
+				} else {
+					static_cast<void>(ensure_executor_slot(gpu_executor_, initial_src.first, initial_src.second, false, "Vulkan compute device detected but pipeline initialization failed; falling back to CPU rendering."));
 				}
 				PrecisionMode initial_dispatched = config_.precision;
 				if (select_gpu_executor(config_.precision, false, initial_dispatched) != nullptr) {
@@ -2237,6 +2351,8 @@ public:
 			Core::log_error("GPU compute initialization failed with an unknown error, continuing with CPU rendering only.");
 			gpu_executor_.reset();
 		}
+
+		refresh_shader_catalog();
 
 		if (!config_.headless) {
 			if (context_.has_compute_device()) {
@@ -2293,7 +2409,7 @@ public:
 	}
 
 	void set_precision_mode(PrecisionMode mode) noexcept {
-		precision_mode_.store(mode, std::memory_order_relaxed);
+		const bool changed = (precision_mode_.exchange(mode, std::memory_order_relaxed) != mode);
 		config_.precision = mode;
 		if (!config_.headless && use_gpu_compute_.load(std::memory_order_relaxed) && !cpu_only_mode_.load(std::memory_order_acquire)) {
 			const PrecisionMode effective = effective_gpu_precision(mode, context_.supports_fp64());
@@ -2311,6 +2427,9 @@ public:
 			if (multi_gpu_enabled_.load(std::memory_order_relaxed) && multi_gpu_available(mode)) {
 				request_secondary_precision_compile(mode);
 			}
+		}
+		if (changed) {
+			refresh_shader_catalog();
 		}
 	}
 
@@ -2721,6 +2840,7 @@ public:
 				request_secondary_precision_compile(effective);
 			}
 		}
+		refresh_shader_catalog();
 	}
 
 	[[nodiscard]] bool was_startup_gpu_skipped() const noexcept {
@@ -2731,11 +2851,28 @@ public:
 		cpu_only_mode_.store(false, std::memory_order_release);
 	}
 
+	[[nodiscard]] bool has_startup_selection() const noexcept {
+		return has_startup_selection_;
+	}
+
+	[[nodiscard]] const Startup::StartupShaderSelection& startup_selection() const noexcept {
+		return startup_selection_;
+	}
+
 	[[nodiscard]] ShaderOptimizationLevel active_optimization_level() const noexcept {
 		return opt_level_.load(std::memory_order_acquire);
 	}
 
+	[[nodiscard]] std::string active_archive_id() const {
+		std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
+		return active_archive_id_;
+	}
+
 	void switch_shader_pipeline(PrecisionMode mode, ShaderOptimizationLevel opt, std::optional<std::string> archive_id = std::nullopt) noexcept {
+		const bool was_cpu_only = cpu_only_mode_.exchange(false, std::memory_order_release) || !use_gpu_compute_.load(std::memory_order_relaxed);
+		if (context_.has_compute_device()) {
+			use_gpu_compute_.store(true, std::memory_order_relaxed);
+		}
 		const bool opt_changed = (opt_level_.load(std::memory_order_acquire) != opt);
 		std::string next_archive = archive_id.value_or(std::string{});
 		std::filesystem::path next_spirv{};
@@ -2753,7 +2890,7 @@ public:
 			archive_changed = (active_archive_id_ != next_archive);
 			active_archive_id_ = next_archive;
 			pending_archive_spirv_ = next_spirv;
-			if (!opt_changed && !archive_changed && precision_mode_.load(std::memory_order_acquire) == mode) {
+			if (!was_cpu_only && !opt_changed && !archive_changed && precision_mode_.load(std::memory_order_acquire) == mode) {
 				return;
 			}
 		}
@@ -2772,7 +2909,7 @@ public:
 			target_variant_by_precision_[eff_idx].store(ShaderVariant::Core, std::memory_order_release);
 			failed_precision_mask_.fetch_and(~precision_mask_bit(effective), std::memory_order_release);
 		}
-		if (!config_.headless && use_gpu_compute_.load(std::memory_order_relaxed) && !cpu_only_mode_.load(std::memory_order_acquire)) {
+		if (!config_.headless && use_gpu_compute_.load(std::memory_order_relaxed)) {
 			request_precision_compile(effective);
 		}
 		refresh_shader_catalog();
@@ -2789,7 +2926,8 @@ public:
 
 	void refresh_shader_catalog() {
 		std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
-		catalog_.scan(&context_, precision_mode_.load(std::memory_order_relaxed), opt_level_.load(std::memory_order_relaxed), active_archive_id_);
+		const bool gpu_active = use_gpu_compute_.load(std::memory_order_relaxed) && !cpu_only_mode_.load(std::memory_order_acquire);
+		catalog_.scan(&context_, precision_mode_.load(std::memory_order_relaxed), opt_level_.load(std::memory_order_relaxed), active_archive_id_, gpu_active);
 	}
 
 	[[nodiscard]] std::vector<ShaderCatalogEntry> catalog_entries_snapshot(std::optional<PrecisionMode> prec_filter, bool compatible_only, ShaderSortMode sort_mode) {
@@ -2853,15 +2991,19 @@ public:
 		const PrecisionMode effective = effective_gpu_precision(mode, context_.supports_fp64());
 		const uint32_t bit = precision_mask_bit(effective);
 		PrecisionCompilationStatus status{};
+		status.opt_level = opt_level_.load(std::memory_order_acquire);
 		if ((compiling_precision_mask_.load(std::memory_order_acquire) & bit) != 0U) {
 			status.active = true;
 			status.indeterminate = compile_indeterminate_.load(std::memory_order_acquire);
 			status.progress = compile_progress_.load(std::memory_order_acquire);
 			status.elapsed_seconds = compile_elapsed_seconds_.load(std::memory_order_acquire);
 			status.cpu_seconds = compile_cpu_seconds_.load(std::memory_order_acquire);
+			status.estimated_total_seconds = compile_estimated_seconds_.load(std::memory_order_acquire);
+			status.is_warm_cache = compile_is_warm_.load(std::memory_order_acquire);
 			try {
 				std::lock_guard<std::mutex> status_lock(compile_status_mutex_);
 				status.stage = compile_stage_;
+				status.shader_name = compile_shader_name_;
 			} catch (...) {
 			}
 		} else if ((requested_compile_mask_.load(std::memory_order_acquire) & bit) != 0U) {
@@ -2870,9 +3012,20 @@ public:
 			status.progress = 0.0f;
 			status.elapsed_seconds = 0.0;
 			status.cpu_seconds = 0.0;
+			status.shader_name = ShaderCatalogManager::shader_name_for_precision(effective);
 			status.stage = "Queued for GPU shader compilation";
 		}
 		return status;
+	}
+
+	[[nodiscard]] PrecisionCompilationStatus any_compilation_status() const noexcept {
+		for (PrecisionMode pm : {precision_mode_.load(std::memory_order_acquire), PrecisionMode::NativeFloat64, PrecisionMode::DoubleSingleEmulation, PrecisionMode::NativeFloat32}) {
+			const auto s = precision_compilation_status(pm);
+			if (s.active) {
+				return s;
+			}
+		}
+		return PrecisionCompilationStatus{};
 	}
 
 	[[nodiscard]] bool is_precision_failed(PrecisionMode mode) const noexcept {

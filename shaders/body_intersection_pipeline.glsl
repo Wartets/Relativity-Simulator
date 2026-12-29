@@ -281,7 +281,7 @@ bool light_is_occluded(rvec3 hit, LightSample s, uint self_index) {
 		rvec3 to_body = body_center(bi) - hit;
 		real_t proj = dot(to_body, s.direction);
 		if (proj <= 1e-6 || proj >= s.dist) continue;
-		rvec3 closest = hit + s.direction * proj - body_center(bi);
+		rvec3 closest = s.direction * proj - to_body;
 		real_t occluder_radius = max(BODY_REAL(bi, radius), 1e-6) * max(BODY_REAL(bi, oblateness_ratio), 1.0);
 		if (dot(closest, closest) < occluder_radius * occluder_radius) return true;
 	}
@@ -923,11 +923,23 @@ bool intersect_bodies_geom(rvec3 ray_pos, rvec3 ray_dir, real_t max_dist, out Bo
 		rvec3 local_o = quat_rotate_inverse(body_q, o);
 		rvec3 local_d = quat_rotate_inverse(body_q, ray_dir);
 
+		#ifdef RELATIVISTIC_FP32
+		vec3 inv_scales = vec3(1.0 / scale_a, 1.0 / scale_b, 1.0 / scale_c);
+		vec3 o_norm = local_o * inv_scales;
+		vec3 d_norm = local_d * inv_scales;
+		float A = dot(d_norm, d_norm);
+		float B = 2.0 * dot(o_norm, d_norm);
+		float C = dot(o_norm, o_norm) - 1.0;
+		float t_mid = (A > 1e-30) ? (-dot(o_norm, d_norm) / A) : 0.0;
+		vec3 p_closest = o_norm + t_mid * d_norm;
+		float discr = 4.0 * A * (1.0 - dot(p_closest, p_closest));
+#else
 		real_t A = local_d.x * local_d.x * inv_a2 + local_d.y * local_d.y * inv_b2 + local_d.z * local_d.z * inv_c2;
-		real_t B = 2.0 * (local_o.x * local_d.x * inv_a2 + local_o.y * local_d.y * inv_b2 + local_o.z * local_d.z * inv_c2);
+		real_t B = 2.0 * (local_o.x * local_d.x * inv_a2 + local_o.y * local_d.y * inv_b2 + local_o.z * local_o.z * inv_c2);
 		real_t C = local_o.x * local_o.x * inv_a2 + local_o.y * local_o.y * inv_b2 + local_o.z * local_o.z * inv_c2 - 1.0;
 
 		real_t discr = B * B - 4.0 * A * C;
+#endif
 		real_t t = -1.0;
 		rvec3 local_hit = rvec3(0.0);
 		rvec3 local_nrm = rvec3(0.0, 0.0, 1.0);
@@ -988,8 +1000,19 @@ bool intersect_bodies_geom(rvec3 ray_pos, rvec3 ray_dir, real_t max_dist, out Bo
 #endif
 			if (A > 1e-30 && discr >= 0.0) {
 				real_t sqrt_discr = sqrt(discr);
+#ifdef RELATIVISTIC_FP32
+				real_t q_root = (B < 0.0) ? (-0.5 * (B - sqrt_discr)) : (-0.5 * (B + sqrt_discr));
+				real_t t1 = (abs(q_root) > 1e-30) ? (C / q_root) : ((-B - sqrt_discr) / (2.0 * A));
+				real_t t2 = q_root / A;
+				if (t1 > t2) {
+					real_t t_swap = t1;
+					t1 = t2;
+					t2 = t_swap;
+				}
+#else
 				real_t t1 = (-B - sqrt_discr) / (2.0 * A);
 				real_t t2 = (-B + sqrt_discr) / (2.0 * A);
+#endif
 				if (t1 > 1e-9) t = t1;
 				else if (t2 > 1e-9 && C < -1e-6) t = t2;
 			}

@@ -851,12 +851,16 @@ private:
 				return;
 			}
 		}
-		bool has_archive_override = false;
+		std::filesystem::path archive_override;
 		{
 			std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
-			has_archive_override = !pending_archive_spirv_.empty();
+			if (!pending_archive_spirv_.empty() && !active_archive_id_.empty()) {
+				if (const auto entry = catalog_.find_by_id(active_archive_id_); entry.has_value() && entry->precision == mode) {
+					archive_override = pending_archive_spirv_;
+				}
+			}
 		}
-		if (!has_archive_override) {
+		if (archive_override.empty()) {
 			const auto resolved = resolve_variant_shader(mode, target_var);
 			file_name = resolved.first;
 			embedded = resolved.second;
@@ -879,12 +883,6 @@ private:
 			source.tile_dispatch = false;
 			source.report_startup_progress = false;
 			source.opt_level = opt_level_.load(std::memory_order_acquire);
-			{
-				std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
-				if (!pending_archive_spirv_.empty()) {
-					source.spirv_override_path = pending_archive_spirv_;
-				}
-			}
 			source.abort_flag = &is_running_;
 			source.progress_callback = [this](const VulkanPipelineCache::CompileProgress& p) noexcept {
 				compile_indeterminate_.store(p.indeterminate, std::memory_order_release);
@@ -911,14 +909,17 @@ private:
 		}
 		if (!ok) {
 			failed_precision_mask_.fetch_or(bit, std::memory_order_release);
+			set_gpu_fallback_reason(std::string("GPU shader compilation failed for ") + std::string(file_name));
 		}
 		compiling_precision_mask_.fetch_and(~bit, std::memory_order_release);
-		if (!config_.headless && is_running_.load(std::memory_order_acquire) && last_render_route_.load(std::memory_order_acquire) == static_cast<int>(ExecutionRoute::SkippedForGpuCompile)) {
-			{
-				std::lock_guard<std::mutex> lock(mutex_);
-				request_pending_.store(true, std::memory_order_release);
+		if (!config_.headless && is_running_.load(std::memory_order_acquire) && (ok || last_render_route_.load(std::memory_order_acquire) == static_cast<int>(ExecutionRoute::SkippedForGpuCompile))) {
+			if (precision_mode_.load(std::memory_order_acquire) == mode || last_render_route_.load(std::memory_order_acquire) == static_cast<int>(ExecutionRoute::SkippedForGpuCompile)) {
+				{
+					std::lock_guard<std::mutex> lock(mutex_);
+					request_pending_.store(true, std::memory_order_release);
+				}
+				cv_.notify_one();
 			}
-			cv_.notify_one();
 		}
 	}
 
@@ -991,12 +992,6 @@ private:
 			source.tile_dispatch = false;
 			source.report_startup_progress = false;
 			source.opt_level = opt_level_.load(std::memory_order_acquire);
-			{
-				std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
-				if (!pending_archive_spirv_.empty()) {
-					source.spirv_override_path = pending_archive_spirv_;
-				}
-			}
 			source.abort_flag = &is_running_;
 			if (candidate->initialize(secondary_context_, source, &secondary_gpu_mutex_)) {
 				std::lock_guard<std::recursive_mutex> gpu_lock(secondary_gpu_mutex_);
@@ -1130,6 +1125,10 @@ private:
 			}
 			if (fp32_gpu_executor_ == nullptr && config_.headless) {
 				ensure_executor_slot(fp32_gpu_executor_, "geodesic_tracer_fp32.comp.spv", embedded_geodesic_tracer_fp32(), false, "FP32 GPU compute pipeline could not be initialized; FP32 frames will use CPU rendering.");
+				if (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) {
+					active_variant_by_precision_[static_cast<size_t>(PrecisionMode::NativeFloat32)] = ShaderVariant::Complex;
+					target_variant_by_precision_[static_cast<size_t>(PrecisionMode::NativeFloat32)] = ShaderVariant::Complex;
+				}
 			}
 			return (fp32_gpu_executor_ != nullptr && fp32_gpu_executor_->is_ready()) ? fp32_gpu_executor_.get() : nullptr;
 		}
@@ -1256,11 +1255,19 @@ private:
 		VulkanComputeExecutor* primary_executor = nullptr;
 		VulkanComputeExecutor* secondary_executor = nullptr;
 		PrecisionMode primary_dispatched_mode = requested_mode;
+		const ShaderVariant needed_variant = required_shader_variant(gpu_params, complex_scene);
+		const size_t eff_idx = std::min<size_t>(static_cast<size_t>(effective_gpu_precision(requested_mode, context_.supports_fp64())), 2U);
 		{
 			std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
+			if (static_cast<uint8_t>(needed_variant) > static_cast<uint8_t>(active_variant_by_precision_[eff_idx])) {
+				if (!config_.headless) {
+					request_precision_compile(effective_gpu_precision(requested_mode, context_.supports_fp64()), needed_variant);
+				}
+				return false;
+			}
 			primary_executor = select_gpu_executor(requested_mode, false, primary_dispatched_mode);
 			if (primary_executor == nullptr && !config_.headless) {
-				request_precision_compile(effective_gpu_precision(requested_mode, context_.supports_fp64()));
+				request_precision_compile(effective_gpu_precision(requested_mode, context_.supports_fp64()), needed_variant);
 			}
 		}
 		{
@@ -1415,8 +1422,19 @@ private:
 		if (!has_archive_override && static_cast<uint8_t>(needed_variant) > static_cast<uint8_t>(active_variant_by_precision_[eff_idx])) {
 			if (!config_.headless) {
 				request_precision_compile(effective_mode, needed_variant);
+				return false;
 			}
-			return false;
+			const auto resolved = resolve_variant_shader(effective_mode, needed_variant);
+			auto& target_slot = (effective_mode == PrecisionMode::NativeFloat64)
+				? gpu_executor_
+				: ((effective_mode == PrecisionMode::NativeFloat32) ? fp32_gpu_executor_ : ds_gpu_executor_);
+			target_slot.reset();
+			ensure_executor_slot(target_slot, resolved.first, resolved.second, false, "", false);
+			if (target_slot == nullptr || !target_slot->is_ready()) {
+				return false;
+			}
+			active_variant_by_precision_[eff_idx] = needed_variant;
+			target_variant_by_precision_[eff_idx] = needed_variant;
 		}
 		PrecisionMode dispatched_mode = requested_mode;
 		VulkanComputeExecutor* active_executor = select_gpu_executor(requested_mode, false, dispatched_mode);
@@ -1714,6 +1732,7 @@ private:
 	) {
 		GpuCameraPushConstants effective_constants = base_constants;
 		const PrecisionMode active_precision = resolve_precision_mode(effective_constants);
+		precision_mode_.store(active_precision, std::memory_order_relaxed);
 		effective_constants.precision_mode = static_cast<uint32_t>(active_precision);
 
 		uint32_t mode = reconstruction_mode_.load(std::memory_order_relaxed);
@@ -2248,7 +2267,8 @@ public:
 				? gpu_executor_
 				: ((effective == PrecisionMode::NativeFloat32) ? fp32_gpu_executor_ : ds_gpu_executor_);
 			if (slot == nullptr) {
-				request_precision_compile(effective);
+				const size_t eff_idx = std::min<size_t>(static_cast<size_t>(effective), 2U);
+				request_precision_compile(effective, target_variant_by_precision_[eff_idx]);
 				if (!cpu_fallback_during_compile_.load(std::memory_order_acquire) && is_rendering_.load(std::memory_order_relaxed)) {
 					cancel_render_.store(true, std::memory_order_relaxed);
 				}
@@ -2364,9 +2384,15 @@ public:
 		}
 		std::vector<uint32_t> software;
 		const auto layouts = build_gpu_body_layouts(bodies);
+		ComplexSceneGpuData local_complex;
+		{
+			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
+			local_complex = cached_complex_scene_;
+		}
+		const ComplexSceneGpuData* complex_ptr = local_complex.empty() ? nullptr : &local_complex;
 		BodyRaytracer::BodyBvh bvh;
 		if (effective_constants.body_bvh_enabled != 0U && bodies.size() >= effective_constants.body_bvh_min_bodies) {
-			bvh = BodyRaytracer::build_bvh(bodies);
+			bvh = BodyRaytracer::build_bvh(bodies, complex_ptr);
 			effective_constants.body_radial_min = static_cast<float>(bvh.radial_min);
 			effective_constants.body_radial_max = static_cast<float>(bvh.radial_max);
 			effective_constants.body_bvh_node_count = static_cast<uint32_t>(bvh.nodes.size());
@@ -2675,6 +2701,7 @@ public:
 		const bool opt_changed = (opt_level_.load(std::memory_order_acquire) != opt);
 		std::string next_archive = archive_id.value_or(std::string{});
 		std::filesystem::path next_spirv{};
+		bool archive_changed = false;
 		{
 			std::lock_guard<std::mutex> cat_lock(catalog_mutex_);
 			if (!next_archive.empty()) {
@@ -2685,7 +2712,7 @@ public:
 					next_spirv = entry->spirv_path;
 				}
 			}
-			const bool archive_changed = (active_archive_id_ != next_archive);
+			archive_changed = (active_archive_id_ != next_archive);
 			active_archive_id_ = next_archive;
 			pending_archive_spirv_ = next_spirv;
 			if (!opt_changed && !archive_changed && precision_mode_.load(std::memory_order_acquire) == mode) {
@@ -2697,7 +2724,6 @@ public:
 		config_.precision = mode;
 		config_.opt_level = opt;
 		const PrecisionMode effective = effective_gpu_precision(mode, context_.supports_fp64());
-		const bool archive_changed = !next_archive.empty() || !pending_archive_spirv_.empty();
 		if (opt_changed || archive_changed) {
 			std::lock_guard<std::recursive_mutex> gpu_lock(gpu_mutex_);
 			if (effective == PrecisionMode::NativeFloat64) gpu_executor_.reset();

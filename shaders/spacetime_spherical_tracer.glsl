@@ -137,7 +137,11 @@ LtbShell ltb_shell(real_t r, real_t t) {
 
 LtbState ltb_state(real_t r, real_t t) {
 	real_t h0 = real_t(pc.cosmology.ltb_hubble0);
+#ifdef RELATIVISTIC_FP32
+	real_t h = 1.5e-2 * max(r, 1.0);
+#else
 	real_t h = 5.0e-3 * max(r, 1.0);
+#endif
 	real_t rc = max(r, 2.0 * h);
 	LtbShell center = ltb_shell(rc, t);
 	LtbShell plus = ltb_shell(rc + h, t);
@@ -164,7 +168,11 @@ real_t ltb_comoving_radius(real_t areal_target, real_t t) {
 		if (!state.regular || abs(state.radius_r) < 1.0e-9) break;
 		real_t update = (state.radius - areal_target) / state.radius_r;
 		r = max(r - update, 1.0e-6);
+#ifdef RELATIVISTIC_FP32
+		if (abs(update) < 1.0e-6 * max(r, 1.0)) break;
+#else
 		if (abs(update) < 1.0e-10 * max(r, 1.0)) break;
+#endif
 	}
 	return r;
 }

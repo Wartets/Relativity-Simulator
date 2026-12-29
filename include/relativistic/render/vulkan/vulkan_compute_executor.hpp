@@ -112,6 +112,7 @@ private:
 		VkDescriptorSetLayout descriptor_set_layout{VK_NULL_HANDLE};
 		VkPipelineCache pipeline_cache{VK_NULL_HANDLE};
 		std::string shader_name{};
+		ShaderOptimizationLevel opt_level{ShaderOptimizationLevel::MaxPerformance};
 		VulkanPipelineCache* cache_ptr{nullptr};
 		std::atomic<uint32_t>* specialized_count_ptr{nullptr};
 		std::shared_ptr<VulkanPipelineCache::CompileTask> abandoned_task{};
@@ -1261,6 +1262,21 @@ public:
 			if (!fp32_spv.empty()) {
 				embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());
 			}
+		} else if (selected_shader_name == "geodesic_core_fp32.comp.spv") {
+			const auto core_fp32_spv = embedded_geodesic_core_fp32();
+			if (!core_fp32_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(core_fp32_spv.begin(), core_fp32_spv.end());
+			}
+		} else if (selected_shader_name == "geodesic_extended_fp32.comp.spv") {
+			const auto ext_fp32_spv = embedded_geodesic_extended_fp32();
+			if (!ext_fp32_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(ext_fp32_spv.begin(), ext_fp32_spv.end());
+			}
+		} else if (selected_shader_name == "geodesic_complex_fp32.comp.spv") {
+			const auto cmp_fp32_spv = embedded_geodesic_complex_fp32();
+			if (!cmp_fp32_spv.empty()) {
+				embedded_bytecode = std::vector<uint32_t>(cmp_fp32_spv.begin(), cmp_fp32_spv.end());
+			}
 		} else if (selected_shader_name == "geodesic_tracer_fp64.comp.spv") {
 			const auto fp64_spv = embedded_geodesic_tracer_fp64();
 			if (!fp64_spv.empty()) {
@@ -1740,6 +1756,7 @@ public:
 		spec_state_->descriptor_set_layout = descriptor_set_layout_;
 		spec_state_->pipeline_cache = pipeline_cache_.handle();
 		spec_state_->shader_name = selected_shader_name_;
+		spec_state_->opt_level = selected_opt_level_;
 		spec_state_->cache_ptr = &pipeline_cache_;
 		spec_state_->specialized_count_ptr = &specialized_pipeline_count_;
 		spec_state_->running = true;
@@ -2739,14 +2756,16 @@ private:
 			}
 
 			if (stored_new && cache_ptr != nullptr && !shader_name.empty()) {
+				ShaderOptimizationLevel opt_to_store = ShaderOptimizationLevel::MaxPerformance;
 				std::lock_guard<std::mutex> cache_lock(state->cache_store_mutex);
 				bool still_active = false;
 				{
 					std::lock_guard<std::mutex> lock(state->mutex);
 					still_active = !state->stop && (state->cache_ptr == cache_ptr);
+					opt_to_store = state->opt_level;
 				}
 				if (still_active) {
-					cache_ptr->store(device, shader_name, false);
+					cache_ptr->store(device, shader_name, false, opt_to_store);
 				}
 			}
 		}

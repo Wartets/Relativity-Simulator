@@ -66,7 +66,7 @@ private:
 		const ComputeScalar inv_rho4_r4 = inv_rho2_r2 * inv_rho2_r2;
 		const ComputeScalar delta = safe_r * safe_r - two_s * mass * safe_r + a2 + rq2;
 		const ComputeScalar delta_r2 = delta * inv_r2;
-		const ComputeScalar eps_30 = static_cast<ComputeScalar>(1e-30);
+		const ComputeScalar eps_30 = static_cast<ComputeScalar>(std::is_same_v<ComputeScalar, float> ? 1e-15 : 1e-30);
 		const ComputeScalar safe_delta_r2 = (abs(delta_r2) > eps_30) ? delta_r2 : ((delta_r2 >= zero_s) ? eps_30 : -eps_30);
 		const ComputeScalar inv_delta_r2 = one_s / safe_delta_r2;
 		const ComputeScalar inv_rho2_delta_r4 = inv_rho2_r2 * inv_delta_r2;
@@ -148,18 +148,24 @@ public:
 		const double disk_outer = std::max(static_cast<double>(disk_profile.outer_radius_mass_units) * m_d, disk_inner * 1.05);
 
 		if constexpr (std::is_same_v<MetricType, Metrics::KerrMetric<ComputeScalar>>) {
-			const auto invariants = Metrics::compute_kerr_invariants_bl(metric, x, u);
-			const ComputeScalar xi = invariants.angular_momentum_z / std::max(std::abs(invariants.energy), static_cast<ComputeScalar>(1e-12));
-			const ComputeScalar eta = invariants.carter_constant / std::max(invariants.energy * invariants.energy, static_cast<ComputeScalar>(1e-24));
-			const auto phase_result = Optics::CarterPhaseClassifier<ComputeScalar>::classify(
-				m, metric.spin(), r_obs, rh, static_cast<ComputeScalar>(disk_outer), xi, eta, u(1) < zero_s
-			);
-			if (phase_result.phase == Optics::GeodesicPhaseClass::CertainAbsorption) {
-				return GpuPixelOutput{
-					.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 1.0f,
-					.redshift = 0.0f, .affine_parameter = 0.0f,
-					.status_flags = PixelFlags::HORIZON_ABSORBED, .iterations_used = 0
-				};
+			const bool can_early_out = bodies.empty()
+				&& !DarkMatter::DarkMatterLensing::is_active(params.dark_matter)
+				&& (params.jet.enabled < 0.5f)
+				&& (!has_accretion_disk || disk_profile.enabled < 0.5f || static_cast<double>(r_obs) < disk_inner);
+			if (can_early_out) {
+				const auto invariants = Metrics::compute_kerr_invariants_bl(metric, x, u);
+				const ComputeScalar xi = invariants.angular_momentum_z / std::max(std::abs(invariants.energy), static_cast<ComputeScalar>(1e-12));
+				const ComputeScalar eta = invariants.carter_constant / std::max(invariants.energy * invariants.energy, static_cast<ComputeScalar>(1e-24));
+				const auto phase_result = Optics::CarterPhaseClassifier<ComputeScalar>::classify(
+					m, metric.spin(), r_obs, rh, static_cast<ComputeScalar>(disk_outer), xi, eta, u(1) < zero_s
+				);
+				if (phase_result.phase == Optics::GeodesicPhaseClass::CertainAbsorption) {
+					return GpuPixelOutput{
+						.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 1.0f,
+						.redshift = 0.0f, .affine_parameter = 0.0f,
+						.status_flags = PixelFlags::HORIZON_ABSORBED, .iterations_used = 0
+					};
+				}
 			}
 		}
 

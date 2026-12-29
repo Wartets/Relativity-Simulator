@@ -1,9 +1,14 @@
 #if defined(RELATIVISTIC_NATIVE_FP64) || defined(RELATIVISTIC_FP32)
 
 rvec3 schwarzschild_null_accel(rvec3 pos, real_t angular_momentum_sq, real_t rs) {
+#ifdef RELATIVISTIC_FP32
+	real_t r2 = max(dot(pos, pos), 1e-12);
+#else
 	real_t r2 = max(dot(pos, pos), 1e-30);
+#endif
+	real_t inv_r2 = 1.0 / r2;
 	real_t r = sqrt(r2);
-	return pos * (-1.5 * rs * angular_momentum_sq / (r2 * r2 * r));
+	return pos * (-1.5 * rs * (angular_momentum_sq * inv_r2) * inv_r2 / r);
 }
 
 void schwarzschild_null_step(inout real_t ray_r, inout real_t ray_th, inout real_t ray_phi, inout real_t ray_pr, inout real_t ray_pth, inout real_t ray_pphi, real_t dt, real_t rs) {
@@ -48,7 +53,11 @@ void schwarzschild_null_step(inout real_t ray_r, inout real_t ray_th, inout real
 	real_t rho2 = pos.x * pos.x + pos.y * pos.y;
 	real_t rho = sqrt(rho2);
 	real_t r_new = sqrt(rho2 + pos.z * pos.z);
+#ifdef RELATIVISTIC_FP32
+	if (r_new < 1e-12) {
+#else
 	if (r_new < 1e-30) {
+#endif
 		return;
 	}
 
@@ -135,8 +144,9 @@ bool attempt_analytic_space_skip(inout real_t ray_r, inout real_t ray_th, inout 
 		real_t discr = b_coeff * b_coeff - 4.0 * dir_norm_sq * c_coeff;
 		if (discr >= 0.0) {
 			real_t sqrt_discr = sqrt(discr);
-			real_t t1 = (-b_coeff - sqrt_discr) / (2.0 * dir_norm_sq);
-			real_t t2 = (-b_coeff + sqrt_discr) / (2.0 * dir_norm_sq);
+			real_t q_root = (b_coeff < 0.0) ? (-0.5 * (b_coeff - sqrt_discr)) : (-0.5 * (b_coeff + sqrt_discr));
+			real_t t1 = (abs(q_root) > 1e-30) ? (c_coeff / q_root) : ((-b_coeff - sqrt_discr) / (2.0 * dir_norm_sq));
+			real_t t2 = q_root / dir_norm_sq;
 			if (t1 > 1e-9) t_skip = t1;
 			if (t2 > 1e-9 && (t_skip < 0.0 || t2 < t_skip)) t_skip = t2;
 		}
@@ -149,8 +159,9 @@ bool attempt_analytic_space_skip(inout real_t ray_r, inout real_t ray_th, inout 
 		real_t discr = b_coeff * b_coeff - 4.0 * dir_norm_sq * c_coeff;
 		if (discr >= 0.0) {
 			real_t sqrt_discr = sqrt(discr);
-			real_t t1 = (-b_coeff - sqrt_discr) / (2.0 * dir_norm_sq);
-			real_t t2 = (-b_coeff + sqrt_discr) / (2.0 * dir_norm_sq);
+			real_t q_root = (b_coeff < 0.0) ? (-0.5 * (b_coeff - sqrt_discr)) : (-0.5 * (b_coeff + sqrt_discr));
+			real_t t1 = (abs(q_root) > 1e-30) ? (c_coeff / q_root) : ((-b_coeff - sqrt_discr) / (2.0 * dir_norm_sq));
+			real_t t2 = q_root / dir_norm_sq;
 			if (t1 > 1e-9) t_escape = t1;
 			if (t2 > 1e-9 && (t_escape < 0.0 || t2 < t_escape)) t_escape = t2;
 		}
@@ -276,7 +287,12 @@ rvec4 kerr_newman_geodesic_derivative(rvec4 u, real_t r, real_t theta, real_t ma
 	real_t inv_rho4_r4 = inv_rho2_r2 * inv_rho2_r2;
 	real_t delta = kerr_newman_delta(safe_r, mass, a, rq2);
 	real_t delta_r2 = delta * inv_r2;
-	real_t safe_delta_r2 = (abs(delta_r2) > real_t(1e-30)) ? delta_r2 : ((delta_r2 >= 0.0) ? real_t(1e-30) : real_t(-1e-30));
+#ifdef RELATIVISTIC_FP32
+	real_t delta_eps = 1e-15;
+#else
+	real_t delta_eps = real_t(1e-30);
+#endif
+	real_t safe_delta_r2 = (abs(delta_r2) > delta_eps) ? delta_r2 : ((delta_r2 >= 0.0) ? delta_eps : -delta_eps);
 	real_t inv_delta_r2 = 1.0 / safe_delta_r2;
 	real_t inv_rho2_delta_r4 = inv_rho2_r2 * inv_delta_r2;
 	real_t two_mr_minus_q2_r2 = 2.0 * mu - rq2 * inv_r2;

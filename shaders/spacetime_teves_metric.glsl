@@ -52,7 +52,11 @@ real_t teves_coordinate_radius(real_t areal) {
 		if (!(ds > 1.0e-9)) break;
 		real_t update = (s - areal) / ds;
 		coordinate = max(coordinate - update, lower);
+#ifdef RELATIVISTIC_FP32
+		if (abs(update) < 1.0e-6 * max(coordinate, 1.0)) break;
+#else
 		if (abs(update) < 1.0e-12 * max(coordinate, 1.0)) break;
+#endif
 	}
 	return coordinate;
 }

@@ -580,8 +580,13 @@ struct RaytraceCommon {
 				return false;
 			}
 			const Scalar sqrt_discr = sqrt(discr);
-			const Scalar t1 = (-b_coeff - sqrt_discr) / (static_cast<Scalar>(2.0f) * dir_norm_sq);
-			const Scalar t2 = (-b_coeff + sqrt_discr) / (static_cast<Scalar>(2.0f) * dir_norm_sq);
+			const Scalar q_root = (b_coeff < static_cast<Scalar>(0.0f))
+				? (-static_cast<Scalar>(0.5f) * (b_coeff - sqrt_discr))
+				: (-static_cast<Scalar>(0.5f) * (b_coeff + sqrt_discr));
+			const Scalar t1 = (abs(q_root) > static_cast<Scalar>(1e-30f))
+				? (c_coeff / q_root)
+				: ((-b_coeff - sqrt_discr) / (static_cast<Scalar>(2.0f) * dir_norm_sq));
+			const Scalar t2 = q_root / dir_norm_sq;
 			Scalar best = static_cast<Scalar>(-1.0f);
 			if (t1 > static_cast<Scalar>(1e-9f)) best = t1;
 			if (t2 > static_cast<Scalar>(1e-9f) && (best < static_cast<Scalar>(0.0f) || t2 < best)) best = t2;

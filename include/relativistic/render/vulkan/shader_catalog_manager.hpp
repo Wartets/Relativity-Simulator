@@ -314,7 +314,7 @@ private:
 			}
 			if (!e.cache_path.empty() && std::filesystem::exists(e.cache_path, ec)) {
 				const auto blob = VulkanPipelineCache::read_cache_file(e.cache_path);
-				if (!blob.empty() && VulkanPipelineCache::matches_device(ctx->physical_device(), blob)) {
+				if (blob.size() >= 1024U && VulkanPipelineCache::matches_device(ctx->physical_device(), blob)) {
 					e.cache_bytes = blob.size();
 					e.status = ShaderCacheStatus::WarmCacheReady;
 					e.status_reason = "Driver PSO cache matches the active GPU and driver.";
@@ -373,6 +373,15 @@ public:
 				}
 
 				std::filesystem::path cp = VulkanPipelineCache::cache_file_path(shader_name, opt);
+				if (!std::filesystem::exists(cp, ec) && pm == PrecisionMode::NativeFloat32) {
+					for (const char* variant_name : {"geodesic_complex_fp32.comp.spv", "geodesic_extended_fp32.comp.spv", "geodesic_core_fp32.comp.spv"}) {
+						const auto variant_cp = VulkanPipelineCache::cache_file_path(variant_name, opt);
+						if (std::filesystem::exists(variant_cp, ec)) {
+							cp = variant_cp;
+							break;
+						}
+					}
+				}
 				if (!std::filesystem::exists(cp, ec) && opt == ShaderOptimizationLevel::MaxPerformance) {
 					const auto legacy_cp = VulkanPipelineCache::resolve_cache_directory() / (shader_name + ".cache");
 					if (std::filesystem::exists(legacy_cp, ec)) {

@@ -314,26 +314,35 @@ RT_SCALAR rt_sds_lapse(RT_SCALAR r, RT_SCALAR rs, RT_SCALAR lambda) {
 }
 
 bool rt_carter_certain_absorption(
-	RT_SCALAR m, RT_SCALAR a, RT_SCALAR q2,
-	RT_SCALAR r_obs, RT_SCALAR rh,
-	RT_SCALAR xi, RT_SCALAR eta
+	RT_SCALAR m_in, RT_SCALAR a_in, RT_SCALAR q2_in,
+	RT_SCALAR r_obs_in, RT_SCALAR rh_in,
+	RT_SCALAR xi_in, RT_SCALAR eta_in
 ) {
-	if (RT_HI(r_obs) <= RT_HI(rh)) return true;
+	if (RT_HI(r_obs_in) <= RT_HI(rh_in)) return true;
+	RT_SCALAR inv_m = RT_DIV(RT_ONE, RT_MAX(m_in, RT_FROM_C(1e-12)));
+	RT_SCALAR inv_m2 = RT_MUL(inv_m, inv_m);
+	RT_SCALAR m = RT_ONE;
+	RT_SCALAR a = RT_MUL(a_in, inv_m);
+	RT_SCALAR q2 = RT_MUL(q2_in, inv_m2);
+	RT_SCALAR r_obs = RT_MUL(r_obs_in, inv_m);
+	RT_SCALAR rh = RT_MUL(rh_in, inv_m);
+	RT_SCALAR xi = RT_MUL(xi_in, inv_m);
+	RT_SCALAR eta = RT_MUL(eta_in, inv_m2);
+
 	RT_SCALAR a2 = RT_MUL(a, a);
 	RT_SCALAR xi_m_a = RT_SUB(xi, a);
 	RT_SCALAR k_const = RT_ADD(eta, RT_MUL(xi_m_a, xi_m_a));
-	if (RT_HI(k_const) <= RT_DIST(1e-18)) return true;
+	if (RT_HI(k_const) <= RT_DIST(1e-12)) return true;
 
 	RT_SCALAR xi2 = RT_MUL(xi, xi);
 	RT_SCALAR p_coef = RT_SUB(RT_ADD(xi2, eta), a2);
 	RT_SCALAR four = RT_FROM_C(4.0);
-	RT_SCALAR two_mk = RT_MUL(RT_TWO, RT_MUL(m, k_const));
-	RT_SCALAR m4 = RT_MUL(m, RT_MUL(m, RT_MUL(m, m)));
+	RT_SCALAR two_mk = RT_MUL(RT_TWO, k_const);
 
 	if (RT_HI(p_coef) <= RT_DIST(0.0)) {
 		RT_SCALAR rh2 = RT_MUL(rh, rh);
 		RT_SCALAR t_h = RT_SUB(RT_ADD(rh2, a2), RT_MUL(a, xi));
-		return RT_HI(RT_MUL(t_h, t_h)) > RT_DIST(1e-12) * RT_HI(m4);
+		return RT_HI(RT_MUL(t_h, t_h)) > RT_DIST(1e-12);
 	}
 
 	RT_SCALAR r_star = RT_SQRT(RT_DIV(p_coef, RT_FROM_C(6.0)));
@@ -342,7 +351,7 @@ bool rt_carter_certain_absorption(
 	if (RT_HI(deriv_star) > RT_DIST(0.0)) {
 		RT_SCALAR rh2 = RT_MUL(rh, rh);
 		RT_SCALAR t_h = RT_SUB(RT_ADD(rh2, a2), RT_MUL(a, xi));
-		return RT_HI(RT_MUL(t_h, t_h)) > RT_DIST(1e-12) * RT_HI(m4);
+		return RT_HI(RT_MUL(t_h, t_h)) > RT_DIST(1e-12);
 	}
 
 	RT_SCALAR r_lo = RT_MAX(r_star, rh);
@@ -351,7 +360,11 @@ bool rt_carter_certain_absorption(
 		RT_SCALAR t_c = RT_SUB(RT_ADD(r2, a2), RT_MUL(a, xi));
 		RT_SCALAR delta_c = RT_ADD(RT_SUB(r2, RT_MUL(RT_TWO, RT_MUL(m, r_obs))), RT_ADD(a2, q2));
 		RT_SCALAR rad_pot = RT_SUB(RT_MUL(t_c, t_c), RT_MUL(delta_c, k_const));
-		return RT_HI(rad_pot) > RT_DIST(1e-9) * RT_HI(m4);
+#ifdef RELATIVISTIC_FP32
+		return RT_HI(rad_pot) > RT_DIST(1e-5);
+#else
+		return RT_HI(rad_pot) > RT_DIST(1e-9);
+#endif
 	}
 
 	RT_SCALAR r_hi = r_obs;
@@ -370,7 +383,11 @@ bool rt_carter_certain_absorption(
 	RT_SCALAR t_min = RT_SUB(RT_ADD(r2, a2), RT_MUL(a, xi));
 	RT_SCALAR delta_min = RT_ADD(RT_SUB(r2, RT_MUL(RT_TWO, RT_MUL(m, r_min))), RT_ADD(a2, q2));
 	RT_SCALAR rad_pot_min = RT_SUB(RT_MUL(t_min, t_min), RT_MUL(delta_min, k_const));
-	return RT_HI(rad_pot_min) > RT_DIST(1e-6) * RT_HI(m4);
+#ifdef RELATIVISTIC_FP32
+	return RT_HI(rad_pot_min) > RT_DIST(1e-4);
+#else
+	return RT_HI(rad_pot_min) > RT_DIST(1e-6);
+#endif
 }
 
 RT_VEC3 rt_schwarzschild_exit_dir(RT_SCALAR ray_r, RT_SCALAR ray_th, RT_SCALAR ray_phi, RT_SCALAR ray_pr, RT_SCALAR ray_pth, RT_SCALAR ray_pphi, RT_SCALAR rs, RT_SCALAR sds_lambda) {

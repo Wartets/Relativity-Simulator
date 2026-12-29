@@ -641,7 +641,7 @@ public:
 		cache_info.initialDataSize = blob.size();
 		cache_info.pInitialData = blob.empty() ? nullptr : blob.data();
 		if (vkCreatePipelineCache(device, &cache_info, nullptr, &cache_) == VK_SUCCESS) {
-			loaded_bytes_ = blob.size();
+			loaded_bytes_ = (blob.size() >= 1024U) ? blob.size() : 0U;
 			return;
 		}
 		cache_ = VK_NULL_HANDLE;
@@ -863,9 +863,9 @@ public:
 			if (warm) {
 				std::snprintf(stage_buf, sizeof(stage_buf), "%s: %s (warm cache)", within_recorded ? "Loading cached GPU pipeline" : "Validating cached GPU pipeline", shader_label);
 			} else if (!has_recorded_timing) {
-				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s (%s)", shader_label, cpu_active ? "active CPU work" : "driver compiling");
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s %s", shader_label, cpu_active ? "(active CPU work) " : "(driver compiling)");
 			} else if (within_recorded) {
-				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s (%s)", shader_label, cpu_active ? "active CPU work" : "driver compiling");
+				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s %s", shader_label, cpu_active ? "(active CPU work) " : "(driver compiling)");
 			} else {
 				std::snprintf(stage_buf, sizeof(stage_buf), "Compiling %s (exceeding prior %.0fs)", shader_label, recorded_seconds);
 			}

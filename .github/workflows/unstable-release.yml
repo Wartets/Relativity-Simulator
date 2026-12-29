@@ -156,10 +156,11 @@ jobs:
           APP_VERSION: ${{ needs.version.outputs.version }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          if gh release view unstable >/dev/null 2>&1; then
-            gh release delete unstable --yes --cleanup-tag
+          if gh release view unstable --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release delete unstable --repo "${{ github.repository }}" --yes --cleanup-tag
           fi
           gh release create unstable dist/* \
+            --repo "${{ github.repository }}" \
             --target "$COMMIT_SHA" \
             --title "Relativistic Engine v${APP_VERSION} (Unstable)" \
             --notes "Automated unstable build from \`main\` at commit \`${COMMIT_SHA}\` (CMake project version \`${APP_VERSION}\`)." \

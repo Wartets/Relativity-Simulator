@@ -51,6 +51,14 @@ private:
 	uint64_t last_synced_version_{0};
 	int motion_quality_mode_{1};
 	float motion_quality_scale_{0.65f};
+	float motion_target_fps_{20.0f};
+	float motion_min_scale_{0.25f};
+	float motion_max_scale_{1.00f};
+	float motion_stability_smoothing_{0.88f};
+	float motion_step_budget_scale_{0.40f};
+	float motion_settle_delay_ms_{250.0f};
+	float motion_recovery_rate_{1.5f};
+	bool motion_prefer_checkerboard_{true};
 	int step_controller_mode_{1};
 	float pole_guard_precision_{0.7f};
 	float far_field_step_scale_{1.0f};
@@ -88,6 +96,7 @@ private:
 	int rolling_average_frame_count_{10};
 	bool* reload_performance_on_next_session_{nullptr};
 	bool crash_profile_restored_this_session_{false};
+	bool motion_settings_restored_{false};
 	std::function<void()> settings_persist_callback_{};
 
 	void initialize_tab_bar() noexcept {
@@ -136,6 +145,56 @@ private:
 			.set_short("Diagnostics")
 			.set_compact("TUN")
 			.set_row(0);
+	}
+
+	void persist_motion_settings() noexcept {
+		if (user_settings_ == nullptr) {
+			return;
+		}
+		const auto& p = orchestrator_.parameters();
+		auto& sv = user_settings_->session_values;
+		sv["perf_motion_target_fps"] = std::to_string(p.motion_target_fps);
+		sv["perf_motion_min_scale"] = std::to_string(p.motion_min_scale);
+		sv["perf_motion_max_scale"] = std::to_string(p.motion_max_scale);
+		sv["perf_motion_stability_smoothing"] = std::to_string(p.motion_stability_smoothing);
+		sv["perf_motion_step_budget_scale"] = std::to_string(p.motion_step_budget_scale);
+		sv["perf_motion_settle_delay_ms"] = std::to_string(p.motion_settle_delay_ms);
+		sv["perf_motion_recovery_rate"] = std::to_string(p.motion_recovery_rate);
+		sv["perf_motion_prefer_checkerboard"] = p.motion_prefer_checkerboard ? "1" : "0";
+	}
+
+	void try_restore_motion_settings() noexcept {
+		if (motion_settings_restored_ || user_settings_ == nullptr || reload_performance_on_next_session_ == nullptr) {
+			return;
+		}
+		motion_settings_restored_ = true;
+		if (!*reload_performance_on_next_session_ || user_settings_->previous_session_crashed_at_load) {
+			return;
+		}
+		const auto& sv = user_settings_->session_values;
+		auto& p = orchestrator_.parameters();
+		const auto read_real = [&](const char* key, double lo, double hi, double& target) noexcept {
+			if (const auto it = sv.find(key); it != sv.end()) {
+				const double v = std::strtod(it->second.c_str(), nullptr);
+				if (std::isfinite(v)) {
+					target = std::clamp(v, lo, hi);
+				}
+			}
+		};
+		read_real("perf_motion_target_fps", 15.0, 240.0, p.motion_target_fps);
+		read_real("perf_motion_min_scale", 0.10, 1.0, p.motion_min_scale);
+		read_real("perf_motion_max_scale", 0.25, 1.0, p.motion_max_scale);
+		if (p.motion_max_scale < p.motion_min_scale) {
+			p.motion_max_scale = p.motion_min_scale;
+		}
+		read_real("perf_motion_stability_smoothing", 0.0, 0.98, p.motion_stability_smoothing);
+		read_real("perf_motion_step_budget_scale", 0.20, 1.0, p.motion_step_budget_scale);
+		read_real("perf_motion_settle_delay_ms", 0.0, 1000.0, p.motion_settle_delay_ms);
+		read_real("perf_motion_recovery_rate", 0.5, 10.0, p.motion_recovery_rate);
+		if (const auto it = sv.find("perf_motion_prefer_checkerboard"); it != sv.end()) {
+			p.motion_prefer_checkerboard = (it->second == "1" || it->second == "true");
+		}
+		sync_from_orchestrator();
 	}
 
 	void persist_ui_state() noexcept {
@@ -215,6 +274,7 @@ public:
 	void attach_user_settings(IO::UserSettings& user_settings) noexcept {
 		user_settings_ = &user_settings;
 		restore_ui_state();
+		try_restore_motion_settings();
 	}
 
 	[[nodiscard]] bool& open_state() noexcept {
@@ -240,6 +300,7 @@ public:
 
 	void attach_reload_performance_flag(bool& flag) noexcept {
 		reload_performance_on_next_session_ = &flag;
+		try_restore_motion_settings();
 	}
 
 	void set_settings_persist_callback(std::function<void()> callback) noexcept {
@@ -257,8 +318,16 @@ public:
 			render_pipeline_->set_cpu_fallback_during_compile(cpu_fallback_during_compile_);
 			render_pipeline_->set_precision_mode(active_precision_enum());
 		}
-		motion_quality_mode_ = static_cast<int>(p.motion_quality_mode);
+		motion_quality_mode_ = static_cast<int>(std::min(p.motion_quality_mode, 4U));
 		motion_quality_scale_ = static_cast<float>(p.motion_quality_scale);
+		motion_target_fps_ = static_cast<float>(p.motion_target_fps);
+		motion_min_scale_ = static_cast<float>(p.motion_min_scale);
+		motion_max_scale_ = static_cast<float>(p.motion_max_scale);
+		motion_stability_smoothing_ = static_cast<float>(p.motion_stability_smoothing);
+		motion_step_budget_scale_ = static_cast<float>(p.motion_step_budget_scale);
+		motion_settle_delay_ms_ = static_cast<float>(p.motion_settle_delay_ms);
+		motion_recovery_rate_ = static_cast<float>(p.motion_recovery_rate);
+		motion_prefer_checkerboard_ = p.motion_prefer_checkerboard;
 		step_controller_mode_ = static_cast<int>(p.step_controller_mode);
 		pole_guard_precision_ = static_cast<float>(p.pole_guard_precision_scale);
 		far_field_step_scale_ = static_cast<float>(p.far_field_step_scale);
@@ -302,6 +371,9 @@ public:
 	void render() {
 		if (!is_open_) return;
 
+		if (render_pipeline_ != nullptr) {
+			orchestrator_.report_render_frame_time_ms(render_pipeline_->telemetry().execution_time_ms);
+		}
 		const uint64_t current_ver = orchestrator_.state_version();
 		if (current_ver != last_synced_version_) {
 			sync_from_orchestrator();
@@ -1753,28 +1825,111 @@ private:
 			render_setting_tooltip("Partitions the CPU render into 32x32 pixel tiles for better cache locality and work-stealing load balance compared to horizontal scanline slices.");
 
 			ImGui::Separator();
+			const auto send_motion_custom = [this](const char* name, double value) noexcept {
+				Orchestrator::Command cmd{};
+				cmd.type = Orchestrator::CommandType::SetParam;
+				cmd.param_type = Orchestrator::ParameterType::Custom;
+				cmd.numeric_value = value;
+				std::snprintf(cmd.custom_param_name, sizeof(cmd.custom_param_name), "%s", name);
+				static_cast<void>(orchestrator_.enqueue_command(cmd));
+				orchestrator_.set_physical_param(Orchestrator::ParameterType::Custom, value, name);
+				persist_motion_settings();
+			};
+
 			const char* motion_modes[] = {
 				"Disabled (Always Full Quality)",
 				"Automatic (Scaled Relative to Base Quality)",
-				"Fixed Value"
+				"Fixed Value",
+				"Schematic View During Motion",
+				"Intelligent Adaptive (Fluid & Stable)"
 			};
 			if (ImGui::Combo("Camera Motion Quality Mode", &motion_quality_mode_, motion_modes, IM_ARRAYSIZE(motion_modes))) {
 				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MotionQualityMode, static_cast<double>(motion_quality_mode_))));
 			}
-			render_setting_tooltip("Controls render scale while actively navigating the camera. Automatic scales down proportionally relative to Internal Render Scale; Fixed uses the explicit Motion Render Scale below.");
+			render_setting_tooltip(
+				"Controls rendering strategy while navigating the camera.\n"
+				"Schematic View During Motion switches the viewport to the real-time schematic overlay while moving and restores raytracing when settled.\n"
+				"Intelligent Adaptive regulates resolution, step budget, and checkerboard reconstruction with hysteresis smoothing to keep motion fluid without quality flicker."
+			);
 
-			const bool disable_motion_scale = (motion_quality_mode_ != static_cast<int>(Orchestrator::MotionQualityMode::Fixed));
-			if (disable_motion_scale) {
-				ImGui::BeginDisabled(true);
-			}
-			if (ImGui::SliderFloat("Motion Render Scale", &motion_quality_scale_, 0.05f, 2.0f, "%.2fx")) {
-				static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MotionQualityScale, static_cast<double>(motion_quality_scale_))));
-			}
-			if (disable_motion_scale) {
-				ImGui::EndDisabled();
-				render_setting_tooltip("Disabled unless Camera Motion Quality Mode is set to 'Fixed Value'.");
-			} else {
+			if (motion_quality_mode_ == static_cast<int>(Orchestrator::MotionQualityMode::Fixed)) {
+				if (ImGui::SliderFloat("Motion Render Scale", &motion_quality_scale_, 0.05f, 2.0f, "%.2fx")) {
+					static_cast<void>(orchestrator_.enqueue_command(Orchestrator::Command::make_set_param(Orchestrator::ParameterType::MotionQualityScale, static_cast<double>(motion_quality_scale_))));
+				}
 				render_setting_tooltip("Fixed internal resolution scale multiplier used strictly during active camera movement.");
+			} else if (motion_quality_mode_ == static_cast<int>(Orchestrator::MotionQualityMode::Schematic)) {
+				if (ImGui::SliderFloat("Motion Settle Delay (ms)", &motion_settle_delay_ms_, 0.0f, 1000.0f, "%.0f ms")) {
+					send_motion_custom("motion_settle_delay_ms", static_cast<double>(motion_settle_delay_ms_));
+				}
+				render_setting_tooltip("Hold duration after camera movement stops before restoring full raytraced rendering, preventing flicker between consecutive inputs.");
+				const auto& m_out = orchestrator_.motion_controller().last_output();
+				ImGui::TextColored(m_out.schematic_active ? ImVec4(0.45f, 0.85f, 1.0f, 1.0f) : ImVec4(0.65f, 0.85f, 0.65f, 1.0f),
+					"Motion State: %s | Viewport Mode: %s",
+					Render::camera_motion_phase_name(m_out.phase),
+					m_out.schematic_active ? "Schematic Active" : "Raytraced");
+			} else if (motion_quality_mode_ == static_cast<int>(Orchestrator::MotionQualityMode::IntelligentAdaptive)) {
+				if (ImGui::SliderFloat("Motion Target Frame Rate", &motion_target_fps_, 15.0f, 240.0f, "%.0f FPS")) {
+					send_motion_custom("motion_target_fps", static_cast<double>(motion_target_fps_));
+				}
+				render_setting_tooltip("Target frame rate during camera movement. The controller adapts quality only when smoothed frame time leaves the stability deadband around this target.");
+
+				if (ImGui::SliderFloat("Minimum Relative Scale", &motion_min_scale_, 0.10f, 1.00f, "%.2fx")) {
+					if (motion_max_scale_ < motion_min_scale_) {
+						motion_max_scale_ = motion_min_scale_;
+					}
+					send_motion_custom("motion_min_scale", static_cast<double>(motion_min_scale_));
+				}
+				render_setting_tooltip("Lower bound on relative resolution scale during heavy motion. Higher floors (0.45-0.65) keep moving renders crisp and clean.");
+
+				if (ImGui::SliderFloat("Maximum Relative Scale", &motion_max_scale_, 0.25f, 1.00f, "%.2fx")) {
+					if (motion_min_scale_ > motion_max_scale_) {
+						motion_min_scale_ = motion_max_scale_;
+					}
+					send_motion_custom("motion_max_scale", static_cast<double>(motion_max_scale_));
+				}
+				render_setting_tooltip("Upper bound on relative resolution scale during active motion.");
+
+				if (ImGui::SliderFloat("Stability & Hysteresis Smoothing", &motion_stability_smoothing_, 0.00f, 0.98f, "%.2f")) {
+					send_motion_custom("motion_stability_smoothing", static_cast<double>(motion_stability_smoothing_));
+				}
+				render_setting_tooltip("Controls temporal damping of frame-time measurements and scale transitions. Higher values (0.80-0.92) eliminate visible quality oscillation.");
+
+				if (ImGui::SliderFloat("Motion Step Budget Scale", &motion_step_budget_scale_, 0.20f, 1.00f, "%.2fx")) {
+					send_motion_custom("motion_step_budget_scale", static_cast<double>(motion_step_budget_scale_));
+				}
+				render_setting_tooltip("Minimum geodesic step-budget multiplier used during high-load camera motion to accelerate photon-sphere and disk rays while preserving spatial sharpness.");
+
+				if (ImGui::SliderFloat("Motion Settle Delay (ms)", &motion_settle_delay_ms_, 0.0f, 1000.0f, "%.0f ms")) {
+					send_motion_custom("motion_settle_delay_ms", static_cast<double>(motion_settle_delay_ms_));
+				}
+				render_setting_tooltip("Duration after camera movement stops before smoothly ramping quality back to full resolution.");
+
+				if (ImGui::SliderFloat("Quality Recovery Speed", &motion_recovery_rate_, 0.5f, 10.0f, "%.1fx")) {
+					send_motion_custom("motion_recovery_rate", static_cast<double>(motion_recovery_rate_));
+				}
+				render_setting_tooltip("Speed at which resolution and step budget ramp back to 1.00x after settling, avoiding jarring quality pops.");
+
+				if (interlace_enabled_) {
+					ImGui::BeginDisabled(true);
+				}
+				if (ImGui::Checkbox("Prefer Checkerboard 2x During Motion", &motion_prefer_checkerboard_)) {
+					send_motion_custom("motion_prefer_checkerboard", motion_prefer_checkerboard_ ? 1.0 : 0.0);
+				}
+				if (interlace_enabled_) {
+					ImGui::EndDisabled();
+					render_setting_tooltip("Disabled because Interlaced Rendering is active.");
+				} else {
+					render_setting_tooltip("Engages 2x checkerboard temporal reconstruction under load before lowering spatial resolution, preserving sharp edges and clean silhouettes during motion.");
+				}
+
+				const auto& m_out = orchestrator_.motion_controller().last_output();
+				ImGui::TextColored(ImVec4(0.45f, 0.90f, 1.0f, 1.0f),
+					"Motion State: %s | Scale: %.2fx (%.0f%%) | Steps: %u | Smoothed: %.1f FPS",
+					Render::camera_motion_phase_name(m_out.phase),
+					m_out.effective_resolution_scale,
+					m_out.relative_resolution_scale * 100.0,
+					m_out.effective_max_ray_steps,
+					m_out.smoothed_fps);
 			}
 
 			bool motion_live_refresh = p.camera_motion_live_refresh;

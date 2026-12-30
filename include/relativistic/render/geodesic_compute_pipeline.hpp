@@ -4,6 +4,7 @@
 #include "relativistic/core/thread_pool.hpp"
 #include "relativistic/observer/direction_projection.hpp"
 #include "relativistic/render/bodies/body_render_guard.hpp"
+#include "relativistic/render/camera_motion_controller.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/skybox/skybox_cache.hpp"
 #include "relativistic/render/render_diagnostics.hpp"
@@ -414,8 +415,21 @@ private:
 
 	GpuCameraPushConstants pending_constants_{};
 	std::vector<GpuBodyData> pending_bodies_{};
+	std::vector<GpuBodyData> scratch_guarded_bodies_{};
 	ComplexSceneGpuData pending_complex_scene_{};
 	ComplexSceneGpuData cached_complex_scene_{};
+	uint64_t pending_complex_version_{0};
+	bool pending_complex_dirty_{false};
+	std::chrono::steady_clock::time_point last_diag_publish_tp_{};
+	std::chrono::steady_clock::time_point last_pixel_classify_tp_{};
+	uint64_t cached_absorbed_{0};
+	uint64_t cached_celestial_{0};
+	uint64_t cached_disk_hits_{0};
+	uint64_t cached_saturated_{0};
+	double cached_average_iterations_{0.0};
+	uint32_t cached_min_iterations_{0};
+	uint32_t cached_max_iterations_{0};
+	double cached_classification_ms_{0.0};
 	mutable std::mutex cached_complex_mutex_{};
 	std::unique_ptr<Core::ThreadPool, void(*)(Core::ThreadPool*)> thread_pool_{nullptr, [](Core::ThreadPool*) noexcept {}};
 	std::unique_ptr<VulkanComputeExecutor> gpu_executor_{};
@@ -542,12 +556,30 @@ private:
 		return snap;
 	}
 
-	[[nodiscard]] std::vector<GpuBodyData> guarded_bodies(std::span<const GpuBodyData> bodies) {
+	void sanitize_bodies_into(std::span<const GpuBodyData> source, std::vector<GpuBodyData>& out) {
+		out.clear();
+		if (source.empty()) {
+			last_guard_signature_.store(0, std::memory_order_release);
+			return;
+		}
+		out.reserve(source.size());
 		BodyGuardReport report;
-		std::vector<GpuBodyData> safe = BodyRenderGuard::sanitized_copy(bodies, &report);
+		for (const GpuBodyData& body : source) {
+			++report.inspected;
+			GpuBodyData copy = body;
+			bool repaired = false;
+			if (!BodyRenderGuard::sanitize(copy, &repaired)) {
+				++report.discarded;
+				continue;
+			}
+			if (repaired) {
+				++report.repaired;
+			}
+			out.push_back(copy);
+		}
 		if (report.clean()) {
 			last_guard_signature_.store(0, std::memory_order_release);
-			return safe;
+			return;
 		}
 		const uint64_t signature = (static_cast<uint64_t>(report.repaired) << 32U) ^ static_cast<uint64_t>(report.discarded) ^ 0x8000000000000000ULL;
 		if (last_guard_signature_.exchange(signature, std::memory_order_acq_rel) != signature) {
@@ -556,6 +588,11 @@ private:
 			} catch (...) {
 			}
 		}
+	}
+
+	[[nodiscard]] std::vector<GpuBodyData> guarded_bodies(std::span<const GpuBodyData> bodies) {
+		std::vector<GpuBodyData> safe;
+		sanitize_bodies_into(bodies, safe);
 		return safe;
 	}
 
@@ -1529,7 +1566,17 @@ private:
 		gpu_params.precision_mode = static_cast<uint32_t>(dispatched_mode);
 		bool dispatched = false;
 		try {
-			const auto gpu_bodies_layout = build_gpu_body_layouts(bodies);
+			thread_local std::vector<GpuBodyGpuLayout> gpu_bodies_layout;
+			gpu_bodies_layout.clear();
+			if (!bodies.empty()) {
+				gpu_bodies_layout.reserve(bodies.size());
+				for (const auto& body : bodies) {
+					if (!std::isfinite(body.position[0]) || !std::isfinite(body.position[1]) || !std::isfinite(body.position[2]) || !std::isfinite(body.radius) || !std::isfinite(body.mass)) {
+						continue;
+					}
+					gpu_bodies_layout.push_back(GpuBodyGpuLayout::from(body));
+				}
+			}
 			BodyRaytracer::BodyBvh bvh;
 			if (gpu_params.body_bvh_enabled != 0U && bodies.size() >= gpu_params.body_bvh_min_bodies) {
 				bvh = BodyRaytracer::build_bvh(bodies, complex_scene);
@@ -1912,10 +1959,11 @@ private:
 
 	void worker_loop(std::stop_token st) noexcept {
 		Core::Diagnostics::set_thread_name("render-worker");
+		std::vector<GpuBodyData> current_bodies;
+		ComplexSceneGpuData current_complex_scene;
+		int prev_published_route = -1;
 		while (!st.stop_requested() && is_running_.load(std::memory_order_relaxed)) {
 			GpuCameraPushConstants current_job;
-			std::vector<GpuBodyData> current_bodies;
-			ComplexSceneGpuData current_complex_scene;
 			PrecisionMode current_precision = PrecisionMode::NativeFloat64;
 			{
 				std::unique_lock<std::mutex> lock(mutex_);
@@ -1928,8 +1976,11 @@ private:
 				}
 
 				current_job = pending_constants_;
-				current_bodies = pending_bodies_;
-				current_complex_scene = pending_complex_scene_;
+				current_bodies.swap(pending_bodies_);
+				if (pending_complex_dirty_) {
+					current_complex_scene = pending_complex_scene_;
+					pending_complex_dirty_ = false;
+				}
 				request_pending_.store(false, std::memory_order_relaxed);
 				is_rendering_.store(true, std::memory_order_relaxed);
 			}
@@ -1939,8 +1990,12 @@ private:
 			const size_t req_pixels = static_cast<size_t>(current_job.screen_width) * static_cast<size_t>(current_job.screen_height);
 			bool frame_allocation_ok = true;
 			try {
-				if (back_buffer_.size() != req_pixels) {
-					back_buffer_.assign(req_pixels, GpuPixelOutput{});
+				if (current_job.interlace_mode != 0U) {
+					if (back_buffer_.size() != req_pixels) {
+						back_buffer_.assign(req_pixels, GpuPixelOutput{});
+					}
+				} else if (back_buffer_.size() != req_pixels) {
+					back_buffer_.resize(req_pixels);
 				}
 			} catch (const std::exception& ex) {
 				Core::log_error(std::string("Render frame buffer allocation failed, skipping frame: ") + ex.what());
@@ -1956,7 +2011,7 @@ private:
 			}
 
 			cancel_render_.store(false, std::memory_order_relaxed);
-			const auto t_start = std::chrono::high_resolution_clock::now();
+			const auto t_start = std::chrono::steady_clock::now();
 
 			bool bodies_patched_on_top = false;
 			SoftwareComputeEngine::RenderStageStats stage_stats{};
@@ -1964,8 +2019,11 @@ private:
 			bool dispatch_failed = false;
 			FrameExecutionResult exec_result{};
 			Core::Diagnostics::set_activity("render worker: dispatching frame");
-			const RenderTelemetrySnapshot in_flight_snap = build_render_telemetry_snapshot(current_job, nullptr);
-			RenderDiagnostics::publish(current_job, current_bodies, gpu_background_eligible ? "vulkan compute preferred" : "cpu software", DispatchState::InFlight, 0.0, &in_flight_snap);
+			if (last_diag_publish_tp_ == std::chrono::steady_clock::time_point{}
+				|| std::chrono::duration<double, std::milli>(t_start - last_diag_publish_tp_).count() >= 250.0) {
+				const RenderTelemetrySnapshot in_flight_snap = build_render_telemetry_snapshot(current_job, nullptr);
+				RenderDiagnostics::publish(current_job, current_bodies, gpu_background_eligible ? "vulkan compute preferred" : "cpu software", DispatchState::InFlight, 0.0, &in_flight_snap);
+			}
 			try {
 				exec_result = execute_frame(current_job, back_buffer_, current_bodies, false, 0U, 0U, thread_pool_.get(), &cancel_render_, &stage_stats, current_complex_scene.empty() ? nullptr : &current_complex_scene);
 			} catch (const std::exception& ex) {
@@ -1979,10 +2037,11 @@ private:
 			if (dispatch_failed) {
 				const RenderTelemetrySnapshot failed_snap = build_render_telemetry_snapshot(current_job, nullptr);
 				RenderDiagnostics::publish(current_job, current_bodies, "dispatch threw an exception", DispatchState::Failed, 0.0, &failed_snap);
+				last_diag_publish_tp_ = std::chrono::steady_clock::now();
 				is_rendering_.store(false, std::memory_order_relaxed);
 				continue;
 			}
-			const auto t_end = std::chrono::high_resolution_clock::now();
+			const auto t_end = std::chrono::steady_clock::now();
 			if (!exec_result.completed) {
 				is_rendering_.store(false, std::memory_order_relaxed);
 				continue;
@@ -2007,65 +2066,19 @@ private:
 							: (exec_result.precision == PrecisionMode::NativeFloat32 ? "cpu fp32" : "cpu double-single"))));
 			Core::Diagnostics::set_activity("render worker: finishing frame");
 
-			const auto classify_t0 = std::chrono::high_resolution_clock::now();
-			struct TelemetryAccumulator {
-				uint64_t absorbed{0};
-				uint64_t celestial{0};
-				uint64_t disk_hits{0};
-				uint64_t saturated{0};
-				double iteration_sum{0.0};
-				uint32_t iter_min{std::numeric_limits<uint32_t>::max()};
-				uint32_t iter_max{0};
-			};
+			const bool should_classify = (req_pixels <= 262144U)
+				|| (last_pixel_classify_tp_ == std::chrono::steady_clock::time_point{})
+				|| (std::chrono::duration<double, std::milli>(t_end - last_pixel_classify_tp_).count() >= 100.0);
 
-			uint64_t absorbed = 0;
-			uint64_t celestial = 0;
-			uint64_t disk_hits = 0;
-			uint64_t saturated = 0;
-			double iteration_sum = 0.0;
-			uint32_t iter_min = std::numeric_limits<uint32_t>::max();
-			uint32_t iter_max = 0;
-			
-			// Compute frame telemetry classification directly on the render worker thread without dispatching to the render thread pool.
-			// Single-threaded telemetry classification avoids calling `ThreadPool::parallel_for` at the end of every Vulkan frame, preventing
-			// `render-pool` worker threads from racing on stack-allocated synchronization primitives (`pthread_mutex_lock`) after `render-worker`
-			// unwinds and starts the next frame. It also eliminates per-frame heap allocation (`partials`) and thread-pool wakeup overhead for a
-			// trivial linear pass.
-			// Trade-off: pixel classification runs on a single thread (`render-worker`), increasing its CPU cost on very large framebuffers
-			// (e.g., ~2–4 ms at 4K instead of ~0.3–0.5 ms parallelized).
-
-			// const size_t total_px = back_buffer_.size();
-			// if (thread_pool_ && total_px >= 32768) {
-			// 	const size_t num_workers = thread_pool_->thread_count();
-			// 	std::vector<TelemetryAccumulator> partials(num_workers);
-			// 	thread_pool_->parallel_for(num_workers, [&](size_t w_start, size_t w_end) noexcept {
-			// 		for (size_t w = w_start; w < w_end; ++w) {
-			// 			const size_t chunk_size = (total_px + num_workers - 1) / num_workers;
-			// 			const size_t start = w * chunk_size;
-			// 			const size_t end = std::min(start + chunk_size, total_px);
-			// 			auto& local = partials[w];
-			// 			for (size_t i = start; i < end; ++i) {
-			// 				const auto& px = back_buffer_[i];
-			// 				if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++local.absorbed;
-			// 				else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++local.celestial;
-			// 				if ((px.status_flags & PixelFlags::ACCRETION_DISK_HIT) != 0U) ++local.disk_hits;
-			// 				if ((px.status_flags & (PixelFlags::HORIZON_ABSORBED | PixelFlags::CELESTIAL_HIT)) == 0U) ++local.saturated;
-			// 				local.iteration_sum += static_cast<double>(px.iterations_used);
-			// 				local.iter_min = std::min(local.iter_min, px.iterations_used);
-			// 				local.iter_max = std::max(local.iter_max, px.iterations_used);
-			// 			}
-			// 		}
-			// 	}, 1);
-			// 	for (const auto& part : partials) {
-			// 		absorbed += part.absorbed;
-			// 		celestial += part.celestial;
-			// 		disk_hits += part.disk_hits;
-			// 		saturated += part.saturated;
-			// 		iteration_sum += part.iteration_sum;
-			// 		iter_min = std::min(iter_min, part.iter_min);
-			// 		iter_max = std::max(iter_max, part.iter_max);
-			// 	}
-			// } else {
+			if (should_classify) {
+				const auto classify_t0 = std::chrono::steady_clock::now();
+				uint64_t absorbed = 0;
+				uint64_t celestial = 0;
+				uint64_t disk_hits = 0;
+				uint64_t saturated = 0;
+				double iteration_sum = 0.0;
+				uint32_t iter_min = std::numeric_limits<uint32_t>::max();
+				uint32_t iter_max = 0;
 				for (const auto& px : back_buffer_) {
 					if ((px.status_flags & PixelFlags::HORIZON_ABSORBED) != 0U) ++absorbed;
 					else if ((px.status_flags & PixelFlags::CELESTIAL_HIT) != 0U) ++celestial;
@@ -2075,12 +2088,25 @@ private:
 					iter_min = std::min(iter_min, px.iterations_used);
 					iter_max = std::max(iter_max, px.iterations_used);
 				}
-			// }
-			if (back_buffer_.empty()) {
-				iter_min = 0;
+				if (back_buffer_.empty()) {
+					iter_min = 0;
+				}
+				const auto classify_t1 = std::chrono::steady_clock::now();
+				cached_absorbed_ = absorbed;
+				cached_celestial_ = celestial;
+				cached_disk_hits_ = disk_hits;
+				cached_saturated_ = saturated;
+				cached_average_iterations_ = (req_pixels > 0U) ? (iteration_sum / static_cast<double>(req_pixels)) : 0.0;
+				cached_min_iterations_ = iter_min;
+				cached_max_iterations_ = iter_max;
+				cached_classification_ms_ = std::chrono::duration<double, std::milli>(classify_t1 - classify_t0).count();
+				last_pixel_classify_tp_ = classify_t1;
 			}
-			const auto classify_t1 = std::chrono::high_resolution_clock::now();
-			const double classification_ms = std::chrono::duration<double, std::milli>(classify_t1 - classify_t0).count();
+
+			const bool route_changed = (prev_published_route != static_cast<int>(exec_result.route));
+			const bool should_publish_diag = route_changed
+				|| (last_diag_publish_tp_ == std::chrono::steady_clock::time_point{})
+				|| (std::chrono::duration<double, std::milli>(t_end - last_diag_publish_tp_).count() >= 100.0);
 
 			{
 				std::lock_guard<std::mutex> lock(mutex_);
@@ -2091,21 +2117,21 @@ private:
 				telemetry_.execution_time_ms = duration_ms;
 				telemetry_.frame_rate_fps = (duration_ms > 0.0) ? (1000.0 / duration_ms) : 0.0;
 				telemetry_.total_pixels_processed = req_pixels;
-				telemetry_.horizon_pixels_absorbed = absorbed;
-				telemetry_.celestial_pixels_hit = celestial;
+				telemetry_.horizon_pixels_absorbed = cached_absorbed_;
+				telemetry_.celestial_pixels_hit = cached_celestial_;
 				telemetry_.used_gpu_path = rendered_on_gpu;
 				telemetry_.paused_for_gpu_compile = paused_for_compile;
 				telemetry_.bodies_patched_over_gpu_background = bodies_patched_on_top;
-				telemetry_.accretion_disk_pixels_hit = disk_hits;
-				telemetry_.saturated_ray_pixels = saturated;
-				telemetry_.average_iterations_used = (req_pixels > 0) ? (iteration_sum / static_cast<double>(req_pixels)) : 0.0;
-				telemetry_.min_iterations_used = iter_min;
-				telemetry_.max_iterations_used = iter_max;
+				telemetry_.accretion_disk_pixels_hit = cached_disk_hits_;
+				telemetry_.saturated_ray_pixels = cached_saturated_;
+				telemetry_.average_iterations_used = cached_average_iterations_;
+				telemetry_.min_iterations_used = cached_min_iterations_;
+				telemetry_.max_iterations_used = cached_max_iterations_;
 				telemetry_.tile_prepass_skip_ms = static_cast<double>(stage_stats.tile_prepass_skip_ns.load(std::memory_order_relaxed)) / 1.0e6;
 				telemetry_.full_raytrace_tiles_ms = static_cast<double>(stage_stats.full_trace_ns.load(std::memory_order_relaxed)) / 1.0e6;
 				telemetry_.tile_prepass_skip_tile_count = stage_stats.tile_prepass_skip_count.load(std::memory_order_relaxed);
 				telemetry_.full_raytrace_tile_count = stage_stats.full_trace_tile_count.load(std::memory_order_relaxed);
-				telemetry_.pixel_classification_ms = classification_ms;
+				telemetry_.pixel_classification_ms = cached_classification_ms_;
 				telemetry_.body_tile_count = stage_stats.body_tile_count.load(std::memory_order_relaxed);
 				telemetry_.body_tile_total_count = stage_stats.total_tile_count.load(std::memory_order_relaxed);
 				telemetry_.bodies_rendered_on_gpu = rendered_on_gpu && !current_bodies.empty();
@@ -2118,8 +2144,12 @@ private:
 				telemetry_.bodies_sent_this_frame = static_cast<uint32_t>(current_bodies.size());
 				telemetry_.bodies_total_enabled_this_frame = pending_total_enabled_bodies_.load(std::memory_order_relaxed);
 				Core::Diagnostics::count_render_frame();
-				const RenderTelemetrySnapshot completed_snap = build_render_telemetry_snapshot(current_job, &telemetry_);
-				RenderDiagnostics::publish(current_job, current_bodies, route_label, DispatchState::Completed, duration_ms, &completed_snap);
+				if (should_publish_diag) {
+					const RenderTelemetrySnapshot completed_snap = build_render_telemetry_snapshot(current_job, &telemetry_);
+					RenderDiagnostics::publish(current_job, current_bodies, route_label, DispatchState::Completed, duration_ms, &completed_snap);
+					last_diag_publish_tp_ = t_end;
+					prev_published_route = static_cast<int>(exec_result.route);
+				}
 				new_frame_ready_.store(true, std::memory_order_release);
 				is_rendering_.store(false, std::memory_order_relaxed);
 			}
@@ -2460,6 +2490,15 @@ public:
 			std::lock_guard<std::mutex> lock(mutex_);
 			history_valid_ = false;
 		}
+	}
+
+	static void apply_motion_quality_override(
+		GpuCameraPushConstants& constants,
+		const CameraMotionOutput& motion,
+		uint32_t base_width,
+		uint32_t base_height
+	) noexcept {
+		CameraMotionController::apply_to_push_constants(constants, motion, base_width, base_height);
 	}
 
 	private:
@@ -3170,14 +3209,16 @@ public:
 		{
 			std::lock_guard<std::mutex> cl_lock(cached_complex_mutex_);
 			if (complex_scene != nullptr && !complex_scene->empty()) {
-				cached_complex_scene_ = *complex_scene;
+				if (cached_complex_scene_.empty() || cached_complex_scene_.version == 0U || cached_complex_scene_.version != complex_scene->version) {
+					cached_complex_scene_ = *complex_scene;
+				}
 			} else if (!cached_complex_scene_.empty()) {
 				cached_complex_scene_ = ComplexSceneGpuData{};
 			}
 		}
-		const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
-		const std::span<const GpuBodyData> bodies(guarded_storage);
 		if (config_.headless) {
+			const std::vector<GpuBodyData> guarded_storage = guarded_bodies(requested_bodies);
+			const std::span<const GpuBodyData> bodies(guarded_storage);
 			GpuCameraPushConstants actual_constants = camera_constants;
 			{
 				std::lock_guard<std::mutex> lock(mutex_);
@@ -3261,6 +3302,7 @@ public:
 			return;
 		}
 
+		sanitize_bodies_into(requested_bodies, scratch_guarded_bodies_);
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
 			if (is_rendering_.load(std::memory_order_relaxed) && !preserve_in_flight_render) {
@@ -3268,11 +3310,17 @@ public:
 			}
 			pending_constants_ = camera_constants;
 			pending_constants_.projection_mode = static_cast<uint32_t>(config_.projection_mode);
-			pending_bodies_.assign(bodies.begin(), bodies.end());
+			pending_bodies_.swap(scratch_guarded_bodies_);
 			if (complex_scene != nullptr && !complex_scene->empty()) {
-				pending_complex_scene_ = *complex_scene;
+				if (pending_complex_scene_.empty() || pending_complex_version_ == 0U || pending_complex_version_ != complex_scene->version) {
+					pending_complex_scene_ = *complex_scene;
+					pending_complex_version_ = complex_scene->version;
+					pending_complex_dirty_ = true;
+				}
 			} else if (!pending_complex_scene_.empty()) {
 				pending_complex_scene_ = ComplexSceneGpuData{};
+				pending_complex_version_ = 0U;
+				pending_complex_dirty_ = true;
 			}
 			pending_total_enabled_bodies_.store(total_enabled_bodies, std::memory_order_relaxed);
 			request_pending_.store(true, std::memory_order_release);

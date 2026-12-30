@@ -39,7 +39,11 @@ public:
 			return;
 		}
 
-		const Projector projector(orchestrator.camera(), region);
+		ViewRegion effective_region = region;
+		if (orchestrator.is_motion_schematic_active()) {
+			effective_region.projection = static_cast<Observer::ProjectionMode>(parameters.projection_mode);
+		}
+		const Projector projector(orchestrator.camera(), effective_region);
 		const auto& prefs = orchestrator.unit_preferences();
 		const double length_scale = orchestrator.constants_engine().length_scale();
 		const double mass = std::max(parameters.mass, 1e-4);
@@ -109,6 +113,14 @@ private:
 
 		[[nodiscard]] const Vec3& camera_position() const noexcept {
 			return position_;
+		}
+
+		[[nodiscard]] Observer::ProjectionMode projection_mode() const noexcept {
+			return region_.projection;
+		}
+
+		[[nodiscard]] float region_width() const noexcept {
+			return region_.size.x;
 		}
 
 		[[nodiscard]] std::optional<ImVec2> project(const Vec3& point) const noexcept {
@@ -226,6 +238,11 @@ private:
 		const double offset = radius * radius / distance;
 		const double silhouette_radius = radius * std::sqrt(std::max(1.0 - (radius / distance) * (radius / distance), 0.0));
 
+		const auto center_proj = projector.project(Vec3{0.0, 0.0, 0.0});
+		const bool is_equirect = (projector.projection_mode() == Observer::ProjectionMode::Equirectangular360);
+		const bool is_allsky = is_equirect || (projector.projection_mode() == Observer::ProjectionMode::HammerAitoff);
+		const float period_x = projector.region_width();
+
 		std::vector<ImVec2> points;
 		points.reserve(kRingSegments);
 		bool complete = true;
@@ -238,8 +255,15 @@ private:
 				normal[1] * offset + e1[1] * c + e2[1] * s,
 				normal[2] * offset + e1[2] * c + e2[2] * s
 			};
-			const auto projected = projector.project(point);
+			auto projected = projector.project(point);
 			if (!projected.has_value()) {
+				complete = false;
+				break;
+			}
+			if (is_equirect && center_proj.has_value() && period_x > 1.0f) {
+				while (projected->x - center_proj->x > 0.5f * period_x) projected->x -= period_x;
+				while (projected->x - center_proj->x < -0.5f * period_x) projected->x += period_x;
+			} else if (is_allsky && !points.empty() && std::abs(projected->x - points.back().x) > 0.45f * period_x) {
 				complete = false;
 				break;
 			}

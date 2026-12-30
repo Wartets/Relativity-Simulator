@@ -28,6 +28,7 @@
 #include "relativistic/render/bodies/body_color_palette.hpp"
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/bodies/complex_body_raytracer.hpp"
+#include "relativistic/render/camera_motion_controller.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/render/jet/jet_settings.hpp"
 #include "relativistic/render/skybox/skybox_renderer.hpp"
@@ -36,6 +37,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -56,7 +58,9 @@ namespace Relativistic::Orchestrator {
 enum class MotionQualityMode : uint32_t {
 	Disabled = 0,
 	Automatic = 1,
-	Fixed = 2
+	Fixed = 2,
+	Schematic = 3,
+	IntelligentAdaptive = 4
 };
 
 struct PhysicalParameters {
@@ -176,6 +180,14 @@ struct PhysicalParameters {
 	bool use_gpu_compute{true};
 	uint32_t motion_quality_mode{1};
 	double motion_quality_scale{0.65};
+	double motion_target_fps{20.0};
+	double motion_min_scale{0.25};
+	double motion_max_scale{1.00};
+	double motion_stability_smoothing{0.88};
+	double motion_step_budget_scale{0.40};
+	double motion_settle_delay_ms{250.0};
+	double motion_recovery_rate{1.5};
+	bool motion_prefer_checkerboard{true};
 	uint32_t step_controller_mode{1};
 	bool space_skipping_enabled{false};
 	double space_skip_radius_scale{140.0};
@@ -362,6 +374,17 @@ private:
 	std::mutex command_producer_mutex_{};
 	Observer::CoordinatePreferences coordinate_preferences_{};
 	PerformanceAutoTuner auto_tuner_{};
+	mutable Render::CameraMotionController motion_controller_{};
+	mutable std::array<double, 3> motion_prev_cam_pos_{0.0, 0.0, 0.0};
+	mutable double motion_prev_cam_pitch_{0.0};
+	mutable double motion_prev_cam_yaw_{0.0};
+	mutable double motion_prev_cam_roll_{0.0};
+	mutable bool motion_prev_cam_initialized_{false};
+	mutable bool motion_move_pending_{false};
+	mutable std::chrono::steady_clock::time_point motion_last_tick_tp_{};
+	mutable std::chrono::steady_clock::time_point motion_last_move_tp_{};
+	mutable double motion_last_frame_ms_{50.0};
+	bool user_schematic_mode_{false};
 	std::atomic<bool> post_command_pending_{false};
 
 	struct CosmologyCache {
@@ -384,6 +407,63 @@ private:
 
 	void sync_camera_spherical_from_cartesian() noexcept {
 		camera_.synchronize_spherical();
+	}
+
+	bool detect_camera_pose_changed() const noexcept {
+		if (!motion_prev_cam_initialized_) {
+			motion_prev_cam_pos_ = camera_.position;
+			motion_prev_cam_pitch_ = camera_.pitch;
+			motion_prev_cam_yaw_ = camera_.yaw;
+			motion_prev_cam_roll_ = camera_.roll;
+			motion_prev_cam_initialized_ = true;
+			return false;
+		}
+		const double dx = camera_.position[0] - motion_prev_cam_pos_[0];
+		const double dy = camera_.position[1] - motion_prev_cam_pos_[1];
+		const double dz = camera_.position[2] - motion_prev_cam_pos_[2];
+		const bool moved = (dx * dx + dy * dy + dz * dz) > 1.0e-14
+			|| std::abs(camera_.pitch - motion_prev_cam_pitch_) > 1.0e-6
+			|| std::abs(camera_.yaw - motion_prev_cam_yaw_) > 1.0e-6
+			|| std::abs(camera_.roll - motion_prev_cam_roll_) > 1.0e-6;
+		if (moved) {
+			motion_prev_cam_pos_ = camera_.position;
+			motion_prev_cam_pitch_ = camera_.pitch;
+			motion_prev_cam_yaw_ = camera_.yaw;
+			motion_prev_cam_roll_ = camera_.roll;
+			motion_last_move_tp_ = std::chrono::steady_clock::now();
+		}
+		return moved;
+	}
+
+	void update_motion_schematic_state(bool force_moving = false) noexcept {
+		const auto now = std::chrono::steady_clock::now();
+		if (force_moving) {
+			motion_last_move_tp_ = now;
+			motion_prev_cam_pos_ = camera_.position;
+			motion_prev_cam_pitch_ = camera_.pitch;
+			motion_prev_cam_yaw_ = camera_.yaw;
+			motion_prev_cam_roll_ = camera_.roll;
+			motion_prev_cam_initialized_ = true;
+		}
+		const bool moved = detect_camera_pose_changed() || force_moving;
+		if (moved) {
+			motion_move_pending_ = true;
+		}
+		if (params_.motion_quality_mode == static_cast<uint32_t>(MotionQualityMode::Schematic)) {
+			double dt_s = 0.016;
+			if (motion_last_tick_tp_ != std::chrono::steady_clock::time_point{}) {
+				dt_s = std::clamp(std::chrono::duration<double>(now - motion_last_tick_tp_).count(), 0.001, 0.25);
+			}
+			motion_last_tick_tp_ = now;
+			const auto out = evaluate_motion_quality(moved, motion_last_frame_ms_, dt_s);
+			if (params_.schematic_mode_enabled != out.schematic_active) {
+				params_.schematic_mode_enabled = out.schematic_active;
+				state_version_.fetch_add(1, std::memory_order_release);
+			}
+		} else if (params_.schematic_mode_enabled != user_schematic_mode_) {
+			params_.schematic_mode_enabled = user_schematic_mode_;
+			state_version_.fetch_add(1, std::memory_order_release);
+		}
 	}
 
 	void sync_central_body_with_system() noexcept {
@@ -810,6 +890,7 @@ public:
 			static_cast<void>(result_queue_.try_push(result));
 		}
 		run_post_command_actions();
+		update_motion_schematic_state(false);
 	}
 
 	void queue_post_command_action(PostCommandAction action) {
@@ -869,6 +950,7 @@ public:
 			case CommandType::Reset:
 				scheduler_.reset();
 				params_ = PhysicalParameters{};
+				user_schematic_mode_ = false;
 				camera_ = CameraState{};
 				constants_engine_ = Core::ConstantsEngine{};
 				sync_nbody_constants_with_engine();
@@ -906,6 +988,7 @@ public:
 							std::clamp(moved[2], -position_limit, position_limit)
 						};
 						sync_camera_spherical_from_cartesian();
+						update_motion_schematic_state(true);
 						std::strncpy(res.message, "Camera translated", sizeof(res.message) - 1);
 					} else {
 						res.success = false;
@@ -918,6 +1001,7 @@ public:
 					camera_.pitch = std::clamp(camera_.pitch + cmd.vec_values[0], -89.0, 89.0);
 					camera_.yaw = std::remainder(camera_.yaw + cmd.vec_values[1], 360.0);
 					camera_.roll = std::remainder(camera_.roll + cmd.vec_values[2], 360.0);
+					update_motion_schematic_state(true);
 					std::strncpy(res.message, "Camera rotated", sizeof(res.message) - 1);
 				} else {
 					res.success = false;
@@ -1308,6 +1392,14 @@ public:
 			params_.use_gpu_compute = defaults.use_gpu_compute;
 			params_.motion_quality_mode = defaults.motion_quality_mode;
 			params_.motion_quality_scale = defaults.motion_quality_scale;
+			params_.motion_target_fps = defaults.motion_target_fps;
+			params_.motion_min_scale = defaults.motion_min_scale;
+			params_.motion_max_scale = defaults.motion_max_scale;
+			params_.motion_stability_smoothing = defaults.motion_stability_smoothing;
+			params_.motion_step_budget_scale = defaults.motion_step_budget_scale;
+			params_.motion_settle_delay_ms = defaults.motion_settle_delay_ms;
+			params_.motion_recovery_rate = defaults.motion_recovery_rate;
+			params_.motion_prefer_checkerboard = defaults.motion_prefer_checkerboard;
 			params_.camera_motion_live_refresh = defaults.camera_motion_live_refresh;
 			params_.step_controller_mode = defaults.step_controller_mode;
 		}
@@ -3176,7 +3268,10 @@ public:
 				params_.use_gpu_compute = (val > 0.5);
 				break;
 			case ParameterType::MotionQualityMode:
-				params_.motion_quality_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
+				params_.motion_quality_mode = static_cast<uint32_t>(std::clamp(val, 0.0, 4.0));
+				if (params_.motion_quality_mode != static_cast<uint32_t>(MotionQualityMode::Schematic)) {
+					params_.schematic_mode_enabled = user_schematic_mode_;
+				}
 				break;
 			case ParameterType::MotionQualityScale:
 				params_.motion_quality_scale = std::clamp(val, 0.05, 2.0);
@@ -3197,7 +3292,8 @@ public:
 				params_.far_field_step_scale = std::clamp(val, 1.0, 15.0);
 				break;
 			case ParameterType::SchematicModeEnabled:
-				params_.schematic_mode_enabled = (val > 0.5);
+				user_schematic_mode_ = (val > 0.5);
+				params_.schematic_mode_enabled = user_schematic_mode_;
 				break;
 			case ParameterType::SchematicAllowSimulation:
 				params_.schematic_allow_simulation = (val > 0.5);
@@ -3776,6 +3872,28 @@ public:
 						params_.shader_optimization_level = static_cast<uint32_t>(std::clamp(val, 0.0, 2.0));
 					} else if (std::strncmp(custom_name, "shader_max_archived_per_precision", sizeof(CustomParameterEntry::name)) == 0) {
 						params_.shader_max_archived_per_precision = static_cast<uint32_t>(std::clamp(val, 1.0, 20.0));
+					} else if (std::strncmp(custom_name, "motion_target_fps", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_target_fps = std::clamp(val, 15.0, 240.0);
+					} else if (std::strncmp(custom_name, "motion_min_scale", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_min_scale = std::clamp(val, 0.10, 1.0);
+						if (params_.motion_max_scale < params_.motion_min_scale) {
+							params_.motion_max_scale = params_.motion_min_scale;
+						}
+					} else if (std::strncmp(custom_name, "motion_max_scale", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_max_scale = std::clamp(val, 0.25, 1.0);
+						if (params_.motion_min_scale > params_.motion_max_scale) {
+							params_.motion_min_scale = params_.motion_max_scale;
+						}
+					} else if (std::strncmp(custom_name, "motion_stability_smoothing", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_stability_smoothing = std::clamp(val, 0.0, 0.98);
+					} else if (std::strncmp(custom_name, "motion_step_budget_scale", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_step_budget_scale = std::clamp(val, 0.20, 1.0);
+					} else if (std::strncmp(custom_name, "motion_settle_delay_ms", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_settle_delay_ms = std::clamp(val, 0.0, 1000.0);
+					} else if (std::strncmp(custom_name, "motion_recovery_rate", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_recovery_rate = std::clamp(val, 0.5, 10.0);
+					} else if (std::strncmp(custom_name, "motion_prefer_checkerboard", sizeof(CustomParameterEntry::name)) == 0) {
+						params_.motion_prefer_checkerboard = (val > 0.5);
 					}
 					for (auto& entry : custom_params_) {
 						if (entry.active && std::strncmp(entry.name, custom_name, sizeof(entry.name)) == 0) {
@@ -4059,6 +4177,63 @@ public:
 		return auto_tuner_;
 	}
 
+	[[nodiscard]] Render::CameraMotionController& motion_controller() noexcept {
+		return motion_controller_;
+	}
+
+	[[nodiscard]] const Render::CameraMotionController& motion_controller() const noexcept {
+		return motion_controller_;
+	}
+
+	void report_render_frame_time_ms(double frame_time_ms) const noexcept {
+		if (std::isfinite(frame_time_ms) && frame_time_ms > 0.0) {
+			motion_last_frame_ms_ = frame_time_ms;
+		}
+	}
+
+	[[nodiscard]] bool user_schematic_mode() const noexcept {
+		return user_schematic_mode_;
+	}
+
+	void set_user_schematic_mode(bool enabled) noexcept {
+		user_schematic_mode_ = enabled;
+		if (params_.motion_quality_mode != static_cast<uint32_t>(MotionQualityMode::Schematic)) {
+			params_.schematic_mode_enabled = enabled;
+		} else {
+			update_motion_schematic_state(false);
+		}
+	}
+
+	[[nodiscard]] bool is_motion_schematic_active() const noexcept {
+		return params_.motion_quality_mode == static_cast<uint32_t>(MotionQualityMode::Schematic)
+			&& params_.schematic_mode_enabled
+			&& !user_schematic_mode_;
+	}
+
+	[[nodiscard]] Render::CameraMotionOutput evaluate_motion_quality(
+		bool camera_moving_now,
+		double last_frame_time_ms,
+		double delta_seconds
+	) const noexcept {
+		Render::CameraMotionConfig cfg{};
+		cfg.mode = params_.motion_quality_mode;
+		cfg.base_resolution_scale = params_.resolution_scale;
+		cfg.base_max_ray_steps = params_.max_ray_steps;
+		cfg.fixed_motion_scale = params_.motion_quality_scale;
+		cfg.target_fps = params_.motion_target_fps;
+		cfg.min_relative_scale = params_.motion_min_scale;
+		cfg.max_relative_scale = params_.motion_max_scale;
+		cfg.stability_smoothing = params_.motion_stability_smoothing;
+		cfg.step_budget_scale = params_.motion_step_budget_scale;
+		cfg.settle_delay_ms = params_.motion_settle_delay_ms;
+		cfg.recovery_rate = params_.motion_recovery_rate;
+		cfg.prefer_checkerboard = params_.motion_prefer_checkerboard;
+		cfg.interlace_enabled = params_.interlace_rendering_enabled;
+		cfg.base_reconstruction_mode = params_.reconstruction_mode;
+		cfg.user_schematic_mode = user_schematic_mode_;
+		return motion_controller_.update(cfg, camera_moving_now, last_frame_time_ms, delta_seconds);
+	}
+
 	[[nodiscard]] PerformanceProfileSettings capture_performance_profile() const noexcept {
 		PerformanceProfileSettings s{};
 		s.resolution_scale = params_.resolution_scale;
@@ -4206,7 +4381,7 @@ public:
 		params_.complex_lod_proxy_pixel_threshold = std::clamp(s.complex_lod_proxy_pixel_threshold, 1U, 64U);
 		params_.complex_cast_shadows = s.complex_cast_shadows;
 		params_.use_gpu_compute = s.use_gpu_compute;
-		params_.motion_quality_mode = std::clamp(s.motion_quality_mode, 0U, 2U);
+		params_.motion_quality_mode = std::clamp(s.motion_quality_mode, 0U, 4U);
 		params_.motion_quality_scale = std::clamp(s.motion_quality_scale, 0.05, 2.0);
 		params_.camera_motion_live_refresh = s.camera_motion_live_refresh;
 		params_.step_controller_mode = std::clamp(s.step_controller_mode, 0U, 2U);
@@ -4754,6 +4929,19 @@ public:
 		apply_primary_disk_constants(push);
 		apply_dark_matter_constants(push);
 		apply_cosmology_constants(push);
+
+		if (params_.motion_quality_mode == static_cast<uint32_t>(MotionQualityMode::IntelligentAdaptive)) {
+			const auto now = std::chrono::steady_clock::now();
+			const bool moved = detect_camera_pose_changed() || motion_move_pending_;
+			motion_move_pending_ = false;
+			double dt_s = 0.05;
+			if (motion_last_tick_tp_ != std::chrono::steady_clock::time_point{}) {
+				dt_s = std::clamp(std::chrono::duration<double>(now - motion_last_tick_tp_).count(), 0.001, 0.25);
+			}
+			motion_last_tick_tp_ = now;
+			const auto motion_out = evaluate_motion_quality(moved, motion_last_frame_ms_, dt_s);
+			Render::CameraMotionController::apply_to_push_constants(push, motion_out, screen_width, screen_height);
+		}
 
 		return push;
 	}

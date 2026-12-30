@@ -714,6 +714,7 @@ Relativity-Simulator/
 │       │   │   ├── vulkan_device_report.hpp
 │       │   │   └── vulkan_pipeline_cache.hpp
 │       │   │
+│       │   ├── camera_motion_controller.hpp
 │       │   ├── color_tonemapping.hpp
 │       │   ├── double_single.hpp
 │       │   ├── embedded_shaders.hpp

@@ -170,6 +170,7 @@ private:
 	uint32_t allocated_width_{0};
 	uint32_t allocated_height_{0};
 	size_t buffer_bytes_{0};
+	size_t capacity_bytes_{0};
 	bool initialized_{false};
 
 public:
@@ -197,13 +198,17 @@ public:
 		allocated_width_ = 0;
 		allocated_height_ = 0;
 		buffer_bytes_ = 0;
+		capacity_bytes_ = 0;
 		write_index_ = 0;
 	}
 
 	void configure(size_t depth, uint32_t width, uint32_t height) noexcept {
 		const size_t clamped_depth = std::clamp(depth, kMinRingDepth, kMaxRingDepth);
 		const size_t required_bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * 4U;
-		if (initialized_ && clamped_depth == ring_depth_ && width == allocated_width_ && height == allocated_height_ && required_bytes == buffer_bytes_) {
+		if (initialized_ && clamped_depth == ring_depth_ && required_bytes > 0U && required_bytes <= capacity_bytes_) {
+			allocated_width_ = width;
+			allocated_height_ = height;
+			buffer_bytes_ = required_bytes;
 			return;
 		}
 		shutdown();
@@ -211,6 +216,7 @@ public:
 		allocated_width_ = width;
 		allocated_height_ = height;
 		buffer_bytes_ = required_bytes;
+		capacity_bytes_ = required_bytes;
 		write_index_ = 0;
 		if (width == 0U || height == 0U || required_bytes == 0U) {
 			return;
@@ -226,7 +232,7 @@ public:
 				return;
 			}
 			api_bind_buffer(kPixelUnpackBuffer, pbos_[i]);
-			api_buffer_data(kPixelUnpackBuffer, static_cast<std::ptrdiff_t>(buffer_bytes_), nullptr, kStreamDraw);
+			api_buffer_data(kPixelUnpackBuffer, static_cast<std::ptrdiff_t>(capacity_bytes_), nullptr, kStreamDraw);
 		}
 		api_bind_buffer(kPixelUnpackBuffer, 0);
 		initialized_ = true;
@@ -244,7 +250,7 @@ public:
 		}
 		const GLuint pbo = pbos_[write_index_];
 		api_bind_buffer(kPixelUnpackBuffer, pbo);
-		api_buffer_data(kPixelUnpackBuffer, static_cast<std::ptrdiff_t>(buffer_bytes_), nullptr, kStreamDraw);
+		api_buffer_data(kPixelUnpackBuffer, static_cast<std::ptrdiff_t>(capacity_bytes_), nullptr, kStreamDraw);
 		void* mapped = api_map_buffer_range(
 			kPixelUnpackBuffer,
 			0,

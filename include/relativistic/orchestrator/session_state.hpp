@@ -34,6 +34,7 @@ public:
 		for (const BoolField& field : kBoolFields) {
 			out[field.key] = (p.*(field.member)) ? "1" : "0";
 		}
+		out["schematic_mode_enabled"] = orchestrator.user_schematic_mode() ? "1" : "0";
 		for (const BoolField& field : kPerfBoolFields) {
 			out[field.key] = (p.*(field.member)) ? "1" : "0";
 		}
@@ -252,6 +253,7 @@ public:
 				p.*(field.member) = std::strtoul(it->second.c_str(), nullptr, 10) != 0UL;
 			}
 		}
+		orchestrator.set_user_schematic_mode(p.schematic_mode_enabled);
 		if (const auto it = in.find("overlay_flags"); it != in.end()) {
 			const auto saved = static_cast<uint32_t>(std::strtoull(it->second.c_str(), nullptr, 10));
 			p.visual_overlays_flags = (p.visual_overlays_flags & ~kPersistedOverlayFlags) | (saved & kPersistedOverlayFlags);
@@ -633,7 +635,15 @@ private:
 
 	static inline constexpr RealField kPerfRealFields[] = {
 		{"complex_step_relaxation", &PhysicalParameters::complex_step_relaxation, 0.2, 1.0},
-		{"complex_hit_epsilon", &PhysicalParameters::complex_hit_epsilon, 0.0001, 0.05}
+		{"complex_hit_epsilon", &PhysicalParameters::complex_hit_epsilon, 0.0001, 0.05},
+		{"motion_quality_scale", &PhysicalParameters::motion_quality_scale, 0.05, 2.0},
+		{"motion_target_fps", &PhysicalParameters::motion_target_fps, 15.0, 240.0},
+		{"motion_min_scale", &PhysicalParameters::motion_min_scale, 0.10, 1.0},
+		{"motion_max_scale", &PhysicalParameters::motion_max_scale, 0.25, 1.0},
+		{"motion_stability_smoothing", &PhysicalParameters::motion_stability_smoothing, 0.0, 0.98},
+		{"motion_step_budget_scale", &PhysicalParameters::motion_step_budget_scale, 0.20, 1.0},
+		{"motion_settle_delay_ms", &PhysicalParameters::motion_settle_delay_ms, 0.0, 1000.0},
+		{"motion_recovery_rate", &PhysicalParameters::motion_recovery_rate, 0.5, 10.0}
 	};
 
 	static inline constexpr UnsignedField kUnsignedFields[] = {
@@ -660,7 +670,8 @@ private:
 		{"complex_normal_quality", &PhysicalParameters::complex_normal_quality, 0U, 2U},
 		{"complex_max_raymarch_steps", &PhysicalParameters::complex_max_raymarch_steps, 8U, 32U},
 		{"complex_lod_full_pixel_threshold", &PhysicalParameters::complex_lod_full_pixel_threshold, 4U, 256U},
-		{"complex_lod_proxy_pixel_threshold", &PhysicalParameters::complex_lod_proxy_pixel_threshold, 1U, 64U}
+		{"complex_lod_proxy_pixel_threshold", &PhysicalParameters::complex_lod_proxy_pixel_threshold, 1U, 64U},
+		{"motion_quality_mode", &PhysicalParameters::motion_quality_mode, 0U, 4U}
 	};
 
 	static inline constexpr BoolField kBoolFields[] = {
@@ -671,7 +682,8 @@ private:
 	};
 
 	static inline constexpr BoolField kPerfBoolFields[] = {
-		{"complex_cast_shadows", &PhysicalParameters::complex_cast_shadows}
+		{"complex_cast_shadows", &PhysicalParameters::complex_cast_shadows},
+		{"motion_prefer_checkerboard", &PhysicalParameters::motion_prefer_checkerboard}
 	};
 
 	[[nodiscard]] static std::string format_real(double value) {

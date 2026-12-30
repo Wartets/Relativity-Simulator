@@ -128,8 +128,15 @@ private:
 			|| projection_mode_ == Observer::ProjectionMode::FisheyeOrthographic;
 	}
 
+	[[nodiscard]] double allsky_horizontal_period() const noexcept {
+		if (projection_mode_ == Observer::ProjectionMode::Equirectangular360 && allsky_preserve_aspect_ && aspect_ < 2.0) {
+			return static_cast<double>(rect_size_.x) / std::max(aspect_ * 0.5, 1.0e-6);
+		}
+		return static_cast<double>(rect_size_.x);
+	}
+
 	[[nodiscard]] bool crosses_all_sky_seam(const ProjectedPoint& a, const ProjectedPoint& b) const noexcept {
-		return is_allsky_projection() && std::abs(a.raw_x - b.raw_x) > 0.45 * static_cast<double>(rect_size_.x);
+		return is_allsky_projection() && std::abs(a.raw_x - b.raw_x) > 0.45 * allsky_horizontal_period();
 	}
 
 	[[nodiscard]] bool point_inside_viewport(const ImVec2& pt) const noexcept {
@@ -287,6 +294,7 @@ private:
 		const Vec3 sil_center{world_center[0] + normal[0] * offset, world_center[1] + normal[1] * offset, world_center[2] + normal[2] * offset};
 		Vec3 e1{}, e2{};
 		build_orthonormal_basis(normal, e1, e2);
+		const double period_x = allsky_horizontal_period();
 		double max_r = 0.0;
 		for (int i = 0; i < 4; ++i) {
 			const double a = 0.5 * std::numbers::pi_v<double> * static_cast<double>(i);
@@ -297,8 +305,14 @@ private:
 			};
 			const auto ep = project(edge);
 			if (ep.visible) {
-				const double dx = static_cast<double>(ep.screen.x - center_proj.screen.x);
-				const double dy = static_cast<double>(ep.screen.y - center_proj.screen.y);
+				double dx = ep.raw_x - center_proj.raw_x;
+				if (projection_mode_ == Observer::ProjectionMode::Equirectangular360 && period_x > 1.0) {
+					if (dx > 0.5 * period_x) dx -= period_x;
+					else if (dx < -0.5 * period_x) dx += period_x;
+				} else if (is_allsky_projection() && std::abs(dx) > 0.45 * period_x) {
+					continue;
+				}
+				const double dy = ep.raw_y - center_proj.raw_y;
 				max_r = std::max(max_r, std::sqrt(dx * dx + dy * dy));
 			}
 		}
@@ -358,6 +372,17 @@ private:
 				world_center[2] + eq_u[2] * lu + eq_v[2] * lv + p_axis[2] * lw
 			};
 		};
+		const double period_x = allsky_horizontal_period();
+		const auto unwrap_screen = [&](ImVec2 pt) noexcept -> ImVec2 {
+			if (projection_mode_ == Observer::ProjectionMode::Equirectangular360 && period_x > 1.0 && center_proj.visible) {
+				double px = static_cast<double>(pt.x);
+				const double cx = static_cast<double>(out_center.x);
+				while (px - cx > 0.5 * period_x) px -= period_x;
+				while (px - cx < -0.5 * period_x) px += period_x;
+				pt.x = static_cast<float>(px);
+			}
+			return pt;
+		};
 		double sum_r = 0.0;
 		bool seam_crossed = false;
 		double min_x = std::numeric_limits<double>::max();
@@ -375,22 +400,24 @@ private:
 			if (!pa.visible || !pb.visible) {
 				continue;
 			}
-			if (crosses_all_sky_seam(pa, pb)) {
+			if (projection_mode_ != Observer::ProjectionMode::Equirectangular360 && crosses_all_sky_seam(pa, pb)) {
 				seam_crossed = true;
 				break;
 			}
+			const ImVec2 sa = unwrap_screen(pa.screen);
+			const ImVec2 sb = unwrap_screen(pb.screen);
 			if (out_points.empty()) {
-				out_points.push_back(pa.screen);
-				min_x = std::min(min_x, static_cast<double>(pa.screen.x));
-				max_x = std::max(max_x, static_cast<double>(pa.screen.x));
-				min_y = std::min(min_y, static_cast<double>(pa.screen.y));
-				max_y = std::max(max_y, static_cast<double>(pa.screen.y));
+				out_points.push_back(sa);
+				min_x = std::min(min_x, static_cast<double>(sa.x));
+				max_x = std::max(max_x, static_cast<double>(sa.x));
+				min_y = std::min(min_y, static_cast<double>(sa.y));
+				max_y = std::max(max_y, static_cast<double>(sa.y));
 			}
-			out_points.push_back(pb.screen);
-			min_x = std::min(min_x, static_cast<double>(pb.screen.x));
-			max_x = std::max(max_x, static_cast<double>(pb.screen.x));
-			min_y = std::min(min_y, static_cast<double>(pb.screen.y));
-			max_y = std::max(max_y, static_cast<double>(pb.screen.y));
+			out_points.push_back(sb);
+			min_x = std::min(min_x, static_cast<double>(sb.x));
+			max_x = std::max(max_x, static_cast<double>(sb.x));
+			min_y = std::min(min_y, static_cast<double>(sb.y));
+			max_y = std::max(max_y, static_cast<double>(sb.y));
 		}
 		if (seam_crossed || out_points.size() < 3) {
 			out_points.clear();
@@ -3186,6 +3213,9 @@ public:
 		const SchematicViewConfig& cfg,
 		const SpatialReferenceConfig* spatial_cfg = nullptr
 	) {
+		if (orchestrator.is_motion_schematic_active()) {
+			projection_mode_ = static_cast<Observer::ProjectionMode>(orchestrator.parameters().projection_mode);
+		}
 		draw_list->AddRectFilled(rect_min_, ImVec2(rect_min_.x + rect_size_.x, rect_min_.y + rect_size_.y), IM_COL32(5, 6, 10, 255));
 		depth_queue_.clear();
 		active_occluders_.clear();

@@ -129,6 +129,9 @@ private:
 	std::atomic<SpecializationState> last_spec_state_{SpecializationState::GenericFallback};
 	std::atomic<uint32_t> specialized_pipeline_count_{0};
 	double last_completed_band_ms_{0.0};
+	uint32_t adaptive_rows_{0U};
+	uint32_t adaptive_screen_width_{0U};
+	uint32_t adaptive_metric_type_{0xFFFFFFFFU};
 	static constexpr uint32_t kMinBandPipelineDepth = 1;
 	static constexpr uint32_t kMaxBandPipelineDepth = 3;
 
@@ -2260,10 +2263,13 @@ public:
 		const uint32_t base_min_rows = is_fp64_shader ? 1U : (is_ds_shader ? 2U : 4U);
 		const uint32_t min_rows = std::min(base_min_rows, max_rows);
 
-		uint32_t rows = is_fp64_shader ? std::min(2U, max_rows) : (is_ds_shader ? std::min(8U, max_rows) : std::min(16U, max_rows));
+		const bool same_stream_shape = (adaptive_rows_ > 0U) && (adaptive_screen_width_ == width) && (adaptive_metric_type_ == params.metric_type);
+		uint32_t rows = same_stream_shape
+			? std::clamp(adaptive_rows_, min_rows, max_rows)
+			: (is_fp64_shader ? std::min(4U, max_rows) : (is_ds_shader ? std::min(16U, max_rows) : std::min(32U, max_rows)));
 		uint32_t row = window_first;
 		uint32_t slot_index = 0U;
-		uint32_t active_depth = 1U;
+		uint32_t active_depth = (same_stream_shape && last_completed_band_ms_ < 200.0) ? requested_depth : 1U;
 		bool cancelled = false;
 		bool ok = true;
 
@@ -2340,7 +2346,13 @@ public:
 			}
 		}
 
-		return ok && !cancelled && !(cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed));
+		const bool finished_ok = ok && !cancelled && !(cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed));
+		if (finished_ok) {
+			adaptive_rows_ = rows;
+			adaptive_screen_width_ = width;
+			adaptive_metric_type_ = params.metric_type;
+		}
+		return finished_ok;
 	}
 
 private:

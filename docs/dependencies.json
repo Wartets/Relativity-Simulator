@@ -1,19 +1,19 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 23,
-		"projectVersion": "0.5.4.025",
+		"version": 24,
+		"projectVersion": "0.5.4.026",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2026-12-30T01:57:49.5802171Z",
+		"generatedAtUtc": "2026-12-30T16:33:03.9332325Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "f8e620c87a8ec78bcc485148827220fa683e90a8",
-			"shortCommit": "f8e620c",
-			"tag": null,
+			"commit": "904f6dd603213daad847630eec0eaf34ce4037ef",
+			"shortCommit": "904f6dd",
+			"tag": "unstable-904f6dd-52664540072-1",
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
 			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
 			"commonDirectory": "D:\\Documents\\Github\\Relativity-Simulator\\.git",
@@ -24,28 +24,28 @@
 		"cmakeProject": {
 			"file": "CMakeLists.txt",
 			"name": "RelativisticEngine",
-			"version": "0.5.4.025",
+			"version": "0.5.4.026",
 			"description": "Relativistic Physics and Raytracing Engine",
 			"cmakeMinimumVersion": "3.25",
 			"cxxStandard": "23"
 		},
 		"scanStats": {
 			"totalFiles": 501,
-			"cachedFiles": 491,
-			"analyzedFiles": 10,
-			"removedFiles": 0,
-			"totalSizeBytes": 8914083,
-			"totalSizeKB": 8705.16,
+			"cachedFiles": 484,
+			"analyzedFiles": 17,
+			"removedFiles": 6,
+			"totalSizeBytes": 8914201,
+			"totalSizeKB": 8705.27,
 			"totalSizeMB": 8.501,
 			"totalLines": 202412,
 			"totalCodeLines": 183021,
 			"totalCommentLines": 19,
 			"totalBlankLines": 19372,
-			"totalCharacters": 8914036,
+			"totalCharacters": 8914154,
 			"totalWords": 855513,
-			"totalInternalEdges": 1714,
+			"totalInternalEdges": 1712,
 			"maxDependencyDepth": 21,
-			"durationMs": 17445
+			"durationMs": 14928
 		}
 	},
 	"summary": {
@@ -70,7 +70,7 @@
 			},
 			"C++ Header": {
 				"files": 357,
-				"sizeBytes": 7068522,
+				"sizeBytes": 7068640,
 				"lines": 157944,
 				"codeLines": 142594
 			},
@@ -343,9 +343,9 @@
 					"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 					"include/relativistic/ui/log_console_window.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
@@ -353,11 +353,11 @@
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/skybox_editor.hpp",
 					"include/relativistic/ui/spacetime_source_panel.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/telemetry_window.hpp",
 					"include/relativistic/ui/ui_manager.hpp",
@@ -630,17 +630,17 @@
 					"include/relativistic/ui/interactive_camera_controller.hpp",
 					"include/relativistic/ui/interferometry_panel.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 					"include/relativistic/ui/utils/coordinate_display.hpp",
@@ -784,7 +784,7 @@
 					"include/relativistic/ui/input/gamepad_input.hpp",
 					"include/relativistic/ui/input/keybind_settings_window.hpp",
 					"include/relativistic/ui/log_console_window.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 					"include/relativistic/ui/utils/interface_persistence.hpp",
@@ -1092,15 +1092,15 @@
 					"include/relativistic/ui/interferometry_panel.hpp",
 					"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spacetime_source_panel.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/telemetry_window.hpp",
 					"include/relativistic/ui/utils/compatibility_notes.hpp",
@@ -1404,7 +1404,7 @@
 					"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 					"include/relativistic/ui/metric_catalog.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/utils/window_chrome.hpp",
 					"include/relativistic/ui/viewport/secondary_view_roles.hpp",
 					"include/relativistic/ui/viewport/secondary_view_window.hpp",
@@ -1616,9 +1616,9 @@
 					"include/relativistic/ui/motion_script_editor.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/skybox_editor.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/utils/interface_persistence.hpp",
 					"include/relativistic/ui/utils/window_chrome.hpp",
 					"include/relativistic/ui/viewport/secondary_view_roles.hpp",
@@ -1693,15 +1693,15 @@
 					"include/relativistic/ui/interferometry_panel.hpp",
 					"include/relativistic/ui/log_console_window.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/utils/coordinate_display.hpp",
 					"include/relativistic/ui/viewport/secondary_view_roles.hpp",
@@ -1740,7 +1740,7 @@
 					"include/relativistic/startup/startup_preview_session.hpp",
 					"include/relativistic/ui/body_manager/body_manager_context.hpp",
 					"include/relativistic/ui/body_manager/body_randomizer_config.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
 					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/utils/interface_persistence.hpp",
 					"include/relativistic/ui/utils/window_chrome.hpp",
@@ -1789,8 +1789,8 @@
 					"include/relativistic/ui/input/gamepad_input.hpp",
 					"include/relativistic/ui/input/keybind_settings_window.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/ui_manager.hpp",
 					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
@@ -1977,12 +1977,12 @@
 					"include/relativistic/ui/auto_tuner_panel.hpp",
 					"include/relativistic/ui/cluster_panel.hpp",
 					"include/relativistic/ui/interferometry_panel.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 					"include/relativistic/ui/utils/multi_row_tab_bar.hpp",
 					"include/relativistic/ui/viewport/viewport_primary_window.hpp"
@@ -2076,19 +2076,19 @@
 					"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 					"include/relativistic/ui/log_console_window.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/skybox_editor.hpp",
 					"include/relativistic/ui/spacetime_source_panel.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/telemetry_window.hpp",
 					"include/relativistic/ui/ui_manager.hpp",
@@ -2152,8 +2152,8 @@
 					"include/relativistic/ui/dark_matter_panel.hpp",
 					"include/relativistic/ui/interferometry_panel.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
@@ -2236,7 +2236,7 @@
 					"include/relativistic/ui/body_manager/body_manager_context.hpp",
 					"include/relativistic/ui/interactive_camera_controller.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
 					"include/relativistic/ui/viewport/viewport_primary_window.hpp",
@@ -2369,7 +2369,7 @@
 					"include/relativistic/ui/interactive_camera_controller.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
 					"include/relativistic/ui/schematic/schematic_panel.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
 					"include/relativistic/ui/telemetry_window.hpp",
 					"include/relativistic/ui/viewport/secondary_view_window.hpp",
 					"include/relativistic/ui/viewport/viewport_primary_window.hpp",
@@ -2630,11 +2630,11 @@
 					"include/relativistic/ui/body_manager/body_manager_window.hpp",
 					"include/relativistic/ui/interactive_camera_controller.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/ui_manager.hpp",
 					"include/relativistic/units/expression_engine.hpp",
 					"src/distributed/gpu_nbody_executor.cpp",
@@ -2928,20 +2928,20 @@
 					"include/relativistic/ui/interferometry_panel.hpp",
 					"include/relativistic/ui/log_console_window.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_panel.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spacetime_source_panel.hpp",
 					"include/relativistic/ui/spacetime_source_state.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/telemetry_window.hpp",
 					"include/relativistic/ui/ui_manager.hpp",
@@ -3060,7 +3060,7 @@
 					"include/relativistic/ui/input/gamepad_input.hpp",
 					"include/relativistic/ui/input/input_actions.hpp",
 					"include/relativistic/ui/input/keybind_settings_window.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/ui_manager.hpp",
@@ -3286,7 +3286,7 @@
 					"include/relativistic/ui/async_geodesic_probe.hpp",
 					"include/relativistic/ui/cluster_panel.hpp",
 					"include/relativistic/ui/interferometry_panel.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 					"include/relativistic/ui/telemetry_window.hpp",
 					"include/relativistic/ui/utils/multi_row_tab_bar.hpp",
@@ -3405,9 +3405,9 @@
 					"include/relativistic/ui/input/keybind_settings_window.hpp",
 					"include/relativistic/ui/interferometry_panel.hpp",
 					"include/relativistic/ui/motion_script_editor.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
-					"include/relativistic/ui/performance_tuner_ui.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/ray_probe_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
@@ -3415,7 +3415,7 @@
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
 					"include/relativistic/ui/ui_manager.hpp",
 					"include/relativistic/ui/utils/coordinate_display.hpp",
@@ -4026,8 +4026,8 @@
 			"include/relativistic/render/opengl_async_pbo_uploader.hpp",
 			"include/relativistic/ui/async_geodesic_probe.hpp",
 			"include/relativistic/ui/hud/hud_preferences.hpp",
-			"include/relativistic/ui/performance_tuner_ui.hpp",
-			"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
+			"include/relativistic/ui/performance/performance_tuner_ui.hpp",
+			"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
 			"shaders/monte_carlo_shadow.comp",
 			"src/distributed/body_catalog.cpp",
 			"src/distributed/cluster_master_service.cpp",
@@ -4246,17 +4246,17 @@
 			},
 			{
 				"path": "include/relativistic/io/user_settings.hpp",
-				"sizeBytes": 162801,
+				"sizeBytes": 162811,
 				"lines": 2130
 			},
 			{
 				"path": "include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-				"sizeBytes": 161805,
+				"sizeBytes": 161815,
 				"lines": 3352
 			},
 			{
 				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
-				"sizeBytes": 159531,
+				"sizeBytes": 159541,
 				"lines": 2945
 			},
 			{
@@ -5539,8 +5539,8 @@
 			"codeLines": 1225,
 			"commentLines": 0,
 			"blankLines": 164,
-			"sha256": "d48651a77938c4ed3ffa298aa0c3c4469f19f38d1e07e147560ce98de2ff29cc",
-			"lastModifiedUtc": "2026-12-29T23:47:26.9693540Z",
+			"sha256": "d83bc8b32f7cebc11cbf441afad4aa5ad6daac5849ecb81d1e2a48abbb89e687",
+			"lastModifiedUtc": "2026-12-30T16:01:15.1511148Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -6276,7 +6276,7 @@
 			],
 			"cmakeDetails": {
 				"projectName": "RelativisticEngine",
-				"projectVersion": "0.5.4.025",
+				"projectVersion": "0.5.4.026",
 				"projectDescription": "Relativistic Physics and Raytracing Engine",
 				"cmakeMinimumVersion": "3.25",
 				"cxxStandard": "23",
@@ -18699,7 +18699,7 @@
 				"include/relativistic/io/capture/recording_settings.hpp",
 				"include/relativistic/io/capture/video_capture_settings.hpp",
 				"include/relativistic/io/user_settings.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp"
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp"
 			],
 			"dependencyCount": 0,
 			"dependentCount": 9,
@@ -20843,16 +20843,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 162801,
-			"sizeKB": 158.99,
-			"characters": 162801,
+			"sizeBytes": 162811,
+			"sizeKB": 159,
+			"characters": 162811,
 			"words": 11670,
 			"lines": 2130,
 			"codeLines": 2030,
 			"commentLines": 0,
 			"blankLines": 100,
-			"sha256": "987fb3fe3cd6eada83689cf5ec99731d978aa6d5f970db77ccba1a8f33e141e9",
-			"lastModifiedUtc": "2026-12-29T21:06:10.8283898Z",
+			"sha256": "4ea96ee3303cd8845f96eb767b1c83b32bdf2a07a6e77eb0174a49c44d69be54",
+			"lastModifiedUtc": "2026-12-30T16:22:15.5957947Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -20876,7 +20876,7 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+						"path": "relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
 						"kind": "local"
 					},
 					{
@@ -20960,7 +20960,7 @@
 					"include/relativistic/ui/camera_control_config.hpp",
 					"include/relativistic/ui/hud/hud_layout_config.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
 					"include/relativistic/ui/utils/interface_persistence.hpp",
 					"include/relativistic/ui/utils/window_chrome.hpp",
 					"include/relativistic/units/unit_system.hpp"
@@ -21001,7 +21001,7 @@
 				"include/relativistic/ui/camera_control_config.hpp",
 				"include/relativistic/ui/hud/hud_layout_config.hpp",
 				"include/relativistic/ui/schematic/schematic_view_config.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
 				"include/relativistic/ui/utils/interface_persistence.hpp",
 				"include/relativistic/ui/utils/window_chrome.hpp",
 				"include/relativistic/units/unit_system.hpp"
@@ -21011,7 +21011,7 @@
 				"include/relativistic/ui/body_manager/body_manager_window.hpp",
 				"include/relativistic/ui/capture_studio_window.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
 				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
@@ -24012,7 +24012,7 @@
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_config.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 				"include/relativistic/ui/utils/interface_persistence.hpp",
 				"include/relativistic/ui/viewport/viewport_primary_window.hpp",
 				"tests/test_projection_modes.cpp"
@@ -24187,7 +24187,7 @@
 				"include/relativistic/render/tracers/raytrace_common.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 				"tests/test_projection_modes.cpp"
 			],
 			"dependencyCount": 1,
@@ -26921,7 +26921,7 @@
 			"commentLines": 0,
 			"blankLines": 29,
 			"sha256": "d9b4fae62cd974364b52abadd0058b94dfd853a5a2fbef6d70195c6657d5c0ae",
-			"lastModifiedUtc": "2026-10-07T14:09:55.0911417Z",
+			"lastModifiedUtc": "2026-12-30T15:54:11.8820703Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -27005,7 +27005,7 @@
 			],
 			"includedBy": [
 				"include/relativistic/ui/benchmark_workbench.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp"
+				"include/relativistic/ui/performance/performance_analysis_window.hpp"
 			],
 			"dependencyCount": 1,
 			"dependentCount": 2,
@@ -27106,9 +27106,9 @@
 				"include/relativistic/ui/constants_window.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
 				"include/relativistic/ui/hud/hud_settings_panel.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp",
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
 				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"tests/support/engine_scenario.hpp",
@@ -27263,11 +27263,10 @@
 				"include/relativistic/io/user_settings.hpp",
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 				"include/relativistic/ui/auto_tuner_panel.hpp",
-				"include/relativistic/ui/gpu_quality_evaluator.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp"
+				"include/relativistic/ui/gpu_quality_evaluator.hpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 5,
+			"dependentCount": 4,
 			"dependencyDepth": 5,
 			"isRoot": false,
 			"isLeaf": false,
@@ -27436,12 +27435,11 @@
 				"include/relativistic/orchestrator/benchmark_metrics.hpp",
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 				"include/relativistic/ui/benchmark_workbench.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp",
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
 				"include/relativistic/ui/viewport/viewport_primary_window.hpp"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 6,
+			"dependentCount": 5,
 			"dependencyDepth": 6,
 			"isRoot": false,
 			"isLeaf": false,
@@ -27841,7 +27839,7 @@
 			"commentLines": 0,
 			"blankLines": 236,
 			"sha256": "5e225b27e958dfe2c9a2366473c8b2c74a518f1a059d9c8433f58dc3700cf449",
-			"lastModifiedUtc": "2026-12-30T01:44:03.0737759Z",
+			"lastModifiedUtc": "2026-12-30T15:54:11.9742925Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -28200,18 +28198,18 @@
 				"include/relativistic/ui/interferometry_panel.hpp",
 				"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 				"include/relativistic/ui/motion_script_editor.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp",
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 				"include/relativistic/ui/polarization_panel.hpp",
 				"include/relativistic/ui/ray_probe_panel.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
 				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/spectrograph_window.hpp",
 				"include/relativistic/ui/telemetry_window.hpp",
 				"include/relativistic/ui/ui_manager.hpp",
@@ -30272,9 +30270,9 @@
 				"include/relativistic/ui/auto_tuner_panel.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
 				"include/relativistic/ui/dark_matter_panel.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp",
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 				"include/relativistic/ui/viewport/viewport_primary_window.hpp",
 				"src/distributed/tile_renderer.cpp",
 				"tests/benchmark_engine_performance.cpp",
@@ -30418,8 +30416,8 @@
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
 				"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 				"include/relativistic/ui/viewport/secondary_view_window.hpp",
@@ -30917,7 +30915,7 @@
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"include/relativistic/render/tracers/raytrace_common.hpp",
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
 				"include/relativistic/ui/skybox_editor.hpp"
 			],
 			"dependencyCount": 2,
@@ -34503,7 +34501,7 @@
 			"commentLines": 0,
 			"blankLines": 65,
 			"sha256": "9a16cee548f1b2f4d3cbcc7dfb8234400640af7c1cfbbe6ea1b4137ab570867d",
-			"lastModifiedUtc": "2026-12-29T20:25:24.6433474Z",
+			"lastModifiedUtc": "2026-12-30T15:54:11.9763301Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -34616,8 +34614,8 @@
 				"include/relativistic/ui/utils/tooltip_utils.hpp"
 			],
 			"includedBy": [
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp"
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp"
 			],
 			"dependencyCount": 5,
 			"dependentCount": 2,
@@ -34643,7 +34641,7 @@
 			"commentLines": 0,
 			"blankLines": 64,
 			"sha256": "62a1a3058be1df9b59d65c4d89a00c4463fd4a7857e97abee9979c9147905782",
-			"lastModifiedUtc": "2026-12-04T13:57:35.8334211Z",
+			"lastModifiedUtc": "2026-12-30T15:54:11.9827120Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -34756,7 +34754,7 @@
 				"include/relativistic/ui/utils/tooltip_utils.hpp"
 			],
 			"includedBy": [
-				"include/relativistic/ui/performance_analysis_window.hpp"
+				"include/relativistic/ui/performance/performance_analysis_window.hpp"
 			],
 			"dependencyCount": 3,
 			"dependentCount": 1,
@@ -38500,7 +38498,7 @@
 			"commentLines": 0,
 			"blankLines": 59,
 			"sha256": "078dd7e3f291ed2781300832eb4d3cc1f644b661aba12c44e1625ac45f0edf31",
-			"lastModifiedUtc": "2026-12-04T12:47:19.5267746Z",
+			"lastModifiedUtc": "2026-12-30T15:54:11.9847555Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 3,
@@ -40241,10 +40239,10 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
-		"include/relativistic/ui/performance_analysis_window.hpp": {
+		"include/relativistic/ui/performance/performance_analysis_window.hpp": {
 			"name": "performance_analysis_window.hpp",
-			"relativePath": "include/relativistic/ui/performance_analysis_window.hpp",
-			"directory": "include/relativistic/ui",
+			"relativePath": "include/relativistic/ui/performance/performance_analysis_window.hpp",
+			"directory": "include/relativistic/ui/performance",
 			"extension": ".hpp",
 			"language": "C++ Header",
 			"category": "header",
@@ -40258,7 +40256,7 @@
 			"commentLines": 0,
 			"blankLines": 138,
 			"sha256": "f46e5472286f329f52f51a04148ab6adeba5da0da9d94d6246b184ffbfb2ad18",
-			"lastModifiedUtc": "2026-12-29T20:28:21.3110736Z",
+			"lastModifiedUtc": "2026-12-30T15:54:32.3818364Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -40434,10 +40432,10 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
-		"include/relativistic/ui/performance_settings_window.hpp": {
+		"include/relativistic/ui/performance/performance_settings_window.hpp": {
 			"name": "performance_settings_window.hpp",
-			"relativePath": "include/relativistic/ui/performance_settings_window.hpp",
-			"directory": "include/relativistic/ui",
+			"relativePath": "include/relativistic/ui/performance/performance_settings_window.hpp",
+			"directory": "include/relativistic/ui/performance",
 			"extension": ".hpp",
 			"language": "C++ Header",
 			"category": "header",
@@ -40615,24 +40613,24 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
-		"include/relativistic/ui/performance_tuner_ui.hpp": {
+		"include/relativistic/ui/performance/performance_tuner_ui.hpp": {
 			"name": "performance_tuner_ui.hpp",
-			"relativePath": "include/relativistic/ui/performance_tuner_ui.hpp",
-			"directory": "include/relativistic/ui",
+			"relativePath": "include/relativistic/ui/performance/performance_tuner_ui.hpp",
+			"directory": "include/relativistic/ui/performance",
 			"extension": ".hpp",
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 24895,
-			"sizeKB": 24.31,
-			"characters": 24895,
+			"sizeBytes": 24919,
+			"sizeKB": 24.33,
+			"characters": 24919,
 			"words": 1838,
 			"lines": 545,
 			"codeLines": 499,
 			"commentLines": 0,
 			"blankLines": 46,
-			"sha256": "b6b34fd8df1d06bf21d5be6a8d0c695c22ec44d6149f0ffb95990ed1298cd061",
-			"lastModifiedUtc": "2026-12-29T20:28:41.4221725Z",
+			"sha256": "4baca28263dd016f79422dab00f868cec94a37c1ddceb1a36987430cede1dc96",
+			"lastModifiedUtc": "2026-12-30T15:49:56.1363408Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -40652,11 +40650,11 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/orchestrator/performance_auto_tuner.hpp",
+						"path": "relativistic/orchestrator/performance/performance_auto_tuner.hpp",
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/orchestrator/performance_profiler.hpp",
+						"path": "relativistic/orchestrator/performance/performance_profiler.hpp",
 						"kind": "local"
 					},
 					{
@@ -40710,8 +40708,6 @@
 				],
 				"internal": [
 					"include/relativistic/orchestrator/command.hpp",
-					"include/relativistic/orchestrator/performance_auto_tuner.hpp",
-					"include/relativistic/orchestrator/performance_profiler.hpp",
 					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 					"include/relativistic/render/geodesic_compute_pipeline.hpp",
 					"include/relativistic/ui/utils/panel_text_helpers.hpp",
@@ -40729,7 +40725,10 @@
 					"string",
 					"vector"
 				],
-				"unresolved": []
+				"unresolved": [
+					"relativistic/orchestrator/performance/performance_auto_tuner.hpp",
+					"relativistic/orchestrator/performance/performance_profiler.hpp"
+				]
 			},
 			"externalLibraries": [
 				"algorithm",
@@ -40749,15 +40748,13 @@
 			"cmakeDetails": null,
 			"dependencies": [
 				"include/relativistic/orchestrator/command.hpp",
-				"include/relativistic/orchestrator/performance_auto_tuner.hpp",
-				"include/relativistic/orchestrator/performance_profiler.hpp",
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"include/relativistic/ui/utils/panel_text_helpers.hpp",
 				"include/relativistic/ui/utils/tooltip_utils.hpp"
 			],
 			"includedBy": [],
-			"dependencyCount": 7,
+			"dependencyCount": 5,
 			"dependentCount": 0,
 			"dependencyDepth": 13,
 			"isRoot": true,
@@ -41280,16 +41277,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 59598,
-			"sizeKB": 58.2,
-			"characters": 59598,
+			"sizeBytes": 59608,
+			"sizeKB": 58.21,
+			"characters": 59608,
 			"words": 4403,
 			"lines": 1066,
 			"codeLines": 1010,
 			"commentLines": 0,
 			"blankLines": 56,
-			"sha256": "8922cad9083f24557e858210af0fde4061302fdcc2e2697a7d1093a2c60bf55a",
-			"lastModifiedUtc": "2026-12-29T20:42:16.4365830Z",
+			"sha256": "9346fe28a41b7b0fa123a0e33592c01689294921debc193725d7fab16e6dfdd7",
+			"lastModifiedUtc": "2026-12-30T16:18:44.9357031Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -41317,7 +41314,7 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+						"path": "relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
 						"kind": "local"
 					},
 					{
@@ -41374,7 +41371,7 @@
 					"include/relativistic/orchestrator/command.hpp",
 					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
 					"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
 					"include/relativistic/ui/utils/panel_text_helpers.hpp",
@@ -41411,7 +41408,7 @@
 				"include/relativistic/orchestrator/command.hpp",
 				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
 				"include/relativistic/ui/schematic/schematic_view_config.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
 				"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 				"include/relativistic/ui/utils/numeric_slider_utils.hpp",
 				"include/relativistic/ui/utils/panel_text_helpers.hpp",
@@ -41690,16 +41687,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 161805,
-			"sizeKB": 158.01,
-			"characters": 161805,
+			"sizeBytes": 161815,
+			"sizeKB": 158.02,
+			"characters": 161815,
 			"words": 16182,
 			"lines": 3352,
 			"codeLines": 3124,
 			"commentLines": 0,
 			"blankLines": 228,
-			"sha256": "13b9536b49b60ffe96d254e73637592ce298250a7b76bf54238cd55a076cdcef",
-			"lastModifiedUtc": "2026-12-30T00:32:29.0150011Z",
+			"sha256": "77dcf0bcf53ffd0df5f737ce03d086e307f97e1e033f9217b1414616b1481b08",
+			"lastModifiedUtc": "2026-12-30T16:18:51.0299457Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -41767,7 +41764,7 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+						"path": "relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 						"kind": "local"
 					},
 					{
@@ -41855,7 +41852,7 @@
 					"include/relativistic/render/bodies/body_lighting.hpp",
 					"include/relativistic/render/gpu_types.hpp",
 					"include/relativistic/ui/schematic/schematic_view_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/units/unit_system.hpp"
 				],
 				"external": [
@@ -41916,7 +41913,7 @@
 				"include/relativistic/render/bodies/body_lighting.hpp",
 				"include/relativistic/render/gpu_types.hpp",
 				"include/relativistic/ui/schematic/schematic_view_config.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 				"include/relativistic/units/unit_system.hpp"
 			],
 			"includedBy": [
@@ -41925,6 +41922,348 @@
 			"dependencyCount": 17,
 			"dependentCount": 1,
 			"dependencyDepth": 14,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp": {
+			"name": "spatial_reference_config.hpp",
+			"relativePath": "include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+			"directory": "include/relativistic/ui/schematic/spatial_reference",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 17700,
+			"sizeKB": 17.29,
+			"characters": 17700,
+			"words": 1372,
+			"lines": 361,
+			"codeLines": 329,
+			"commentLines": 0,
+			"blankLines": 32,
+			"sha256": "4fa8f6c209e8f8ce9cf016058fafd3fc9e5493d9f6c84f5d665df38f7e033371",
+			"lastModifiedUtc": "2026-12-29T21:08:07.7092633Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 57,
+			"includes": {
+				"raw": [
+					{
+						"path": "relativistic/io/capture/capture_settings_io.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "cstdint",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/io/capture/capture_settings_io.hpp"
+				],
+				"external": [
+					"algorithm",
+					"array",
+					"cstdint",
+					"string"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"cstdint",
+				"string"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/io/capture/capture_settings_io.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/io/user_settings.hpp",
+				"include/relativistic/ui/schematic/schematic_panel.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp"
+			],
+			"dependencyCount": 1,
+			"dependentCount": 4,
+			"dependencyDepth": 1,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp": {
+			"name": "spatial_reference_editor.hpp",
+			"relativePath": "include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+			"directory": "include/relativistic/ui/schematic/spatial_reference",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 14691,
+			"sizeKB": 14.35,
+			"characters": 14691,
+			"words": 1373,
+			"lines": 311,
+			"codeLines": 292,
+			"commentLines": 0,
+			"blankLines": 19,
+			"sha256": "f4c374637af32f9d25492c21c0e8e86d48ae46380afdc20b63c08792d8ba6b93",
+			"lastModifiedUtc": "2026-12-30T16:18:32.9907973Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 28,
+			"includes": {
+				"raw": [
+					{
+						"path": "imgui.h",
+						"kind": "system"
+					},
+					{
+						"path": "relativistic/orchestrator/simulation_orchestrator.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/tooltip_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/utils/numeric_slider_utils.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/units/unit_system.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/units/unit_aware_widgets.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "mutex",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+					"include/relativistic/ui/utils/tooltip_utils.hpp",
+					"include/relativistic/units/unit_aware_widgets.hpp",
+					"include/relativistic/units/unit_system.hpp"
+				],
+				"external": [
+					"algorithm",
+					"array",
+					"imgui.h",
+					"mutex",
+					"string",
+					"vector"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"imgui.h",
+				"mutex",
+				"string",
+				"vector"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
+				"include/relativistic/ui/utils/numeric_slider_utils.hpp",
+				"include/relativistic/ui/utils/tooltip_utils.hpp",
+				"include/relativistic/units/unit_aware_widgets.hpp",
+				"include/relativistic/units/unit_system.hpp"
+			],
+			"includedBy": [],
+			"dependencyCount": 7,
+			"dependentCount": 0,
+			"dependencyDepth": 13,
+			"isRoot": true,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp": {
+			"name": "spatial_reference_renderer.hpp",
+			"relativePath": "include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
+			"directory": "include/relativistic/ui/schematic/spatial_reference",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 30312,
+			"sizeKB": 29.6,
+			"characters": 30312,
+			"words": 3317,
+			"lines": 711,
+			"codeLines": 666,
+			"commentLines": 0,
+			"blankLines": 45,
+			"sha256": "fc3a200d3e8748c59caaa3ebb94eaee201675adce33bece35fb1a2b643ac5b11",
+			"lastModifiedUtc": "2026-12-30T16:18:40.0593372Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 156,
+			"includes": {
+				"raw": [
+					{
+						"path": "relativistic/observer/camera_projections.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/observer/direction_projection.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/units/unit_system.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "imgui.h",
+						"kind": "system"
+					},
+					{
+						"path": "algorithm",
+						"kind": "system"
+					},
+					{
+						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "cmath",
+						"kind": "system"
+					},
+					{
+						"path": "cstddef",
+						"kind": "system"
+					},
+					{
+						"path": "cstdint",
+						"kind": "system"
+					},
+					{
+						"path": "cstdio",
+						"kind": "system"
+					},
+					{
+						"path": "functional",
+						"kind": "system"
+					},
+					{
+						"path": "optional",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/observer/camera_projections.hpp",
+					"include/relativistic/observer/direction_projection.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+					"include/relativistic/units/unit_system.hpp"
+				],
+				"external": [
+					"algorithm",
+					"array",
+					"cmath",
+					"cstddef",
+					"cstdint",
+					"cstdio",
+					"functional",
+					"imgui.h",
+					"optional",
+					"string"
+				],
+				"unresolved": []
+			},
+			"externalLibraries": [
+				"algorithm",
+				"array",
+				"cmath",
+				"cstddef",
+				"cstdint",
+				"cstdio",
+				"functional",
+				"imgui.h",
+				"optional",
+				"string"
+			],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/observer/camera_projections.hpp",
+				"include/relativistic/observer/direction_projection.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+				"include/relativistic/units/unit_system.hpp"
+			],
+			"includedBy": [
+				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+				"include/relativistic/ui/viewport/viewport_primary_window.hpp"
+			],
+			"dependencyCount": 4,
+			"dependentCount": 3,
+			"dependencyDepth": 3,
 			"isRoot": false,
 			"isLeaf": false,
 			"inCycle": false
@@ -42226,348 +42565,6 @@
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
-			"inCycle": false
-		},
-		"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp": {
-			"name": "spatial_reference_config.hpp",
-			"relativePath": "include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-			"directory": "include/relativistic/ui/spatial_reference",
-			"extension": ".hpp",
-			"language": "C++ Header",
-			"category": "header",
-			"eol": "CRLF",
-			"sizeBytes": 17700,
-			"sizeKB": 17.29,
-			"characters": 17700,
-			"words": 1372,
-			"lines": 361,
-			"codeLines": 329,
-			"commentLines": 0,
-			"blankLines": 32,
-			"sha256": "4fa8f6c209e8f8ce9cf016058fafd3fc9e5493d9f6c84f5d665df38f7e033371",
-			"lastModifiedUtc": "2026-12-29T21:08:07.7092633Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": true,
-			"defineCount": 0,
-			"symbolCount": 57,
-			"includes": {
-				"raw": [
-					{
-						"path": "relativistic/io/capture/capture_settings_io.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "algorithm",
-						"kind": "system"
-					},
-					{
-						"path": "array",
-						"kind": "system"
-					},
-					{
-						"path": "cstdint",
-						"kind": "system"
-					},
-					{
-						"path": "string",
-						"kind": "system"
-					}
-				],
-				"internal": [
-					"include/relativistic/io/capture/capture_settings_io.hpp"
-				],
-				"external": [
-					"algorithm",
-					"array",
-					"cstdint",
-					"string"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"algorithm",
-				"array",
-				"cstdint",
-				"string"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/io/capture/capture_settings_io.hpp"
-			],
-			"includedBy": [
-				"include/relativistic/io/user_settings.hpp",
-				"include/relativistic/ui/schematic/schematic_panel.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp"
-			],
-			"dependencyCount": 1,
-			"dependentCount": 4,
-			"dependencyDepth": 1,
-			"isRoot": false,
-			"isLeaf": false,
-			"inCycle": false
-		},
-		"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp": {
-			"name": "spatial_reference_editor.hpp",
-			"relativePath": "include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-			"directory": "include/relativistic/ui/spatial_reference",
-			"extension": ".hpp",
-			"language": "C++ Header",
-			"category": "header",
-			"eol": "CRLF",
-			"sizeBytes": 14671,
-			"sizeKB": 14.33,
-			"characters": 14671,
-			"words": 1373,
-			"lines": 311,
-			"codeLines": 292,
-			"commentLines": 0,
-			"blankLines": 19,
-			"sha256": "f9c9650a9d4c590e6e1ce70b6b50d67b182f47458114722c5728d0f1f4371aae",
-			"lastModifiedUtc": "2026-12-04T13:52:18.1166649Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": true,
-			"defineCount": 0,
-			"symbolCount": 28,
-			"includes": {
-				"raw": [
-					{
-						"path": "imgui.h",
-						"kind": "system"
-					},
-					{
-						"path": "relativistic/orchestrator/simulation_orchestrator.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/utils/tooltip_utils.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/utils/numeric_slider_utils.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/units/unit_system.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/units/unit_aware_widgets.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "algorithm",
-						"kind": "system"
-					},
-					{
-						"path": "array",
-						"kind": "system"
-					},
-					{
-						"path": "mutex",
-						"kind": "system"
-					},
-					{
-						"path": "string",
-						"kind": "system"
-					},
-					{
-						"path": "vector",
-						"kind": "system"
-					}
-				],
-				"internal": [
-					"include/relativistic/orchestrator/simulation_orchestrator.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
-					"include/relativistic/ui/utils/numeric_slider_utils.hpp",
-					"include/relativistic/ui/utils/tooltip_utils.hpp",
-					"include/relativistic/units/unit_aware_widgets.hpp",
-					"include/relativistic/units/unit_system.hpp"
-				],
-				"external": [
-					"algorithm",
-					"array",
-					"imgui.h",
-					"mutex",
-					"string",
-					"vector"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"algorithm",
-				"array",
-				"imgui.h",
-				"mutex",
-				"string",
-				"vector"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/orchestrator/simulation_orchestrator.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
-				"include/relativistic/ui/utils/numeric_slider_utils.hpp",
-				"include/relativistic/ui/utils/tooltip_utils.hpp",
-				"include/relativistic/units/unit_aware_widgets.hpp",
-				"include/relativistic/units/unit_system.hpp"
-			],
-			"includedBy": [],
-			"dependencyCount": 7,
-			"dependentCount": 0,
-			"dependencyDepth": 13,
-			"isRoot": true,
-			"isLeaf": false,
-			"inCycle": false
-		},
-		"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp": {
-			"name": "spatial_reference_renderer.hpp",
-			"relativePath": "include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
-			"directory": "include/relativistic/ui/spatial_reference",
-			"extension": ".hpp",
-			"language": "C++ Header",
-			"category": "header",
-			"eol": "CRLF",
-			"sizeBytes": 30302,
-			"sizeKB": 29.59,
-			"characters": 30302,
-			"words": 3317,
-			"lines": 711,
-			"codeLines": 666,
-			"commentLines": 0,
-			"blankLines": 45,
-			"sha256": "a78c84b25bea22db9078d4f3b3bc6b580d52dd79d24fd7b249e128b650110351",
-			"lastModifiedUtc": "2026-12-17T22:26:02.7923881Z",
-			"gitStatus": "clean",
-			"hasPragmaOnce": true,
-			"defineCount": 0,
-			"symbolCount": 156,
-			"includes": {
-				"raw": [
-					{
-						"path": "relativistic/observer/camera_projections.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/observer/direction_projection.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/units/unit_system.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "imgui.h",
-						"kind": "system"
-					},
-					{
-						"path": "algorithm",
-						"kind": "system"
-					},
-					{
-						"path": "array",
-						"kind": "system"
-					},
-					{
-						"path": "cmath",
-						"kind": "system"
-					},
-					{
-						"path": "cstddef",
-						"kind": "system"
-					},
-					{
-						"path": "cstdint",
-						"kind": "system"
-					},
-					{
-						"path": "cstdio",
-						"kind": "system"
-					},
-					{
-						"path": "functional",
-						"kind": "system"
-					},
-					{
-						"path": "optional",
-						"kind": "system"
-					},
-					{
-						"path": "string",
-						"kind": "system"
-					}
-				],
-				"internal": [
-					"include/relativistic/observer/camera_projections.hpp",
-					"include/relativistic/observer/direction_projection.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-					"include/relativistic/units/unit_system.hpp"
-				],
-				"external": [
-					"algorithm",
-					"array",
-					"cmath",
-					"cstddef",
-					"cstdint",
-					"cstdio",
-					"functional",
-					"imgui.h",
-					"optional",
-					"string"
-				],
-				"unresolved": []
-			},
-			"externalLibraries": [
-				"algorithm",
-				"array",
-				"cmath",
-				"cstddef",
-				"cstdint",
-				"cstdio",
-				"functional",
-				"imgui.h",
-				"optional",
-				"string"
-			],
-			"shaderReferences": [],
-			"resolvedShaders": [],
-			"cmakeReferences": [],
-			"cmakeDetails": null,
-			"dependencies": [
-				"include/relativistic/observer/camera_projections.hpp",
-				"include/relativistic/observer/direction_projection.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-				"include/relativistic/units/unit_system.hpp"
-			],
-			"includedBy": [
-				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-				"include/relativistic/ui/viewport/viewport_primary_window.hpp"
-			],
-			"dependencyCount": 4,
-			"dependentCount": 3,
-			"dependencyDepth": 3,
-			"isRoot": false,
-			"isLeaf": false,
 			"inCycle": false
 		},
 		"include/relativistic/ui/spectrograph_window.hpp": {
@@ -42928,16 +42925,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 103465,
-			"sizeKB": 101.04,
-			"characters": 103465,
+			"sizeBytes": 103489,
+			"sizeKB": 101.06,
+			"characters": 103489,
 			"words": 6136,
 			"lines": 1936,
 			"codeLines": 1805,
 			"commentLines": 0,
 			"blankLines": 131,
-			"sha256": "9a4f400b3d89296314354e4bd7c7b008faca1ae331ff96296bae16703d78d858",
-			"lastModifiedUtc": "2026-12-29T21:36:41.0054708Z",
+			"sha256": "e722fdca3d594c4f21d61ab0ff53a285fbc4082de332751423d3df37666bea19",
+			"lastModifiedUtc": "2026-12-30T15:55:05.5369063Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -43029,11 +43026,11 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/ui/performance_analysis_window.hpp",
+						"path": "relativistic/ui/performance/performance_analysis_window.hpp",
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/ui/performance_settings_window.hpp",
+						"path": "relativistic/ui/performance/performance_settings_window.hpp",
 						"kind": "local"
 					},
 					{
@@ -43180,8 +43177,8 @@
 					"include/relativistic/ui/interactive_camera_controller.hpp",
 					"include/relativistic/ui/log_console_window.hpp",
 					"include/relativistic/ui/metric_catalog.hpp",
-					"include/relativistic/ui/performance_analysis_window.hpp",
-					"include/relativistic/ui/performance_settings_window.hpp",
+					"include/relativistic/ui/performance/performance_analysis_window.hpp",
+					"include/relativistic/ui/performance/performance_settings_window.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
 					"include/relativistic/ui/skybox_editor.hpp",
 					"include/relativistic/ui/spectrograph_window.hpp",
@@ -43265,8 +43262,8 @@
 				"include/relativistic/ui/interactive_camera_controller.hpp",
 				"include/relativistic/ui/log_console_window.hpp",
 				"include/relativistic/ui/metric_catalog.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/spectrograph_window.hpp",
@@ -43348,7 +43345,7 @@
 				"include/relativistic/ui/control_panel_window.hpp",
 				"include/relativistic/ui/cosmology_panel.hpp",
 				"include/relativistic/ui/dark_matter_panel.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp"
 			],
 			"dependencyCount": 0,
@@ -43829,7 +43826,7 @@
 			],
 			"includedBy": [
 				"include/relativistic/ui/control_panel_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp"
+				"include/relativistic/ui/performance/performance_settings_window.hpp"
 			],
 			"dependencyCount": 1,
 			"dependentCount": 2,
@@ -43939,11 +43936,11 @@
 				"include/relativistic/ui/dark_matter_panel.hpp",
 				"include/relativistic/ui/interferometry_panel.hpp",
 				"include/relativistic/ui/jet_magnetosphere_editor.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
 				"include/relativistic/ui/schematic/schematic_panel.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/units/unit_aware_widgets.hpp"
 			],
 			"dependencyCount": 1,
@@ -44019,8 +44016,8 @@
 				"include/relativistic/ui/body_manager/source_property_editor.hpp",
 				"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 				"include/relativistic/ui/schematic/schematic_panel.hpp"
 			],
 			"dependencyCount": 1,
@@ -44170,16 +44167,16 @@
 				"include/relativistic/ui/jet_magnetosphere_editor.hpp",
 				"include/relativistic/ui/log_console_window.hpp",
 				"include/relativistic/ui/motion_script_editor.hpp",
-				"include/relativistic/ui/performance_analysis_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp",
-				"include/relativistic/ui/performance_tuner_ui.hpp",
+				"include/relativistic/ui/performance/performance_analysis_window.hpp",
+				"include/relativistic/ui/performance/performance_settings_window.hpp",
+				"include/relativistic/ui/performance/performance_tuner_ui.hpp",
 				"include/relativistic/ui/polarization_panel.hpp",
 				"include/relativistic/ui/ray_probe_panel.hpp",
 				"include/relativistic/ui/scenario_selector_window.hpp",
 				"include/relativistic/ui/schematic/schematic_panel.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/skybox_editor.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/spectrograph_window.hpp",
 				"include/relativistic/ui/telemetry_window.hpp",
 				"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
@@ -44794,7 +44791,7 @@
 			],
 			"includedBy": [
 				"include/relativistic/ui/control_panel_window.hpp",
-				"include/relativistic/ui/performance_settings_window.hpp"
+				"include/relativistic/ui/performance/performance_settings_window.hpp"
 			],
 			"dependencyCount": 3,
 			"dependentCount": 2,
@@ -44902,16 +44899,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 159531,
-			"sizeKB": 155.79,
-			"characters": 159531,
+			"sizeBytes": 159541,
+			"sizeKB": 155.8,
+			"characters": 159541,
 			"words": 12863,
 			"lines": 2945,
 			"codeLines": 2741,
 			"commentLines": 0,
 			"blankLines": 204,
-			"sha256": "9d1ea1fe10056e03d41698490e61432dec260912fd7bbe63a17fd91643e3130f",
-			"lastModifiedUtc": "2026-12-29T20:42:41.9677996Z",
+			"sha256": "74bef369dc8c1997a73430fdfa8154f841c0878d02c7dedac631357585ce7f08",
+			"lastModifiedUtc": "2026-12-30T16:22:53.0281175Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 2,
@@ -45023,7 +45020,7 @@
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+						"path": "relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 						"kind": "local"
 					},
 					{
@@ -45134,7 +45131,7 @@
 					"include/relativistic/ui/metric_catalog.hpp",
 					"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 					"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-					"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+					"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 					"include/relativistic/ui/utils/coordinate_display.hpp",
 					"include/relativistic/ui/utils/tooltip_utils.hpp",
 					"include/relativistic/ui/viewport/viewport_display_resampler.hpp",
@@ -45209,7 +45206,7 @@
 				"include/relativistic/ui/metric_catalog.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 				"include/relativistic/ui/utils/coordinate_display.hpp",
 				"include/relativistic/ui/utils/tooltip_utils.hpp",
 				"include/relativistic/ui/viewport/viewport_display_resampler.hpp",
@@ -46738,8 +46735,8 @@
 				"include/relativistic/ui/body_manager/system_dynamics_tab.hpp",
 				"include/relativistic/ui/control_panel_window.hpp",
 				"include/relativistic/ui/schematic/schematic_panel.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
 				"include/relativistic/ui/utils/coordinate_aware_widgets.hpp",
 				"include/relativistic/ui/viewport/secondary_view_window.hpp"
 			],
@@ -46842,9 +46839,9 @@
 				"include/relativistic/ui/schematic/schematic_panel.hpp",
 				"include/relativistic/ui/schematic/schematic_primary_source_overlay.hpp",
 				"include/relativistic/ui/schematic/schematic_view_renderer.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+				"include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
 				"include/relativistic/ui/spacetime_source_panel.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-				"include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
 				"include/relativistic/ui/spectrograph_window.hpp",
 				"include/relativistic/ui/telemetry_window.hpp",
 				"include/relativistic/ui/utils/coordinate_display.hpp",
@@ -58366,11 +58363,11 @@
 		"stats": {
 			"directFiles": 2,
 			"totalFiles": 501,
-			"sizeBytes": 8914083,
-			"sizeKB": 8705.16,
+			"sizeBytes": 8914201,
+			"sizeKB": 8705.27,
 			"lines": 202412,
 			"codeLines": 183021,
-			"characters": 8914036,
+			"characters": 8914154,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -58685,11 +58682,11 @@
 				"stats": {
 					"directFiles": 0,
 					"totalFiles": 355,
-					"sizeBytes": 7044529,
-					"sizeKB": 6879.42,
+					"sizeBytes": 7044647,
+					"sizeKB": 6879.54,
 					"lines": 157377,
 					"codeLines": 142084,
-					"characters": 7044482,
+					"characters": 7044600,
 					"languages": [
 						"C/C++ Header",
 						"C++ Header"
@@ -58703,11 +58700,11 @@
 						"stats": {
 							"directFiles": 0,
 							"totalFiles": 355,
-							"sizeBytes": 7044529,
-							"sizeKB": 6879.42,
+							"sizeBytes": 7044647,
+							"sizeKB": 6879.54,
 							"lines": 157377,
 							"codeLines": 142084,
-							"characters": 7044482,
+							"characters": 7044600,
 							"languages": [
 								"C/C++ Header",
 								"C++ Header"
@@ -60343,11 +60340,11 @@
 								"stats": {
 									"directFiles": 9,
 									"totalFiles": 22,
-									"sizeBytes": 508553,
-									"sizeKB": 496.63,
+									"sizeBytes": 508563,
+									"sizeKB": 496.64,
 									"lines": 9417,
 									"codeLines": 8679,
-									"characters": 508553,
+									"characters": 508563,
 									"languages": [
 										"C++ Header"
 									]
@@ -60656,7 +60653,7 @@
 										"path": "include/relativistic/io/user_settings.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 162801,
+										"sizeBytes": 162811,
 										"lines": 2130,
 										"dependencyCount": 15,
 										"dependentCount": 9,
@@ -61615,7 +61612,7 @@
 										"sizeBytes": 90258,
 										"lines": 2067,
 										"dependencyCount": 2,
-										"dependentCount": 5,
+										"dependentCount": 4,
 										"dependencyDepth": 5
 									},
 									{
@@ -61627,7 +61624,7 @@
 										"sizeBytes": 50824,
 										"lines": 1036,
 										"dependencyCount": 1,
-										"dependentCount": 6,
+										"dependentCount": 5,
 										"dependencyDepth": 6
 									},
 									{
@@ -62476,13 +62473,13 @@
 								"type": "directory",
 								"path": "include/relativistic/ui",
 								"stats": {
-									"directFiles": 33,
+									"directFiles": 30,
 									"totalFiles": 85,
-									"sizeBytes": 2708456,
-									"sizeKB": 2644.98,
+									"sizeBytes": 2708564,
+									"sizeKB": 2645.08,
 									"lines": 55540,
 									"codeLines": 50678,
-									"characters": 2708412,
+									"characters": 2708520,
 									"languages": [
 										"C++ Header"
 									]
@@ -62894,29 +62891,139 @@
 										]
 									},
 									{
-										"name": "schematic",
+										"name": "performance",
 										"type": "directory",
-										"path": "include/relativistic/ui/schematic",
+										"path": "include/relativistic/ui/performance",
 										"stats": {
-											"directFiles": 4,
-											"totalFiles": 4,
-											"sizeBytes": 253833,
-											"sizeKB": 247.88,
-											"lines": 5277,
-											"codeLines": 4905,
-											"characters": 253833,
+											"directFiles": 3,
+											"totalFiles": 3,
+											"sizeBytes": 206676,
+											"sizeKB": 201.83,
+											"lines": 3875,
+											"codeLines": 3543,
+											"characters": 206670,
 											"languages": [
 												"C++ Header"
 											]
 										},
 										"children": [
 											{
+												"name": "performance_analysis_window.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/performance/performance_analysis_window.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 69936,
+												"lines": 1341,
+												"dependencyCount": 9,
+												"dependentCount": 1,
+												"dependencyDepth": 14
+											},
+											{
+												"name": "performance_settings_window.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/performance/performance_settings_window.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 111821,
+												"lines": 1989,
+												"dependencyCount": 13,
+												"dependentCount": 1,
+												"dependencyDepth": 14
+											},
+											{
+												"name": "performance_tuner_ui.hpp",
+												"type": "file",
+												"path": "include/relativistic/ui/performance/performance_tuner_ui.hpp",
+												"language": "C++ Header",
+												"category": "header",
+												"sizeBytes": 24919,
+												"lines": 545,
+												"dependencyCount": 5,
+												"dependentCount": 0,
+												"dependencyDepth": 13
+											}
+										]
+									},
+									{
+										"name": "schematic",
+										"type": "directory",
+										"path": "include/relativistic/ui/schematic",
+										"stats": {
+											"directFiles": 4,
+											"totalFiles": 7,
+											"sizeBytes": 316556,
+											"sizeKB": 309.14,
+											"lines": 6660,
+											"codeLines": 6192,
+											"characters": 316556,
+											"languages": [
+												"C++ Header"
+											]
+										},
+										"children": [
+											{
+												"name": "spatial_reference",
+												"type": "directory",
+												"path": "include/relativistic/ui/schematic/spatial_reference",
+												"stats": {
+													"directFiles": 3,
+													"totalFiles": 3,
+													"sizeBytes": 62703,
+													"sizeKB": 61.23,
+													"lines": 1383,
+													"codeLines": 1287,
+													"characters": 62703,
+													"languages": [
+														"C++ Header"
+													]
+												},
+												"children": [
+													{
+														"name": "spatial_reference_config.hpp",
+														"type": "file",
+														"path": "include/relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp",
+														"language": "C++ Header",
+														"category": "header",
+														"sizeBytes": 17700,
+														"lines": 361,
+														"dependencyCount": 1,
+														"dependentCount": 4,
+														"dependencyDepth": 1
+													},
+													{
+														"name": "spatial_reference_editor.hpp",
+														"type": "file",
+														"path": "include/relativistic/ui/schematic/spatial_reference/spatial_reference_editor.hpp",
+														"language": "C++ Header",
+														"category": "header",
+														"sizeBytes": 14691,
+														"lines": 311,
+														"dependencyCount": 7,
+														"dependentCount": 0,
+														"dependencyDepth": 13
+													},
+													{
+														"name": "spatial_reference_renderer.hpp",
+														"type": "file",
+														"path": "include/relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp",
+														"language": "C++ Header",
+														"category": "header",
+														"sizeBytes": 30312,
+														"lines": 711,
+														"dependencyCount": 4,
+														"dependentCount": 3,
+														"dependencyDepth": 3
+													}
+												]
+											},
+											{
 												"name": "schematic_panel.hpp",
 												"type": "file",
 												"path": "include/relativistic/ui/schematic/schematic_panel.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 59598,
+												"sizeBytes": 59608,
 												"lines": 1066,
 												"dependencyCount": 11,
 												"dependentCount": 1,
@@ -62952,66 +63059,11 @@
 												"path": "include/relativistic/ui/schematic/schematic_view_renderer.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 161805,
+												"sizeBytes": 161815,
 												"lines": 3352,
 												"dependencyCount": 17,
 												"dependentCount": 1,
 												"dependencyDepth": 14
-											}
-										]
-									},
-									{
-										"name": "spatial_reference",
-										"type": "directory",
-										"path": "include/relativistic/ui/spatial_reference",
-										"stats": {
-											"directFiles": 3,
-											"totalFiles": 3,
-											"sizeBytes": 62673,
-											"sizeKB": 61.2,
-											"lines": 1383,
-											"codeLines": 1287,
-											"characters": 62673,
-											"languages": [
-												"C++ Header"
-											]
-										},
-										"children": [
-											{
-												"name": "spatial_reference_config.hpp",
-												"type": "file",
-												"path": "include/relativistic/ui/spatial_reference/spatial_reference_config.hpp",
-												"language": "C++ Header",
-												"category": "header",
-												"sizeBytes": 17700,
-												"lines": 361,
-												"dependencyCount": 1,
-												"dependentCount": 4,
-												"dependencyDepth": 1
-											},
-											{
-												"name": "spatial_reference_editor.hpp",
-												"type": "file",
-												"path": "include/relativistic/ui/spatial_reference/spatial_reference_editor.hpp",
-												"language": "C++ Header",
-												"category": "header",
-												"sizeBytes": 14671,
-												"lines": 311,
-												"dependencyCount": 7,
-												"dependentCount": 0,
-												"dependencyDepth": 13
-											},
-											{
-												"name": "spatial_reference_renderer.hpp",
-												"type": "file",
-												"path": "include/relativistic/ui/spatial_reference/spatial_reference_renderer.hpp",
-												"language": "C++ Header",
-												"category": "header",
-												"sizeBytes": 30302,
-												"lines": 711,
-												"dependencyCount": 4,
-												"dependentCount": 3,
-												"dependencyDepth": 3
 											}
 										]
 									},
@@ -63161,11 +63213,11 @@
 										"stats": {
 											"directFiles": 6,
 											"totalFiles": 6,
-											"sizeBytes": 248784,
-											"sizeKB": 242.95,
+											"sizeBytes": 248794,
+											"sizeKB": 242.96,
 											"lines": 4980,
 											"codeLines": 4562,
-											"characters": 248784,
+											"characters": 248794,
 											"languages": [
 												"C++ Header"
 											]
@@ -63237,7 +63289,7 @@
 												"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 159531,
+												"sizeBytes": 159541,
 												"lines": 2945,
 												"dependencyCount": 31,
 												"dependentCount": 2,
@@ -63486,42 +63538,6 @@
 										"dependencyDepth": 14
 									},
 									{
-										"name": "performance_analysis_window.hpp",
-										"type": "file",
-										"path": "include/relativistic/ui/performance_analysis_window.hpp",
-										"language": "C++ Header",
-										"category": "header",
-										"sizeBytes": 69936,
-										"lines": 1341,
-										"dependencyCount": 9,
-										"dependentCount": 1,
-										"dependencyDepth": 14
-									},
-									{
-										"name": "performance_settings_window.hpp",
-										"type": "file",
-										"path": "include/relativistic/ui/performance_settings_window.hpp",
-										"language": "C++ Header",
-										"category": "header",
-										"sizeBytes": 111821,
-										"lines": 1989,
-										"dependencyCount": 13,
-										"dependentCount": 1,
-										"dependencyDepth": 14
-									},
-									{
-										"name": "performance_tuner_ui.hpp",
-										"type": "file",
-										"path": "include/relativistic/ui/performance_tuner_ui.hpp",
-										"language": "C++ Header",
-										"category": "header",
-										"sizeBytes": 24895,
-										"lines": 545,
-										"dependencyCount": 7,
-										"dependentCount": 0,
-										"dependencyDepth": 13
-									},
-									{
 										"name": "polarization_panel.hpp",
 										"type": "file",
 										"path": "include/relativistic/ui/polarization_panel.hpp",
@@ -63623,7 +63639,7 @@
 										"path": "include/relativistic/ui/ui_manager.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 103465,
+										"sizeBytes": 103489,
 										"lines": 1936,
 										"dependencyCount": 33,
 										"dependentCount": 2,

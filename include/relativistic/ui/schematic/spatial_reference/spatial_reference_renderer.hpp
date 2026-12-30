@@ -2,7 +2,7 @@
 
 #include "relativistic/observer/camera_projections.hpp"
 #include "relativistic/observer/direction_projection.hpp"
-#include "relativistic/ui/spatial_reference/spatial_reference_config.hpp"
+#include "relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <imgui.h>
 #include <algorithm>

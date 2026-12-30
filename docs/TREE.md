@@ -778,16 +778,21 @@ Relativity-Simulator/
 │       │   │   ├── input_actions.hpp
 │       │   │   └── keybind_settings_window.hpp
 │       │   │
+│       │   ├── performance/
+│       │   │   ├── performance_analysis_window.hpp
+│       │   │   ├── performance_settings_window.hpp
+│       │   │   └── performance_tuner_ui.hpp
+│       │   │
 │       │   ├── schematic/
+│       │   │   ├── spatial_reference/
+│       │   │   │   ├── spatial_reference_config.hpp
+│       │   │   │   ├── spatial_reference_editor.hpp
+│       │   │   │   └── spatial_reference_renderer.hpp
+│       │   │   │
 │       │   │   ├── schematic_panel.hpp
 │       │   │   ├── schematic_primary_source_overlay.hpp
 │       │   │   ├── schematic_view_config.hpp
 │       │   │   └── schematic_view_renderer.hpp
-│       │   │
-│       │   ├── spatial_reference/
-│       │   │   ├── spatial_reference_config.hpp
-│       │   │   ├── spatial_reference_editor.hpp
-│       │   │   └── spatial_reference_renderer.hpp
 │       │   │
 │       │   ├── utils/
 │       │   │   ├── compatibility_notes.hpp
@@ -829,9 +834,6 @@ Relativity-Simulator/
 │       │   ├── log_console_window.hpp
 │       │   ├── metric_catalog.hpp
 │       │   ├── motion_script_editor.hpp
-│       │   ├── performance_analysis_window.hpp
-│       │   ├── performance_settings_window.hpp
-│       │   ├── performance_tuner_ui.hpp
 │       │   ├── polarization_panel.hpp
 │       │   ├── ray_probe_panel.hpp
 │       │   ├── scenario_selector_window.hpp

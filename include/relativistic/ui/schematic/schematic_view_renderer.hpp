@@ -15,7 +15,7 @@
 #include "relativistic/render/bodies/body_lighting.hpp"
 #include "relativistic/render/gpu_types.hpp"
 #include "relativistic/ui/schematic/schematic_view_config.hpp"
-#include "relativistic/ui/spatial_reference/spatial_reference_renderer.hpp"
+#include "relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp"
 #include "relativistic/units/unit_system.hpp"
 #include <imgui.h>
 #include <algorithm>

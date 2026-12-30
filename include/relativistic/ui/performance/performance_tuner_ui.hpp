@@ -3,8 +3,8 @@
 #include <imgui.h>
 #include <implot.h>
 #include "relativistic/orchestrator/command.hpp"
-#include "relativistic/orchestrator/performance_auto_tuner.hpp"
-#include "relativistic/orchestrator/performance_profiler.hpp"
+#include "relativistic/orchestrator/performance/performance_auto_tuner.hpp"
+#include "relativistic/orchestrator/performance/performance_profiler.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/ui/utils/panel_text_helpers.hpp"

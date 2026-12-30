@@ -4,7 +4,7 @@
 #include "relativistic/ui/camera_control_config.hpp"
 #include "relativistic/ui/hud/hud_layout_config.hpp"
 #include "relativistic/ui/schematic/schematic_view_config.hpp"
-#include "relativistic/ui/spatial_reference/spatial_reference_config.hpp"
+#include "relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp"
 #include "relativistic/render/accretion_disk/accretion_disk_model.hpp"
 #include "relativistic/render/viewport_display_config.hpp"
 #include "relativistic/io/capture/capture_settings_io.hpp"

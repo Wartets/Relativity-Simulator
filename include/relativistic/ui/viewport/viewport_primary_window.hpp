@@ -26,7 +26,7 @@
 #include "relativistic/ui/metric_catalog.hpp"
 #include "relativistic/ui/schematic/schematic_primary_source_overlay.hpp"
 #include "relativistic/ui/schematic/schematic_view_renderer.hpp"
-#include "relativistic/ui/spatial_reference/spatial_reference_renderer.hpp"
+#include "relativistic/ui/schematic/spatial_reference/spatial_reference_renderer.hpp"
 #include "relativistic/ui/utils/coordinate_display.hpp"
 #include "relativistic/ui/utils/tooltip_utils.hpp"
 #include "relativistic/ui/viewport/viewport_display_resampler.hpp"

@@ -5,7 +5,7 @@
 #include "relativistic/orchestrator/command.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/ui/schematic/schematic_view_config.hpp"
-#include "relativistic/ui/spatial_reference/spatial_reference_config.hpp"
+#include "relativistic/ui/schematic/spatial_reference/spatial_reference_config.hpp"
 #include "relativistic/ui/utils/coordinate_aware_widgets.hpp"
 #include "relativistic/ui/utils/numeric_slider_utils.hpp"
 #include "relativistic/ui/utils/panel_text_helpers.hpp"

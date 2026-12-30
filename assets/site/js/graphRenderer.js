@@ -232,7 +232,7 @@ export const DEFAULT_PHYSICS_CONFIG = {
 	spacingScale: 1.0,
 	spacingMin: 0.1,
 	spacingMax: 10.0,
-	nodeScale: 2.0,
+	nodeScale: 3.5,
 	nodeMin: 0.1,
 	nodeMax: 12.0,
 	nodeStep: 0.05,
@@ -1857,11 +1857,28 @@ export class DependencyGraphRenderer {
 		const focusNode = focusPath ? this.nodeByPath.get(focusPath) : null;
 		const relatedSet = new Set(focusNode ? [focusNode.path, ...focusNode.dependencies, ...focusNode.includedBy] : []);
 
+		const spacingRef = 120.0 * this.styleOptions.spacingScale;
+		const getPriority = (n) => {
+			const tier = n.path === focusPath ? 3 : relatedSet.has(n.path) ? 2 : 0;
+			const proxScore = focusNode
+				? 1.0 / (1.0 + Math.hypot(n.x - focusNode.x, n.y - focusNode.y) / spacingRef)
+				: 0.0;
+			const connScore = Math.log1p(n.dependentCount + n.dependencyCount);
+			const sizeScore = n.radius / 18.0;
+			return {
+				tier,
+				score: proxScore * 3.0 + connScore * 1.5 + sizeScore
+			};
+		};
+
 		const ordered = this.nodes.slice().sort((a, b) => {
-			const pa = a.path === focusPath ? 3 : relatedSet.has(a.path) ? 2 : 0;
-			const pb = b.path === focusPath ? 3 : relatedSet.has(b.path) ? 2 : 0;
-			if (pa !== pb) {
-				return pb - pa;
+			const pa = getPriority(a);
+			const pb = getPriority(b);
+			if (pa.tier !== pb.tier) {
+				return pb.tier - pa.tier;
+			}
+			if (pb.score !== pa.score) {
+				return pb.score - pa.score;
 			}
 			return (b.dependentCount + b.dependencyCount) - (a.dependentCount + a.dependencyCount);
 		});
@@ -1870,6 +1887,7 @@ export class DependencyGraphRenderer {
 		ctx.textBaseline = "middle";
 
 		const placedBoxes = [];
+		const toDraw = [];
 		const nodeScale = this.styleOptions.nodeScale;
 		const bgFill = this.isDark ? "rgba(13, 15, 18, 0.82)" : "rgba(255, 255, 255, 0.86)";
 
@@ -1911,15 +1929,20 @@ export class DependencyGraphRenderer {
 			}
 
 			placedBoxes.push(box);
+			toDraw.push({ n, isRelated, labelX, sy, labelW, labelH, box });
+		}
+
+		for (let i = toDraw.length - 1; i >= 0; i -= 1) {
+			const item = toDraw[i];
 			ctx.fillStyle = bgFill;
-			ctx.fillRect(box.x1, box.y1, labelW, labelH);
+			ctx.fillRect(item.box.x1, item.box.y1, item.labelW, item.labelH);
 
 			if (this.isDark) {
-				ctx.fillStyle = isRelated || !focusPath ? "#e5e7eb" : "rgba(156, 163, 175, 0.5)";
+				ctx.fillStyle = item.isRelated || !focusPath ? "#e5e7eb" : "rgba(156, 163, 175, 0.5)";
 			} else {
-				ctx.fillStyle = isRelated || !focusPath ? "#111827" : "rgba(107, 114, 128, 0.5)";
+				ctx.fillStyle = item.isRelated || !focusPath ? "#111827" : "rgba(107, 114, 128, 0.5)";
 			}
-			ctx.fillText(n.name, labelX, sy);
+			ctx.fillText(item.n.name, item.labelX, item.sy);
 		}
 		ctx.restore();
 	}

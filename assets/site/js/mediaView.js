@@ -756,7 +756,7 @@ export class MediaController {
 				}
 				visitedDirs.add(dirUrl.href);
 				const dirCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-				const dirTimer = dirCtrl ? setTimeout(() => dirCtrl.abort(), 3500) : null;
+				const dirTimer = dirCtrl ? setTimeout(() => dirCtrl.abort(), 8000) : null;
 				let dirRes = null;
 				try {
 					dirRes = await fetch(dirUrl.href, {
@@ -817,7 +817,7 @@ export class MediaController {
 
 		if (remoteRepo) {
 			const apiCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-			const apiTimer = apiCtrl ? setTimeout(() => apiCtrl.abort(), 4000) : null;
+			const apiTimer = apiCtrl ? setTimeout(() => apiCtrl.abort(), 10000) : null;
 			try {
 				const apiRes = await fetch(`https://api.github.com/repos/${remoteRepo}/contents/assets/media`, {
 					signal: apiCtrl ? apiCtrl.signal : undefined
@@ -1080,6 +1080,83 @@ export class MediaController {
 		}
 	}
 
+	async fetchWithRetry(url, timeoutMs = 25000, maxRetries = 2) {
+		let lastError = null;
+		for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+			if (attempt > 0) {
+				await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+			}
+			const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+			const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+			try {
+				const response = await fetch(url, {
+					cache: attempt > 0 ? "no-store" : "default",
+					signal: ctrl ? ctrl.signal : undefined
+				});
+				if (response.ok) {
+					return response;
+				}
+				if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+					return response;
+				}
+				lastError = new Error(`HTTP ${response.status}`);
+			} catch (err) {
+				lastError = err;
+			} finally {
+				if (timer !== null) {
+					clearTimeout(timer);
+				}
+			}
+		}
+		throw lastError || new Error("Network error");
+	}
+
+	async decodeBlobToThumbnailCanvas(blob, item) {
+		try {
+			const bitmap = await createImageBitmap(blob);
+			item.width = bitmap.width;
+			item.height = bitmap.height;
+			const maxW = 560;
+			const scale = Math.min(1, maxW / Math.max(1, bitmap.width));
+			const targetW = Math.max(1, Math.round(bitmap.width * scale));
+			const targetH = Math.max(1, Math.round(bitmap.height * scale));
+			const canvas = document.createElement("canvas");
+			canvas.className = "media-thumb-canvas";
+			canvas.width = targetW;
+			canvas.height = targetH;
+			const ctx = canvas.getContext("2d");
+			ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+			bitmap.close();
+			return canvas;
+		} catch {
+			const objUrl = URL.createObjectURL(blob);
+			try {
+				const img = await new Promise((resolve, reject) => {
+					const el = new Image();
+					el.decoding = "async";
+					el.onload = () => resolve(el);
+					el.onerror = () => reject(new Error("Image decode failed"));
+					el.src = objUrl;
+				});
+				item.width = img.naturalWidth || 0;
+				item.height = img.naturalHeight || 0;
+				const maxW = 560;
+				const scale = Math.min(1, maxW / Math.max(1, item.width));
+				const targetW = Math.max(1, Math.round(item.width * scale));
+				const targetH = Math.max(1, Math.round(item.height * scale));
+				const canvas = document.createElement("canvas");
+				canvas.className = "media-thumb-canvas";
+				canvas.width = targetW;
+				canvas.height = targetH;
+				const ctx = canvas.getContext("2d");
+				ctx.drawImage(img, 0, 0, targetW, targetH);
+				return canvas;
+			} finally {
+				URL.revokeObjectURL(objUrl);
+			}
+		}
+	}
+
 	async loadCardThumbnail(card) {
 		const { item, thumbWrap, statusSpan, meta, details } = card._refs;
 		if (item.loading) {
@@ -1088,8 +1165,6 @@ export class MediaController {
 		item.loading = true;
 		statusSpan.textContent = "Loading...";
 
-		const thumbCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-		const thumbTimer = thumbCtrl ? setTimeout(() => thumbCtrl.abort(), 8000) : null;
 		if (VIDEO_EXTENSIONS.has(item.ext)) {
 			try {
 				const video = document.createElement("video");
@@ -1132,16 +1207,13 @@ export class MediaController {
 			} catch (err) {
 				statusSpan.textContent = `Error: ${err.message}`;
 			} finally {
-				if (thumbTimer !== null) { clearTimeout(thumbTimer); }
 				item.loading = false;
 			}
 			return;
 		}
 
 		try {
-			const response = await fetch(item.resolvedUrl || item.path, {
-				signal: thumbCtrl ? thumbCtrl.signal : undefined
-			});
+			const response = await this.fetchWithRetry(item.resolvedUrl || item.path, 25000, 2);
 			if (!response.ok) {
 				throw new Error(`HTTP ${response.status}`);
 			}
@@ -1165,9 +1237,12 @@ export class MediaController {
 				let fetched = false;
 				let lastStatus = 0;
 				for (const lfsUrl of candidateUrls) {
-					const lfsRes = await fetch(lfsUrl, {
-						signal: thumbCtrl ? thumbCtrl.signal : undefined
-					});
+					let lfsRes = null;
+					try {
+						lfsRes = await this.fetchWithRetry(lfsUrl, 25000, 2);
+					} catch {
+						continue;
+					}
 					lastStatus = lfsRes.status;
 					if (!lfsRes.ok) {
 						continue;
@@ -1210,6 +1285,8 @@ export class MediaController {
 				img.className = "media-thumb-img";
 				img.decoding = "async";
 				img.alt = item.alt || item.name;
+				img.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
+				img.addEventListener("error", () => URL.revokeObjectURL(url), { once: true });
 				img.src = url;
 				thumbWrap.innerHTML = "";
 				thumbWrap.appendChild(img);
@@ -1222,23 +1299,7 @@ export class MediaController {
 				return;
 			}
 
-			const bitmap = await createImageBitmap(blob);
-			item.width = bitmap.width;
-			item.height = bitmap.height;
-
-			const maxW = 560;
-			const scale = Math.min(1, maxW / Math.max(1, bitmap.width));
-			const targetW = Math.max(1, Math.round(bitmap.width * scale));
-			const targetH = Math.max(1, Math.round(bitmap.height * scale));
-
-			const canvas = document.createElement("canvas");
-			canvas.className = "media-thumb-canvas";
-			canvas.width = targetW;
-			canvas.height = targetH;
-			const ctx = canvas.getContext("2d");
-			ctx.drawImage(bitmap, 0, 0, targetW, targetH);
-			bitmap.close();
-
+			const canvas = await this.decodeBlobToThumbnailCanvas(blob, item);
 			item.thumbCanvas = canvas;
 			thumbWrap.innerHTML = "";
 			if (item.ext === "gif" && item.playingGif) {
@@ -1259,9 +1320,22 @@ export class MediaController {
 			}
 			item.loaded = true;
 		} catch (err) {
-			statusSpan.textContent = `Error: ${err.message}`;
+			thumbWrap.innerHTML = "";
+			const errSpan = document.createElement("span");
+			errSpan.className = "media-thumb-status";
+			errSpan.textContent = `Error: ${err.message} `;
+			const retryBtn = document.createElement("button");
+			retryBtn.type = "button";
+			retryBtn.className = "btn-secondary btn-sm";
+			retryBtn.textContent = "Retry";
+			retryBtn.addEventListener("click", (e) => {
+				e.stopPropagation();
+				thumbWrap.replaceChildren(statusSpan);
+				this.enqueueCardLoad(card);
+			});
+			errSpan.appendChild(retryBtn);
+			thumbWrap.appendChild(errSpan);
 		} finally {
-			if (thumbTimer !== null) { clearTimeout(thumbTimer); }
 			item.loading = false;
 		}
 	}
@@ -1360,18 +1434,28 @@ export class MediaController {
 		this.lightboxImg.hidden = false;
 		this.lightboxImg.alt = altText || cleanName;
 		this.lightboxImg.dataset.lfsRetryIndex = "0";
+		this.lightboxImg.dataset.netRetryCount = "0";
 		this.lightboxImg.onerror = async () => {
 			await this.ensureRepoInfo();
 			const urls = this.resolveLfsFallbackUrls(srcPath);
 			const idx = Number(this.lightboxImg.dataset.lfsRetryIndex || 0);
-			if (idx >= urls.length) {
-				return;
+			if (idx < urls.length) {
+				this.lightboxImg.dataset.lfsRetryIndex = String(idx + 1);
+				const lfsUrl = urls[idx];
+				if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
+					this.lightboxImg.src = lfsUrl;
+					this.lightboxDownload.href = lfsUrl;
+					return;
+				}
 			}
-			this.lightboxImg.dataset.lfsRetryIndex = String(idx + 1);
-			const lfsUrl = urls[idx];
-			if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
-				this.lightboxImg.src = lfsUrl;
-				this.lightboxDownload.href = lfsUrl;
+			const netRetries = Number(this.lightboxImg.dataset.netRetryCount || 0);
+			if (netRetries < 2) {
+				this.lightboxImg.dataset.netRetryCount = String(netRetries + 1);
+				const base = urls[0] || srcPath;
+				const sep = base.includes("?") ? "&" : "?";
+				setTimeout(() => {
+					this.lightboxImg.src = `${base}${sep}_r=${netRetries + 1}`;
+				}, 600 * (netRetries + 1));
 			}
 		};
 		this.lightboxImg.src = srcPath;
@@ -1451,19 +1535,29 @@ export class MediaController {
 			this.lightboxImg.hidden = false;
 			this.lightboxImg.alt = item.alt || item.name;
 			this.lightboxImg.dataset.lfsRetryIndex = "0";
+			this.lightboxImg.dataset.netRetryCount = "0";
 			this.lightboxImg.onerror = async () => {
 				await this.ensureRepoInfo();
 				const urls = this.resolveLfsFallbackUrls(item.path);
 				const idx = Number(this.lightboxImg.dataset.lfsRetryIndex || 0);
-				if (idx >= urls.length) {
-					return;
+				if (idx < urls.length) {
+					this.lightboxImg.dataset.lfsRetryIndex = String(idx + 1);
+					const lfsUrl = urls[idx];
+					if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
+						item.resolvedUrl = lfsUrl;
+						this.lightboxImg.src = lfsUrl;
+						this.lightboxDownload.href = lfsUrl;
+						return;
+					}
 				}
-				this.lightboxImg.dataset.lfsRetryIndex = String(idx + 1);
-				const lfsUrl = urls[idx];
-				if (lfsUrl && this.lightboxImg.src !== lfsUrl) {
-					item.resolvedUrl = lfsUrl;
-					this.lightboxImg.src = lfsUrl;
-					this.lightboxDownload.href = lfsUrl;
+				const netRetries = Number(this.lightboxImg.dataset.netRetryCount || 0);
+				if (netRetries < 2) {
+					this.lightboxImg.dataset.netRetryCount = String(netRetries + 1);
+					const base = urls[0] || mediaSrc;
+					const sep = base.includes("?") ? "&" : "?";
+					setTimeout(() => {
+						this.lightboxImg.src = `${base}${sep}_r=${netRetries + 1}`;
+					}, 600 * (netRetries + 1));
 				}
 			};
 			this.lightboxImg.src = mediaSrc;

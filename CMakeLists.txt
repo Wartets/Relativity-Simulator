@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.026
+	VERSION 0.5.4.027
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -1343,6 +1343,8 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
 	install(DIRECTORY assets
 		DESTINATION ${CMAKE_INSTALL_DATADIR}/relativistic-engine
 		COMPONENT RuntimeData
+		PATTERN "media" EXCLUDE
+		PATTERN "media/*" EXCLUDE
 	)
 endif()
 

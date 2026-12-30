@@ -889,6 +889,9 @@ async function openDocument(docPath, sectionId = "") {
 		}
 
 		const docImages = els.docContent.querySelectorAll("img");
+		if (docImages.length > 0) {
+			mediaController.ensureRepoInfo().catch(() => {});
+		}
 		for (const img of docImages) {
 			img.addEventListener("error", async () => {
 				const rawSrc = img.getAttribute("src") || "";
@@ -898,13 +901,22 @@ async function openDocument(docPath, sectionId = "") {
 				await mediaController.ensureRepoInfo();
 				const urls = mediaController.resolveLfsFallbackUrls(rawSrc);
 				const idx = Number(img.dataset.lfsRetryIndex || 0);
-				if (idx >= urls.length) {
-					return;
+				if (idx < urls.length) {
+					img.dataset.lfsRetryIndex = String(idx + 1);
+					const lfsUrl = urls[idx];
+					if (lfsUrl && img.src !== lfsUrl) {
+						img.src = lfsUrl;
+						return;
+					}
 				}
-				img.dataset.lfsRetryIndex = String(idx + 1);
-				const lfsUrl = urls[idx];
-				if (lfsUrl && img.src !== lfsUrl) {
-					img.src = lfsUrl;
+				const netRetries = Number(img.dataset.netRetryCount || 0);
+				if (netRetries < 2) {
+					img.dataset.netRetryCount = String(netRetries + 1);
+					const base = urls[0] || rawSrc;
+					const sep = base.includes("?") ? "&" : "?";
+					setTimeout(() => {
+						img.src = `${base}${sep}_r=${netRetries + 1}`;
+					}, 600 * (netRetries + 1));
 				}
 			});
 			img.addEventListener("click", (e) => {

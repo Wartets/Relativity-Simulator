@@ -1,4 +1,4 @@
-const CACHE_NAME = "docs-offline-v2";
+const CACHE_NAME = "docs-offline-v3";
 const SHELL_ASSETS = [
 	"./",
 	"index.html",
@@ -43,6 +43,11 @@ function isCdnFontOrStyle(url) {
 function isDocumentOrData(url) {
 	const p = url.pathname.toLowerCase();
 	return p.endsWith(".md") || p.endsWith(".txt") || p.endsWith(".json") || p.endsWith("/license") || p.endsWith("/licence");
+}
+
+function isMediaAsset(url) {
+	const p = url.pathname.toLowerCase();
+	return p.endsWith(".png") || p.endsWith(".gif") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp") || p.endsWith(".svg") || p.endsWith(".mp4") || p.endsWith(".webm");
 }
 
 self.addEventListener("fetch", (event) => {
@@ -104,11 +109,16 @@ self.addEventListener("fetch", (event) => {
 		caches.match(req).then((cached) => {
 			const networkFetch = fetch(req).then((res) => {
 				if (res && res.ok) {
-					const copy = res.clone();
-					caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+					const ct = (res.headers.get("content-type") || "").toLowerCase();
+					const cl = Number(res.headers.get("content-length") || 0);
+					const isLfsPointer = isMediaAsset(url) && (ct.startsWith("text/plain") || (cl > 0 && cl < 512));
+					if (!isLfsPointer) {
+						const copy = res.clone();
+						caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+					}
 				}
 				return res;
-			}).catch(() => cached);
+			}).catch(() => cached || new Response("Offline", { status: 503, statusText: "Offline" }));
 			return cached || networkFetch;
 		})
 	);

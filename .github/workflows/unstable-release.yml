@@ -377,6 +377,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           COMMIT_SHORT="${COMMIT_SHA:0:7}"
+          RELEASE_TAG="unstable-${COMMIT_SHORT}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           COMMIT_URL="${SERVER_URL}/${REPO}/commit/${COMMIT_SHA}"
           COMMIT_SUBJECT="$(git log -1 --pretty=%s "$COMMIT_SHA" 2>/dev/null || echo 'N/A')"
           COMMIT_AUTHOR="$(git log -1 --pretty=%an "$COMMIT_SHA" 2>/dev/null || echo 'N/A')"
@@ -384,7 +385,7 @@ jobs:
 
           PREV_TAG="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
           if [ -z "$PREV_TAG" ]; then
-            PREV_TAG="$(gh release list --repo "$REPO" --exclude-drafts --limit 10 --json tagName --jq '[.[] | select(.tagName != "unstable")][0].tagName // empty' 2>/dev/null || true)"
+            PREV_TAG="$(gh release list --repo "$REPO" --exclude-drafts --limit 50 --json tagName --jq '[.[] | select((.tagName | startswith("unstable")) | not)][0].tagName // empty' 2>/dev/null || true)"
           fi
 
           {
@@ -428,13 +429,10 @@ jobs:
             fi
           } > release_notes.md
 
-          if gh release view unstable --repo "$REPO" >/dev/null 2>&1; then
-            gh release delete unstable --repo "$REPO" --yes --cleanup-tag
-          fi
-          gh release create unstable dist/* \
+          gh release create "$RELEASE_TAG" dist/* \
             --repo "$REPO" \
             --target "$COMMIT_SHA" \
-            --title "Relativity-Simulator v${APP_VERSION}" \
+            --title "Relativity-Simulator v${APP_VERSION} (Unstable)" \
             --notes-file release_notes.md \
             --prerelease \
             --latest=false

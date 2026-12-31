@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.028
+	VERSION 0.5.4.029
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -1353,9 +1353,15 @@ if (TARGET ClusterWorker)
 	)
 endif()
 
-install(TARGETS RelativisticEngine HeadlessExporter
+install(TARGETS RelativisticEngine
 	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 	COMPONENT Application
+)
+
+install(TARGETS HeadlessExporter
+	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+	COMPONENT Application
+	OPTIONAL
 )
 
 install(DIRECTORY include/relativistic

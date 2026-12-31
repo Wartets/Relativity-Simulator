@@ -7,8 +7,8 @@ Verifies the analytic dark matter halo profiles: the NFW density and enclosed ma
 | Status | PASSED |
 | Checks | 12 |
 | Failed checks | 0 |
-| Duration | 0.0061 s |
-| Generated | 2026-12-08 18:19:06 UTC |
+| Duration | 0.0009667 s |
+| Generated | 2026-12-31 18:48:51 UTC |
 
 ## Navarro-Frenk-White
 

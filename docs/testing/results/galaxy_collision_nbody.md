@@ -7,8 +7,8 @@ Verifies a deterministic collision of two disk-bulge-halo galaxies of 500 partic
 | Status | PASSED |
 | Checks | 5 |
 | Failed checks | 0 |
-| Duration | 0.3072 s |
-| Generated | 2026-12-08 18:19:13 UTC |
+| Duration | 0.2809 s |
+| Generated | 2026-12-31 18:48:57 UTC |
 
 ## Initial conditions
 

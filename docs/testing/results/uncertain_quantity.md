@@ -7,8 +7,8 @@ Verifies the uncertain quantity wrapper: nominal value and uncertainty propagati
 | Status | PASSED |
 | Checks | 5 |
 | Failed checks | 0 |
-| Duration | 0.001306 s |
-| Generated | 2026-12-08 19:10:00 UTC |
+| Duration | 0.0008239 s |
+| Generated | 2026-12-31 19:14:31 UTC |
 
 ## Interval-backed quantities
 

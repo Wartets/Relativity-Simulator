@@ -7,8 +7,8 @@ Verifies the JPL HORIZONS interface: the request URL carries the target, centre 
 | Status | PASSED |
 | Checks | 9 |
 | Failed checks | 0 |
-| Duration | 0.001162 s |
-| Generated | 2026-12-08 18:19:16 UTC |
+| Duration | 0.001123 s |
+| Generated | 2026-12-31 18:48:59 UTC |
 
 ## Query URL
 

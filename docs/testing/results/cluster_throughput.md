@@ -5,10 +5,10 @@ Benchmarks distributed geodesic rendering throughput, parallel scaling efficienc
 | Property | Value |
 | --- | --- |
 | Status | PASSED |
-| Checks | 9 |
+| Checks | 11 |
 | Failed checks | 0 |
-| Duration | 12.03 s |
-| Generated | 2026-12-08 17:51:36 UTC |
+| Duration | 12.53 s |
+| Generated | 2026-12-31 18:20:16 UTC |
 
 ## Correctness & Invariant Validation (Decoupled from Timing)
 
@@ -31,6 +31,7 @@ Benchmarks distributed geodesic rendering throughput, parallel scaling efficienc
 | PASS | cluster orchestrator starts successfully |  |
 | PASS | worker node started successfully |  |
 | PASS | worker node started successfully |  |
+| PASS | both benchmark workers authenticate before timing |  |
 | PASS | cluster dispatch operates with positive throughput |  |
 
 ## Compression Codec Bandwidth Comparison
@@ -38,15 +39,17 @@ Benchmarks distributed geodesic rendering throughput, parallel scaling efficienc
 | Result | Check | Detail |
 | --- | --- | --- |
 | PASS | lz4 real-time compression exceeds 300 MB/s |  |
+| PASS | qoi-hdr real-time compression exceeds 20 MB/s |  |
 
 ## Measurements
 
 | Section | Name | Value | Unit |
 | --- | --- | --- | --- |
-| Baseline Local Throughput | baseline_throughput | 0.258537634 | MPx/s |
-| Baseline Local Throughput | baseline_frame_time | 253.487273 | ms |
-| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_throughput | 0.299457216 | MPx/s |
-| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_speedup_factor | 1.15827321 | ratio |
-| Compression Codec Bandwidth Comparison | codec_direct_raw_throughput | 33875338.8 | MB/s |
-| Compression Codec Bandwidth Comparison | codec_lz4_compression_throughput | 33967391.3 | MB/s |
+| Baseline Local Throughput | baseline_throughput | 0.239955038 | MPx/s |
+| Baseline Local Throughput | baseline_frame_time | 273.117833 | ms |
+| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_throughput | 0.267272867 | MPx/s |
+| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_speedup_factor | 1.11384561 | ratio |
+| Compression Codec Bandwidth Comparison | codec_direct_raw_throughput | 33783783.8 | MB/s |
+| Compression Codec Bandwidth Comparison | codec_lz4_compression_throughput | 21367521.4 | MB/s |
+| Compression Codec Bandwidth Comparison | codec_qoi_hdr_compression_throughput | 30120481.9 | MB/s |
 

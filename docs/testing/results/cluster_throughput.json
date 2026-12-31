@@ -1,8 +1,8 @@
 {
   "suite": "cluster_throughput",
   "description": "Benchmarks distributed geodesic rendering throughput, parallel scaling efficiency, load balancing, and wire codec performance across simulated cluster topologies.",
-  "generated": "2026-12-08 17:51:36 UTC",
-  "duration_seconds": 12.0257077,
+  "generated": "2026-12-31 18:20:16 UTC",
+  "duration_seconds": 12.5262943,
   "passed": true,
   "checks": [
     {"section": "Correctness & Invariant Validation (Decoupled from Timing)", "label": "all output pixels have finite physical radiances", "detail": "", "passed": true},
@@ -12,15 +12,18 @@
     {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "label": "cluster orchestrator starts successfully", "detail": "", "passed": true},
     {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "label": "worker node started successfully", "detail": "", "passed": true},
     {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "label": "worker node started successfully", "detail": "", "passed": true},
+    {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "label": "both benchmark workers authenticate before timing", "detail": "", "passed": true},
     {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "label": "cluster dispatch operates with positive throughput", "detail": "", "passed": true},
-    {"section": "Compression Codec Bandwidth Comparison", "label": "lz4 real-time compression exceeds 300 MB/s", "detail": "", "passed": true}
+    {"section": "Compression Codec Bandwidth Comparison", "label": "lz4 real-time compression exceeds 300 MB/s", "detail": "", "passed": true},
+    {"section": "Compression Codec Bandwidth Comparison", "label": "qoi-hdr real-time compression exceeds 20 MB/s", "detail": "", "passed": true}
   ],
   "measurements": [
-    {"section": "Baseline Local Throughput", "name": "baseline_throughput", "value": 0.258537634407, "unit": "MPx/s"},
-    {"section": "Baseline Local Throughput", "name": "baseline_frame_time", "value": 253.487273333, "unit": "ms"},
-    {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "name": "cluster_throughput", "value": 0.299457215519, "unit": "MPx/s"},
-    {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "name": "cluster_speedup_factor", "value": 1.15827320926, "unit": "ratio"},
-    {"section": "Compression Codec Bandwidth Comparison", "name": "codec_direct_raw_throughput", "value": 33875338.7534, "unit": "MB/s"},
-    {"section": "Compression Codec Bandwidth Comparison", "name": "codec_lz4_compression_throughput", "value": 33967391.3043, "unit": "MB/s"}
+    {"section": "Baseline Local Throughput", "name": "baseline_throughput", "value": 0.239955037722, "unit": "MPx/s"},
+    {"section": "Baseline Local Throughput", "name": "baseline_frame_time", "value": 273.117833333, "unit": "ms"},
+    {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "name": "cluster_throughput", "value": 0.267272866527, "unit": "MPx/s"},
+    {"section": "Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers)", "name": "cluster_speedup_factor", "value": 1.11384561485, "unit": "ratio"},
+    {"section": "Compression Codec Bandwidth Comparison", "name": "codec_direct_raw_throughput", "value": 33783783.7838, "unit": "MB/s"},
+    {"section": "Compression Codec Bandwidth Comparison", "name": "codec_lz4_compression_throughput", "value": 21367521.3675, "unit": "MB/s"},
+    {"section": "Compression Codec Bandwidth Comparison", "name": "codec_qoi_hdr_compression_throughput", "value": 30120481.9277, "unit": "MB/s"}
   ]
 }

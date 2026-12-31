@@ -7,8 +7,8 @@ Verifies the FITS exporter: logical records of 2880 bytes, mandatory keywords an
 | Status | PASSED |
 | Checks | 12 |
 | Failed checks | 0 |
-| Duration | 0.002567 s |
-| Generated | 2026-12-08 18:19:12 UTC |
+| Duration | 0.002134 s |
+| Generated | 2026-12-31 18:48:56 UTC |
 
 ## Two-dimensional image
 

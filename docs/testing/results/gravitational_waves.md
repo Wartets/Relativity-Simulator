@@ -7,8 +7,8 @@ Verifies the quadrupole gravitational wave strain of a binary neutron star syste
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 0.000859 s |
-| Generated | 2026-12-08 18:19:14 UTC |
+| Duration | 0.0008411 s |
+| Generated | 2026-12-31 18:48:57 UTC |
 
 ## Orbital phase zero
 

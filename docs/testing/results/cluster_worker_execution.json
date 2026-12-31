@@ -1,8 +1,8 @@
 {
   "suite": "cluster_worker_execution",
   "description": "Verifies exact mathematical parity between worker and local tile integration, sub-millisecond task cancellation response, and sustained memory stability under continuous execution.",
-  "generated": "2026-12-08 18:18:29 UTC",
-  "duration_seconds": 30.0823684,
+  "generated": "2026-12-31 18:48:21 UTC",
+  "duration_seconds": 16.6305173,
   "passed": true,
   "checks": [
     {"section": "Geometry & Setup", "label": "test tile geometry resolves within screen bounds", "detail": "", "passed": true},
@@ -14,13 +14,33 @@
     {"section": "Worker Tile Renderer Parity", "label": "kerr accretion radiance matches local reference within 1e-12", "detail": "value=0 limit=1e-12", "passed": true},
     {"section": "Worker Tile Renderer Parity", "label": "kerr accretion redshift matches local reference within 1e-12", "detail": "value=0 limit=1e-12", "passed": true},
     {"section": "Worker Tile Renderer Parity", "label": "status flags match exactly on every pixel", "detail": "", "passed": true},
-    {"section": "Task Cancellation Latency", "label": "cancellation latency remains under 15 ms", "detail": "value=1.1397 limit=15", "passed": true},
-    {"section": "Sustained Pipeline Stress & Stability", "label": "all stress tiles complete without memory fault or crash", "detail": "", "passed": true}
+    {"section": "Task Cancellation Latency", "label": "cancellation latency remains under 15 ms", "detail": "value=1.0723 limit=15", "passed": true},
+    {"section": "Sustained Pipeline Stress & Stability", "label": "all stress tiles complete without memory fault or crash", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "parse_worker_options accepts valid CLI flags", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "parsed master endpoint matches", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "parsed backend and threads match", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "master orchestrator starts on loopback port 42430", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "worker service starts in headless CPU mode", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "worker authenticates and registers as active with master", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "master dispatches and completes distributed frame", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN N-Body evaluation succeeds", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "local 1PN N-Body reference succeeds", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ax matches local reference", "detail": "actual=0 expected=0 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ay matches local reference", "detail": "actual=0.0138783159509 expected=0.0138783159509 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ax matches local reference", "detail": "actual=-0.414944538618 expected=-0.414944538618 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ay matches local reference", "detail": "actual=0.00629301447456 expected=0.00629301447456 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ax matches local reference", "detail": "actual=0.414944538618 expected=0.414944538618 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ay matches local reference", "detail": "actual=0.00629301447456 expected=0.00629301447456 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ax matches local reference", "detail": "actual=0 expected=0 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed 1PN ay matches local reference", "detail": "actual=-0.302749413717 expected=-0.302749413717 abs_error=0 tolerance=1e-12", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed geodesic ensemble succeeds", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "geodesic ensemble accounts for all 64 samples", "detail": "", "passed": true},
+    {"section": "End-to-End Master-Worker Compute & Option Parsing", "label": "distributed PCE quadrature succeeds", "detail": "", "passed": true}
   ],
   "measurements": [
     {"section": "Worker Tile Renderer Parity", "name": "max_radiance_relative_error", "value": 0, "unit": "relative"},
     {"section": "Worker Tile Renderer Parity", "name": "max_redshift_relative_error", "value": 0, "unit": "relative"},
-    {"section": "Task Cancellation Latency", "name": "cancellation_latency", "value": 1.1397, "unit": "ms"},
-    {"section": "Sustained Pipeline Stress & Stability", "name": "worker_throughput", "value": 0.0170909832619, "unit": "MPx/s"}
+    {"section": "Task Cancellation Latency", "name": "cancellation_latency", "value": 1.0723, "unit": "ms"},
+    {"section": "Sustained Pipeline Stress & Stability", "name": "worker_throughput", "value": 0.0318288926475, "unit": "MPx/s"}
   ]
 }

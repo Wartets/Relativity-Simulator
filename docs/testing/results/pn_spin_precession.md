@@ -7,8 +7,8 @@ Verifies the post-Newtonian spin precession of a binary: both precession angular
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 0.001152 s |
-| Generated | 2026-12-08 18:44:43 UTC |
+| Duration | 0.0006743 s |
+| Generated | 2026-12-31 19:14:17 UTC |
 
 ## Precession direction
 

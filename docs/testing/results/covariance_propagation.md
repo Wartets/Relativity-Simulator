@@ -7,8 +7,8 @@ Verifies the covariance machinery and the variational geodesic integrator: covar
 | Status | PASSED |
 | Checks | 24 |
 | Failed checks | 0 |
-| Duration | 33.57 s |
-| Generated | 2026-12-08 18:19:05 UTC |
+| Duration | 27.18 s |
+| Generated | 2026-12-31 18:48:50 UTC |
 
 ## Covariance algebra
 

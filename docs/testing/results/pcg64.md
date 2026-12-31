@@ -7,8 +7,8 @@ Verifies the explicit-state PCG64 generator that underpins deterministic replay:
 | Status | PASSED |
 | Checks | 9 |
 | Failed checks | 0 |
-| Duration | 0.01209 s |
-| Generated | 2026-12-08 18:19:36 UTC |
+| Duration | 0.007298 s |
+| Generated | 2026-12-31 18:49:15 UTC |
 
 ## Reproducibility
 

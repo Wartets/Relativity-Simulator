@@ -1,8 +1,8 @@
 {
   "suite": "distributed_geodesic_pipeline",
   "description": "Validates distributed geodesic compute pipeline execution, colorimetric and geometric fidelity of reassembled frames against local reference, resilience under simulated worker failure, and distributed physics/uncertainty evaluation.",
-  "generated": "2026-12-08 18:19:07 UTC",
-  "duration_seconds": 0.632326,
+  "generated": "2026-12-31 18:48:52 UTC",
+  "duration_seconds": 0.6162311,
   "passed": true,
   "checks": [
     {"section": "Pipeline Frame Reassembly & Parity", "label": "orchestrator dispatch frame succeeds", "detail": "", "passed": true},

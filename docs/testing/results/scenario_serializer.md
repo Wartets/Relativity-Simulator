@@ -7,8 +7,8 @@ Verifies the declarative scenario reader and writer: field fidelity across a ser
 | Status | PASSED |
 | Checks | 20 |
 | Failed checks | 0 |
-| Duration | 0.005677 s |
-| Generated | 2026-12-08 18:44:48 UTC |
+| Duration | 0.004085 s |
+| Generated | 2026-12-31 19:14:22 UTC |
 
 ## YAML round trip
 

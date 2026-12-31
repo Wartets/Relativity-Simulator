@@ -1,8 +1,8 @@
 {
   "suite": "cluster_scheduler_stealing",
   "description": "Validates capacity-weighted tile partitioning conservation, dynamic load balancing convergence, speculative work stealing on deadlines, and thread-safe scheduler node transitions.",
-  "generated": "2026-12-08 18:17:58 UTC",
-  "duration_seconds": 0.0250982,
+  "generated": "2026-12-31 18:48:04 UTC",
+  "duration_seconds": 0.0209667,
   "passed": true,
   "checks": [
     {"section": "Tile Partition Conservation Across Resolutions", "label": "scheduler begins frame successfully", "detail": "", "passed": true},
@@ -53,7 +53,29 @@
     {"section": "Deadline Timeout Reclamation & Work Stealing", "label": "late remote response ignored without double count", "detail": "", "passed": true},
     {"section": "Deadline Timeout Reclamation & Work Stealing", "label": "late discard telemetry incremented", "detail": "", "passed": true},
     {"section": "Concurrent Peer Registry Access", "label": "no registration failures under concurrent multi-threaded stress", "detail": "", "passed": true},
-    {"section": "Concurrent Peer Registry Access", "label": "all nodes cleaned up symmetrically", "detail": "", "passed": true}
+    {"section": "Concurrent Peer Registry Access", "label": "all nodes cleaned up symmetrically", "detail": "", "passed": true},
+    {"section": "Speculative Stealing, Node Loss & Skipped Importance Tiles", "label": "contiguous frame with skipped tiles initializes", "detail": "", "passed": true},
+    {"section": "Speculative Stealing, Node Loss & Skipped Importance Tiles", "label": "zero-importance tiles marked Skipped", "detail": "", "passed": true},
+    {"section": "Speculative Stealing, Node Loss & Skipped Importance Tiles", "label": "remaining tiles excludes skipped tiles", "detail": "", "passed": true},
+    {"section": "Speculative Stealing, Node Loss & Skipped Importance Tiles", "label": "speculative steal reclaims partial batch past half deadline", "detail": "", "passed": true},
+    {"section": "Speculative Stealing, Node Loss & Skipped Importance Tiles", "label": "speculative steal tags ReclaimReason::Speculative", "detail": "", "passed": true},
+    {"section": "Speculative Stealing, Node Loss & Skipped Importance Tiles", "label": "reclaim_node recovers all remaining in-flight tiles for lost node", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "connected node transitions to Unauthenticated", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "node begins handshake", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "ClockOffsetEstimator converges after 4 samples", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "symmetric RTT yields near-zero clock offset", "detail": "actual=0 expected=0 abs_error=0 tolerance=0.001", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "CapabilitiesAdvertisement encodes exact wire size", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "CapabilitiesAdvertisement decodes cleanly", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "valid advertisement accepted", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "node transitions to Synchronized", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "node transitions to Ready", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "Ready node accepts dispatch", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "dispatched node enters Computing state", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "completed single dispatch returns node to Ready", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "node times out after silence threshold", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "timed-out node transitions to Disconnected", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "SlurmInterface expands bracketed host ranges", "detail": "", "passed": true},
+    {"section": "ClusterNode Lifecycle, Estimators & Slurm Parsing", "label": "SlurmInterface parses tasks-per-node multipliers", "detail": "", "passed": true}
   ],
   "measurements": [
   ]

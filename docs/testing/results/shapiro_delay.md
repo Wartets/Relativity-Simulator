@@ -7,8 +7,8 @@ Verifies the Shapiro time delay of a radio signal grazing a Schwarzschild mass b
 | Status | PASSED |
 | Checks | 3 |
 | Failed checks | 0 |
-| Duration | 0.8108 s |
-| Generated | 2026-12-08 19:09:53 UTC |
+| Duration | 0.4976 s |
+| Generated | 2026-12-31 19:14:26 UTC |
 
 ## Geodesic integration
 

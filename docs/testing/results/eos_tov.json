@@ -1,8 +1,8 @@
 {
   "suite": "eos_tov",
   "description": "Verifies the equations of state and the stellar structure solver: ideal gas, Synge and Mathews relations and limits, the degenerate Fermi gas identities, the tabulated nuclear table round trip, and Tolman-Oppenheimer-Volkoff stars for a white dwarf, a free neutron gas and the SFHo, Shen and LS220 tables.",
-  "generated": "2026-12-08 18:19:10 UTC",
-  "duration_seconds": 1.6177401,
+  "generated": "2026-12-31 18:48:54 UTC",
+  "duration_seconds": 1.4207981,
   "passed": true,
   "checks": [
     {"section": "Ideal gas", "label": "the pressure equals (Gamma - 1) rho eps", "detail": "actual=33.3333333333 expected=33.3333333333 abs_error=0 tolerance=1e-12", "passed": true},

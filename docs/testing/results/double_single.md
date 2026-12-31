@@ -7,8 +7,8 @@ Verifies the compensated double-single arithmetic that emulates extended precisi
 | Status | PASSED |
 | Checks | 24 |
 | Failed checks | 0 |
-| Duration | 0.002727 s |
-| Generated | 2026-12-08 18:19:08 UTC |
+| Duration | 0.001644 s |
+| Generated | 2026-12-31 18:48:52 UTC |
 
 ## Conversion
 

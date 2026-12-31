@@ -7,8 +7,8 @@ Verifies the secular J2 perturbation of low Earth orbits: the sun-synchronous in
 | Status | PASSED |
 | Checks | 8 |
 | Failed checks | 0 |
-| Duration | 0.1296 s |
-| Generated | 2026-12-08 18:19:34 UTC |
+| Duration | 0.1089 s |
+| Generated | 2026-12-31 18:49:13 UTC |
 
 ## Analytical precession formulas
 

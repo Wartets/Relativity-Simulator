@@ -1,8 +1,8 @@
 {
   "suite": "fishbone_moncrief_torus",
   "description": "Verifies the Fishbone-Moncrief torus: the enthalpy and density at the pressure maximum and at the cusp, the exclusion of the region inside the inner edge, the normalization of the fluid four-velocity, the polytropic and enthalpy relations and the Cartesian evaluation.",
-  "generated": "2026-12-08 18:19:11 UTC",
-  "duration_seconds": 0.0011606,
+  "generated": "2026-12-31 18:48:55 UTC",
+  "duration_seconds": 0.0011006,
   "passed": true,
   "checks": [
     {"section": "Equilibrium and cusp", "label": "the specific angular momentum is positive", "detail": "", "passed": true},

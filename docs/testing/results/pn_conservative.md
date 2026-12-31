@@ -7,8 +7,8 @@ Verifies the conservative post-Newtonian dynamics: energy and orbital angular mo
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 0.04693 s |
-| Generated | 2026-12-08 18:44:41 UTC |
+| Duration | 0.06405 s |
+| Generated | 2026-12-31 19:14:17 UTC |
 
 ## 1PN binary with the Runge-Kutta integrator
 

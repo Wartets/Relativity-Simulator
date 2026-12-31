@@ -7,8 +7,8 @@ Verifies the Bardeen shadow of the Kerr metric: the area of the Schwarzschild sh
 | Status | PASSED |
 | Checks | 6 |
 | Failed checks | 0 |
-| Duration | 0.08822 s |
-| Generated | 2026-12-08 18:19:29 UTC |
+| Duration | 0.08287 s |
+| Generated | 2026-12-31 18:49:09 UTC |
 
 ## Schwarzschild shadow area
 

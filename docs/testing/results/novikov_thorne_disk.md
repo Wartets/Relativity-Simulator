@@ -7,8 +7,8 @@ Verifies the Novikov-Thorne thin disk: the ISCO radius for Schwarzschild, progra
 | Status | PASSED |
 | Checks | 11 |
 | Failed checks | 0 |
-| Duration | 0.1809 s |
-| Generated | 2026-12-08 18:19:34 UTC |
+| Duration | 0.1648 s |
+| Generated | 2026-12-31 18:49:14 UTC |
 
 ## Innermost stable circular orbit
 

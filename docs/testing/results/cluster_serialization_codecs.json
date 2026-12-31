@@ -1,8 +1,8 @@
 {
   "suite": "cluster_serialization_codecs",
   "description": "Validates lossless and near-lossless tile codecs (DirectRaw, QOI-HDR RLE, LZ4Block), SIMD vector sanitization of corrupted radiances, and binary wire serialization contracts.",
-  "generated": "2026-12-08 18:17:59 UTC",
-  "duration_seconds": 0.1639344,
+  "generated": "2026-12-31 18:48:04 UTC",
+  "duration_seconds": 0.1475796,
   "passed": true,
   "checks": [
     {"section": "DirectRaw Mode Exact Identity", "label": "direct raw compression returns Ok", "detail": "", "passed": true},
@@ -286,10 +286,40 @@
     {"section": "Wire Envelope Encoding & Parsing", "label": "task payload deserializes successfully", "detail": "", "passed": true},
     {"section": "Wire Envelope Encoding & Parsing", "label": "parsed tile index matches", "detail": "", "passed": true},
     {"section": "Wire Envelope Encoding & Parsing", "label": "parsed screen width matches", "detail": "", "passed": true},
-    {"section": "Wire Envelope Encoding & Parsing", "label": "truncated buffer fails deserialization gracefully", "detail": "", "passed": true}
+    {"section": "Wire Envelope Encoding & Parsing", "label": "truncated buffer fails deserialization gracefully", "detail": "", "passed": true},
+    {"section": "Partial Edge-Tile Codecs & Long-Run QOI-HDR", "label": "partial edge-tile QOI-HDR long-run compression succeeds", "detail": "", "passed": true},
+    {"section": "Partial Edge-Tile Codecs & Long-Run QOI-HDR", "label": "uniform edge-tile compresses to compact long-run QOI-HDR stream", "detail": "", "passed": true},
+    {"section": "Partial Edge-Tile Codecs & Long-Run QOI-HDR", "label": "partial edge-tile QOI-HDR decompression succeeds", "detail": "", "passed": true},
+    {"section": "Partial Edge-Tile Codecs & Long-Run QOI-HDR", "label": "restored edge-tile preserves status flags", "detail": "", "passed": true},
+    {"section": "Partial Edge-Tile Codecs & Long-Run QOI-HDR", "label": "undersized output buffer returns OutputTooSmall", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "bottom-right partial tile geometry resolves", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "bottom-right tile origin is (32, 32)", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "bottom-right tile extent is 18x8", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "encode_render_tile_result succeeds", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "decode_render_tile_result succeeds", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "decoded tile header preserves frame and tile index", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "decoded tile header preserves execution time", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "store_tile_pixels writes partial tile to framebuffer", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "extract_tile_pixels reads partial tile from framebuffer", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "extracted tile matches stored tile", "detail": "", "passed": true},
+    {"section": "Tile Result Round-Trip & Framebuffer Window Storage", "label": "FrameWindow::store_tile clips and stores row-window tile", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "first body catalog chunk serializes", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "first catalog chunk accepted as partial", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "second catalog chunk completes frame catalog", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "completed catalog matches frame key and body count", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "published catalog is retrievable by frame and latest", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "re-ingesting published frame returns Duplicate", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "NBodyStateStore ingests and publishes state chunk", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "NBodyStateStore retrieves published job state", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "10G link selects DirectRaw", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "medium link selects QoiHdrRle", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "slow link selects Lz4Block", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "HalfFloat preserves infinity", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "HalfFloat preserves NaN", "detail": "", "passed": true},
+    {"section": "BodyCatalogStore, NBodyStateStore, Policy & HalfFloat", "label": "HalfFloat round-trips subnormals", "detail": "actual=1.01327896118e-06 expected=9.99999997475e-07 abs_error=1.328e-08 tolerance=1e-07", "passed": true}
   ],
   "measurements": [
-    {"section": "LZ4Block Mode Compression & Throughput", "name": "lz4_decompress_throughput", "value": 403.998355565, "unit": "MB/s"},
+    {"section": "LZ4Block Mode Compression & Throughput", "name": "lz4_decompress_throughput", "value": 469.838969271, "unit": "MB/s"},
     {"section": "QOI-HDR RLE Spectral Precision", "name": "qoi_max_relative_error", "value": 0.000471789665073, "unit": "relative"}
   ]
 }

@@ -7,8 +7,8 @@ Verifies the spherical harmonic gravity model: unnormalized associated Legendre 
 | Status | PASSED |
 | Checks | 15 |
 | Failed checks | 0 |
-| Duration | 0.001801 s |
-| Generated | 2026-12-08 19:09:55 UTC |
+| Duration | 0.001669 s |
+| Generated | 2026-12-31 19:14:28 UTC |
 
 ## Associated Legendre functions
 

@@ -7,8 +7,8 @@ Verifies every camera navigation mode of the engine: mode catalogue and command-
 | Status | PASSED |
 | Checks | 56 |
 | Failed checks | 0 |
-| Duration | 0.005831 s |
-| Generated | 2026-12-08 18:17:35 UTC |
+| Duration | 0.00993 s |
+| Generated | 2026-12-31 18:47:49 UTC |
 
 ## Navigation mode catalogue
 

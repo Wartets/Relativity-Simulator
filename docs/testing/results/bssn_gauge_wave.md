@@ -7,8 +7,8 @@ Verifies the BSSN evolution on the one-dimensional gauge wave of amplitude 0.1 o
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 57.13 s |
-| Generated | 2026-12-08 18:17:35 UTC |
+| Duration | 27.16 s |
+| Generated | 2026-12-31 18:47:48 UTC |
 
 ## Initial data
 

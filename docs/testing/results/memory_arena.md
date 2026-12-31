@@ -7,8 +7,8 @@ Verifies the linear memory arenas used by the zero-allocation hot path: capacity
 | Status | PASSED |
 | Checks | 16 |
 | Failed checks | 0 |
-| Duration | 0.005078 s |
-| Generated | 2026-12-08 18:19:29 UTC |
+| Duration | 0.004376 s |
+| Generated | 2026-12-31 18:49:09 UTC |
 
 ## Allocation and alignment
 

@@ -7,8 +7,8 @@ Verifies the relativistic rocket in flat spacetime: constant proper acceleration
 | Status | PASSED |
 | Checks | 10 |
 | Failed checks | 0 |
-| Duration | 0.4474 s |
-| Generated | 2026-12-08 18:44:48 UTC |
+| Duration | 0.3433 s |
+| Generated | 2026-12-31 19:14:22 UTC |
 
 ## Proper-time flow
 

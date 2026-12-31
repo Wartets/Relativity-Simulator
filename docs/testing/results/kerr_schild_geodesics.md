@@ -7,8 +7,8 @@ Verifies timelike geodesics in horizon-regular Kerr-Schild coordinates: an orbit
 | Status | PASSED |
 | Checks | 6 |
 | Failed checks | 0 |
-| Duration | 0.1788 s |
-| Generated | 2026-12-08 18:19:28 UTC |
+| Duration | 0.1525 s |
+| Generated | 2026-12-31 18:49:09 UTC |
 
 ## Polar axis crossing
 

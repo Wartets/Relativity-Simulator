@@ -7,8 +7,8 @@ Verifies the metrology visualizer: a covariance ellipsoid mesh with the requeste
 | Status | PASSED |
 | Checks | 5 |
 | Failed checks | 0 |
-| Duration | 0.0005474 s |
-| Generated | 2026-12-08 19:10:00 UTC |
+| Duration | 0.0005666 s |
+| Generated | 2026-12-31 19:14:32 UTC |
 
 ## Covariance ellipsoid
 

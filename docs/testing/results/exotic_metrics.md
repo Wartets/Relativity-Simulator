@@ -7,8 +7,8 @@ Verifies the traversable wormhole and the warp bubble: the Morris-Thorne metric 
 | Status | PASSED |
 | Checks | 21 |
 | Failed checks | 0 |
-| Duration | 0.003182 s |
-| Generated | 2026-12-08 18:19:11 UTC |
+| Duration | 0.001985 s |
+| Generated | 2026-12-31 18:48:55 UTC |
 
 ## Morris-Thorne throat
 

@@ -7,8 +7,8 @@ Verifies the 2.5PN radiation reaction of an equal-mass binary: the total energy 
 | Status | PASSED |
 | Checks | 3 |
 | Failed checks | 0 |
-| Duration | 0.03825 s |
-| Generated | 2026-12-08 18:44:42 UTC |
+| Duration | 0.0226 s |
+| Generated | 2026-12-31 19:14:17 UTC |
 
 ## Radiative energy loss
 

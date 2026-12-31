@@ -7,8 +7,8 @@ Verifies the gravitational deflection of a light ray grazing the solar limb, int
 | Status | PASSED |
 | Checks | 5 |
 | Failed checks | 0 |
-| Duration | 0.01361 s |
-| Generated | 2026-12-08 19:09:54 UTC |
+| Duration | 0.01063 s |
+| Generated | 2026-12-31 19:14:27 UTC |
 
 ## Integration across the solar field
 

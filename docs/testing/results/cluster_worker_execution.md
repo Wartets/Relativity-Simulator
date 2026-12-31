@@ -5,10 +5,10 @@ Verifies exact mathematical parity between worker and local tile integration, su
 | Property | Value |
 | --- | --- |
 | Status | PASSED |
-| Checks | 11 |
+| Checks | 31 |
 | Failed checks | 0 |
-| Duration | 30.08 s |
-| Generated | 2026-12-08 18:18:29 UTC |
+| Duration | 16.63 s |
+| Generated | 2026-12-31 18:48:21 UTC |
 
 ## Geometry & Setup
 
@@ -38,7 +38,7 @@ Verifies exact mathematical parity between worker and local tile integration, su
 
 | Result | Check | Detail |
 | --- | --- | --- |
-| PASS | cancellation latency remains under 15 ms | value=1.1397 limit=15 |
+| PASS | cancellation latency remains under 15 ms | value=1.0723 limit=15 |
 
 ## Sustained Pipeline Stress & Stability
 
@@ -46,12 +46,37 @@ Verifies exact mathematical parity between worker and local tile integration, su
 | --- | --- | --- |
 | PASS | all stress tiles complete without memory fault or crash |  |
 
+## End-to-End Master-Worker Compute & Option Parsing
+
+| Result | Check | Detail |
+| --- | --- | --- |
+| PASS | parse_worker_options accepts valid CLI flags |  |
+| PASS | parsed master endpoint matches |  |
+| PASS | parsed backend and threads match |  |
+| PASS | master orchestrator starts on loopback port 42430 |  |
+| PASS | worker service starts in headless CPU mode |  |
+| PASS | worker authenticates and registers as active with master |  |
+| PASS | master dispatches and completes distributed frame |  |
+| PASS | distributed 1PN N-Body evaluation succeeds |  |
+| PASS | local 1PN N-Body reference succeeds |  |
+| PASS | distributed 1PN ax matches local reference | actual=0 expected=0 abs_error=0 tolerance=1e-12 |
+| PASS | distributed 1PN ay matches local reference | actual=0.0138783159509 expected=0.0138783159509 abs_error=0 tolerance=1e-12 |
+| PASS | distributed 1PN ax matches local reference | actual=-0.414944538618 expected=-0.414944538618 abs_error=0 tolerance=1e-12 |
+| PASS | distributed 1PN ay matches local reference | actual=0.00629301447456 expected=0.00629301447456 abs_error=0 tolerance=1e-12 |
+| PASS | distributed 1PN ax matches local reference | actual=0.414944538618 expected=0.414944538618 abs_error=0 tolerance=1e-12 |
+| PASS | distributed 1PN ay matches local reference | actual=0.00629301447456 expected=0.00629301447456 abs_error=0 tolerance=1e-12 |
+| PASS | distributed 1PN ax matches local reference | actual=0 expected=0 abs_error=0 tolerance=1e-12 |
+| PASS | distributed 1PN ay matches local reference | actual=-0.302749413717 expected=-0.302749413717 abs_error=0 tolerance=1e-12 |
+| PASS | distributed geodesic ensemble succeeds |  |
+| PASS | geodesic ensemble accounts for all 64 samples |  |
+| PASS | distributed PCE quadrature succeeds |  |
+
 ## Measurements
 
 | Section | Name | Value | Unit |
 | --- | --- | --- | --- |
 | Worker Tile Renderer Parity | max_radiance_relative_error | 0 | relative |
 | Worker Tile Renderer Parity | max_redshift_relative_error | 0 | relative |
-| Task Cancellation Latency | cancellation_latency | 1.1397 | ms |
-| Sustained Pipeline Stress & Stability | worker_throughput | 0.0170909833 | MPx/s |
+| Task Cancellation Latency | cancellation_latency | 1.0723 | ms |
+| Sustained Pipeline Stress & Stability | worker_throughput | 0.0318288926 | MPx/s |
 

@@ -7,8 +7,8 @@ Verifies observer tetrads and their transport: orthonormality of stationary and 
 | Status | PASSED |
 | Checks | 11 |
 | Failed checks | 0 |
-| Duration | 0.8657 s |
-| Generated | 2026-12-08 18:19:35 UTC |
+| Duration | 0.7342 s |
+| Generated | 2026-12-31 18:49:15 UTC |
 
 ## Tetrad orthonormality
 

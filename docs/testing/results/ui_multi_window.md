@@ -7,8 +7,8 @@ Verifies the terminal command path and the interactive camera controller that th
 | Status | PASSED |
 | Checks | 33 |
 | Failed checks | 0 |
-| Duration | 0.02303 s |
-| Generated | 2026-12-08 19:10:00 UTC |
+| Duration | 0.0199 s |
+| Generated | 2026-12-31 19:14:31 UTC |
 
 ## Parameter commands
 

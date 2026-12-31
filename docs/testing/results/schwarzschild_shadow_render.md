@@ -7,8 +7,8 @@ Verifies the rendered shadow of a Schwarzschild black hole seen from r = 50 M: t
 | Status | FAILED |
 | Checks | 1 |
 | Failed checks | 1 |
-| Duration | 1.109 s |
-| Generated | 2026-11-08 12:34:59 UTC |
+| Duration | 2.428 s |
+| Generated | 2026-12-31 19:14:25 UTC |
 
 ## Notes
 

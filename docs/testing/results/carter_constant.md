@@ -7,8 +7,8 @@ Verifies the conservation of the Kerr constants of motion along a timelike geode
 | Status | PASSED |
 | Checks | 7 |
 | Failed checks | 0 |
-| Duration | 1.066 s |
-| Generated | 2026-12-08 18:17:37 UTC |
+| Duration | 0.6789 s |
+| Generated | 2026-12-31 18:47:50 UTC |
 
 ## Initial conditions
 

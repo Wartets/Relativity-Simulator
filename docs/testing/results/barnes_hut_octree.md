@@ -7,8 +7,8 @@ Verifies the Barnes-Hut octree on a deterministic Gaussian cloud of 300 softened
 | Status | PASSED |
 | Checks | 4 |
 | Failed checks | 0 |
-| Duration | 0.04432 s |
-| Generated | 2026-12-08 18:16:37 UTC |
+| Duration | 0.04156 s |
+| Generated | 2026-12-31 18:47:21 UTC |
 
 ## Tree construction
 

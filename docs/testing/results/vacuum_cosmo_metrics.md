@@ -7,8 +7,8 @@ Verifies the electrovacuum and cosmological metrics: Reissner-Nordstrom and Kerr
 | Status | PASSED |
 | Checks | 35 |
 | Failed checks | 0 |
-| Duration | 0.003259 s |
-| Generated | 2026-12-08 19:10:14 UTC |
+| Duration | 0.00186 s |
+| Generated | 2026-12-31 19:14:42 UTC |
 
 ## Reissner-Nordstrom horizons
 

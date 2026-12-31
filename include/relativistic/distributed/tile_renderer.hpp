@@ -9,10 +9,12 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Relativistic::Render {
@@ -43,6 +45,8 @@ private:
 	TileRendererConfiguration configuration_;
 	std::unique_ptr<Render::VulkanContext> context_;
 	std::unique_ptr<Render::VulkanComputeExecutor> executor_;
+	std::unique_ptr<Render::VulkanComputeExecutor> executor_fp32_;
+	std::unique_ptr<Render::VulkanComputeExecutor> executor_ds_;
 	std::unique_ptr<GpuNBodyExecutor> nbody_executor_{};
 	std::atomic<bool> gpu_ready_{false};
 	std::mutex gpu_mutex_;
@@ -65,7 +69,9 @@ public:
 	TileRenderer(TileRenderer&&) = delete;
 	TileRenderer& operator=(TileRenderer&&) = delete;
 
-	[[nodiscard]] bool initialize();
+	using InitProgressCallback = std::function<void(float, std::string_view, std::string_view)>;
+
+	[[nodiscard]] bool initialize(const InitProgressCallback& progress = {}, const std::atomic<bool>* cancel = nullptr);
 
 	[[nodiscard]] bool gpu_available() const noexcept {
 		return gpu_ready_.load(std::memory_order_acquire);

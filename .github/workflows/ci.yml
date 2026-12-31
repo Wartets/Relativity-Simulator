@@ -39,7 +39,12 @@ jobs:
 
       - name: Run Tests One by One
         run: |
+          set -euo pipefail
           tests=$(ctest --test-dir build --show-only=json-v1 | jq -r '.tests[].name')
+          if [ -z "$tests" ]; then
+            echo "No CTest targets discovered." >&2
+            exit 1
+          fi
           failed=0
           {
             echo "### Linux Test Results"
@@ -90,7 +95,14 @@ jobs:
       - name: Run Tests One by One
         shell: pwsh
         run: |
-          $json = ctest --test-dir build -C Release --show-only=json-v1 | ConvertFrom-Json
+          $raw = ctest --test-dir build -C Release --show-only=json-v1
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to enumerate CTest targets."
+          }
+          $json = $raw | ConvertFrom-Json
+          if (-not $json -or -not $json.tests -or $json.tests.Count -eq 0) {
+            throw "No CTest targets discovered."
+          }
           $failed = $false
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Test Results"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Test | Status |"
@@ -131,7 +143,12 @@ jobs:
 
       - name: Run Tests One by One
         run: |
+          set -euo pipefail
           tests=$(ctest --test-dir build --show-only=json-v1 | jq -r '.tests[].name')
+          if [ -z "$tests" ]; then
+            echo "No CTest targets discovered." >&2
+            exit 1
+          fi
           failed=0
           {
             echo "### macOS Test Results"

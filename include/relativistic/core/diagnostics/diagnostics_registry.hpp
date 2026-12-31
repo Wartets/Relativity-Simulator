@@ -22,6 +22,9 @@
 #elif defined(__linux__)
 #include <sys/syscall.h>
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
+#include <unistd.h>
 #else
 #include <functional>
 #include <thread>
@@ -45,7 +48,8 @@ enum class AppPhase : uint32_t {
 	Startup = 1,
 	Running = 2,
 	Headless = 3,
-	ShuttingDown = 4
+	ShuttingDown = 4,
+	Worker = 5
 };
 
 [[nodiscard]] constexpr const char* app_phase_name(AppPhase phase) noexcept {
@@ -55,6 +59,7 @@ enum class AppPhase : uint32_t {
 		case AppPhase::Running: return "Running";
 		case AppPhase::Headless: return "Headless";
 		case AppPhase::ShuttingDown: return "ShuttingDown";
+		case AppPhase::Worker: return "Worker";
 	}
 	return "Unknown";
 }
@@ -93,6 +98,10 @@ inline void append_format(std::string& output, const char* format, ...) {
 	return static_cast<uint64_t>(GetCurrentThreadId());
 #elif defined(__linux__)
 	return static_cast<uint64_t>(::syscall(SYS_gettid));
+#elif defined(__APPLE__)
+	uint64_t tid = 0;
+	::pthread_threadid_np(nullptr, &tid);
+	return tid;
 #else
 	return static_cast<uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
 #endif

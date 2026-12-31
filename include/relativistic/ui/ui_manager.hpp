@@ -11,6 +11,7 @@
 #include "relativistic/orchestrator/session_state.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/startup/startup_progress.hpp"
+#include "relativistic/startup/window_icon.hpp"
 #include "relativistic/ui/body_manager/body_manager_window.hpp"
 #include "relativistic/ui/capture_studio_window.hpp"
 #include "relativistic/ui/constants_window.hpp"
@@ -162,6 +163,7 @@ public:
 			throw std::runtime_error(std::string("Failed to create the main window: ") + ((description != nullptr) ? description : "unknown error"));
 		}
 
+		Startup::apply_glfw_window_icon(main_window_);
 		glfwMakeContextCurrent(main_window_);
 		glfwSwapInterval(1);
 		const char* renderer_name = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
@@ -629,11 +631,18 @@ public:
 		if (!cluster_master_) {
 			return;
 		}
-		if (!cluster_master_->restart()) {
-			Core::log_warning("The cluster master service could not restart: " + cluster_master_->last_error());
-		}
+		cluster_master_->restart_async();
 		if (viewport_window_) {
-			viewport_window_->request_rerender();
+			Distributed::ClusterConfiguration cfg{};
+			if (cfg.load_from_file(Distributed::ClusterMasterService::configuration_path().string())) {
+				auto& ext = viewport_window_->pipeline_ref().cluster_extension();
+				ext.set_interactive_routing(cfg.task_routing.route_interactive_viewport);
+				ext.set_offline_routing(cfg.task_routing.route_capture_studio);
+				ext.set_nbody_routing(cfg.task_routing.route_nbody_interactions);
+				ext.set_monte_carlo_routing(cfg.task_routing.route_monte_carlo_ensembles);
+				ext.set_exact_metrics_routing(cfg.task_routing.route_exact_spacetime_metrics);
+				viewport_window_->request_rerender();
+			}
 		}
 #endif
 	}

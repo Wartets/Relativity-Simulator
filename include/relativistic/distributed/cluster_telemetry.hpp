@@ -10,6 +10,10 @@ struct ClusterFrameTelemetry {
 	uint32_t tiles_remote{0};
 	uint32_t tiles_local{0};
 	uint32_t tiles_reclaimed{0};
+	uint32_t tiles_redistributed{0};
+	uint32_t worker_crashes_recovered{0};
+	uint32_t throttled_workers{0};
+	uint32_t quarantined_workers{0};
 	uint32_t workers_active{0};
 	uint64_t bytes_received{0};
 	double dispatch_ms{0.0};

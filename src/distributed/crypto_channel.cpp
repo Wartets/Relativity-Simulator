@@ -528,9 +528,11 @@ bool CryptoChannel::perform_handshake_server(
 ) noexcept {
 	x25519_scalarmult(context_.shared_secret.data(), server_private_key.data(), client_public_key.data());
 	derive_keys_hkdf_sha256(context_.shared_secret, pre_shared_token, true, context_.transmission_key, context_.reception_key);
-	context_.transmit_sequence = 0;
-	context_.receive_sequence = 0;
-	context_.replay_window_mask = 0;
+	context_.transmit_sequence.fill(0ULL);
+	context_.receive_sequence.fill(0ULL);
+	for (auto& window : context_.replay_window_mask) {
+		window.fill(0ULL);
+	}
 	context_.authenticated = true;
 	return true;
 }
@@ -542,9 +544,11 @@ bool CryptoChannel::perform_handshake_client(
 ) noexcept {
 	x25519_scalarmult(context_.shared_secret.data(), client_private_key.data(), server_public_key.data());
 	derive_keys_hkdf_sha256(context_.shared_secret, pre_shared_token, false, context_.transmission_key, context_.reception_key);
-	context_.transmit_sequence = 0;
-	context_.receive_sequence = 0;
-	context_.replay_window_mask = 0;
+	context_.transmit_sequence.fill(0ULL);
+	context_.receive_sequence.fill(0ULL);
+	for (auto& window : context_.replay_window_mask) {
+		window.fill(0ULL);
+	}
 	context_.authenticated = true;
 	return true;
 }
@@ -553,8 +557,10 @@ bool CryptoChannel::encrypt_and_authenticate_packet(
 	std::span<const uint8_t> associated_header,
 	std::span<const uint8_t> plaintext_payload,
 	std::span<uint8_t> output_ciphertext,
-	std::span<uint8_t, 16> output_tag
+	std::span<uint8_t, 16> output_tag,
+	uint8_t channel
 ) noexcept {
+	const size_t ch = (channel == 0U) ? 0U : 1U;
 	if (!context_.authenticated || output_ciphertext.size() < plaintext_payload.size()) {
 		return false;
 	}
@@ -562,11 +568,11 @@ bool CryptoChannel::encrypt_and_authenticate_packet(
 	uint32_t key_u32[8];
 	for (size_t i = 0; i < 8; ++i) key_u32[i] = load32_le(context_.transmission_key.data() + i * 4);
 
+	const uint64_t seq = context_.transmit_sequence[ch]++;
 	uint32_t nonce_u32[3];
-	nonce_u32[0] = context_.session_epoch;
-	nonce_u32[1] = static_cast<uint32_t>(context_.transmit_sequence & 0xFFFFFFFF);
-	nonce_u32[2] = static_cast<uint32_t>(context_.transmit_sequence >> 32);
-	context_.transmit_sequence++;
+	nonce_u32[0] = context_.session_epoch ^ (static_cast<uint32_t>(ch) << 28U);
+	nonce_u32[1] = static_cast<uint32_t>(seq & 0xFFFFFFFF);
+	nonce_u32[2] = static_cast<uint32_t>(seq >> 32);
 
 	std::array<uint8_t, 64> poly_key_block;
 	chacha20_block(key_u32, 0, nonce_u32, poly_key_block);
@@ -587,26 +593,45 @@ bool CryptoChannel::encrypt_and_authenticate_packet(
 	return true;
 }
 
-bool CryptoChannel::check_and_update_replay_window(uint64_t sequence) noexcept {
-	if (sequence > context_.receive_sequence) {
-		const uint64_t diff = sequence - context_.receive_sequence;
-		if (diff < 64) {
-			context_.replay_window_mask <<= diff;
-			context_.replay_window_mask |= 1ULL;
+bool CryptoChannel::check_and_update_replay_window(uint64_t sequence, uint8_t channel) noexcept {
+	const size_t ch = (channel == 0U) ? 0U : 1U;
+	constexpr uint64_t kWindowBits = 256ULL;
+	auto& mask = context_.replay_window_mask[ch];
+	uint64_t& highest = context_.receive_sequence[ch];
+
+	if (sequence > highest) {
+		const uint64_t diff = sequence - highest;
+		if (diff >= kWindowBits) {
+			mask.fill(0ULL);
 		} else {
-			context_.replay_window_mask = 1ULL;
+			const size_t word_shift = static_cast<size_t>(diff / 64ULL);
+			const unsigned int bit_shift = static_cast<unsigned int>(diff % 64ULL);
+			for (size_t w = 3; w >= word_shift; --w) {
+				uint64_t val = mask[w - word_shift] << bit_shift;
+				if (bit_shift > 0U && w > word_shift) {
+					val |= mask[w - word_shift - 1U] >> (64U - bit_shift);
+				}
+				mask[w] = val;
+				if (w == 0U) break;
+			}
+			for (size_t w = 0; w < word_shift; ++w) {
+				mask[w] = 0ULL;
+			}
 		}
-		context_.receive_sequence = sequence;
+		mask[0] |= 1ULL;
+		highest = sequence;
 		return true;
 	}
-	if (sequence + 64 <= context_.receive_sequence) {
+	const uint64_t diff = highest - sequence;
+	if (diff >= kWindowBits) {
 		return false;
 	}
-	const uint64_t diff = context_.receive_sequence - sequence;
-	if ((context_.replay_window_mask & (1ULL << diff)) != 0) {
+	const size_t word = static_cast<size_t>(diff / 64ULL);
+	const unsigned int bit = static_cast<unsigned int>(diff % 64ULL);
+	if ((mask[word] & (1ULL << bit)) != 0ULL) {
 		return false;
 	}
-	context_.replay_window_mask |= (1ULL << diff);
+	mask[word] |= (1ULL << bit);
 	return true;
 }
 
@@ -615,8 +640,10 @@ bool CryptoChannel::verify_and_decrypt_packet(
 	uint64_t packet_sequence,
 	std::span<const uint8_t> ciphertext_payload,
 	std::span<const uint8_t, 16> authentication_tag,
-	std::span<uint8_t> output_plaintext
+	std::span<uint8_t> output_plaintext,
+	uint8_t channel
 ) noexcept {
+	const size_t ch = (channel == 0U) ? 0U : 1U;
 	if (!context_.authenticated || output_plaintext.size() < ciphertext_payload.size()) {
 		return false;
 	}
@@ -625,7 +652,7 @@ bool CryptoChannel::verify_and_decrypt_packet(
 	for (size_t i = 0; i < 8; ++i) key_u32[i] = load32_le(context_.reception_key.data() + i * 4);
 
 	uint32_t nonce_u32[3];
-	nonce_u32[0] = context_.session_epoch;
+	nonce_u32[0] = context_.session_epoch ^ (static_cast<uint32_t>(ch) << 28U);
 	nonce_u32[1] = static_cast<uint32_t>(packet_sequence & 0xFFFFFFFF);
 	nonce_u32[2] = static_cast<uint32_t>(packet_sequence >> 32);
 
@@ -643,7 +670,7 @@ bool CryptoChannel::verify_and_decrypt_packet(
 		return false;
 	}
 
-	if (!check_and_update_replay_window(packet_sequence)) {
+	if (!check_and_update_replay_window(packet_sequence, channel)) {
 		return false;
 	}
 

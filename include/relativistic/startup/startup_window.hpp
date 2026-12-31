@@ -2022,22 +2022,776 @@ public:
 
 #else
 
+#include "relativistic/startup/window_icon.hpp"
+#include <GLFW/glfw3.h>
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <sys/types.h>
+#include <unistd.h>
+
 namespace Relativistic::Startup {
 
 class StartupWindow {
+private:
+	static constexpr int kLogicalWidth = 660;
+	static constexpr int kBaseHeight = 245;
+
+	StartupProgress* progress_{nullptr};
+	GLFWwindow* window_{nullptr};
+	ImGuiContext* imgui_ctx_{nullptr};
+	std::thread::id owner_thread_{};
+	std::chrono::steady_clock::time_point start_time_{};
+	std::chrono::steady_clock::time_point end_time_{};
+	std::chrono::steady_clock::time_point pause_started_{};
+	std::chrono::steady_clock::time_point last_render_time_{};
+	std::chrono::steady_clock::duration paused_elapsed_{};
+	bool clock_running_{true};
+	bool clock_paused_for_selection_{false};
+	bool selection_mode_{false};
+	bool compile_all_armed_{false};
+	int archive_index_{-1};
+	StartupCatalogSummary catalog_summary_{};
+	StartupShaderSelection selection_{};
+	std::string selection_error_{};
+	bool dragging_{false};
+	double drag_start_x_{0.0};
+	double drag_start_y_{0.0};
+
+	static void open_external_url(std::string_view url) noexcept {
+		const std::string target(url);
+		const pid_t pid = ::fork();
+		if (pid == 0) {
+#if defined(__APPLE__)
+			::execlp("open", "open", target.c_str(), nullptr);
+#else
+			::execlp("xdg-open", "xdg-open", target.c_str(), nullptr);
+#endif
+			::_exit(127);
+		}
+	}
+
+	[[nodiscard]] static std::filesystem::path resolve_font_path() noexcept {
+		namespace fs = std::filesystem;
+		std::error_code ec;
+		const fs::path rel("assets/fonts/CommitMonoV143/CommitMono-400-Regular.otf");
+		const auto probe = [&ec, &rel](fs::path base) -> fs::path {
+			for (size_t depth = 0; depth <= 4 && !base.empty(); ++depth) {
+				const fs::path direct = base / rel;
+				ec.clear();
+				if (fs::is_regular_file(direct, ec)) {
+					return direct;
+				}
+				const fs::path shared = base / "share" / "relativistic-engine" / rel;
+				ec.clear();
+				if (fs::is_regular_file(shared, ec)) {
+					return shared;
+				}
+				const fs::path parent = base.parent_path();
+				if (parent == base) {
+					break;
+				}
+				base = parent;
+			}
+			return {};
+		};
+		ec.clear();
+		if (const fs::path hit = probe(fs::current_path(ec)); !hit.empty()) {
+			return hit;
+		}
+		return probe(PlatformBootstrap::executable_directory());
+	}
+
+	[[nodiscard]] static std::string format_duration_with_uncertainty(double mean_s, double uncertainty_s, uint32_t samples) {
+		auto fmt_val = [](double sec, char* out, size_t cap) {
+			if (sec >= 60.0) {
+				const int mins = static_cast<int>(sec / 60.0);
+				const double rem = sec - 60.0 * static_cast<double>(mins);
+				std::snprintf(out, cap, "%d m %.0f s", mins, rem);
+			} else if (sec < 1.0) {
+				std::snprintf(out, cap, "%.2f s", sec);
+			} else {
+				std::snprintf(out, cap, "%.1f s", sec);
+			}
+		};
+		char mean_buf[32]{};
+		char unc_buf[32]{};
+		fmt_val(mean_s, mean_buf, sizeof(mean_buf));
+		fmt_val(uncertainty_s, unc_buf, sizeof(unc_buf));
+		std::string res = mean_buf;
+		if (uncertainty_s > 0.0) {
+			res += " +/- ";
+			res += unc_buf;
+		}
+		if (samples > 0U) {
+			res += " (" + std::to_string(samples) + (samples == 1U ? " run)" : " runs)");
+		}
+		return res;
+	}
+
+	void resize_window_to(int target_width, int target_height) noexcept {
+		if (window_ == nullptr) {
+			return;
+		}
+		int cur_w = 0;
+		int cur_h = 0;
+		glfwGetWindowSize(window_, &cur_w, &cur_h);
+		if (cur_w != target_width || cur_h != target_height) {
+			glfwSetWindowSize(window_, target_width, target_height);
+		}
+	}
+
+	void center_window() noexcept {
+		if (window_ == nullptr) {
+			return;
+		}
+		GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+		if (monitor == nullptr) {
+			return;
+		}
+		const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+		if (mode == nullptr) {
+			return;
+		}
+		int mon_x = 0;
+		int mon_y = 0;
+		glfwGetMonitorPos(monitor, &mon_x, &mon_y);
+		int win_w = 0;
+		int win_h = 0;
+		glfwGetWindowSize(window_, &win_w, &win_h);
+		glfwSetWindowPos(window_, mon_x + (mode->width - win_w) / 2, mon_y + (mode->height - win_h) / 2);
+	}
+
+	void install_window_callbacks() noexcept {
+		glfwSetWindowUserPointer(window_, this);
+		glfwSetMouseButtonCallback(window_, [](GLFWwindow* win, int button, int action, int mods) noexcept {
+			auto* self = static_cast<StartupWindow*>(glfwGetWindowUserPointer(win));
+			if (self == nullptr || self->imgui_ctx_ == nullptr) return;
+			ImGuiContext* prev = ImGui::GetCurrentContext();
+			ImGui::SetCurrentContext(self->imgui_ctx_);
+			ImGui_ImplGlfw_MouseButtonCallback(win, button, action, mods);
+			if (button == GLFW_MOUSE_BUTTON_LEFT) {
+				if (action == GLFW_PRESS) {
+					double cx = 0.0;
+					double cy = 0.0;
+					glfwGetCursorPos(win, &cx, &cy);
+					int w = 0;
+					int h = 0;
+					glfwGetWindowSize(win, &w, &h);
+					if (cy >= 0.0 && cy <= 34.0 && cx < static_cast<double>(w - 76)) {
+						self->dragging_ = true;
+						self->drag_start_x_ = cx;
+						self->drag_start_y_ = cy;
+					}
+				} else if (action == GLFW_RELEASE) {
+					self->dragging_ = false;
+				}
+			}
+			ImGui::SetCurrentContext(prev);
+		});
+		glfwSetCursorPosCallback(window_, [](GLFWwindow* win, double x, double y) noexcept {
+			auto* self = static_cast<StartupWindow*>(glfwGetWindowUserPointer(win));
+			if (self == nullptr || self->imgui_ctx_ == nullptr) return;
+			if (self->dragging_) {
+				int wx = 0;
+				int wy = 0;
+				glfwGetWindowPos(win, &wx, &wy);
+				glfwSetWindowPos(win, wx + static_cast<int>(x - self->drag_start_x_), wy + static_cast<int>(y - self->drag_start_y_));
+			}
+			ImGuiContext* prev = ImGui::GetCurrentContext();
+			ImGui::SetCurrentContext(self->imgui_ctx_);
+			ImGui_ImplGlfw_CursorPosCallback(win, x, y);
+			ImGui::SetCurrentContext(prev);
+		});
+		glfwSetScrollCallback(window_, [](GLFWwindow* win, double xoff, double yoff) noexcept {
+			auto* self = static_cast<StartupWindow*>(glfwGetWindowUserPointer(win));
+			if (self == nullptr || self->imgui_ctx_ == nullptr) return;
+			ImGuiContext* prev = ImGui::GetCurrentContext();
+			ImGui::SetCurrentContext(self->imgui_ctx_);
+			ImGui_ImplGlfw_ScrollCallback(win, xoff, yoff);
+			ImGui::SetCurrentContext(prev);
+		});
+		glfwSetKeyCallback(window_, [](GLFWwindow* win, int key, int scancode, int action, int mods) noexcept {
+			auto* self = static_cast<StartupWindow*>(glfwGetWindowUserPointer(win));
+			if (self == nullptr || self->imgui_ctx_ == nullptr) return;
+			if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && self->progress_ != nullptr) {
+				self->progress_->request_cancel();
+			}
+			ImGuiContext* prev = ImGui::GetCurrentContext();
+			ImGui::SetCurrentContext(self->imgui_ctx_);
+			ImGui_ImplGlfw_KeyCallback(win, key, scancode, action, mods);
+			ImGui::SetCurrentContext(prev);
+		});
+		glfwSetWindowCloseCallback(window_, [](GLFWwindow* win) noexcept {
+			auto* self = static_cast<StartupWindow*>(glfwGetWindowUserPointer(win));
+			glfwSetWindowShouldClose(win, GLFW_FALSE);
+			if (self != nullptr && self->progress_ != nullptr) {
+				self->progress_->request_cancel();
+			}
+		});
+	}
+
+	void render_frame() noexcept {
+		if (window_ == nullptr || imgui_ctx_ == nullptr || progress_ == nullptr) {
+			return;
+		}
+		const StartupSnapshot snapshot = progress_->snapshot();
+		if (snapshot.phase != StartupPhase::Running && clock_running_) {
+			end_time_ = std::chrono::steady_clock::now();
+			clock_running_ = false;
+		}
+		const bool cancelling = snapshot.cancel_requested;
+		const bool next_selection_mode = (snapshot.decision_state == StartupDecisionState::WaitingForShaderSelection) && !cancelling && snapshot.phase == StartupPhase::Running;
+		if (next_selection_mode) {
+			catalog_summary_ = snapshot.catalog_summary;
+			selection_error_ = snapshot.selection_error;
+			if (!selection_mode_) {
+				selection_ = snapshot.selected_shader;
+				compile_all_armed_ = false;
+				const uint32_t opt = std::min<uint32_t>(selection_.opt_level, 2U);
+				const bool fp64_ok = catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
+				const bool ds_ok = catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
+				const bool fp32_ok = catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
+				if (archive_index_ >= 0 && (static_cast<size_t>(archive_index_) >= catalog_summary_.archives.size() || !catalog_summary_.archives[static_cast<size_t>(archive_index_)].compatible)) {
+					archive_index_ = -1;
+					selection_.archived_entry_id.clear();
+				}
+				if (!catalog_summary_.vulkan_available) {
+					selection_.use_cpu_only = true;
+				} else if (!selection_.use_cpu_only) {
+					const bool current_ok = (selection_.precision_mode == 0U && fp64_ok)
+						|| (selection_.precision_mode == 1U && ds_ok)
+						|| (selection_.precision_mode == 2U && fp32_ok);
+					if (!current_ok) {
+						if (fp64_ok) selection_.precision_mode = 0U;
+						else if (ds_ok) selection_.precision_mode = 1U;
+						else if (fp32_ok) selection_.precision_mode = 2U;
+						else selection_.use_cpu_only = true;
+					}
+				}
+			}
+		} else {
+			selection_error_.clear();
+		}
+
+		if (next_selection_mode != selection_mode_) {
+			selection_mode_ = next_selection_mode;
+			if (selection_mode_) {
+				if (!clock_paused_for_selection_) {
+					pause_started_ = std::chrono::steady_clock::now();
+					clock_paused_for_selection_ = true;
+				}
+			} else if (clock_paused_for_selection_) {
+				paused_elapsed_ += std::chrono::steady_clock::now() - pause_started_;
+				clock_paused_for_selection_ = false;
+			}
+		}
+
+		std::vector<const StartupSubtask*> visible_subtasks;
+		if (!selection_mode_) {
+			bool has_active_or_failed = false;
+			for (const auto& src : snapshot.subtasks) {
+				if (src.status == SubtaskStatus::Active || src.status == SubtaskStatus::Failed) {
+					has_active_or_failed = true;
+					break;
+				}
+			}
+			if (has_active_or_failed) {
+				for (const auto& src : snapshot.subtasks) {
+					if (src.status == SubtaskStatus::Failed) visible_subtasks.push_back(&src);
+				}
+				for (const auto& src : snapshot.subtasks) {
+					if (src.status == SubtaskStatus::Active) visible_subtasks.push_back(&src);
+				}
+				for (auto it = snapshot.subtasks.rbegin(); it != snapshot.subtasks.rend(); ++it) {
+					if (it->status == SubtaskStatus::Completed) visible_subtasks.push_back(&(*it));
+				}
+				if (visible_subtasks.size() > 3U) {
+					visible_subtasks.resize(3U);
+				}
+			}
+		}
+
+		int desired_height = kBaseHeight;
+		if (selection_mode_) {
+			desired_height = (catalog_summary_.has_archives && !catalog_summary_.archives.empty()) ? 565 : 510;
+		} else if (!visible_subtasks.empty()) {
+			desired_height = kBaseHeight + 22 + static_cast<int>(visible_subtasks.size()) * 62;
+		}
+		resize_window_to(kLogicalWidth, desired_height);
+
+		GLFWwindow* prev_gl = glfwGetCurrentContext();
+		ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
+		glfwMakeContextCurrent(window_);
+		ImGui::SetCurrentContext(imgui_ctx_);
+
+		ImGui_ImplOpenGL3_NewFrame();
+		ImGui_ImplGlfw_NewFrame();
+		ImGui::NewFrame();
+
+		ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kLogicalWidth), static_cast<float>(desired_height)), ImGuiCond_Always);
+		const ImGuiWindowFlags win_flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
+
+		if (ImGui::Begin("##StartupSplashRoot", nullptr, win_flags)) {
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(19.0f / 255.0f, 21.0f / 255.0f, 27.0f / 255.0f, 1.0f));
+			if (ImGui::BeginChild("##SplashTitleBar", ImVec2(0.0f, 34.0f), false, ImGuiWindowFlags_NoScrollbar)) {
+				ImGui::SetCursorPos(ImVec2(18.0f, 9.0f));
+				ImGui::TextColored(ImVec4(95.0f / 255.0f, 103.0f / 255.0f, 120.0f / 255.0f, 1.0f), "Initialization - %s", std::string(ApplicationInfo::kProjectTitle).c_str());
+				ImGui::SameLine(static_cast<float>(kLogicalWidth - 76));
+				ImGui::SetCursorPosY(3.0f);
+				if (ImGui::Button("_##SplashMin", ImVec2(32.0f, 28.0f))) {
+					glfwIconifyWindow(window_);
+				}
+				ImGui::SameLine();
+				ImGui::BeginDisabled(cancelling);
+				if (ImGui::Button("X##SplashClose", ImVec2(32.0f, 28.0f))) {
+					progress_->request_cancel();
+				}
+				ImGui::EndDisabled();
+			}
+			ImGui::EndChild();
+			ImGui::PopStyleColor();
+			ImGui::Separator();
+
+			ImGui::SetCursorPosX(24.0f);
+			ImGui::BeginGroup();
+			ImGui::Spacing();
+			ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", std::string(ApplicationInfo::kProductName).c_str());
+			ImGui::TextColored(ImVec4(146.0f / 255.0f, 154.0f / 255.0f, 172.0f / 255.0f, 1.0f), "%s", std::string(ApplicationInfo::kDescription).c_str());
+			ImGui::TextColored(ImVec4(88.0f / 255.0f, 166.0f / 255.0f, 255.0f / 255.0f, 1.0f), "Version %s", std::string(ApplicationInfo::kVersion).c_str());
+			ImGui::Spacing();
+
+			auto ref_time = clock_running_ ? std::chrono::steady_clock::now() : end_time_;
+			if (clock_running_ && clock_paused_for_selection_) {
+				ref_time = pause_started_;
+			}
+			const auto raw_elapsed = (ref_time > start_time_ + paused_elapsed_) ? (ref_time - start_time_ - paused_elapsed_) : std::chrono::steady_clock::duration::zero();
+			const double seconds = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(raw_elapsed).count()) / 1000.0;
+			char time_buf[32]{};
+			if (seconds >= 60.0) {
+				const int mins = static_cast<int>(seconds / 60.0);
+				std::snprintf(time_buf, sizeof(time_buf), "%d m %04.1f s", mins, seconds - 60.0 * static_cast<double>(mins));
+			} else {
+				std::snprintf(time_buf, sizeof(time_buf), "%.1f s", seconds);
+			}
+			const int percent = static_cast<int>(std::clamp(snapshot.fraction, 0.0f, 1.0f) * 100.0f + 0.5f);
+			const std::string stage_label = snapshot.stage.empty() ? std::string("Initializing") : snapshot.stage;
+			ImGui::TextUnformatted(stage_label.c_str());
+			ImGui::SameLine(static_cast<float>(kLogicalWidth - 180));
+			if (selection_mode_) {
+				ImGui::TextColored(ImVec4(88.0f / 255.0f, 166.0f / 255.0f, 255.0f / 255.0f, 1.0f), "Paused (%s)", time_buf);
+			} else {
+				ImGui::TextColored(ImVec4(88.0f / 255.0f, 166.0f / 255.0f, 255.0f / 255.0f, 1.0f), "%d%% (%s)", percent, time_buf);
+			}
+
+			const float content_w = static_cast<float>(kLogicalWidth - 48);
+			ImGui::PushTextWrapPos(content_w + 24.0f);
+			if (cancelling) {
+				ImGui::TextColored(ImVec4(245.0f / 255.0f, 180.0f / 255.0f, 80.0f / 255.0f, 1.0f), "Cancelling startup, finishing current operation");
+			} else if (selection_mode_) {
+				ImGui::TextColored(ImVec4(146.0f / 255.0f, 154.0f / 255.0f, 172.0f / 255.0f, 1.0f), "Select GPU shader precision and optimization level, or start in CPU mode");
+			} else if (snapshot.phase == StartupPhase::Failed) {
+				ImGui::TextColored(ImVec4(1.0f, 95.0f / 255.0f, 95.0f / 255.0f, 1.0f), "%s", snapshot.error.c_str());
+			} else {
+				ImGui::TextColored(ImVec4(146.0f / 255.0f, 154.0f / 255.0f, 172.0f / 255.0f, 1.0f), "%s", snapshot.detail.c_str());
+			}
+			ImGui::PopTextWrapPos();
+
+			ImGui::ProgressBar(std::clamp(snapshot.fraction, 0.0f, 1.0f), ImVec2(content_w, 8.0f), "");
+
+			if (selection_mode_) {
+				ImGui::Spacing();
+				if (catalog_summary_.vulkan_available) {
+					ImGui::TextColored(ImVec4(88.0f / 255.0f, 166.0f / 255.0f, 255.0f / 255.0f, 1.0f), "Compute Hardware: %s", catalog_summary_.device_name.c_str());
+					ImGui::TextDisabled("%s", catalog_summary_.supports_fp64
+						? "Hardware IEEE 754 Float64, Double-Single, and Float32 shaders are supported."
+						: "Hardware Float64 is unsupported; Double-Single is recommended for high accuracy.");
+				} else {
+					ImGui::TextColored(ImVec4(245.0f / 255.0f, 180.0f / 255.0f, 80.0f / 255.0f, 1.0f), "Compute Hardware: No Vulkan compute GPU detected");
+					ImGui::TextDisabled("The engine will use the multi-threaded CPU geodesic renderer.");
+				}
+				ImGui::Spacing();
+
+				const uint32_t opt = std::min<uint32_t>(selection_.opt_level, 2U);
+				const bool fp64_ok = catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
+				const bool ds_ok = catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
+				const bool fp32_ok = catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
+
+				ImGui::TextUnformatted("Arithmetic Precision");
+				const float seg_w = (content_w - 12.0f) * 0.25f;
+				auto seg_btn = [&](const char* lbl, bool sel, bool enabled) -> bool {
+					ImGui::BeginDisabled(!enabled);
+					if (sel && enabled) {
+						ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(74.0f / 255.0f, 148.0f / 255.0f, 1.0f, 1.0f));
+					}
+					const bool clicked = ImGui::Button(lbl, ImVec2(seg_w, 26.0f));
+					if (sel && enabled) {
+						ImGui::PopStyleColor();
+					}
+					ImGui::EndDisabled();
+					return clicked;
+				};
+				if (seg_btn("FP64 Native", !selection_.use_cpu_only && selection_.precision_mode == 0U, fp64_ok)) {
+					compile_all_armed_ = false;
+					selection_error_.clear();
+					selection_.use_cpu_only = false;
+					selection_.precision_mode = 0U;
+				}
+				ImGui::SameLine(0.0f, 4.0f);
+				if (seg_btn("Double-Single", !selection_.use_cpu_only && selection_.precision_mode == 1U, ds_ok)) {
+					compile_all_armed_ = false;
+					selection_error_.clear();
+					selection_.use_cpu_only = false;
+					selection_.precision_mode = 1U;
+				}
+				ImGui::SameLine(0.0f, 4.0f);
+				if (seg_btn("FP32 Fast", !selection_.use_cpu_only && selection_.precision_mode == 2U, fp32_ok)) {
+					compile_all_armed_ = false;
+					selection_error_.clear();
+					selection_.use_cpu_only = false;
+					selection_.precision_mode = 2U;
+				}
+				ImGui::SameLine(0.0f, 4.0f);
+				if (seg_btn("CPU Only", selection_.use_cpu_only, true)) {
+					compile_all_armed_ = false;
+					selection_error_.clear();
+					selection_.use_cpu_only = true;
+				}
+
+				const bool opt_enabled = catalog_summary_.vulkan_available && !selection_.use_cpu_only;
+				ImGui::Spacing();
+				ImGui::TextUnformatted("Shader Optimization");
+				const float opt_w = (content_w - 8.0f) / 3.0f;
+				auto opt_btn = [&](const char* lbl, uint32_t lvl) {
+					ImGui::BeginDisabled(!opt_enabled);
+					if (selection_.opt_level == lvl && opt_enabled) {
+						ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(74.0f / 255.0f, 148.0f / 255.0f, 1.0f, 1.0f));
+					}
+					if (ImGui::Button(lbl, ImVec2(opt_w, 26.0f))) {
+						compile_all_armed_ = false;
+						selection_error_.clear();
+						selection_.opt_level = lvl;
+					}
+					if (selection_.opt_level == lvl && opt_enabled) {
+						ImGui::PopStyleColor();
+					}
+					ImGui::EndDisabled();
+				};
+				opt_btn("Dev Fast", 0U);
+				ImGui::SameLine(0.0f, 4.0f);
+				opt_btn("Balanced", 1U);
+				ImGui::SameLine(0.0f, 4.0f);
+				opt_btn("Max Perf", 2U);
+
+				bool archive_compatible = true;
+				if (catalog_summary_.has_archives && !catalog_summary_.archives.empty()) {
+					ImGui::Spacing();
+					ImGui::TextUnformatted("Shader Binary Source");
+					std::string arch_text = "Current Build SPIR-V";
+					if (archive_index_ >= 0 && static_cast<size_t>(archive_index_) < catalog_summary_.archives.size()) {
+						const auto& item = catalog_summary_.archives[static_cast<size_t>(archive_index_)];
+						arch_text = item.label + " (" + item.status_text + ")";
+						archive_compatible = item.compatible;
+					}
+					ImGui::BeginDisabled(!opt_enabled);
+					ImGui::TextUnformatted(arch_text.c_str());
+					ImGui::SameLine(content_w - 36.0f);
+					if (ImGui::Button("<##ArchPrev", ImVec2(26.0f, 22.0f))) {
+						compile_all_armed_ = false;
+						selection_error_.clear();
+						if (archive_index_ < 0) archive_index_ = static_cast<int>(catalog_summary_.archives.size()) - 1;
+						else archive_index_ = (archive_index_ == 0) ? -1 : (archive_index_ - 1);
+						if (archive_index_ >= 0) {
+							const auto& item = catalog_summary_.archives[static_cast<size_t>(archive_index_)];
+							selection_.archived_entry_id = item.entry_id;
+							selection_.precision_mode = item.precision;
+							selection_.opt_level = item.opt_level;
+							selection_.use_cpu_only = false;
+						} else {
+							selection_.archived_entry_id.clear();
+						}
+					}
+					ImGui::SameLine();
+					if (ImGui::Button(">##ArchNext", ImVec2(26.0f, 22.0f))) {
+						compile_all_armed_ = false;
+						selection_error_.clear();
+						if (archive_index_ + 1 >= static_cast<int>(catalog_summary_.archives.size())) archive_index_ = -1;
+						else ++archive_index_;
+						if (archive_index_ >= 0) {
+							const auto& item = catalog_summary_.archives[static_cast<size_t>(archive_index_)];
+							selection_.archived_entry_id = item.entry_id;
+							selection_.precision_mode = item.precision;
+							selection_.opt_level = item.opt_level;
+							selection_.use_cpu_only = false;
+						} else {
+							selection_.archived_entry_id.clear();
+						}
+					}
+					ImGui::EndDisabled();
+				}
+
+				ImGui::Spacing();
+				std::string est_line;
+				ImVec4 est_color(146.0f / 255.0f, 154.0f / 255.0f, 172.0f / 255.0f, 1.0f);
+				if (compile_all_armed_) {
+					est_line = "Click Confirm Compile All to build FP64, Double-Single, and FP32 shaders.";
+					est_color = ImVec4(245.0f / 255.0f, 180.0f / 255.0f, 80.0f / 255.0f, 1.0f);
+				} else if (!selection_error_.empty()) {
+					est_line = selection_error_;
+					est_color = ImVec4(1.0f, 95.0f / 255.0f, 95.0f / 255.0f, 1.0f);
+				} else if (selection_.use_cpu_only) {
+					est_line = "CPU Software Path: Ready immediately with zero GPU shader compilation.";
+					est_color = ImVec4(96.0f / 255.0f, 188.0f / 255.0f, 146.0f / 255.0f, 1.0f);
+				} else if (!catalog_summary_.vulkan_available) {
+					est_line = "No Vulkan compute GPU detected; start in CPU mode to continue.";
+					est_color = ImVec4(245.0f / 255.0f, 180.0f / 255.0f, 80.0f / 255.0f, 1.0f);
+				} else {
+					const auto& sum = (selection_.precision_mode == 0U)
+						? catalog_summary_.fp64[opt]
+						: ((selection_.precision_mode == 1U) ? catalog_summary_.ds[opt] : catalog_summary_.fp32[opt]);
+					if (!sum.supported || !sum.binary_available) {
+						est_line = sum.reason;
+						est_color = ImVec4(245.0f / 255.0f, 180.0f / 255.0f, 80.0f / 255.0f, 1.0f);
+					} else if (sum.warm_cache_ready) {
+						est_line = (sum.estimated_warm_seconds > 0.0)
+							? ("Warm Cache Ready: Estimated load time " + format_duration_with_uncertainty(sum.estimated_warm_seconds, sum.estimated_warm_uncertainty, sum.warm_sample_count))
+							: "Warm Cache Ready: Driver PSO cache present.";
+						est_color = ImVec4(96.0f / 255.0f, 188.0f / 255.0f, 146.0f / 255.0f, 1.0f);
+					} else if (sum.estimated_cold_seconds > 0.0) {
+						est_line = "Cold Compile Required: Estimated time " + format_duration_with_uncertainty(sum.estimated_cold_seconds, sum.estimated_cold_uncertainty, sum.cold_sample_count);
+						est_color = ImVec4(245.0f / 255.0f, 180.0f / 255.0f, 80.0f / 255.0f, 1.0f);
+					} else {
+						est_line = "Cold Compile Required: First-time driver compilation for this configuration.";
+						est_color = ImVec4(245.0f / 255.0f, 180.0f / 255.0f, 80.0f / 255.0f, 1.0f);
+					}
+				}
+				ImGui::PushTextWrapPos(content_w + 24.0f);
+				ImGui::TextColored(est_color, "%s", est_line.c_str());
+				ImGui::PopTextWrapPos();
+				ImGui::Spacing();
+
+				const bool can_launch_gpu = selection_.use_cpu_only
+					|| (archive_compatible && catalog_summary_.vulkan_available && ((selection_.precision_mode == 0U && fp64_ok) || (selection_.precision_mode == 1U && ds_ok) || (selection_.precision_mode == 2U && fp32_ok)));
+				const bool can_compile_all = catalog_summary_.vulkan_available && (fp64_ok || ds_ok || fp32_ok);
+
+				ImGui::SetCursorPosX(static_cast<float>(kLogicalWidth) - 24.0f - 360.0f);
+				ImGui::BeginDisabled(!can_compile_all);
+				if (ImGui::Button(compile_all_armed_ ? "Confirm Compile All?" : "Compile All", ImVec2(175.0f, 28.0f))) {
+					if (!compile_all_armed_) {
+						compile_all_armed_ = true;
+					} else {
+						compile_all_armed_ = false;
+						StartupShaderSelection all_sel = selection_;
+						all_sel.use_cpu_only = false;
+						all_sel.compile_all_precisions = true;
+						if (all_sel.precision_mode == 0U && !catalog_summary_.supports_fp64) {
+							all_sel.precision_mode = 1U;
+						}
+						all_sel.archived_entry_id.clear();
+						progress_->submit_startup_shader_selection(all_sel);
+					}
+				}
+				ImGui::EndDisabled();
+				ImGui::SameLine(0.0f, 10.0f);
+				ImGui::BeginDisabled(!can_launch_gpu);
+				if (ImGui::Button("Continue", ImVec2(175.0f, 28.0f))) {
+					compile_all_armed_ = false;
+					StartupShaderSelection sel = selection_;
+					sel.compile_all_precisions = false;
+					progress_->submit_startup_shader_selection(sel);
+				}
+				ImGui::EndDisabled();
+			} else if (!visible_subtasks.empty()) {
+				ImGui::Spacing();
+				ImGui::Separator();
+				for (const StartupSubtask* task : visible_subtasks) {
+					ImGui::Spacing();
+					ImGui::TextUnformatted(task->title.c_str());
+					ImGui::SameLine(static_cast<float>(kLogicalWidth - 180));
+					const int sub_pct = static_cast<int>(std::clamp(task->fraction, 0.0f, 1.0f) * 100.0f + 0.5f);
+					if (task->status == SubtaskStatus::Failed) {
+						ImGui::TextColored(ImVec4(1.0f, 95.0f / 255.0f, 95.0f / 255.0f, 1.0f), "Failed");
+					} else if (task->indeterminate && task->status == SubtaskStatus::Active) {
+						ImGui::TextColored(ImVec4(88.0f / 255.0f, 166.0f / 255.0f, 255.0f / 255.0f, 1.0f), "Compiling...");
+					} else if (task->total_steps > 0U) {
+						ImGui::TextColored(ImVec4(88.0f / 255.0f, 166.0f / 255.0f, 255.0f / 255.0f, 1.0f), "Step %u/%u (%d%%)", task->current_step, task->total_steps, sub_pct);
+					} else {
+						ImGui::TextColored(ImVec4(88.0f / 255.0f, 166.0f / 255.0f, 255.0f / 255.0f, 1.0f), "%d%%", sub_pct);
+					}
+					if (!task->detail.empty()) {
+						ImGui::TextDisabled("%s", task->detail.c_str());
+					}
+					ImGui::ProgressBar(std::clamp(task->fraction, 0.0f, 1.0f), ImVec2(content_w, 4.0f), "");
+				}
+			}
+
+			ImGui::SetCursorPosY(static_cast<float>(desired_height - 42));
+			ImGui::Separator();
+			ImGui::SetCursorPosY(static_cast<float>(desired_height - 34));
+			ImGui::TextDisabled("%s (%s)", std::string(ApplicationInfo::kDeveloper).c_str(), std::string(ApplicationInfo::kOrganization).c_str());
+			ImGui::SameLine(static_cast<float>(kLogicalWidth - 262));
+			if (ImGui::Button("License", ImVec2(74.0f, 24.0f))) {
+				open_external_url(ApplicationInfo::kLicenseUrl);
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Docs", ImVec2(74.0f, 24.0f))) {
+				open_external_url(ApplicationInfo::kDocumentationUrl);
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("GitHub", ImVec2(74.0f, 24.0f))) {
+				open_external_url(ApplicationInfo::kRepositoryUrl);
+			}
+			ImGui::EndGroup();
+		}
+		ImGui::End();
+
+		ImGui::Render();
+		int fb_w = 0;
+		int fb_h = 0;
+		glfwGetFramebufferSize(window_, &fb_w, &fb_h);
+		glViewport(0, 0, fb_w, fb_h);
+		glClearColor(14.0f / 255.0f, 16.0f / 255.0f, 20.0f / 255.0f, 1.0f);
+		glClear(GL_COLOR_BUFFER_BIT);
+		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+		glfwSwapBuffers(window_);
+
+		ImGui::SetCurrentContext(prev_ctx);
+		glfwMakeContextCurrent(prev_gl);
+	}
+
+	void pump_events(bool force_render = false) noexcept {
+		if (window_ == nullptr || std::this_thread::get_id() != owner_thread_) {
+			return;
+		}
+		glfwPollEvents();
+		const auto now = std::chrono::steady_clock::now();
+		if (force_render || (now - last_render_time_) >= std::chrono::milliseconds(16)) {
+			last_render_time_ = now;
+			render_frame();
+		}
+	}
+
 public:
-	[[nodiscard]] bool open(StartupProgress&) noexcept {
-		return false;
+	StartupWindow() = default;
+	StartupWindow(const StartupWindow&) = delete;
+	StartupWindow& operator=(const StartupWindow&) = delete;
+
+	~StartupWindow() {
+		close();
+	}
+
+	[[nodiscard]] bool open(StartupProgress& progress) noexcept {
+		if (window_ != nullptr) {
+			return false;
+		}
+		try {
+			if (!glfwInit()) {
+				return false;
+			}
+			glfwDefaultWindowHints();
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+			glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+#if defined(__APPLE__)
+			glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#endif
+			glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
+			glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+			glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+
+			const std::string title(ApplicationInfo::kProductName);
+			window_ = glfwCreateWindow(kLogicalWidth, kBaseHeight, title.c_str(), nullptr, nullptr);
+			if (window_ == nullptr) {
+				return false;
+			}
+			apply_glfw_window_icon(window_);
+			center_window();
+
+			GLFWwindow* prev_gl = glfwGetCurrentContext();
+			ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
+			glfwMakeContextCurrent(window_);
+			glfwSwapInterval(0);
+
+			IMGUI_CHECKVERSION();
+			imgui_ctx_ = ImGui::CreateContext();
+			ImGui::SetCurrentContext(imgui_ctx_);
+			ImGuiIO& io = ImGui::GetIO();
+			io.IniFilename = nullptr;
+			const std::filesystem::path font_path = resolve_font_path();
+			if (!font_path.empty()) {
+				io.Fonts->AddFontFromFileTTF(font_path.string().c_str(), 14.0f);
+			}
+			ImGui::StyleColorsDark();
+			ImGuiStyle& style = ImGui::GetStyle();
+			style.Colors[ImGuiCol_WindowBg] = ImVec4(14.0f / 255.0f, 16.0f / 255.0f, 20.0f / 255.0f, 1.0f);
+			style.Colors[ImGuiCol_PlotHistogram] = ImVec4(74.0f / 255.0f, 148.0f / 255.0f, 1.0f, 1.0f);
+			style.Colors[ImGuiCol_Button] = ImVec4(26.0f / 255.0f, 30.0f / 255.0f, 40.0f / 255.0f, 1.0f);
+			style.Colors[ImGuiCol_ButtonHovered] = ImVec4(36.0f / 255.0f, 42.0f / 255.0f, 56.0f / 255.0f, 1.0f);
+			style.Colors[ImGuiCol_ButtonActive] = ImVec4(48.0f / 255.0f, 56.0f / 255.0f, 76.0f / 255.0f, 1.0f);
+			style.FrameRounding = 2.0f;
+
+			ImGui_ImplGlfw_InitForOpenGL(window_, false);
+			ImGui_ImplOpenGL3_Init("#version 330");
+			install_window_callbacks();
+
+			ImGui::SetCurrentContext(prev_ctx);
+			glfwMakeContextCurrent(prev_gl);
+
+			owner_thread_ = std::this_thread::get_id();
+			start_time_ = std::chrono::steady_clock::now();
+			clock_running_ = true;
+			progress_ = &progress;
+			progress_->set_interactive_window_open(true);
+			progress_->set_pump_callback([this]() { pump_events(false); });
+			progress_->set_listener([this]() { pump_events(false); });
+			pump_events(true);
+			return true;
+		} catch (...) {
+			close();
+			return false;
+		}
 	}
 
 	[[nodiscard]] bool is_open() const noexcept {
-		return false;
+		return window_ != nullptr;
 	}
 
 	void bring_to_front() noexcept {
+		if (window_ != nullptr && std::this_thread::get_id() == owner_thread_) {
+			glfwFocusWindow(window_);
+		}
 	}
 
 	void close() noexcept {
+		if (progress_ != nullptr) {
+			progress_->set_listener({});
+			progress_->set_pump_callback({});
+			progress_->set_interactive_window_open(false);
+			progress_ = nullptr;
+		}
+		if (imgui_ctx_ != nullptr) {
+			GLFWwindow* prev_gl = glfwGetCurrentContext();
+			ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
+			if (window_ != nullptr) {
+				glfwMakeContextCurrent(window_);
+			}
+			ImGui::SetCurrentContext(imgui_ctx_);
+			ImGui_ImplOpenGL3_Shutdown();
+			ImGui_ImplGlfw_Shutdown();
+			ImGui::DestroyContext(imgui_ctx_);
+			imgui_ctx_ = nullptr;
+			ImGui::SetCurrentContext((prev_ctx != imgui_ctx_) ? prev_ctx : nullptr);
+			glfwMakeContextCurrent((prev_gl != window_) ? prev_gl : nullptr);
+		}
+		if (window_ != nullptr) {
+			glfwDestroyWindow(window_);
+			window_ = nullptr;
+		}
 	}
 };
 

@@ -1,5 +1,6 @@
 #include "relativistic/distributed/cluster_node.hpp"
 #include "relativistic/core/engine_signature.hpp"
+#include "relativistic/startup/application_info.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -92,6 +93,8 @@ NodeHardwareCapabilities detect_local_hardware_capabilities(const LocalGpuInfo& 
 	capabilities.has_avx512 = true;
 #endif
 	capabilities.relative_performance_weight = static_cast<float>(estimate_relative_performance_weight(capabilities));
+	const size_t version_length = std::min(Startup::ApplicationInfo::kVersion.size(), capabilities.engine_version.size() - 1U);
+	std::memcpy(capabilities.engine_version.data(), Startup::ApplicationInfo::kVersion.data(), version_length);
 	return capabilities;
 }
 
@@ -136,6 +139,7 @@ size_t encode_capabilities_advertisement(const NodeAdvertisement& advertisement,
 	std::memcpy(wire.node_name.data(), advertisement.name.data(), name_length);
 	wire.role = static_cast<uint32_t>(advertisement.role);
 	wire.listen_port = advertisement.listen_port;
+	wire.engine_version = hardware.engine_version;
 	std::memcpy(output.data(), &wire, sizeof(wire));
 	return sizeof(wire);
 }
@@ -167,6 +171,8 @@ std::optional<NodeAdvertisement> decode_capabilities_advertisement(std::span<con
 	hardware.has_avx2 = (wire.feature_flags & kFeatureAvx2) != 0U;
 	hardware.has_avx512 = (wire.feature_flags & kFeatureAvx512) != 0U;
 	hardware.relative_performance_weight = weight;
+	hardware.engine_version = wire.engine_version;
+	hardware.engine_version[hardware.engine_version.size() - 1U] = '\0';
 	advertisement.role = static_cast<ClusterNodeRole>(wire.role);
 	advertisement.listen_port = wire.listen_port;
 	advertisement.name = extract_name(wire.node_name);

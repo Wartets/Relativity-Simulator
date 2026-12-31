@@ -26,6 +26,8 @@ namespace Relativistic::Core::Diagnostics {
 struct SessionDescriptor {
 	std::string_view product_name{};
 	std::string_view product_version{};
+	std::string_view application_id{};
+	bool has_ui_loop{true};
 	int argument_count{0};
 	char** arguments{nullptr};
 };
@@ -346,9 +348,12 @@ public:
 		try {
 			initialize_registry();
 			set_phase(AppPhase::Launching);
-			register_ui_thread();
+			if (descriptor.has_ui_loop) {
+				register_ui_thread();
+			}
 			start_time_ = std::time(nullptr);
-			paths_ = DiagnosticsLocator::resolve(start_time_);
+			const std::string_view app_folder = descriptor.application_id.empty() ? descriptor.product_name : descriptor.application_id;
+			paths_ = DiagnosticsLocator::resolve(start_time_, app_folder);
 			if (!paths_.session_log_file.empty() && !EngineLog::instance().open_session_file(paths_.session_log_file.string())) {
 				log_warning("The session log file could not be opened: " + paths_.session_log_file.generic_string());
 			}

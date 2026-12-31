@@ -14,6 +14,7 @@
 
 #if defined(RELATIVISTIC_DISTRIBUTED_COMPUTE) && RELATIVISTIC_DISTRIBUTED_COMPUTE
 #include "relativistic/distributed/cluster_master_service.hpp"
+#include "relativistic/distributed/network_utils.hpp"
 #endif
 
 namespace Relativistic::UI {
@@ -188,18 +189,21 @@ private:
 			const Distributed::ClusterStatus current_status = status_();
 			ImGui::Separator();
 			ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.6f, 1.0f), "Discovered Network Workers (%zu Detected):", current_status.discovered.size());
+			const uint32_t local_abi = Distributed::local_engine_abi_signature();
 			if (current_status.discovered.empty()) {
 				ImGui::TextDisabled("No remote workers currently responding to discovery beacons on group %s.", cluster.discovery_multicast_group.c_str());
 			} else {
-				if (ImGui::BeginTable("##DiscoveredPeers", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp)) {
+				if (ImGui::BeginTable("##DiscoveredPeers", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp)) {
 					ImGui::TableSetupColumn("Name");
 					ImGui::TableSetupColumn("Host Address");
 					ImGui::TableSetupColumn("Port");
 					ImGui::TableSetupColumn("Role");
 					ImGui::TableSetupColumn("Weight");
+					ImGui::TableSetupColumn("Version / ABI");
 					ImGui::TableSetupColumn("Action");
 					ImGui::TableHeadersRow();
 					for (const auto& peer : current_status.discovered) {
+						const bool abi_ok = (peer.abi_signature == local_abi);
 						ImGui::TableNextRow();
 						ImGui::TableNextColumn();
 						ImGui::TextUnformatted(peer.name.c_str());
@@ -212,10 +216,19 @@ private:
 						ImGui::TableNextColumn();
 						ImGui::Text("%.2f", static_cast<double>(peer.performance_weight));
 						ImGui::TableNextColumn();
+						if (abi_ok) {
+							ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.40f, 1.0f), "Compatible%s%s", peer.engine_version.empty() ? "" : " v", peer.engine_version.c_str());
+						} else {
+							ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.25f, 1.0f), "Update Required (%s0x%08X)", peer.engine_version.empty() ? "" : ("v" + peer.engine_version + " / ").c_str(), peer.abi_signature);
+						}
+						ImGui::TableNextColumn();
 						const bool already_static = std::any_of(config_.static_nodes.begin(), config_.static_nodes.end(), [&peer](const Distributed::ClusterNodeDescriptor& n) {
 							return n.endpoint.host == peer.address && n.endpoint.port == peer.service_port;
 						});
-						if (already_static) {
+						if (!abi_ok) {
+							ImGui::TextDisabled("Incompatible");
+							render_setting_tooltip("This worker has a different ABI/version and cannot join. Update cluster_worker to match this engine.");
+						} else if (already_static) {
 							ImGui::TextDisabled("Registered");
 						} else {
 							std::string button_label = "Add##" + std::to_string(peer.instance_identifier);
@@ -281,6 +294,68 @@ private:
 
 		dirty_ |= edit_toggle("Auto-Benchmark Worker Nodes On Join", performance.auto_benchmark_nodes);
 		render_setting_tooltip("Profiles worker execution speed on standard ray bundles during initial handshake.");
+
+		ImGui::Separator();
+		ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.35f, 1.0f), "Fault Tolerance & Crash Recovery:");
+		static constexpr const char* recovery_policies[] = {
+			"Local Fallback (Reclaim Immediately To Master CPU/GPU)",
+			"Redistribute To Healthy Workers (Fallback Local If None)",
+			"Hybrid Speculative (Duplicate On Healthy Workers & Local)"
+		};
+		dirty_ |= edit_combo("Tile Recovery Policy", performance.recovery_policy, recovery_policies, 3);
+		render_setting_tooltip("Selects how timed-out or crashed-worker tiles are recovered: computed locally, redistributed to other healthy workers, or speculatively duplicated on both.");
+
+		int q_thresh = static_cast<int>(performance.quarantine_failure_threshold);
+		if (ImGui::SliderInt("Quarantine After Consecutive Failures", &q_thresh, 1, 10)) {
+			performance.quarantine_failure_threshold = static_cast<uint32_t>(q_thresh);
+			dirty_ = true;
+		}
+		render_setting_tooltip("Number of consecutive tile timeouts or disconnects before temporarily quarantining an unstable worker.");
+
+		int q_cool = static_cast<int>(performance.quarantine_cooldown_ms);
+		if (ImGui::SliderInt("Quarantine Cooldown (ms)", &q_cool, 1000, 120000)) {
+			performance.quarantine_cooldown_ms = static_cast<uint32_t>(q_cool);
+			dirty_ = true;
+		}
+		render_setting_tooltip("Duration a quarantined worker is excluded from task dispatch before being re-evaluated.");
+
+		ImGui::Separator();
+		ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.65f, 1.0f), "Pipeline & Bottleneck Optimization (Heterogeneous Links):");
+		static constexpr const char* pipeline_modes[] = {
+			"Balanced (Per-Link Adaptive)",
+			"Low-Latency LAN (Force Direct Raw)",
+			"WAN Bandwidth Saver (Force LZ4)",
+			"Straggler Shield (Strict RTT & In-Flight Caps)"
+		};
+		dirty_ |= edit_combo("Pipeline Optimization Mode", performance.pipeline_optimization_mode, pipeline_modes, 4);
+		render_setting_tooltip("Optimizes task granularity and compression across mixed fast LAN and slow WAN workers.");
+
+		dirty_ |= edit_toggle("Adaptive Compression Per Link", performance.adaptive_compression_per_link);
+		render_setting_tooltip("Automatically selects Direct Raw on low-RTT LAN links, QOI-HDR on medium links, and LZ4 Block on high-RTT or lossy WAN links.");
+
+		dirty_ |= edit_toggle("Smart Body Catalog Throttling", performance.smart_catalog_throttling);
+		render_setting_tooltip("Avoids re-transmitting unchanged body catalogs and skips throttled/congested links to prevent catalog broadcast bottlenecks.");
+
+		int max_inflight = static_cast<int>(performance.max_inflight_tiles_per_worker);
+		if (ImGui::SliderInt("Max In-Flight Tiles Per Worker", &max_inflight, 8, 1024)) {
+			performance.max_inflight_tiles_per_worker = static_cast<uint32_t>(max_inflight);
+			dirty_ = true;
+		}
+		render_setting_tooltip("Caps how many concurrent tiles a single worker can hold to prevent slow nodes from hoarding tiles and stalling the frame.");
+
+		int max_rtt = static_cast<int>(performance.max_worker_rtt_ms);
+		if (ImGui::SliderInt("Max Worker RTT Cutoff (ms)", &max_rtt, 10, 2000)) {
+			performance.max_worker_rtt_ms = static_cast<uint32_t>(max_rtt);
+			dirty_ = true;
+		}
+		render_setting_tooltip("Temporarily excludes workers whose moving-average RTT exceeds this threshold.");
+
+		float max_loss = static_cast<float>(performance.max_worker_packet_loss_percent);
+		if (ImGui::SliderFloat("Max Packet Loss Cutoff (%)", &max_loss, 1.0f, 50.0f, "%.1f%%")) {
+			performance.max_worker_packet_loss_percent = static_cast<double>(max_loss);
+			dirty_ = true;
+		}
+		render_setting_tooltip("Temporarily excludes workers whose ENet packet loss exceeds this percentage.");
 	}
 
 	void render_security_section() {
@@ -324,6 +399,20 @@ private:
 			ImGui::SetClipboardText(token_text_.c_str());
 		}
 		render_setting_tooltip("Copies the 64-character token to the clipboard.");
+		if (security.allow_unauthenticated_lan) {
+			ImGui::SameLine();
+			if (ImGui::Button("Clear Token", ImVec2(105.0f, 24.0f))) {
+				token_text_.clear();
+				security.cluster_shared_token.fill(0U);
+				security.cluster_shared_token_hex.clear();
+				security.has_shared_token = false;
+				dirty_ = true;
+			}
+			render_setting_tooltip("Clears the shared token so unauthenticated LAN peers using a zero token can discover and join.");
+			if (security.has_shared_token) {
+				ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.3f, 1.0f), "Unauthenticated LAN is enabled, but a token is also set; workers without this token will not discover or join.");
+			}
+		}
 
 		ImGui::Separator();
 		ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Mutual TLS Certificates (Optional WAN mTLS):");
@@ -446,6 +535,7 @@ private:
 
 		ImGui::Text("Render: %.2f ms | Dispatch: %.2f ms | Decode: %.2f ms | Local: %.2f ms", frame.frame_ms, frame.dispatch_ms, frame.decode_ms, frame.local_render_ms);
 		ImGui::Text("Network: %.2f MiB Received | Throughput: %.1f Mbps | Compression: %u%% of raw | Mean RTT: %.2f ms", static_cast<double>(frame.bytes_received) / (1024.0 * 1024.0), frame.effective_bandwidth_mbps, frame.compression_ratio_percent, frame.round_trip_mean_ms);
+		ImGui::Text("Recovery: %u Redistributed | %u Crashes Recovered | %u Quarantined Workers", frame.tiles_redistributed, frame.worker_crashes_recovered, frame.quarantined_workers);
 
 		const auto& sched = status.scheduler;
 		ImGui::TextDisabled("Scheduler Totals: %llu planned | %llu dispatched | %llu stolen timeouts | %llu speculative steals | %llu node losses | %llu late discarded", static_cast<unsigned long long>(sched.frames_planned), static_cast<unsigned long long>(sched.tiles_dispatched), static_cast<unsigned long long>(sched.tiles_reclaimed_timeout), static_cast<unsigned long long>(sched.tiles_reclaimed_speculative), static_cast<unsigned long long>(sched.tiles_reclaimed_node_lost), static_cast<unsigned long long>(sched.late_results_discarded));
@@ -542,11 +632,18 @@ public:
 			current_status = status_();
 		}
 
+		const bool is_transitioning = (current_status.service_state == Distributed::ClusterServiceState::Starting || current_status.service_state == Distributed::ClusterServiceState::Stopping);
 		const bool is_op = current_status.operational;
 		const bool has_workers = !current_status.nodes.empty();
 		ImVec4 badge_color = ImVec4(0.4f, 0.4f, 0.4f, 1.0f);
 		const char* badge_text = "DISABLED";
-		if (config_.cluster.enabled) {
+		if (current_status.service_state == Distributed::ClusterServiceState::Starting) {
+			badge_color = ImVec4(0.35f, 0.78f, 1.0f, 1.0f);
+			badge_text = "STARTING...";
+		} else if (current_status.service_state == Distributed::ClusterServiceState::Stopping) {
+			badge_color = ImVec4(0.95f, 0.65f, 0.25f, 1.0f);
+			badge_text = "STOPPING...";
+		} else if (config_.cluster.enabled) {
 			if (is_op && has_workers) {
 				badge_color = ImVec4(0.2f, 0.85f, 0.35f, 1.0f);
 				badge_text = "OPERATIONAL";
@@ -563,24 +660,77 @@ public:
 		ImGui::SameLine();
 		ImGui::Text("Role: %s | Active Workers: %zu", Distributed::cluster_node_role_name(config_.cluster.node_role), current_status.nodes.size());
 
-		if (ImGui::Button("Reload Config", ImVec2(105.0f, 24.0f))) {
+		if (is_transitioning) {
+			static constexpr const char* kSpinnerFrames[] = {"|", "/", "-", "\\"};
+			const int frame_idx = static_cast<int>(ImGui::GetTime() * 8.0) & 3;
+			ImGui::TextColored(ImVec4(0.35f, 0.82f, 1.0f, 1.0f), "[%s] %s", kSpinnerFrames[frame_idx], current_status.state_message.empty() ? "Updating cluster subsystem..." : current_status.state_message.c_str());
+			const float pulse = 0.5f + 0.5f * static_cast<float>(std::sin(ImGui::GetTime() * 5.0));
+			ImGui::ProgressBar(pulse, ImVec2(-1.0f, 6.0f), "");
+		}
+
+		ImGui::BeginDisabled(is_transitioning);
+		if (!config_.cluster.enabled) {
+			if (ImGui::Button("Enable & Start Master", ImVec2(170.0f, 26.0f))) {
+				config_.cluster.enabled = true;
+				if (config_.cluster.node_role == Distributed::ClusterNodeRole::Standalone || config_.cluster.node_role == Distributed::ClusterNodeRole::Worker) {
+					config_.cluster.node_role = Distributed::ClusterNodeRole::Master;
+				}
+				if (!config_.security.has_shared_token && token_text_.empty()) {
+					token_text_ = generate_token();
+					static_cast<void>(config_.security.apply_token_hex(token_text_));
+				}
+				if (save_to_disk() && reload_) {
+					reload_();
+				}
+			}
+			render_setting_tooltip("Enables the distributed master, generates a token if needed, saves configuration, and opens the network transport asynchronously.");
+		} else {
+			if (ImGui::Button("Disable Cluster", ImVec2(130.0f, 26.0f))) {
+				config_.cluster.enabled = false;
+				if (save_to_disk() && reload_) {
+					reload_();
+				}
+			}
+			render_setting_tooltip("Stops the distributed master and closes all worker connections asynchronously.");
+		}
+
+		ImGui::SameLine();
+		if (ImGui::Button("Reload Config", ImVec2(105.0f, 26.0f))) {
 			load_from_disk();
 		}
 		render_setting_tooltip("Discards unsaved edits and reloads config/distributed_cluster.cfg.");
 
 		ImGui::SameLine();
-		if (ImGui::Button("Save Config", ImVec2(95.0f, 24.0f))) {
+		if (ImGui::Button("Save Config", ImVec2(95.0f, 26.0f))) {
 			static_cast<void>(save_to_disk());
 		}
 		render_setting_tooltip("Persists all changes to config/distributed_cluster.cfg.");
 
 		ImGui::SameLine();
-		if (ImGui::Button("Save & Restart Subsystem", ImVec2(185.0f, 24.0f))) {
+		if (ImGui::Button("Save & Restart Subsystem", ImVec2(185.0f, 26.0f))) {
 			if (save_to_disk() && reload_) {
 				reload_();
 			}
 		}
-		render_setting_tooltip("Saves configuration and restarts the master network transport so changes take immediate effect.");
+		render_setting_tooltip("Saves configuration and restarts the master network transport asynchronously so changes take immediate effect.");
+		ImGui::EndDisabled();
+
+		const auto local_ips = Distributed::enumerate_local_ipv4_addresses();
+		const std::string primary_ip = local_ips.empty() ? std::string("127.0.0.1") : local_ips.front();
+		ImGui::TextDisabled("LAN Endpoint: %s:%u | Mesh: %s | Discovery Port: %u", primary_ip.c_str(), static_cast<unsigned>(config_.cluster.listen_port), config_.cluster.cluster_name.c_str(), static_cast<unsigned>(config_.cluster.discovery_multicast_port));
+		if (!token_text_.empty()) {
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Copy Token")) {
+				ImGui::SetClipboardText(token_text_.c_str());
+				feedback_ = "Cluster token copied to clipboard";
+			}
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Copy Worker CLI")) {
+				const std::string cmd = "ClusterWorker --master-address " + primary_ip + ":" + std::to_string(config_.cluster.listen_port) + " --cluster-name " + config_.cluster.cluster_name + " --auth-token " + token_text_;
+				ImGui::SetClipboardText(cmd.c_str());
+				feedback_ = "Worker launch command copied to clipboard";
+			}
+		}
 
 		if (dirty_) {
 			ImGui::SameLine();
@@ -591,6 +741,45 @@ public:
 		}
 		if (!current_status.error.empty()) {
 			ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.25f, 1.0f), "%s", current_status.error.c_str());
+		}
+
+		const uint32_t local_abi = Distributed::local_engine_abi_signature();
+		size_t incompatible_count = 0;
+		for (const auto& peer : current_status.discovered) {
+			if (peer.abi_signature != local_abi) {
+				++incompatible_count;
+			}
+		}
+		if (incompatible_count > 0U) {
+			ImGui::TextColored(
+				ImVec4(1.0f, 0.45f, 0.30f, 1.0f),
+				"[UPDATE REQUIRED] %zu discovered worker(s) have an incompatible version/ABI (expected 0x%08X). Please update those cluster_worker binaries.",
+				incompatible_count,
+				local_abi
+			);
+		}
+
+		if (ImGui::CollapsingHeader("Setup Guide & Troubleshooting")) {
+			ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "1. Same-Machine Setup (Shared Host):");
+			ImGui::TextWrapped("- Click 'Enable & Start Master' above, then launch ClusterWorker on the same computer and click 'Import From Master Config' -> 'Start Worker'.");
+			ImGui::TextWrapped("- RelativisticEngine, ClusterWorker, and HeadlessExporter automatically coordinate CPU thread budgets when running simultaneously on the same machine.");
+
+			ImGui::Spacing();
+			ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "2. Multi-Machine LAN / WAN / Slurm Setup:");
+			ImGui::TextWrapped("- Click 'Copy Token' or 'Copy Worker CLI' above and run ClusterWorker on remote nodes with matching Cluster Mesh Name.");
+			ImGui::TextWrapped("- Allow UDP ports %u (master), 42426+ (worker), and %u (multicast discovery 239.255.77.88) through OS firewalls.", static_cast<unsigned>(config_.cluster.listen_port), static_cast<unsigned>(config_.cluster.discovery_multicast_port));
+			ImGui::TextWrapped("- On WAN links where multicast is blocked, register static node IPs in 'Node Directory & Discovery' or pass --master-address on the worker.");
+
+			ImGui::Spacing();
+			ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.35f, 1.0f), "3. Recovery & Bottleneck Tuning:");
+			ImGui::TextWrapped("- If a worker crashes or drops mid-frame, Tile Recovery Policy ('Redistribute To Healthy Workers' or 'Hybrid Speculative') reassigns lost tiles without stalling the frame.");
+			ImGui::TextWrapped("- For mixed LAN + slow WAN workers, enable 'Adaptive Compression Per Link', 'Smart Body Catalog Throttling', and tune 'Max In-Flight Tiles Per Worker' and 'Max Worker RTT Cutoff' under 'Load Balancing & Codecs'.");
+
+			ImGui::Spacing();
+			ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1.0f), "4. Common Troubleshooting:");
+			ImGui::TextWrapped("- Peer disconnected during handshake: Check that the 64-character token, Cluster Mesh Name, and engine ABI signature match.");
+			ImGui::TextWrapped("- Slow first worker startup: Cold Vulkan SPIR-V driver compilation can take 10-40s once; subsequent launches use the driver PSO cache.");
+			ImGui::TextDisabled("Local Engine ABI Signature: 0x%08X | Discovered Peers: %zu | Connected Nodes: %zu", local_abi, current_status.discovered.size(), current_status.nodes.size());
 		}
 
 		ImGui::Separator();

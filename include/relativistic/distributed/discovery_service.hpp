@@ -17,6 +17,7 @@ namespace Relativistic::Distributed {
 inline constexpr uint32_t kDiscoveryMagicIdentifier = 0x52444953;
 inline constexpr uint16_t kDiscoveryProtocolVersion = 1;
 inline constexpr size_t kDiscoveryClusterTagBytes = 8;
+inline constexpr size_t kMaximumVersionBytes = 16;
 inline constexpr size_t kMaximumQueuedDiscoveryEvents = 1024;
 
 enum class DiscoveryMessageKind : uint8_t {
@@ -46,11 +47,12 @@ struct DiscoveryBeacon {
 	float performance_weight{1.0f};
 	uint32_t payload_crc32{0};
 	std::array<char, kMaximumNodeNameBytes> node_name{};
+	std::array<char, kMaximumVersionBytes> engine_version{};
 };
 
 #pragma pack(pop)
 
-static_assert(sizeof(DiscoveryBeacon) == 72);
+static_assert(sizeof(DiscoveryBeacon) == 88);
 static_assert(DistributedPayload<DiscoveryBeacon>);
 
 struct DiscoveryConfiguration {
@@ -68,6 +70,7 @@ struct DiscoveryConfiguration {
 	std::array<uint8_t, 32> cluster_token{};
 	uint32_t abi_signature{0};
 	float performance_weight{1.0f};
+	std::string engine_version{};
 };
 
 struct DiscoveredPeer {
@@ -78,6 +81,7 @@ struct DiscoveredPeer {
 	std::string name{};
 	uint32_t abi_signature{0};
 	float performance_weight{1.0f};
+	std::string engine_version{};
 	ClusterTimePoint last_seen{};
 };
 

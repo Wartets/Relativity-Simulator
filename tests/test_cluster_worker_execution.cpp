@@ -1,6 +1,9 @@
 #include "support/test_harness.hpp"
+#include "relativistic/distributed/cluster_config.hpp"
 #include "relativistic/distributed/cluster_node.hpp"
+#include "relativistic/distributed/cluster_orchestrator.hpp"
 #include "relativistic/distributed/compression_codecs.hpp"
+#include "relativistic/distributed/compute_kernels.hpp"
 #include "relativistic/distributed/crypto_channel.hpp"
 #include "relativistic/distributed/network_transport.hpp"
 #include "relativistic/distributed/packet_protocol.hpp"
@@ -164,6 +167,93 @@ int main() {
 
 	suite.measure("worker_throughput", throughput_mpx, "MPx/s");
 	suite.check(completed_count == kStressCount, "all stress tiles complete without memory fault or crash");
+
+	suite.section("End-to-End Master-Worker Compute & Option Parsing");
+	{
+		WorkerOptions parsed_opts{};
+		std::string opt_err;
+		const char* argv_ok[] = {
+			"ClusterWorker",
+			"--master-address", "127.0.0.1:42430",
+			"--auth-token", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"--backend", "cpu",
+			"--threads", "2",
+			"--no-listen",
+			"--no-discovery",
+			"--headless"
+		};
+		suite.check(parse_worker_options(11, argv_ok, parsed_opts, opt_err), "parse_worker_options accepts valid CLI flags");
+		suite.check(parsed_opts.master_host == "127.0.0.1" && parsed_opts.master_port == 42430U, "parsed master endpoint matches");
+		suite.check(parsed_opts.backend == WorkerBackend::Cpu && parsed_opts.thread_count == 2U, "parsed backend and threads match");
+
+		ClusterConfiguration mcfg{};
+		mcfg.cluster.enabled = true;
+		mcfg.cluster.node_role = ClusterNodeRole::Master;
+		mcfg.cluster.listen_interface = "127.0.0.1";
+		mcfg.cluster.listen_port = 42430;
+		mcfg.cluster.discovery_multicast_enabled = false;
+		mcfg.task_routing.route_nbody_interactions = true;
+		mcfg.task_routing.route_monte_carlo_ensembles = true;
+		mcfg.security.apply_token_hex("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+
+		ClusterOrchestrator master(mcfg);
+		suite.check(master.start(), "master orchestrator starts on loopback port 42430");
+
+		ClusterWorkerService worker(parsed_opts);
+		suite.check(worker.start(), "worker service starts in headless CPU mode");
+		std::jthread worker_thread([&worker](std::stop_token) { worker.run(); });
+
+		const auto wait_start = std::chrono::steady_clock::now();
+		while (master.workers_active() == 0U && std::chrono::steady_clock::now() - wait_start < std::chrono::seconds(5)) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		}
+		suite.check(master.workers_active() >= 1U, "worker authenticates and registers as active with master");
+
+		std::vector<GpuPixelOutput> dist_fb(64U * 64U);
+		const auto small_cam = make_test_camera(64U, 64U);
+		const FrameWindow win{dist_fb, 64U, 64U, 0U, 64U};
+		suite.check(master.dispatch_frame(small_cam, win, {}, DispatchProfile::Interactive, nullptr), "master dispatches and completes distributed frame");
+
+		std::array<NBodyBodyState, 4> bodies{};
+		bodies[0].mass = 10.0;
+		bodies[1] = NBodyBodyState{{5.0, 0.0, 0.0}, {0.0, 1.4, 0.0}, 1.0, {}, 0.0};
+		bodies[2] = NBodyBodyState{{-5.0, 0.0, 0.0}, {0.0, -1.4, 0.0}, 1.0, {}, 0.0};
+		bodies[3] = NBodyBodyState{{0.0, 6.0, 0.0}, {-1.2, 0.0, 0.0}, 0.5, {}, 0.0};
+		std::array<NBodyRowResult, 4> nbody_cluster{};
+		std::array<NBodyRowResult, 4> nbody_local{};
+		NBodyEvaluationOptions nb_opts{1.0, 100.0, true, 2U};
+		suite.check(master.evaluate_nbody_accelerations(bodies, nb_opts, nbody_cluster, nullptr), "distributed 1PN N-Body evaluation succeeds");
+		suite.check(evaluate_nbody_accelerations_local(bodies, nb_opts, nbody_local), "local 1PN N-Body reference succeeds");
+		for (size_t i = 0; i < 4; ++i) {
+			suite.check_near(nbody_cluster[i].acceleration[0], nbody_local[i].acceleration[0], 1.0e-12, "distributed 1PN ax matches local reference");
+			suite.check_near(nbody_cluster[i].acceleration[1], nbody_local[i].acceleration[1], 1.0e-12, "distributed 1PN ay matches local reference");
+		}
+
+		GeodesicEnsembleSpec ens_spec{};
+		ens_spec.mass = 1.0;
+		ens_spec.observer_radius = 40.0;
+		ens_spec.escape_radius = 120.0;
+		ens_spec.launch_angle_rad = 0.2;
+		ens_spec.angular_sigma_rad = 0.05;
+		ens_spec.seed = 42ULL;
+		ens_spec.total_samples = 64ULL;
+		ens_spec.max_steps = 1024U;
+		GeodesicEnsemblePartial ens_res{};
+		suite.check(master.run_geodesic_ensemble(ens_spec, 16U, ens_res, nullptr), "distributed geodesic ensemble succeeds");
+		suite.check(ens_res.samples == 64ULL && (ens_res.absorbed + ens_res.escaped + ens_res.saturated == 64ULL), "geodesic ensemble accounts for all 64 samples");
+
+		StochasticEvaluationSpec pce_spec{};
+		pce_spec.dimension = 1U;
+		pce_spec.polynomial_order = 2U;
+		pce_spec.total_quadrature_points = 8U;
+		pce_spec.max_steps = 1024U;
+		std::vector<StochasticQuadratureResult> pce_res(8U);
+		suite.check(master.evaluate_stochastic_pce_quadrature(pce_spec, 4U, pce_res, nullptr), "distributed PCE quadrature succeeds");
+
+		worker.request_stop();
+		worker_thread.join();
+		master.shutdown();
+	}
 
 	return suite.finish();
 }

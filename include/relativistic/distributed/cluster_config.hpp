@@ -6,6 +6,7 @@
 #include "relativistic/distributed/discovery_service.hpp"
 #include "relativistic/distributed/network_transport.hpp"
 #include "relativistic/distributed/packet_protocol.hpp"
+#include "relativistic/startup/application_info.hpp"
 #include <string>
 #include <vector>
 #include <array>
@@ -33,6 +34,19 @@ struct ClusterNetworkConfig {
 	uint32_t node_timeout_ms{kDefaultNodeTimeoutMs};
 };
 
+enum class TileRecoveryPolicy : uint32_t {
+	LocalFallback = 0,
+	RedistributeToHealthyWorkers = 1,
+	HybridSpeculative = 2
+};
+
+enum class PipelineOptimizationMode : uint32_t {
+	Balanced = 0,
+	LowLatencyLan = 1,
+	WanBandwidthSaver = 2,
+	StragglerShield = 3
+};
+
 struct ClusterPerformanceConfig {
 	bool dynamic_load_balancing{true};
 	double latency_penalty_alpha{1.0};
@@ -42,6 +56,15 @@ struct ClusterPerformanceConfig {
 	uint32_t compression_mode{2};
 	int lz4_acceleration_level{1};
 	bool auto_benchmark_nodes{true};
+	uint32_t recovery_policy{static_cast<uint32_t>(TileRecoveryPolicy::RedistributeToHealthyWorkers)};
+	uint32_t quarantine_failure_threshold{3};
+	uint32_t quarantine_cooldown_ms{15000};
+	uint32_t pipeline_optimization_mode{static_cast<uint32_t>(PipelineOptimizationMode::Balanced)};
+	bool adaptive_compression_per_link{true};
+	bool smart_catalog_throttling{true};
+	uint32_t max_inflight_tiles_per_worker{256};
+	uint32_t max_worker_rtt_ms{250};
+	double max_worker_packet_loss_percent{15.0};
 };
 
 struct ClusterSecurityConfig {
@@ -133,6 +156,7 @@ struct ClusterConfiguration {
 		config.cluster_token = security.cluster_shared_token;
 		config.abi_signature = abi_sig;
 		config.performance_weight = weight;
+		config.engine_version = std::string(Startup::ApplicationInfo::kVersion);
 		return config;
 	}
 
@@ -214,6 +238,15 @@ struct ClusterConfiguration {
 				else if (key == "compression_mode") performance.compression_mode = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
 				else if (key == "lz4_acceleration_level") performance.lz4_acceleration_level = static_cast<int>(std::strtol(val.c_str(), nullptr, 10));
 				else if (key == "auto_benchmark_nodes") performance.auto_benchmark_nodes = (val == "1" || val == "true");
+				else if (key == "recovery_policy") performance.recovery_policy = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+				else if (key == "quarantine_failure_threshold") performance.quarantine_failure_threshold = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+				else if (key == "quarantine_cooldown_ms") performance.quarantine_cooldown_ms = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+				else if (key == "pipeline_optimization_mode") performance.pipeline_optimization_mode = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+				else if (key == "adaptive_compression_per_link") performance.adaptive_compression_per_link = (val == "1" || val == "true");
+				else if (key == "smart_catalog_throttling") performance.smart_catalog_throttling = (val == "1" || val == "true");
+				else if (key == "max_inflight_tiles_per_worker") performance.max_inflight_tiles_per_worker = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+				else if (key == "max_worker_rtt_ms") performance.max_worker_rtt_ms = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
+				else if (key == "max_worker_packet_loss_percent") performance.max_worker_packet_loss_percent = std::strtod(val.c_str(), nullptr);
 			} else if (section == "security") {
 				if (key == "require_encryption") security.require_encryption = (val == "1" || val == "true");
 				else if (key == "cipher_suite") security.cipher_suite = static_cast<uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
@@ -268,7 +301,16 @@ struct ClusterConfiguration {
 		    << "max_inflight_frames=" << performance.max_inflight_frames << "\n"
 		    << "compression_mode=" << performance.compression_mode << "\n"
 		    << "lz4_acceleration_level=" << performance.lz4_acceleration_level << "\n"
-		    << "auto_benchmark_nodes=" << (performance.auto_benchmark_nodes ? 1 : 0) << "\n\n"
+		    << "auto_benchmark_nodes=" << (performance.auto_benchmark_nodes ? 1 : 0) << "\n"
+		    << "recovery_policy=" << performance.recovery_policy << "\n"
+		    << "quarantine_failure_threshold=" << performance.quarantine_failure_threshold << "\n"
+		    << "quarantine_cooldown_ms=" << performance.quarantine_cooldown_ms << "\n"
+		    << "pipeline_optimization_mode=" << performance.pipeline_optimization_mode << "\n"
+		    << "adaptive_compression_per_link=" << (performance.adaptive_compression_per_link ? 1 : 0) << "\n"
+		    << "smart_catalog_throttling=" << (performance.smart_catalog_throttling ? 1 : 0) << "\n"
+		    << "max_inflight_tiles_per_worker=" << performance.max_inflight_tiles_per_worker << "\n"
+		    << "max_worker_rtt_ms=" << performance.max_worker_rtt_ms << "\n"
+		    << "max_worker_packet_loss_percent=" << performance.max_worker_packet_loss_percent << "\n\n"
 		    << "[security]\n"
 		    << "require_encryption=" << (security.require_encryption ? 1 : 0) << "\n"
 		    << "cipher_suite=" << security.cipher_suite << "\n"

@@ -2,6 +2,7 @@
 #include "relativistic/distributed/cluster_node.hpp"
 #include "relativistic/distributed/distribution_scheduler.hpp"
 #include "relativistic/distributed/node_registry.hpp"
+#include "relativistic/distributed/slurm_interface.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -176,6 +177,93 @@ int main() {
 
 		suite.check(failures.load() == 0, "no registration failures under concurrent multi-threaded stress");
 		suite.check(registry.size() == 0, "all nodes cleaned up symmetrically");
+	}
+
+	suite.section("Speculative Stealing, Node Loss & Skipped Importance Tiles");
+	{
+		LoadBalancerParameters params{};
+		params.minimum_timeout_seconds = 0.04;
+		params.maximum_timeout_seconds = 0.08;
+		params.work_stealing = true;
+		params.speculative_fraction = 0.5;
+		params.interleave_mode = TileInterleaveMode::Contiguous;
+
+		DistributionScheduler scheduler(params);
+		std::vector<NodeCapacityInput> nodes(2);
+		nodes[0] = NodeCapacityInput{10, false, true, 1.0, 1.0e-3, 0.01};
+		nodes[1] = NodeCapacityInput{0, true, true, 1.0, 1.0e-3, 0.0};
+
+		std::vector<uint8_t> importance(20, 128U);
+		importance[0] = 0U;
+		importance[1] = 0U;
+		suite.check(scheduler.begin_frame(5, 20, importance, nodes), "contiguous frame with skipped tiles initializes");
+		suite.check(scheduler.tile_status(0) == TileStatus::Skipped && scheduler.tile_status(1) == TileStatus::Skipped, "zero-importance tiles marked Skipped");
+		suite.check(scheduler.remaining_tiles() == 18U, "remaining tiles excludes skipped tiles");
+
+		const ClusterTimePoint t0 = ClusterClock::now();
+		DispatchTiming timing{0.04, 1.0e-3};
+		const auto remote_tiles = scheduler.slot_tiles(0);
+		for (uint32_t tile : remote_tiles) {
+			static_cast<void>(scheduler.mark_dispatched(tile, 10, t0, 1024, timing));
+		}
+
+		std::vector<ReclaimedTile> stolen;
+		const size_t spec_count = scheduler.steal_speculative(t0 + std::chrono::milliseconds(30), 2U, stolen);
+		suite.check(spec_count <= 2U && spec_count > 0U, "speculative steal reclaims partial batch past half deadline");
+		if (!stolen.empty()) {
+			suite.check(stolen.front().reason == ReclaimReason::Speculative, "speculative steal tags ReclaimReason::Speculative");
+		}
+
+		std::vector<ReclaimedTile> lost;
+		const size_t lost_count = scheduler.reclaim_node(10, lost);
+		suite.check(lost_count + spec_count == remote_tiles.size(), "reclaim_node recovers all remaining in-flight tiles for lost node");
+		for (const auto& item : lost) {
+			suite.check(item.reason == ReclaimReason::NodeLost, "lost node tiles tagged ReclaimReason::NodeLost");
+		}
+	}
+
+	suite.section("ClusterNode Lifecycle, Estimators & Slurm Parsing");
+	{
+		const ClusterTimePoint t0 = ClusterClock::now();
+		ClusterNodeDescriptor desc{};
+		desc.name = "node-alpha";
+		desc.endpoint = TransportEndpoint{"192.168.1.50", 42426};
+		desc.static_weight = 1.5;
+
+		ClusterNode node(1U, desc, NodeState::Disconnected, t0);
+		node.on_transport_connected(9U, t0);
+		suite.check(node.state() == NodeState::Unauthenticated, "connected node transitions to Unauthenticated");
+		suite.check(node.begin_handshake(t0), "node begins handshake");
+
+		for (int i = 0; i < 4; ++i) {
+			node.record_clock_sample(1.0 + i, 1.005 + i, 1.006 + i, 1.011 + i);
+		}
+		suite.check(node.clock().converged(), "ClockOffsetEstimator converges after 4 samples");
+		suite.check_near(node.clock().offset_seconds(), 0.0, 1.0e-3, "symmetric RTT yields near-zero clock offset");
+
+		const LocalGpuInfo gpu{true, true, 0x00402000U, 0x10DE, 0x2684};
+		const NodeHardwareCapabilities local_caps = detect_local_hardware_capabilities(gpu);
+		NodeAdvertisement ad{local_caps, ClusterNodeRole::Worker, 42426, "node-alpha"};
+		std::array<uint8_t, sizeof(CapabilitiesAdvertisementWire)> ad_wire{};
+		const size_t ad_bytes = encode_capabilities_advertisement(ad, ad_wire);
+		suite.check(ad_bytes == sizeof(CapabilitiesAdvertisementWire), "CapabilitiesAdvertisement encodes exact wire size");
+		const auto decoded_ad = decode_capabilities_advertisement(ad_wire);
+		suite.check(decoded_ad.has_value() && decoded_ad->name == "node-alpha", "CapabilitiesAdvertisement decodes cleanly");
+
+		suite.check(node.accept_advertisement(ad, local_caps, true, t0) == HandshakeVerdict::Accepted, "valid advertisement accepted");
+		suite.check(node.complete_synchronization(t0), "node transitions to Synchronized");
+		suite.check(node.mark_ready(t0), "node transitions to Ready");
+		suite.check(node.register_dispatch(t0), "Ready node accepts dispatch");
+		suite.check(node.state() == NodeState::Computing, "dispatched node enters Computing state");
+		node.register_completion(1024U, 0.002, 0.005, t0);
+		suite.check(node.state() == NodeState::Ready, "completed single dispatch returns node to Ready");
+		suite.check(node.enforce_timeout(t0 + std::chrono::seconds(10), 2.5), "node times out after silence threshold");
+		suite.check(node.state() == NodeState::Disconnected, "timed-out node transitions to Disconnected");
+
+		const auto expanded = SlurmInterface::expand_node_list("compute-[01-03,05]");
+		suite.check(expanded.size() == 4U && expanded[0] == "compute-01" && expanded[3] == "compute-05", "SlurmInterface expands bracketed host ranges");
+		const auto tasks = SlurmInterface::parse_tasks_per_node("2(x3),1", 4U);
+		suite.check(tasks.size() == 4U && tasks[0] == 2U && tasks[3] == 1U, "SlurmInterface parses tasks-per-node multipliers");
 	}
 
 	return suite.finish();

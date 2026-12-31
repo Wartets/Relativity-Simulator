@@ -163,7 +163,11 @@ int main(int argc, char** argv) {
 		workers.push_back(std::move(worker));
 	}
 
-	std::this_thread::sleep_for(std::chrono::milliseconds(500));
+	const auto connect_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (orchestrator.workers_active() < 2U && std::chrono::steady_clock::now() < connect_deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+	suite.check(orchestrator.workers_active() >= 2U, "both benchmark workers authenticate before timing");
 
 	const FrameWindow window{bench_frame, profile.width, profile.height, 0, profile.height};
 	for (size_t w = 0; w < profile.warmup_iterations; ++w) {
@@ -215,6 +219,17 @@ int main(int argc, char** argv) {
 	const double lz4_throughput = raw_mb / std::chrono::duration<double>(t_lz4_end - t_lz4_start).count();
 	suite.measure("codec_lz4_compression_throughput", lz4_throughput, "MB/s");
 	suite.check(lz4_throughput > 300.0, "lz4 real-time compression exceeds 300 MB/s");
+
+	comp_params.lz4_acceleration = 1;
+	const auto t_qoi_start = std::chrono::high_resolution_clock::now();
+	for (size_t i = 0; i < 1000; ++i) {
+		static_cast<void>(TileCodec::compress(TileCompressionMode::QoiHdrRle, tile_sample, buffer, scratch, comp_params));
+	}
+	const auto t_qoi_end = std::chrono::high_resolution_clock::now();
+	const double qoi_mb = (1000.0 * static_cast<double>(codec_sample_pixels) * sizeof(GpuPixelOutput)) / (1024.0 * 1024.0);
+	const double qoi_throughput = qoi_mb / std::chrono::duration<double>(t_qoi_end - t_qoi_start).count();
+	suite.measure("codec_qoi_hdr_compression_throughput", qoi_throughput, "MB/s");
+	suite.check(qoi_throughput > 20.0, "qoi-hdr real-time compression exceeds 20 MB/s");
 
 	return suite.finish();
 }

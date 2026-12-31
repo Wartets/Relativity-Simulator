@@ -221,7 +221,7 @@ bool ClusterOrchestrator::start() noexcept {
 		return true;
 	}
 	try {
-		if (!config_.security.has_shared_token) {
+		if (!config_.security.has_shared_token && !config_.security.allow_unauthenticated_lan) {
 			set_error("A cluster token is required to start the master");
 			Core::log_error("The cluster master cannot start without a shared token.");
 			return false;
@@ -324,8 +324,9 @@ bool ClusterOrchestrator::send_encrypted_packet(
 	std::span<const uint8_t> payload,
 	TransportChannel channel
 ) {
+	const size_t ch = (channel == TransportChannel::Control) ? 0U : 1U;
 	std::lock_guard<std::mutex> lock(session.send_mutex);
-	if (session.transmit_sequence >= kSessionRekeyPacketLimit) {
+	if (session.transmit_sequence[ch] >= kSessionRekeyPacketLimit) {
 		session.rekey_required.store(true, std::memory_order_release);
 		return false;
 	}
@@ -333,13 +334,13 @@ bool ClusterOrchestrator::send_encrypted_packet(
 	if (ciphertext.size() < payload.size()) {
 		ciphertext.resize(payload.size());
 	}
-	PacketEnvelope envelope = make_envelope(type, session.session_identifier, session.transmit_sequence, frame_index, payload);
+	PacketEnvelope envelope = make_envelope(type, session.session_identifier, session.transmit_sequence[ch], frame_index, payload);
 	const std::span<uint8_t, 16> tag(envelope.authentication_tag);
 	const std::span<uint8_t> cipher_view(ciphertext.data(), payload.size());
-	if (!session.security_channel.encrypt_and_authenticate_packet(envelope.authenticated_header(), payload, cipher_view, tag)) {
+	if (!session.security_channel.encrypt_and_authenticate_packet(envelope.authenticated_header(), payload, cipher_view, tag, static_cast<uint8_t>(ch))) {
 		return false;
 	}
-	++session.transmit_sequence;
+	++session.transmit_sequence[ch];
 	return transport_.send_gather(session.peer_id, channel, bytes_of(envelope), std::span<const uint8_t>(ciphertext.data(), payload.size()));
 }
 
@@ -352,11 +353,91 @@ void ClusterOrchestrator::close_session(MasterPeerSession& session, DisconnectRe
 	transport_.disconnect(session.peer_id, static_cast<uint32_t>(reason), true);
 }
 
+TileCompressionMode ClusterOrchestrator::select_compression_for_node(uint32_t node_id, uint32_t peer_id) const noexcept {
+	const auto default_mode = static_cast<TileCompressionMode>(std::min(config_.performance.compression_mode, kMaximumCompressionIndex));
+	if (config_.performance.pipeline_optimization_mode == static_cast<uint32_t>(PipelineOptimizationMode::LowLatencyLan)) {
+		return TileCompressionMode::DirectRaw;
+	}
+	if (config_.performance.pipeline_optimization_mode == static_cast<uint32_t>(PipelineOptimizationMode::WanBandwidthSaver)) {
+		return TileCompressionMode::Lz4Block;
+	}
+	if (!config_.performance.adaptive_compression_per_link) {
+		return default_mode;
+	}
+	double rtt_ms = 1.0;
+	registry_.visit(node_id, [&rtt_ms](const ClusterNode& node) {
+		rtt_ms = node.latency().mean_seconds() * 1.0e3;
+	});
+	const PeerStatistics stats = transport_.peer_statistics(peer_id);
+	const double loss_pct = stats.valid ? (stats.packet_loss_fraction * 100.0) : 0.0;
+	if (rtt_ms < 2.0 && loss_pct < 0.5) {
+		return TileCompressionMode::DirectRaw;
+	}
+	if (rtt_ms < 15.0 && loss_pct < 2.0) {
+		return TileCompressionMode::QoiHdrRle;
+	}
+	return TileCompressionMode::Lz4Block;
+}
+
+bool ClusterOrchestrator::is_node_healthy_for_dispatch(uint32_t node_id, uint32_t peer_id, ClusterTimePoint now, bool& out_throttled) const noexcept {
+	out_throttled = false;
+	const auto q_it = node_quarantine_until_.find(node_id);
+	if (q_it != node_quarantine_until_.end() && now < q_it->second) {
+		return false;
+	}
+	double rtt_ms = 0.0;
+	registry_.visit(node_id, [&rtt_ms](const ClusterNode& node) {
+		rtt_ms = node.latency().mean_seconds() * 1.0e3;
+	});
+	if (config_.performance.max_worker_rtt_ms > 0U && rtt_ms > static_cast<double>(config_.performance.max_worker_rtt_ms)) {
+		out_throttled = true;
+		return false;
+	}
+	if (peer_id != kInvalidPeerId) {
+		const PeerStatistics stats = transport_.peer_statistics(peer_id);
+		if (stats.valid && (stats.packet_loss_fraction * 100.0) > config_.performance.max_worker_packet_loss_percent) {
+			out_throttled = true;
+			return false;
+		}
+	}
+	return true;
+}
+
+void ClusterOrchestrator::record_node_failure(uint32_t node_id, ClusterTimePoint now) noexcept {
+	if (node_id == 0U) {
+		return;
+	}
+	const uint32_t failures = ++consecutive_node_failures_[node_id];
+	const uint32_t threshold = std::max(1U, config_.performance.quarantine_failure_threshold);
+	if (failures >= threshold) {
+		const uint64_t cooldown_ms = static_cast<uint64_t>(std::max(1000U, config_.performance.quarantine_cooldown_ms));
+		node_quarantine_until_[node_id] = now + std::chrono::milliseconds(cooldown_ms);
+		consecutive_node_failures_[node_id] = 0U;
+		Core::log_warning("[Cluster] Node #" + std::to_string(node_id) + " quarantined for " + std::to_string(cooldown_ms) + " ms after repeated failures.");
+	}
+}
+
+void ClusterOrchestrator::record_node_success(uint32_t node_id) noexcept {
+	if (node_id != 0U) {
+		consecutive_node_failures_.erase(node_id);
+	}
+}
+
 void ClusterOrchestrator::broadcast_bodies_if_needed(uint32_t frame_index, std::span<const Render::GpuBodyData> bodies) {
 	if (bodies.empty() || last_broadcast_catalog_frame_ == frame_index) {
 		return;
 	}
 	last_broadcast_catalog_frame_ = frame_index;
+
+	uint64_t catalog_hash = 14695981039346656037ULL;
+	const auto* raw = reinterpret_cast<const uint8_t*>(bodies.data());
+	const size_t total_bytes = bodies.size() * sizeof(Render::GpuBodyData);
+	const size_t step = std::max<size_t>(1U, total_bytes / 256U);
+	for (size_t i = 0; i < total_bytes; i += step) {
+		catalog_hash ^= raw[i];
+		catalog_hash *= 1099511628211ULL;
+	}
+	catalog_hash ^= static_cast<uint64_t>(bodies.size());
 
 	thread_local std::vector<uint8_t> chunk_buffer;
 	const size_t needed = sizeof(BodyCatalogChunkHeader) + kBodiesPerCatalogChunk * sizeof(Render::GpuBodyData);
@@ -364,18 +445,35 @@ void ClusterOrchestrator::broadcast_bodies_if_needed(uint32_t frame_index, std::
 		chunk_buffer.resize(needed);
 	}
 
+	const ClusterTimePoint now = ClusterClock::now();
 	uint32_t first = 0;
 	while (first < bodies.size()) {
 		const uint32_t count = static_cast<uint32_t>(std::min<size_t>(kBodiesPerCatalogChunk, bodies.size() - first));
 		const size_t bytes = serialize_body_catalog_chunk(frame_index, bodies, first, count, chunk_buffer);
 		if (bytes > 0) {
 			for (auto& [peer, session] : sessions_by_peer_) {
-				if (session->authenticated && session->node_id != 0U) {
-					static_cast<void>(send_encrypted_packet(*session, PacketType::BodyCatalogChunk, frame_index, std::span<const uint8_t>(chunk_buffer.data(), bytes), TransportChannel::Control));
+				if (!session->authenticated || session->node_id == 0U) {
+					continue;
 				}
+				if (config_.performance.smart_catalog_throttling) {
+					const auto prev_it = last_catalog_sent_hash_.find(session->node_id);
+					if (prev_it != last_catalog_sent_hash_.end() && prev_it->second == catalog_hash) {
+						continue;
+					}
+					bool throttled = false;
+					if (!is_node_healthy_for_dispatch(session->node_id, peer, now, throttled)) {
+						continue;
+					}
+				}
+				static_cast<void>(send_encrypted_packet(*session, PacketType::BodyCatalogChunk, frame_index, std::span<const uint8_t>(chunk_buffer.data(), bytes), TransportChannel::Control));
 			}
 		}
 		first += count;
+	}
+	for (const auto& [peer, session] : sessions_by_peer_) {
+		if (session->authenticated && session->node_id != 0U) {
+			last_catalog_sent_hash_[session->node_id] = catalog_hash;
+		}
 	}
 }
 
@@ -401,6 +499,7 @@ void ClusterOrchestrator::ping_heartbeats(ClusterTimePoint now) noexcept {
 			static_cast<void>(send_encrypted_packet(*session, PacketType::HeartbeatPing, 0U, bytes_of(timestamp), TransportChannel::Control));
 		}
 		if (session->rekey_required.exchange(false, std::memory_order_acq_rel)) {
+			reconnect_after_.erase(session->node_id);
 			close_session(*session, DisconnectReason::RekeyRequired);
 		}
 	}
@@ -413,7 +512,9 @@ void ClusterOrchestrator::detect_timeouts(ClusterTimePoint now) noexcept {
 	for (const uint32_t node_id : expired_nodes) {
 		std::string expired_name;
 		registry_.visit(node_id, [&expired_name](const ClusterNode& n) { expired_name = n.descriptor().name; });
-		Core::log_warning("[Cluster] Node '" + expired_name + "' (ID " + std::to_string(node_id) + ") timed out after " + std::to_string(config_.cluster.node_timeout_ms) + " ms without heartbeat; reclaiming tasks locally.");
+		Core::log_warning("[Cluster] Node '" + expired_name + "' (ID " + std::to_string(node_id) + ") timed out after " + std::to_string(config_.cluster.node_timeout_ms) + " ms without heartbeat; reclaiming tasks.");
+		record_node_failure(node_id, now);
+		++frame_crashes_recovered_;
 		scheduler_.reclaim_node(node_id, reclaimed);
 		const auto it = sessions_by_node_.find(node_id);
 		if (it != sessions_by_node_.end()) {
@@ -503,9 +604,17 @@ void ClusterOrchestrator::maintain_connections(ClusterTimePoint now) {
 		if (peer.abi_signature != local_abi_signature_) {
 			continue;
 		}
+		const TransportEndpoint endpoint{peer.address, peer.service_port};
+		const auto existing_id = registry_.find_by_endpoint(endpoint);
+		if (existing_id.has_value()) {
+			const auto session_it = sessions_by_node_.find(*existing_id);
+			if (session_it != sessions_by_node_.end() && session_it->second->authenticated) {
+				continue;
+			}
+		}
 		ClusterNodeDescriptor descriptor{};
 		descriptor.name = peer.name;
-		descriptor.endpoint = TransportEndpoint{peer.address, peer.service_port};
+		descriptor.endpoint = endpoint;
 		descriptor.static_weight = 1.0;
 		descriptor.enabled = true;
 		ensure_connection(descriptor, now);
@@ -537,18 +646,39 @@ void ClusterOrchestrator::on_peer_disconnected(uint32_t peer_id) {
 	const auto it = sessions_by_peer_.find(peer_id);
 	if (it != sessions_by_peer_.end()) {
 		const std::shared_ptr<MasterPeerSession> session = it->second;
+		if (session->handshaking && !session->authenticated) {
+			const std::string addr = transport_.peer_address(peer_id);
+			Core::log_warning("[Cluster] Peer " + std::to_string(peer_id) + (addr.empty() ? std::string("") : (" (" + addr + ")")) + " disconnected during handshake. Verify that the 64-character cluster token, cluster mesh name, and engine version match.");
+		}
 		const auto by_node = sessions_by_node_.find(session->node_id);
 		if (by_node != sessions_by_node_.end() && by_node->second == session) {
 			sessions_by_node_.erase(by_node);
 		}
 		sessions_by_peer_.erase(it);
 	}
-	const auto node_id = registry_.release_peer(peer_id, ClusterClock::now());
+	const auto now = ClusterClock::now();
+	const auto node_id = registry_.release_peer(peer_id, now);
 	if (node_id.has_value()) {
 		std::vector<ReclaimedTile> reclaimed;
-		scheduler_.reclaim_node(*node_id, reclaimed);
+		const size_t reclaimed_count = scheduler_.reclaim_node(*node_id, reclaimed);
+		if (reclaimed_count > 0U) {
+			record_node_failure(*node_id, now);
+			++frame_crashes_recovered_;
+		}
 		for (const ReclaimedTile& tile : reclaimed) {
 			reclaimed_by_node_loss_.push_back(tile.tile_index);
+		}
+		bool is_ephemeral = false;
+		registry_.visit(*node_id, [&](const ClusterNode& node) {
+			if (node.descriptor().name.rfind("worker-", 0) == 0) {
+				const bool in_static = std::any_of(config_.static_nodes.begin(), config_.static_nodes.end(), [&](const ClusterNodeDescriptor& s) {
+					return s.endpoint.host == node.descriptor().endpoint.host && s.endpoint.port == node.descriptor().endpoint.port;
+				});
+				is_ephemeral = !in_static;
+			}
+		});
+		if (is_ephemeral) {
+			registry_.unregister_node(*node_id);
 		}
 	}
 }
@@ -600,7 +730,8 @@ void ClusterOrchestrator::on_packet_received(const TransportEvent& event, std::s
 		return;
 	}
 	const std::span<uint8_t> plaintext(plain.data(), payload_bytes);
-	if (!session->security_channel.verify_and_decrypt_packet(envelope.authenticated_header(), envelope.packet_sequence, cipher, envelope.authentication_tag, plaintext)) {
+	const auto ch = static_cast<uint8_t>(event.channel);
+	if (!session->security_channel.verify_and_decrypt_packet(envelope.authenticated_header(), envelope.packet_sequence, cipher, envelope.authentication_tag, plaintext, ch)) {
 		if (++session->integrity_failures > kMaximumIntegrityFailures) {
 			close_session(*session, DisconnectReason::AuthenticationFailed);
 		}
@@ -659,28 +790,50 @@ void ClusterOrchestrator::handle_authenticated_packet(const std::shared_ptr<Mast
 			break;
 		}
 		case PacketType::CapabilitiesAdvertisement: {
-			if (plain.size() < sizeof(NodeHardwareCapabilities)) {
+			NodeAdvertisement parsed_ad{};
+			if (const auto wire_ad = decode_capabilities_advertisement(plain)) {
+				parsed_ad = *wire_ad;
+			} else if (plain.size() >= sizeof(NodeHardwareCapabilities)) {
+				std::memcpy(&parsed_ad.hardware, plain.data(), sizeof(NodeHardwareCapabilities));
+				parsed_ad.role = ClusterNodeRole::Worker;
+			} else {
 				break;
 			}
-			NodeHardwareCapabilities remote{};
-			std::memcpy(&remote, plain.data(), sizeof(NodeHardwareCapabilities));
+			const NodeHardwareCapabilities& remote = parsed_ad.hardware;
 			if (session->node_id == 0U) {
 				ClusterNodeDescriptor descriptor{};
 				std::string host;
 				uint16_t port = 0;
 				static_cast<void>(split_peer_address(transport_.peer_address(session->peer_id), host, port));
-				descriptor.name = "worker-" + std::to_string(session->peer_id);
-				descriptor.endpoint = TransportEndpoint{host, port};
+				descriptor.name = !parsed_ad.name.empty() ? parsed_ad.name : ("worker-" + std::to_string(session->peer_id));
+				descriptor.endpoint = TransportEndpoint{host, (parsed_ad.listen_port != 0U) ? parsed_ad.listen_port : port};
 				descriptor.static_weight = 1.0;
 				descriptor.enabled = true;
-				const auto registered = registry_.register_node(descriptor, NodeState::Unauthenticated, now);
-				if (!registered.has_value()) {
-					close_session(*session, DisconnectReason::SessionLimit);
-					break;
+				auto target_node = registry_.find_by_endpoint(descriptor.endpoint);
+				if (target_node.has_value()) {
+					const auto existing_session = sessions_by_node_.find(*target_node);
+					if (existing_session != sessions_by_node_.end() && existing_session->second != session) {
+						if (existing_session->second->authenticated) {
+							close_session(*session, DisconnectReason::Requested);
+							break;
+						}
+						close_session(*existing_session->second, DisconnectReason::Requested);
+						sessions_by_peer_.erase(existing_session->second->peer_id);
+						sessions_by_node_.erase(existing_session);
+					}
+					registry_.visit(*target_node, [&](ClusterNode& node) {
+						node.on_transport_lost(now);
+					});
+				} else {
+					target_node = registry_.register_node(descriptor, NodeState::Unauthenticated, now);
+					if (!target_node.has_value()) {
+						close_session(*session, DisconnectReason::SessionLimit);
+						break;
+					}
 				}
-				session->node_id = *registered;
-				sessions_by_node_[*registered] = session;
-				static_cast<void>(registry_.bind_peer(*registered, session->peer_id, now));
+				session->node_id = *target_node;
+				sessions_by_node_[*target_node] = session;
+				static_cast<void>(registry_.bind_peer(*target_node, session->peer_id, now));
 			}
 			HandshakeVerdict verdict = HandshakeVerdict::Accepted;
 			const NodeHardwareCapabilities local = local_capabilities_;
@@ -690,11 +843,10 @@ void ClusterOrchestrator::handle_authenticated_packet(const std::shared_ptr<Mast
 					return;
 				}
 				static_cast<void>(node.begin_handshake(now));
-				NodeAdvertisement advertisement{};
-				advertisement.hardware = remote;
-				advertisement.role = ClusterNodeRole::Worker;
-				advertisement.name = node.descriptor().name;
-				verdict = node.accept_advertisement(advertisement, local, false, now);
+				if (parsed_ad.name.empty()) {
+					parsed_ad.name = node.descriptor().name;
+				}
+				verdict = node.accept_advertisement(parsed_ad, local, false, now);
 				if (verdict == HandshakeVerdict::Accepted) {
 					static_cast<void>(node.transition_to(NodeState::Synchronized, now));
 					static_cast<void>(node.mark_ready(now));
@@ -702,7 +854,10 @@ void ClusterOrchestrator::handle_authenticated_packet(const std::shared_ptr<Mast
 				}
 			});
 			if (verdict != HandshakeVerdict::Accepted) {
-				Core::log_warning("[Cluster] Handshake rejected for peer " + std::to_string(session->peer_id) + ": " + handshake_verdict_name(verdict));
+				const std::string verdict_detail = (verdict == HandshakeVerdict::AbiMismatch)
+					? " (version/ABI mismatch: update cluster_worker to match this engine)"
+					: "";
+				Core::log_warning("[Cluster] Handshake rejected for peer " + std::to_string(session->peer_id) + ": " + handshake_verdict_name(verdict) + verdict_detail);
 				close_session(*session, (verdict == HandshakeVerdict::AbiMismatch) ? DisconnectReason::AbiMismatch : DisconnectReason::InvalidCapabilities);
 			} else {
 				Core::log_info("[Cluster] Node '" + accepted_name + "' (peer " + std::to_string(session->peer_id) + ") authenticated and ready: " + std::to_string(remote.logical_cores) + " threads, " + (remote.has_vulkan_compute ? (remote.has_fp64_support ? "Vulkan FP64 GPU" : "Vulkan FP32 GPU") : "CPU only") + ", weight " + std::to_string(remote.relative_performance_weight));
@@ -737,6 +892,7 @@ void ClusterOrchestrator::handle_authenticated_packet(const std::shared_ptr<Mast
 				const double execution_seconds = static_cast<double>(decoded.header.execution_time_us) * 1.0e-6;
 				const double round_trip = seconds_between(tile_dispatch_time_[tile], now);
 				const auto pixel_count = static_cast<uint32_t>(geometry->pixel_count());
+				record_node_success(session->node_id);
 				registry_.visit(session->node_id, [=](ClusterNode& node) {
 					node.register_completion(pixel_count, execution_seconds, round_trip, now);
 				});
@@ -1229,6 +1385,15 @@ bool ClusterOrchestrator::prepare_frame_workload(
 ) {
 	thread_local std::vector<NodeCapacityInput> capacities;
 	registry_.collect_capacity_inputs(capacities);
+	const ClusterTimePoint now = ClusterClock::now();
+	for (NodeCapacityInput& input : capacities) {
+		const auto session_it = sessions_by_node_.find(input.node_id);
+		const uint32_t peer_id = (session_it != sessions_by_node_.end()) ? session_it->second->peer_id : kInvalidPeerId;
+		bool throttled = false;
+		if (!is_node_healthy_for_dispatch(input.node_id, peer_id, now, throttled)) {
+			input.eligible = false;
+		}
+	}
 	NodeCapacityInput local{};
 	local.node_id = kLocalNodeIdentifier;
 	local.is_local = true;
@@ -1249,8 +1414,8 @@ void ClusterOrchestrator::send_remote_tasks(
 ) {
 	const uint32_t width = constants.screen_width;
 	const uint32_t height = constants.screen_height;
-	const uint8_t flags = bodies_empty ? kTileTaskFlagNoBodies : static_cast<uint8_t>(0U);
-	const auto mode = static_cast<TileCompressionMode>(std::min(config_.performance.compression_mode, kMaximumCompressionIndex));
+	const uint8_t base_flags = bodies_empty ? kTileTaskFlagNoBodies : static_cast<uint8_t>(kTileTaskFlagReuseLatestBodies);
+	const uint32_t max_inflight = std::max(1U, config_.performance.max_inflight_tiles_per_worker);
 
 	thread_local std::vector<uint8_t> task_buffer(kRenderTileTaskPayloadBytes);
 	RenderTileTaskPayload task{};
@@ -1270,11 +1435,20 @@ void ClusterOrchestrator::send_remote_tasks(
 			continue;
 		}
 		MasterPeerSession& session = *session_it->second;
+		const TileCompressionMode mode = select_compression_for_node(slot.node_id, session.peer_id);
 		DispatchTiming timing{};
-		registry_.visit(slot.node_id, [&timing](ClusterNode& node) { timing = node.dispatch_timing(); });
+		uint32_t current_inflight = 0;
+		registry_.visit(slot.node_id, [&timing, &current_inflight](ClusterNode& node) {
+			timing = node.dispatch_timing();
+			current_inflight = node.in_flight_tasks();
+		});
 
 		for (const uint32_t tile : tiles) {
-			const auto header = make_render_tile_task_header(tile, width, height, 0U, flags, mode);
+			if (current_inflight >= max_inflight) {
+				undispatched.push_back(tile);
+				continue;
+			}
+			const auto header = make_render_tile_task_header(tile, width, height, 0U, base_flags, mode);
 			if (!header.has_value()) {
 				undispatched.push_back(tile);
 				continue;
@@ -1288,10 +1462,67 @@ void ClusterOrchestrator::send_remote_tasks(
 			const uint32_t pixel_count = static_cast<uint32_t>(header->tile_width) * header->tile_height;
 			if (scheduler_.mark_dispatched(tile, slot.node_id, now, pixel_count, timing)) {
 				tile_dispatch_time_[tile] = now;
+				++current_inflight;
 				registry_.visit(slot.node_id, [now](ClusterNode& node) { static_cast<void>(node.register_dispatch(now)); });
 			}
 		}
 	}
+}
+
+uint32_t ClusterOrchestrator::redistribute_tiles_to_healthy_workers(
+	uint64_t frame_index,
+	const Render::GpuCameraPushConstants& constants,
+	bool bodies_empty,
+	ClusterTimePoint now,
+	std::span<const uint32_t> tiles,
+	std::vector<uint32_t>& fallback_local
+) {
+	if (tiles.empty()) {
+		return 0;
+	}
+	std::vector<std::shared_ptr<MasterPeerSession>> healthy_sessions;
+	for (const auto& [node_id, session] : sessions_by_node_) {
+		if (!session->authenticated) {
+			continue;
+		}
+		bool throttled = false;
+		if (is_node_healthy_for_dispatch(node_id, session->peer_id, now, throttled)) {
+			healthy_sessions.push_back(session);
+		}
+	}
+	if (healthy_sessions.empty()) {
+		fallback_local.insert(fallback_local.end(), tiles.begin(), tiles.end());
+		return 0;
+	}
+
+	const uint32_t width = constants.screen_width;
+	const uint32_t height = constants.screen_height;
+	const uint8_t base_flags = bodies_empty ? kTileTaskFlagNoBodies : static_cast<uint8_t>(kTileTaskFlagReuseLatestBodies);
+	thread_local std::vector<uint8_t> task_buffer(kRenderTileTaskPayloadBytes);
+	RenderTileTaskPayload task{};
+	task.camera_constants = constants;
+	task.dispatch_timestamp = to_seconds(now);
+
+	uint32_t redistributed = 0;
+	size_t cursor = 0;
+	for (const uint32_t tile : tiles) {
+		const auto& session = healthy_sessions[cursor % healthy_sessions.size()];
+		++cursor;
+		const TileCompressionMode mode = select_compression_for_node(session->node_id, session->peer_id);
+		const auto header = make_render_tile_task_header(tile, width, height, 0U, base_flags, mode);
+		if (!header.has_value()) {
+			fallback_local.push_back(tile);
+			continue;
+		}
+		task.header = *header;
+		const size_t task_bytes = serialize_render_tile_task(task, task_buffer);
+		if (task_bytes == 0U || !send_encrypted_packet(*session, PacketType::TaskAssignment, frame_index, std::span<const uint8_t>(task_buffer.data(), task_bytes), TransportChannel::TileData)) {
+			fallback_local.push_back(tile);
+			continue;
+		}
+		++redistributed;
+	}
+	return redistributed;
 }
 
 bool ClusterOrchestrator::render_tiles_software(
@@ -1469,6 +1700,7 @@ bool ClusterOrchestrator::dispatch_frame(
 			return false;
 		}
 		reclaimed_by_node_loss_.clear();
+		frame_crashes_recovered_ = 0;
 		frame_bytes_received_ = 0;
 		frame_decode_seconds_ = 0.0;
 		frame_local_seconds_ = 0.0;
@@ -1486,15 +1718,18 @@ bool ClusterOrchestrator::dispatch_frame(
 
 	bool cancelled = false;
 	uint32_t reclaimed_count = 0;
+	uint32_t redistributed_count = 0;
 	if (!run_local_batch(constants, initial_local, bodies, window, frame_index, renderer, cancel_flag)) {
 		cancelled = cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed);
 	}
 
 	const double frame_timeout = offline ? kOfflineFrameTimeoutSeconds : std::max(static_cast<double>(config_.performance.tile_timeout_ms) * 1.0e-3, 0.004);
 	const auto frame_deadline = frame_start + std::chrono::duration_cast<ClusterClock::duration>(std::chrono::duration<double>(frame_timeout));
+	const auto recovery_policy = static_cast<TileRecoveryPolicy>(std::min<uint32_t>(config_.performance.recovery_policy, 2U));
 
 	std::vector<ReclaimedTile> reclaimed;
 	std::vector<uint32_t> retry;
+	std::vector<uint32_t> local_fallback;
 	while (!cancelled && !scheduler_.is_frame_complete()) {
 		if ((cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed)) || !is_cluster_operational()) {
 			cancelled = true;
@@ -1505,6 +1740,7 @@ bool ClusterOrchestrator::dispatch_frame(
 			break;
 		}
 		retry.clear();
+		local_fallback.clear();
 		reclaimed.clear();
 		{
 			std::lock_guard<std::mutex> lock(pump_mutex_);
@@ -1516,6 +1752,7 @@ bool ClusterOrchestrator::dispatch_frame(
 		for (const ReclaimedTile& tile : reclaimed) {
 			retry.push_back(tile.tile_index);
 			if (tile.reason == ReclaimReason::Timeout) {
+				record_node_failure(tile.node_id, now);
 				registry_.visit(tile.node_id, [now](ClusterNode& node) { node.register_deadline_miss(now); });
 			}
 		}
@@ -1524,7 +1761,19 @@ bool ClusterOrchestrator::dispatch_frame(
 			std::this_thread::sleep_for(kWaitInterval);
 			continue;
 		}
-		if (!run_local_batch(constants, retry, bodies, window, frame_index, renderer, cancel_flag)) {
+		if (recovery_policy == TileRecoveryPolicy::RedistributeToHealthyWorkers) {
+			std::lock_guard<std::mutex> lock(pump_mutex_);
+			redistributed_count += redistribute_tiles_to_healthy_workers(frame_index, constants, bodies.empty(), now, retry, local_fallback);
+		} else if (recovery_policy == TileRecoveryPolicy::HybridSpeculative) {
+			{
+				std::lock_guard<std::mutex> lock(pump_mutex_);
+				redistributed_count += redistribute_tiles_to_healthy_workers(frame_index, constants, bodies.empty(), now, retry, local_fallback);
+			}
+			local_fallback = retry;
+		} else {
+			local_fallback = std::move(retry);
+		}
+		if (!local_fallback.empty() && !run_local_batch(constants, local_fallback, bodies, window, frame_index, renderer, cancel_flag)) {
 			cancelled = cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed);
 		}
 	}
@@ -1597,6 +1846,17 @@ bool ClusterOrchestrator::dispatch_frame(
 	telemetry.tiles_remote = static_cast<uint32_t>(statistics_after.tiles_completed_remote - statistics_before.tiles_completed_remote);
 	telemetry.tiles_local = static_cast<uint32_t>(statistics_after.tiles_completed_local - statistics_before.tiles_completed_local);
 	telemetry.tiles_reclaimed = reclaimed_count;
+	telemetry.tiles_redistributed = redistributed_count;
+	telemetry.worker_crashes_recovered = frame_crashes_recovered_;
+	{
+		std::lock_guard<std::mutex> lock(pump_mutex_);
+		const auto now_tel = ClusterClock::now();
+		uint32_t q_count = 0;
+		for (const auto& [nid, until] : node_quarantine_until_) {
+			if (now_tel < until) ++q_count;
+		}
+		telemetry.quarantined_workers = q_count;
+	}
 	telemetry.workers_active = static_cast<uint32_t>(registry_.schedulable_count());
 	telemetry.bytes_received = bytes_received;
 	telemetry.dispatch_ms = dispatch_seconds * 1.0e3;

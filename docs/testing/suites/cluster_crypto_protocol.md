@@ -14,16 +14,20 @@ Envelopes initialized with magic `0x52454C44` and protocol version 1; Alice and 
 
 | Section | Check | Criterion |
 | --- | --- | --- |
-| Packet Binary Envelopes | Envelope size | Exactly 48 bytes |
-| Packet Binary Envelopes | Magic identifier | Equal to `0x52454C44` |
-| Packet Binary Envelopes | Protocol version | Equal to 1 |
-| Packet Binary Envelopes | Validation | Success on 48 bytes, failure on 47 bytes |
+| Packet Binary Envelopes & CRC32 | CRC32 integrity | `verify_crc32` accepts matching payload and rejects single-bit alteration |
+| Packet Binary Envelopes & CRC32 | Envelope size & fields | Size is 48 bytes, magic `0x52454C44`, version 1, matching `payload_bytes` and `payload_crc32` |
+| Packet Binary Envelopes & CRC32 | Validation | Succeeds on exact buffer; rejects truncated buffer, bad magic, and bad version |
 | X25519 Diffie-Hellman Key Exchange | Handshake | Server and client handshakes succeed and channels established |
 | ChaCha20-Poly1305 AEAD Encrypt & Decrypt | Handshake | Transmitter and receiver channels established |
 | ChaCha20-Poly1305 AEAD Encrypt & Decrypt | Sealing | Encryption and decryption of 64 KiB payload succeed |
 | ChaCha20-Poly1305 AEAD Encrypt & Decrypt | Fidelity | Decrypted payload matches plaintext byte-for-byte |
 | ChaCha20-Poly1305 AEAD Encrypt & Decrypt | Tampering rejection | Ciphertext byte flip and AAD header tampering rejected |
-| ChaCha20-Poly1305 AEAD Encrypt & Decrypt | Anti-replay | Duplicate sequence number rejected |
+| ChaCha20-Poly1305 AEAD Encrypt & Decrypt | Anti-replay & reset | Duplicate sequence rejected; empty payload round-trips; `reset()` clears state |
+| Token Mismatch, Channel Isolation & 256-Packet Replay Window | Token mismatch | Mismatched pre-shared token fails AEAD verification |
+| Token Mismatch, Channel Isolation & 256-Packet Replay Window | Channel isolation | Channel 0 ciphertext rejected on channel 1; channel 1 operates independently |
+| Token Mismatch, Channel Isolation & 256-Packet Replay Window | 256-packet window | Sequential and out-of-order sequences within 256 packets accepted; duplicates and expired sequences rejected |
+| Discovery Beacon & Token Hex Validation | Hex token parsing | Short and non-hex tokens rejected; 64-char hex token accepted |
+| Discovery Beacon & Token Hex Validation | Beacon wire & CRC32 | 88-byte `DiscoveryBeacon` parses cleanly and rejects corrupted CRC32; cluster tags differ by mesh name |
 | Throughput Performance Measurement | Benchmark setup | Benchmark channel established |
 | Throughput Performance Measurement | Rate | ChaCha20-Poly1305 throughput exceeds 5.0 MB/s |
 

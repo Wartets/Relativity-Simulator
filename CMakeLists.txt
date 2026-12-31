@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.027
+	VERSION 0.5.4.028
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -386,10 +386,12 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/cluster_master_service.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/compute_kernels.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/gpu_nbody_executor.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/network_utils.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/slurm_interface.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/tile_renderer.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/worker_options.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/worker_service.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/src/distributed/worker_window.cpp
 	)
 	target_include_directories(relativistic_distributed PUBLIC
 		$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
@@ -409,7 +411,7 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1
 		RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1
 	)
-	target_link_libraries(relativistic_distributed PUBLIC lz4_static enet Vulkan::Vulkan relativistic_core)
+	target_link_libraries(relativistic_distributed PUBLIC lz4_static enet Vulkan::Vulkan relativistic_core imgui_lib)
 	if (WIN32)
 		target_link_libraries(relativistic_distributed PUBLIC ws2_32 winmm)
 	endif()
@@ -1169,31 +1171,48 @@ elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	endif()
 endif()
 
-add_executable(headless_exporter apps/headless_exporter/main.cpp)
-target_link_libraries(headless_exporter PRIVATE relativistic_core)
+set(HEADLESS_EXPORTER_SOURCES apps/headless_exporter/main.cpp)
+if (WIN32 AND ENGINE_HAS_RESOURCES)
+	configure_file(resources/headless_exporter.manifest ${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.manifest @ONLY)
+	configure_file(resources/headless_exporter.rc.in ${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.rc @ONLY)
+	list(APPEND HEADLESS_EXPORTER_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.rc)
+	set_source_files_properties(
+		${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.rc
+		PROPERTIES OBJECT_DEPENDS "${ENGINE_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.manifest"
+	)
+endif()
+add_executable(HeadlessExporter ${HEADLESS_EXPORTER_SOURCES})
+add_custom_target(headless_exporter DEPENDS HeadlessExporter)
+set_target_properties(HeadlessExporter PROPERTIES OUTPUT_NAME "HeadlessExporter")
+target_link_libraries(HeadlessExporter PRIVATE relativistic_core)
+target_compile_definitions(HeadlessExporter PRIVATE "RELATIVISTIC_VERSION_STRING=\"${ENGINE_VERSION_STRING}\"")
 if (ENGINE_ENABLE_DISTRIBUTED)
-	target_link_libraries(headless_exporter PRIVATE relativistic_distributed)
+	target_link_libraries(HeadlessExporter PRIVATE relativistic_distributed)
 endif()
 if (MSVC)
-	target_compile_options(headless_exporter PRIVATE /bigobj)
+	target_compile_options(HeadlessExporter PRIVATE /bigobj)
+	if (ENGINE_HAS_RESOURCES)
+		target_link_options(HeadlessExporter PRIVATE /MANIFEST:NO)
+	endif()
 elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-	target_compile_options(headless_exporter PRIVATE -g1 -fno-omit-frame-pointer)
+	target_compile_options(HeadlessExporter PRIVATE -g1 -fno-omit-frame-pointer)
 endif()
 if (WIN32)
-	target_link_libraries(headless_exporter PRIVATE ws2_32 winmm)
+	target_link_libraries(HeadlessExporter PRIVATE advapi32 shell32 user32 ws2_32 winmm)
 	if (MINGW AND ENGINE_PORTABLE_EXE)
-		target_link_options(headless_exporter PRIVATE -static -static-libgcc -static-libstdc++)
+		target_link_options(HeadlessExporter PRIVATE -static -static-libgcc -static-libstdc++)
 	endif()
 endif()
 if (APPLE)
-	target_link_libraries(headless_exporter PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
-	set_target_properties(headless_exporter PROPERTIES
+	target_link_libraries(HeadlessExporter PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
+	set_target_properties(HeadlessExporter PROPERTIES
 		BUILD_WITH_INSTALL_RPATH TRUE
 		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
 	)
 elseif (UNIX AND NOT WIN32)
-	target_link_libraries(headless_exporter PRIVATE pthread dl)
-	set_target_properties(headless_exporter PROPERTIES
+	target_link_libraries(HeadlessExporter PRIVATE pthread dl)
+	target_link_options(HeadlessExporter PRIVATE -rdynamic)
+	set_target_properties(HeadlessExporter PROPERTIES
 		BUILD_WITH_INSTALL_RPATH TRUE
 		INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
 	)
@@ -1205,7 +1224,8 @@ if (WIN32 AND ENGINE_HAS_RESOURCES)
 endif()
 
 add_executable(startup_preview ${STARTUP_PREVIEW_SOURCES})
-target_link_libraries(startup_preview PRIVATE relativistic_core)
+target_link_libraries(startup_preview PRIVATE relativistic_core imgui_lib)
+target_compile_definitions(startup_preview PRIVATE "RELATIVISTIC_VERSION_STRING=\"${ENGINE_VERSION_STRING}\"")
 if (WIN32)
 	target_compile_definitions(startup_preview PRIVATE UNICODE _UNICODE)
 	target_link_libraries(startup_preview PRIVATE dwmapi msimg32 comctl32 shell32 gdi32 user32 ws2_32 winmm)
@@ -1235,82 +1255,105 @@ elseif (UNIX AND NOT WIN32)
 endif()
 
 if (ENGINE_ENABLE_DISTRIBUTED)
-	add_executable(cluster_worker apps/cluster_worker/main.cpp)
-	target_link_libraries(cluster_worker PRIVATE relativistic_distributed relativistic_core)
+	set(CLUSTER_WORKER_SOURCES apps/cluster_worker/main.cpp)
+	if (WIN32 AND ENGINE_HAS_RESOURCES)
+		configure_file(resources/cluster_worker.manifest ${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.manifest @ONLY)
+		configure_file(resources/cluster_worker.rc.in ${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.rc @ONLY)
+		list(APPEND CLUSTER_WORKER_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.rc)
+		set_source_files_properties(
+			${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.rc
+			PROPERTIES OBJECT_DEPENDS "${ENGINE_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.manifest"
+		)
+	endif()
+	add_executable(ClusterWorker ${CLUSTER_WORKER_SOURCES})
+	add_custom_target(cluster_worker DEPENDS ClusterWorker)
+	set_target_properties(ClusterWorker PROPERTIES OUTPUT_NAME "ClusterWorker")
+	target_link_libraries(ClusterWorker PRIVATE relativistic_distributed relativistic_core imgui_lib)
+	target_compile_definitions(ClusterWorker PRIVATE "RELATIVISTIC_VERSION_STRING=\"${ENGINE_VERSION_STRING}\"")
 	if (TARGET relativistic_cluster_tile_shaders)
-		add_dependencies(cluster_worker relativistic_cluster_tile_shaders)
-		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_TILE_SPIRV=1)
+		add_dependencies(ClusterWorker relativistic_cluster_tile_shaders)
+		target_compile_definitions(ClusterWorker PRIVATE RELATIVISTIC_EMBEDDED_TILE_SPIRV=1)
 	endif()
 	if (TARGET relativistic_cluster_tile_fp32_shaders)
-		add_dependencies(cluster_worker relativistic_cluster_tile_fp32_shaders)
-		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
+		add_dependencies(ClusterWorker relativistic_cluster_tile_fp32_shaders)
+		target_compile_definitions(ClusterWorker PRIVATE RELATIVISTIC_EMBEDDED_TILE_FP32_SPIRV=1)
 	endif()
 	if (TARGET relativistic_cluster_tile_ds_shaders)
-		add_dependencies(cluster_worker relativistic_cluster_tile_ds_shaders)
-		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1)
+		add_dependencies(ClusterWorker relativistic_cluster_tile_ds_shaders)
+		target_compile_definitions(ClusterWorker PRIVATE RELATIVISTIC_EMBEDDED_TILE_DS_SPIRV=1)
 	endif()
 	if (TARGET relativistic_nbody_shaders)
-		add_dependencies(cluster_worker relativistic_nbody_shaders)
-		target_compile_definitions(cluster_worker PRIVATE RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1)
+		add_dependencies(ClusterWorker relativistic_nbody_shaders)
+		target_compile_definitions(ClusterWorker PRIVATE RELATIVISTIC_EMBEDDED_NBODY_SPIRV=1)
 	endif()
 	if (WIN32 AND MINGW AND ENGINE_PORTABLE_EXE)
-		target_link_options(cluster_worker PRIVATE -static -static-libgcc -static-libstdc++)
+		target_link_options(ClusterWorker PRIVATE -static -static-libgcc -static-libstdc++)
 	endif()
 	if (APPLE)
-		target_link_libraries(cluster_worker PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
-		set_target_properties(cluster_worker PROPERTIES
+		target_link_libraries(ClusterWorker PRIVATE "-framework Cocoa" "-framework IOKit" "-framework CoreVideo" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
+		set_target_properties(ClusterWorker PROPERTIES
 			BUILD_WITH_INSTALL_RPATH TRUE
 			INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
 		)
 	elseif (UNIX AND NOT WIN32)
-		target_link_libraries(cluster_worker PRIVATE pthread dl)
-		set_target_properties(cluster_worker PROPERTIES
+		target_link_libraries(ClusterWorker PRIVATE pthread dl)
+		set_target_properties(ClusterWorker PROPERTIES
 			BUILD_WITH_INSTALL_RPATH TRUE
 			INSTALL_RPATH "${CMAKE_INSTALL_RPATH}"
 		)
 	endif()
+	if (WIN32)
+		target_link_libraries(ClusterWorker PRIVATE advapi32 shell32 user32 gdi32 dwmapi)
+		if (MSVC AND ENGINE_HAS_RESOURCES)
+			target_link_options(ClusterWorker PRIVATE /MANIFEST:NO)
+		endif()
+	endif()
 	if (MSVC)
-		target_compile_options(cluster_worker PRIVATE /bigobj)
+		target_compile_options(ClusterWorker PRIVATE /bigobj)
 	elseif (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-		target_compile_options(cluster_worker PRIVATE -g1 -fno-omit-frame-pointer)
+		target_compile_options(ClusterWorker PRIVATE -g1 -fno-omit-frame-pointer)
+		if (NOT WIN32 AND NOT APPLE)
+			target_link_options(ClusterWorker PRIVATE -rdynamic)
+		endif()
 	endif()
 endif()
 
 if (TARGET relativistic_compute_shaders)
 	add_dependencies(RelativisticEngine relativistic_compute_shaders)
-	add_dependencies(headless_exporter relativistic_compute_shaders)
+	add_dependencies(HeadlessExporter relativistic_compute_shaders)
 endif()
 
 if (TARGET relativistic_cluster_tile_shaders)
 	add_dependencies(RelativisticEngine relativistic_cluster_tile_shaders)
-	add_dependencies(headless_exporter relativistic_cluster_tile_shaders)
+	add_dependencies(HeadlessExporter relativistic_cluster_tile_shaders)
 endif()
 
 if (TARGET relativistic_cluster_tile_fp32_shaders)
 	add_dependencies(RelativisticEngine relativistic_cluster_tile_fp32_shaders)
-	add_dependencies(headless_exporter relativistic_cluster_tile_fp32_shaders)
+	add_dependencies(HeadlessExporter relativistic_cluster_tile_fp32_shaders)
 endif()
 
 if (TARGET relativistic_cluster_tile_ds_shaders)
 	add_dependencies(RelativisticEngine relativistic_cluster_tile_ds_shaders)
-	add_dependencies(headless_exporter relativistic_cluster_tile_ds_shaders)
+	add_dependencies(HeadlessExporter relativistic_cluster_tile_ds_shaders)
 endif()
 
 if (TARGET relativistic_nbody_shaders)
 	add_dependencies(RelativisticEngine relativistic_nbody_shaders)
-	add_dependencies(headless_exporter relativistic_nbody_shaders)
+	add_dependencies(HeadlessExporter relativistic_nbody_shaders)
 endif()
 
 include(GNUInstallDirs)
 
-if (TARGET cluster_worker)
-	install(TARGETS cluster_worker
+if (TARGET ClusterWorker)
+	install(TARGETS ClusterWorker
 		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 		COMPONENT Application
+		OPTIONAL
 	)
 endif()
 
-install(TARGETS RelativisticEngine headless_exporter
+install(TARGETS RelativisticEngine HeadlessExporter
 	RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 	COMPONENT Application
 )

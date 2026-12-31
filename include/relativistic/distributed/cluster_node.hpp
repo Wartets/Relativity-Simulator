@@ -269,13 +269,14 @@ struct CapabilitiesAdvertisementWire {
 	uint32_t role{0};
 	uint16_t listen_port{0};
 	uint16_t padding{0};
+	std::array<char, 16> engine_version{};
 };
 
 #pragma pack(pop)
 
 static_assert(sizeof(HeartbeatPayload) == 24);
 static_assert(sizeof(ClockSyncPayload) == 32);
-static_assert(sizeof(CapabilitiesAdvertisementWire) == 76);
+static_assert(sizeof(CapabilitiesAdvertisementWire) == 92);
 static_assert(DistributedPayload<HeartbeatPayload>);
 static_assert(DistributedPayload<ClockSyncPayload>);
 static_assert(DistributedPayload<CapabilitiesAdvertisementWire>);

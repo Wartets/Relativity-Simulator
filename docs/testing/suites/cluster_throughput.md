@@ -17,9 +17,10 @@ A high-spin Kerr black hole ($M = 1.0, a = 0.998$) with a primary accretion disk
 | Correctness & Invariant Validation | Physical validity | All output pixels have finite radiances |
 | Correctness & Invariant Validation | Ray classification | Kerr shadow produces absorbed rays and escape rays reach sky |
 | Baseline Local Throughput | Operational bound | Local throughput exceeds 0.1 MPx/s |
-| Multi-Worker Scaling Simulation | Orchestration | Master orchestrator and worker nodes start successfully |
+| Multi-Worker Scaling Simulation | Orchestration | Master orchestrator and both worker nodes start and authenticate |
 | Multi-Worker Scaling Simulation | Performance | Cluster dispatch operates with positive throughput (> 0.1 MPx/s) |
-| Compression Codec Bandwidth Comparison | LZ4 throughput | Real-time compression throughput exceeds 300 MB/s |
+| Compression Codec Bandwidth Comparison | LZ4 throughput | Real-time LZ4 compression throughput exceeds 300 MB/s |
+| Compression Codec Bandwidth Comparison | QOI-HDR throughput | Real-time QOI-HDR compression throughput exceeds 20 MB/s |
 
 ## Justification
 
@@ -27,7 +28,7 @@ Correctness verification is strictly decoupled from timing: non-finite values or
 
 ## Measurements
 
-Baseline throughput (`baseline_throughput`, MPx/s), baseline frame time (`baseline_frame_time`, ms), cluster throughput (`cluster_throughput`, MPx/s), cluster speedup factor (`cluster_speedup_factor`, ratio), DirectRaw throughput (`codec_direct_raw_throughput`, MB/s), and LZ4 compression throughput (`codec_lz4_compression_throughput`, MB/s).
+Baseline throughput (`baseline_throughput`, MPx/s), baseline frame time (`baseline_frame_time`, ms), cluster throughput (`cluster_throughput`, MPx/s), cluster speedup factor (`cluster_speedup_factor`, ratio), DirectRaw throughput (`codec_direct_raw_throughput`, MB/s), LZ4 compression throughput (`codec_lz4_compression_throughput`, MB/s), and QOI-HDR compression throughput (`codec_qoi_hdr_compression_throughput`, MB/s).
 
 ## Acceptance
 

@@ -64,7 +64,7 @@ Primary references:
   - [Operating-system platform bootstrap](docs/ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem): per-monitor v2 DPI scaling, explicit Application User Model ID registration, heap corruption termination, and asset path normalization across ancestor directories ([Technical Manual](docs/TECHNICAL_MANUAL.md#214-application-lifecycle-platform-bootstrap--startup-window-subsystem)).
   - [Single-instance mutual exclusion](docs/ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem): Win32 named mutex and POSIX advisory lockfile with existing window detection, unminimizing, and foreground activation.
   - [Staged startup progress monitoring](docs/ARCHITECTURE.md#215-application-lifecycle-platform-bootstrap--startup-window-subsystem): 9 sequential range stages (`StartupStage`), asymptotic creep limit smoothing, cooperative cancellation, and live shader compilation tracking.
-  - [Autonomous native Win32 splash window](docs/TECHNICAL_MANUAL.md#214-application-lifecycle-platform-bootstrap--startup-window-subsystem): background worker thread with `std::promise` synchronization, flicker-free GDI double-buffering.
+  - [Autonomous startup splash window](docs/TECHNICAL_MANUAL.md#214-application-lifecycle-platform-bootstrap--startup-window-subsystem): native Win32 GDI double-buffered window on a dedicated thread and cross-platform GLFW/OpenGL/ImGui window on Linux and macOS with interactive GPU precision and optimization selection.
 
 - **Relativistic Hydrodynamics and Compact Objects**
   - [GRHD/GRMHD 3+1 conservative formulation](docs/MATHEMATICAL_FORMULATION.md#4-relativistic-hydrodynamics-grhdgrmhd) with [WENO5-JS, WENO5-Z, and MP5 reconstructions](docs/DESCRIPTION.md#61-curved-spacetime-hydrodynamics) and [TVD slope limiters](docs/MATHEMATICAL_FORMULATION.md#45-high-order-spatial-reconstruction-schemes).
@@ -99,12 +99,12 @@ Primary references:
   - [Zero-overhead offline autonomy](docs/ARCHITECTURE.md#214-distributed-compute-subsystem--heterogeneous-cluster-architecture): complete decoupling ensuring zero network allocations, sockets, or thread overhead when `cluster.enabled = 0`.
   - [Dynamic latency-damped load balancing](docs/MATHEMATICAL_FORMULATION.md#101-latency-damped-capacity-share-formulation) allocating tile quotas proportionally to measured throughput and $(\text{RTT})^{-\alpha}$ latency penalties.
   - [Fault-tolerant dynamic work stealing](docs/MATHEMATICAL_FORMULATION.md#103-dynamic-work-stealing-deadline-threshold) reclaiming stalled remote tiles onto the local thread pool upon deadline expiration without frame drops.
-  - [Cryptographic transport channel](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine): X25519 ECDH key agreement, HKDF-SHA256 derivation, and ChaCha20-Poly1305 AEAD authenticated encryption with a 64-packet anti-replay sliding window.
-  - [Adaptive tile compression codecs](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine): DirectRaw for local 10GbE LAN, QOI HDR with FP16 radiance and RLE, and LZ4 block compression with SIMD channel-shuffling delivering $> 3.5\,\text{GB/s}$ decompression throughput.
+  - [Cryptographic transport channel](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine): X25519 ECDH key agreement, HKDF-SHA256 derivation, and ChaCha20-Poly1305 AEAD authenticated encryption with a 256-packet anti-replay sliding window.
+  - [Adaptive tile compression codecs](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine): DirectRaw for local 10GbE LAN, QOI HDR with FP16 radiance and RLE, and LZ4 block compression.
   - [SIMD radiance data sanitization](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine) guarding against IEEE 754 NaNs, infinities, and unphysical negative fluxes.
   - [Distributed task routing](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine): five task classes encompassing $32 \times 32$ ray-traced viewport tiles with pre-pass culling, capture studio image bands, row-partitioned post-Newtonian N-body accelerations evaluated on GPU via `GpuNBodyExecutor` (`nbody_accel_fp64.comp`) or CPU, Monte Carlo geodesic bundle ensembles, and polynomial chaos stochastic quadratures.
-  - [UDP multicast auto-discovery](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine) on `239.255.77.88:42424` via packed 72-byte `DiscoveryBeacon` datagrams with SHA-256 namespace tag derivation and [HPC Slurm cluster integration](docs/CLI_REFERENCE.md#5-cluster-compute-worker-cluster_worker) with automatic MPI rank and nodelist detection.
-  - [Dedicated SPIR-V compute shaders](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine): `cluster_tile_tracer_fp64.comp` and `nbody_accel_fp64.comp`.
+  - [UDP multicast auto-discovery](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine) on `239.255.77.88:42424` via packed 88-byte `DiscoveryBeacon` datagrams with SHA-256 namespace tag derivation and [HPC Slurm cluster integration](docs/CLI_REFERENCE.md#5-cluster-compute-worker-cluster_worker) with automatic MPI rank and nodelist detection.
+  - [Dedicated SPIR-V compute shaders](docs/TECHNICAL_MANUAL.md#213-distributed-computing--cluster-engine): `cluster_tile_tracer_fp64.comp.spv`, `cluster_tile_tracer_ds.comp.spv`, `cluster_tile_tracer_fp32.comp.spv`, and `nbody_accel_fp64.comp.spv`.
   - [Distributed verification test suites](docs/testing/README.md#test-catalog): cluster cryptography ([suites/cluster_crypto_protocol.md](docs/testing/suites/cluster_crypto_protocol.md)), scheduler work stealing ([suites/cluster_scheduler_stealing.md](docs/testing/suites/cluster_scheduler_stealing.md)), compression codecs ([suites/cluster_serialization_codecs.md](docs/testing/suites/cluster_serialization_codecs.md)), worker execution ([suites/cluster_worker_execution.md](docs/testing/suites/cluster_worker_execution.md)), distributed pipeline reassembly ([suites/distributed_geodesic_pipeline.md](docs/testing/suites/distributed_geodesic_pipeline.md)), and multi-worker throughput scaling ([suites/cluster_throughput.md](docs/testing/suites/cluster_throughput.md)).
 
 - **Deterministic Runtime and Reproducibility**
@@ -301,7 +301,8 @@ cmake --build build-universal -j $(sysctl -n hw.ncpu)
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
   libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
-  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+  libwayland-dev wayland-protocols libxkbcommon-dev
 
 cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -321,7 +322,8 @@ sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
   libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
-  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+  libwayland-dev wayland-protocols libxkbcommon-dev
 
 cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -343,7 +345,8 @@ sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
   libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
-  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+  libwayland-dev wayland-protocols libxkbcommon-dev
 
 cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -430,7 +433,8 @@ cmake --build build -j $(nproc)
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build g++-13 gcc-13 \
   libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
-  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+  libwayland-dev wayland-protocols libxkbcommon-dev
 
 cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -479,7 +483,7 @@ ctest --test-dir build --output-on-failure -j $(nproc 2>/dev/null || sysctl -n h
 
 #### 2. Golden Master Analytical Benchmarks
 ```bash
-./build/headless_exporter --validate-benchmarks
+./build/HeadlessExporter --validate-benchmarks
 ```
 
 #### 3. Headless Verification Loop
@@ -490,7 +494,7 @@ ctest --test-dir build --output-on-failure -j $(nproc 2>/dev/null || sysctl -n h
 #### 4. Cluster Worker Operational Probe
 
 ```bash
-./build/cluster_worker --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --backend auto
+./build/ClusterWorker --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --backend auto
 ```
 
 ---
@@ -502,7 +506,7 @@ ctest --test-dir build --output-on-failure -j $(nproc 2>/dev/null || sysctl -n h
 ```bash
 cmake -B build-pgo -DCMAKE_BUILD_TYPE=Release -DENABLE_PGO_GENERATE=ON
 cmake --build build-pgo --config Release -j $(nproc 2>/dev/null || sysctl -n hw.ncpu)
-./build-pgo/headless_exporter --validate-benchmarks
+./build-pgo/HeadlessExporter --validate-benchmarks
 ```
 
 #### Step 2: Compile Final Optimized Binary
@@ -537,18 +541,18 @@ Available interactive commands (`warp`, `step`, `set mass`, `status`, etc.) are 
 
 ### Headless Batch Execution
 ```bash
-./build/headless_exporter --validate-benchmarks
-./build/headless_exporter --scenario scenarios/kerr_accretion_disk.yaml --output-dir ./output --width 3840 --height 2160
+./build/HeadlessExporter --validate-benchmarks
+./build/HeadlessExporter --scenario scenarios/kerr_accretion_disk.yaml --output-dir ./output --width 3840 --height 2160
 ```
 Command-line options are documented in [Headless Batch Exporter](docs/CLI_REFERENCE.md#4-headless-batch-exporter-headless_exporter), declarative scenario definitions in [Declarative Scenario Definition](docs/FILE_FORMATS.md#1-declarative-scenario-definition-yaml), and validation targets in [Verification Criteria & Benchmark Protocols](docs/DESCRIPTION.md#12-verification-criteria--benchmark-protocols).
 
 ### Cluster Worker Daemon Execution
 ```bash
 # Start an autonomous worker listening on LAN (auto-discovered by running masters)
-./build/cluster_worker --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --backend auto
+./build/ClusterWorker --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --backend auto
 
 # Start an outbound worker targeting a remote master host (cloud instance / Colab)
-./build/cluster_worker --master-address 198.51.100.24:42425 --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --no-listen --no-discovery
+./build/ClusterWorker --master-address 198.51.100.24:42425 --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --no-listen --no-discovery
 ```
 Worker options, Slurm HPC submission scripts, and configuration schemas are documented in [Cluster Compute Worker](docs/CLI_REFERENCE.md#5-cluster-compute-worker-cluster_worker) and [Cluster Configuration File](docs/FILE_FORMATS.md#103-configdistributed_clustercfg).
 

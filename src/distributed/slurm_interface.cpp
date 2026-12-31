@@ -323,8 +323,9 @@ bool SlurmInterface::initialize_from_environment(WorkerOptions& options, std::st
 		}
 	}
 
-	const uint16_t base_port = options.listen_port;
+	const uint16_t base_port = options.listen_port_explicit ? options.listen_port : kDefaultClusterPort;
 	if (rank == 0U) {
+		options.listen_port = base_port;
 		options.master_host.clear();
 		return true;
 	}

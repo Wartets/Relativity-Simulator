@@ -77,7 +77,7 @@ private:
 		CryptoKeyPair identity{};
 		CryptoChannel security_channel{};
 		uint32_t session_identifier{0};
-		uint32_t transmit_sequence{0};
+		std::array<uint32_t, 2> transmit_sequence{};
 		uint32_t integrity_failures{0};
 		std::atomic<bool> rekey_required{false};
 		std::mutex send_mutex{};
@@ -140,7 +140,11 @@ private:
 	std::unordered_map<uint32_t, std::shared_ptr<MasterPeerSession>> sessions_by_node_{};
 	std::map<uint64_t, DiscoveredPeer> discovered_peers_{};
 	std::unordered_map<uint32_t, ClusterTimePoint> reconnect_after_{};
+	std::unordered_map<uint32_t, uint32_t> consecutive_node_failures_{};
+	std::unordered_map<uint32_t, ClusterTimePoint> node_quarantine_until_{};
+	std::unordered_map<uint32_t, uint64_t> last_catalog_sent_hash_{};
 	std::vector<uint32_t> reclaimed_by_node_loss_{};
+	uint32_t frame_crashes_recovered_{0};
 	std::vector<ClusterTimePoint> tile_dispatch_time_{};
 	ClusterTimePoint next_maintenance_{};
 
@@ -186,6 +190,11 @@ private:
 	void broadcast_bodies_if_needed(uint32_t frame_index, std::span<const Render::GpuBodyData> bodies);
 	void cancel_remote_frame(uint64_t frame_index);
 	void send_remote_tasks(uint64_t frame_index, const Render::GpuCameraPushConstants& constants, bool bodies_empty, ClusterTimePoint now, std::vector<uint32_t>& undispatched);
+	[[nodiscard]] TileCompressionMode select_compression_for_node(uint32_t node_id, uint32_t peer_id) const noexcept;
+	[[nodiscard]] bool is_node_healthy_for_dispatch(uint32_t node_id, uint32_t peer_id, ClusterTimePoint now, bool& out_throttled) const noexcept;
+	void record_node_failure(uint32_t node_id, ClusterTimePoint now) noexcept;
+	void record_node_success(uint32_t node_id) noexcept;
+	[[nodiscard]] uint32_t redistribute_tiles_to_healthy_workers(uint64_t frame_index, const Render::GpuCameraPushConstants& constants, bool bodies_empty, ClusterTimePoint now, std::span<const uint32_t> tiles, std::vector<uint32_t>& fallback_local);
 
 	bool run_compute_job(const ComputeJobSpec& spec, const std::atomic<bool>* cancel_flag);
 	void execute_compute_units_locally(ComputeJobState& job, const ComputeJobSpec& spec, std::span<const uint32_t> units, const std::atomic<bool>* cancel_flag);

@@ -8,6 +8,8 @@
 #include "relativistic/orchestrator/scene_diagnostics.hpp"
 #include "relativistic/orchestrator/simulation_orchestrator.hpp"
 #include "relativistic/startup/application_info.hpp"
+#include "relativistic/startup/application_registration.hpp"
+#include "relativistic/startup/machine_resource_coordinator.hpp"
 #include "relativistic/startup/platform_bootstrap.hpp"
 #include "relativistic/startup/single_instance_guard.hpp"
 #include "relativistic/startup/startup_progress.hpp"
@@ -516,12 +518,20 @@ int main(int argc, char* argv[]) {
 		return EXIT_FAILURE;
 	}
 
+	Relativistic::Startup::MachineResourceLease resource_lease;
+	if (!options.show_help && !options.show_version) {
+		resource_lease.acquire(Relativistic::Startup::MachineAppRole::Engine);
+	}
+
 	static_cast<void>(Relativistic::Core::Diagnostics::DiagnosticsSession::begin(Relativistic::Core::Diagnostics::SessionDescriptor{
 		.product_name = Relativistic::Startup::ApplicationInfo::kProductName,
 		.product_version = Relativistic::Startup::ApplicationInfo::kVersion,
+		.application_id = "RelativisticEngine",
+		.has_ui_loop = !options.headless,
 		.argument_count = argc,
 		.arguments = argv
 	}));
+	Relativistic::Startup::StartupApplicationRegistration::register_engine();
 
 	Relativistic::Core::Diagnostics::set_environment("launch.headless", options.headless ? "yes" : "no");
 	Relativistic::Core::Diagnostics::set_environment("launch.skip.splash", options.skip_splash ? "yes" : "no");

@@ -104,6 +104,7 @@ struct NodeHardwareCapabilities {
 	bool has_avx2{false};
 	bool has_avx512{false};
 	float relative_performance_weight{1.0f};
+	std::array<char, 16> engine_version{};
 };
 
 #pragma pack(push, 1)
@@ -189,6 +190,7 @@ concept DistributedPayload = requires(PayloadType payload) {
 };
 
 inline constexpr uint16_t kDefaultClusterPort = 42425;
+inline constexpr uint16_t kDefaultWorkerPort = 42426;
 inline constexpr uint16_t kDefaultDiscoveryPort = 42424;
 inline constexpr std::string_view kDefaultMulticastGroup = "239.255.77.88";
 inline constexpr uint32_t kDefaultHeartbeatIntervalMs = 500;

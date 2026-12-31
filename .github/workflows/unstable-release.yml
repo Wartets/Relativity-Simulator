@@ -94,7 +94,7 @@ jobs:
             -DENABLE_LTO=ON
 
       - name: Build
-        run: cmake --build build --target RelativisticEngine headless_exporter startup_preview cluster_worker --parallel $(nproc)
+        run: cmake --build build --target RelativisticEngine startup_preview --parallel $(nproc)
 
       - name: Package Artifacts
         env:
@@ -107,6 +107,40 @@ jobs:
           for f in dist-linux/*.deb; do
             [ -f "$f" ] && mv "$f" "dist-linux/Relativity-Simulator_v${APP_VERSION}_Linux-x64.deb"
           done
+
+      - name: Build Cluster Worker
+        id: build_cluster_worker
+        continue-on-error: true
+        run: cmake --build build --target cluster_worker --parallel $(nproc)
+
+      - name: Package Cluster Worker
+        if: steps.build_cluster_worker.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-cluster-linux/stage
+          if [ -f build/ClusterWorker ]; then
+            cp build/ClusterWorker dist-cluster-linux/stage/
+            tar -czf "dist-cluster-linux/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Linux-x64.tar.gz" -C dist-cluster-linux/stage ClusterWorker
+          fi
+          rm -rf dist-cluster-linux/stage
+
+      - name: Build Headless Exporter
+        id: build_headless_exporter
+        continue-on-error: true
+        run: cmake --build build --target headless_exporter --parallel $(nproc)
+
+      - name: Package Headless Exporter
+        if: steps.build_headless_exporter.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-headless-linux/stage
+          if [ -f build/HeadlessExporter ]; then
+            cp build/HeadlessExporter dist-headless-linux/stage/
+            tar -czf "dist-headless-linux/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Linux-x64.tar.gz" -C dist-headless-linux/stage HeadlessExporter
+          fi
+          rm -rf dist-headless-linux/stage
 
       - name: Generate Build Metadata
         run: |
@@ -134,6 +168,22 @@ jobs:
           path: |
             dist-linux/*.tar.gz
             dist-linux/*.deb
+
+      - name: Upload Linux Cluster Worker Artifacts
+        if: steps.build_cluster_worker.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cluster-linux
+          path: dist-cluster-linux/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Upload Linux Headless Exporter Artifacts
+        if: steps.build_headless_exporter.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-headless-linux
+          path: dist-headless-linux/*.tar.gz
+          if-no-files-found: ignore
 
       - name: Upload Compiled Shaders
         uses: actions/upload-artifact@v4
@@ -178,7 +228,7 @@ jobs:
 
       - name: Build
         shell: pwsh
-        run: cmake --build build --config Release --target RelativisticEngine headless_exporter startup_preview cluster_worker --parallel $env:NUMBER_OF_PROCESSORS
+        run: cmake --build build --config Release --target RelativisticEngine startup_preview --parallel $env:NUMBER_OF_PROCESSORS
 
       - name: Package Artifacts
         shell: pwsh
@@ -191,6 +241,52 @@ jobs:
             throw "Packaged Windows ZIP archive not found in dist-windows"
           }
           Rename-Item -Path $zipFile.FullName -NewName "Relativity-Simulator_v$($env:APP_VERSION)_Windows-x64.zip"
+
+      - name: Build Cluster Worker
+        id: build_cluster_worker
+        continue-on-error: true
+        shell: pwsh
+        run: cmake --build build --config Release --target cluster_worker --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Package Cluster Worker
+        if: steps.build_cluster_worker.outcome == 'success'
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist-cluster-windows\stage" | Out-Null
+          $exe = Get-ChildItem -Path "build" -Recurse -Filter "ClusterWorker.exe" | Select-Object -First 1
+          if ($exe) {
+            Copy-Item -Path $exe.FullName -Destination "dist-cluster-windows\stage\ClusterWorker.exe"
+            Get-ChildItem -Path $exe.DirectoryName -Filter "*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item -Path $_.FullName -Destination "dist-cluster-windows\stage\"
+            }
+            Compress-Archive -Path "dist-cluster-windows\stage\*" -DestinationPath "dist-cluster-windows\Relativity-Simulator-Cluster-Worker_v$($env:APP_VERSION)_Windows-x64.zip" -Force
+          }
+          Remove-Item -Path "dist-cluster-windows\stage" -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Build Headless Exporter
+        id: build_headless_exporter
+        continue-on-error: true
+        shell: pwsh
+        run: cmake --build build --config Release --target headless_exporter --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Package Headless Exporter
+        if: steps.build_headless_exporter.outcome == 'success'
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist-headless-windows\stage" | Out-Null
+          $exe = Get-ChildItem -Path "build" -Recurse -Filter "HeadlessExporter.exe" | Select-Object -First 1
+          if ($exe) {
+            Copy-Item -Path $exe.FullName -Destination "dist-headless-windows\stage\HeadlessExporter.exe"
+            Get-ChildItem -Path $exe.DirectoryName -Filter "*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item -Path $_.FullName -Destination "dist-headless-windows\stage\"
+            }
+            Compress-Archive -Path "dist-headless-windows\stage\*" -DestinationPath "dist-headless-windows\Relativity-Simulator-Headless-Exporter_v$($env:APP_VERSION)_Windows-x64.zip" -Force
+          }
+          Remove-Item -Path "dist-headless-windows\stage" -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Generate Build Metadata
         shell: pwsh
@@ -219,6 +315,22 @@ jobs:
           name: release-windows
           path: dist-windows/*.zip
 
+      - name: Upload Windows Cluster Worker Artifacts
+        if: steps.build_cluster_worker.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cluster-windows
+          path: dist-cluster-windows/*.zip
+          if-no-files-found: ignore
+
+      - name: Upload Windows Headless Exporter Artifacts
+        if: steps.build_headless_exporter.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-headless-windows
+          path: dist-headless-windows/*.zip
+          if-no-files-found: ignore
+
       - name: Upload Windows Build Metadata
         uses: actions/upload-artifact@v4
         with:
@@ -246,7 +358,7 @@ jobs:
             -DENABLE_LTO=ON
 
       - name: Build
-        run: cmake --build build --target RelativisticEngine headless_exporter startup_preview cluster_worker --parallel $(sysctl -n hw.ncpu)
+        run: cmake --build build --target RelativisticEngine startup_preview --parallel $(sysctl -n hw.ncpu)
 
       - name: Package Artifacts
         env:
@@ -259,6 +371,42 @@ jobs:
           for f in dist-macos/*.tar.gz; do
             [ -f "$f" ] && mv "$f" "dist-macos/Relativity-Simulator_v${APP_VERSION}_macOS-arm64.tar.gz"
           done
+
+      - name: Build Cluster Worker
+        id: build_cluster_worker
+        continue-on-error: true
+        run: cmake --build build --target cluster_worker --parallel $(sysctl -n hw.ncpu)
+
+      - name: Package Cluster Worker
+        if: steps.build_cluster_worker.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-cluster-macos/stage
+          if [ -f build/ClusterWorker ]; then
+            cp build/ClusterWorker dist-cluster-macos/stage/
+            (cd dist-cluster-macos/stage && zip -r "../Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-arm64.zip" ClusterWorker)
+            tar -czf "dist-cluster-macos/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-arm64.tar.gz" -C dist-cluster-macos/stage ClusterWorker
+          fi
+          rm -rf dist-cluster-macos/stage
+
+      - name: Build Headless Exporter
+        id: build_headless_exporter
+        continue-on-error: true
+        run: cmake --build build --target headless_exporter --parallel $(sysctl -n hw.ncpu)
+
+      - name: Package Headless Exporter
+        if: steps.build_headless_exporter.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-headless-macos/stage
+          if [ -f build/HeadlessExporter ]; then
+            cp build/HeadlessExporter dist-headless-macos/stage/
+            (cd dist-headless-macos/stage && zip -r "../Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-arm64.zip" HeadlessExporter)
+            tar -czf "dist-headless-macos/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-arm64.tar.gz" -C dist-headless-macos/stage HeadlessExporter
+          fi
+          rm -rf dist-headless-macos/stage
 
       - name: Generate Build Metadata
         run: |
@@ -286,6 +434,26 @@ jobs:
           path: |
             dist-macos/*.zip
             dist-macos/*.tar.gz
+
+      - name: Upload macOS Cluster Worker Artifacts
+        if: steps.build_cluster_worker.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cluster-macos
+          path: |
+            dist-cluster-macos/*.zip
+            dist-cluster-macos/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Upload macOS Headless Exporter Artifacts
+        if: steps.build_headless_exporter.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-headless-macos
+          path: |
+            dist-headless-macos/*.zip
+            dist-headless-macos/*.tar.gz
+          if-no-files-found: ignore
 
       - name: Upload macOS Build Metadata
         uses: actions/upload-artifact@v4
@@ -444,6 +612,14 @@ jobs:
             echo "| \`Relativity-Simulator_v${APP_VERSION}_Linux-x64.deb\` | Linux x64 Debian package |"
             echo "| \`Relativity-Simulator_v${APP_VERSION}_macOS-arm64.zip\` | macOS Apple Silicon (arm64) ZIP archive |"
             echo "| \`Relativity-Simulator_v${APP_VERSION}_macOS-arm64.tar.gz\` | macOS Apple Silicon (arm64) tarball |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Windows-x64.zip" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Windows-x64.zip\` | Windows x64 Cluster Worker binary |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Linux-x64.tar.gz" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Linux-x64.tar.gz\` | Linux x64 Cluster Worker binary |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-arm64.zip" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-arm64.zip\` | macOS Apple Silicon (arm64) Cluster Worker ZIP archive |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-arm64.tar.gz" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-arm64.tar.gz\` | macOS Apple Silicon (arm64) Cluster Worker tarball |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Windows-x64.zip" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Windows-x64.zip\` | Windows x64 Headless Exporter binary |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Linux-x64.tar.gz" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Linux-x64.tar.gz\` | Linux x64 Headless Exporter binary |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-arm64.zip" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-arm64.zip\` | macOS Apple Silicon (arm64) Headless Exporter ZIP archive |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-arm64.tar.gz" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-arm64.tar.gz\` | macOS Apple Silicon (arm64) Headless Exporter tarball |"
             echo "| \`Relativity-Simulator_v${APP_VERSION}_Runtime-Data.zip\` | Runtime data (\`assets\` excluding \`assets/media\`, \`docs\`, \`scenarios\`, \`textures\`, \`shaders/compiled/current/*.spv\`, \`LICENSE\`, \`README.md\`, \`build-manifest.json\`, \`THIRD_PARTY_NOTICES.txt\`) |"
             echo "| \`build-manifest.json\` | Build metadata (commit SHA, CMake, compiler, Vulkan SDK versions, CMake options) |"
             echo "| \`THIRD_PARTY_NOTICES.txt\` | Licenses of bundled third-party dependencies |"

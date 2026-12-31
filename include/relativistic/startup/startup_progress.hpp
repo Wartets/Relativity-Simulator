@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
@@ -9,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace Relativistic::Startup {
@@ -148,6 +150,7 @@ class StartupProgress {
 private:
 	mutable std::mutex mutex_{};
 	std::function<void()> listener_{};
+	std::function<void()> pump_callback_{};
 	std::function<void(const StartupSnapshot&)> observer_{};
 	std::string stage_{};
 	std::string detail_{};
@@ -221,6 +224,25 @@ public:
 	void set_listener(std::function<void()> listener) {
 		std::lock_guard<std::mutex> lock(mutex_);
 		listener_ = std::move(listener);
+	}
+
+	void set_pump_callback(std::function<void()> pump_callback) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		pump_callback_ = std::move(pump_callback);
+	}
+
+	void pump() noexcept {
+		std::function<void()> callback;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			callback = pump_callback_;
+		}
+		if (callback) {
+			try {
+				callback();
+			} catch (...) {
+			}
+		}
 	}
 
 	void set_observer(std::function<void(const StartupSnapshot&)> observer) {
@@ -448,11 +470,27 @@ public:
 		if (decision_state_ == StartupDecisionState::NotStarted) {
 			decision_state_ = StartupDecisionState::WaitingForShaderSelection;
 		}
-		decision_cv_.wait(lock, [&]() {
+		const auto is_done = [&]() noexcept {
 			return cancel_requested_.load(std::memory_order_acquire)
 				|| decision_state_ == StartupDecisionState::SelectionConfirmed
 				|| decision_state_ == StartupDecisionState::BypassedToCpu;
-		});
+		};
+		if (pump_callback_) {
+			while (!is_done()) {
+				std::function<void()> callback = pump_callback_;
+				lock.unlock();
+				try {
+					if (callback) {
+						callback();
+					}
+				} catch (...) {
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(16));
+				lock.lock();
+			}
+		} else {
+			decision_cv_.wait(lock, is_done);
+		}
 		if (cancel_requested_.load(std::memory_order_acquire)) {
 			throw StartupCancelled{};
 		}

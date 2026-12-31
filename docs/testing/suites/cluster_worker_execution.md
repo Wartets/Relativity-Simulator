@@ -23,6 +23,10 @@ A 384x384 viewport on a Kerr metric ($M = 1.0, a = 0.94$) with an accretion disk
 | Worker Tile Renderer Parity | Status flags | Status flags match local reference on every pixel |
 | Task Cancellation Latency | Responsiveness | Cancellation latency remains under 15 ms |
 | Sustained Pipeline Stress & Stability | Reliability | All 500 stress tiles complete without memory fault or crash |
+| End-to-End Master-Worker Compute & Option Parsing | CLI parsing | `parse_worker_options()` parses master address, token, backend, and thread count |
+| End-to-End Master-Worker Compute & Option Parsing | Master-worker frame | Loopback master and worker authenticate and complete a distributed frame |
+| End-to-End Master-Worker Compute & Option Parsing | Distributed 1PN N-Body | `evaluate_nbody_accelerations()` matches local 1PN reference within 1e-12 |
+| End-to-End Master-Worker Compute & Option Parsing | Geodesic & PCE tasks | `run_geodesic_ensemble()` conserves all 64 samples; `evaluate_stochastic_pce_quadrature()` succeeds |
 
 ## Justification
 

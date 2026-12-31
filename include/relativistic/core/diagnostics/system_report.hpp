@@ -26,6 +26,11 @@ extern "C" char** environ;
 #if defined(__GLIBC__)
 #include <gnu/libc-version.h>
 #endif
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <sys/sysctl.h>
+#endif
 #endif
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
@@ -110,6 +115,18 @@ public:
 			++start;
 		}
 		copy_text(destination, capacity, start);
+#elif defined(__APPLE__)
+		char brand[96]{};
+		size_t size = sizeof(brand) - 1U;
+		if (::sysctlbyname("machdep.cpu.brand_string", brand, &size, nullptr, 0) == 0 && brand[0] != '\0') {
+			copy_text(destination, capacity, brand);
+		} else {
+			char model[96]{};
+			size_t model_size = sizeof(model) - 1U;
+			if (::sysctlbyname("hw.model", model, &model_size, nullptr, 0) == 0 && model[0] != '\0') {
+				copy_text(destination, capacity, model);
+			}
+		}
 #endif
 	}
 
@@ -132,6 +149,18 @@ public:
 		GetNativeSystemInfo(&info);
 		std::fprintf(out, "  Architecture id      %u\n", static_cast<unsigned>(info.wProcessorArchitecture));
 		std::fprintf(out, "  Page size            %lu bytes\n", static_cast<unsigned long>(info.dwPageSize));
+#elif defined(__APPLE__)
+		char product_version[64]{};
+		size_t pv_size = sizeof(product_version) - 1U;
+		if (::sysctlbyname("kern.osproductversion", product_version, &pv_size, nullptr, 0) == 0 && product_version[0] != '\0') {
+			std::fprintf(out, "  Operating system     macOS %s\n", product_version);
+		} else {
+			std::fprintf(out, "  Operating system     macOS\n");
+		}
+		struct utsname name{};
+		if (::uname(&name) == 0) {
+			std::fprintf(out, "  Kernel               %s %s (%s)\n", name.sysname, name.release, name.machine);
+		}
 #else
 		std::FILE* file = std::fopen("/etc/os-release", "r");
 		if (file != nullptr) {
@@ -176,6 +205,21 @@ public:
 			);
 			std::fprintf(out, "  Virtual address      %.1f MiB total, %.1f MiB available\n", static_cast<double>(status.ullTotalVirtual) / 1048576.0, static_cast<double>(status.ullAvailVirtual) / 1048576.0);
 		}
+#elif defined(__APPLE__)
+		uint64_t total_mem = 0;
+		size_t total_size = sizeof(total_mem);
+		if (::sysctlbyname("hw.memsize", &total_mem, &total_size, nullptr, 0) == 0) {
+			vm_size_t page_size = 0;
+			host_page_size(mach_host_self(), &page_size);
+			vm_statistics64_data_t vm_stat{};
+			mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+			if (host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm_stat), &count) == KERN_SUCCESS) {
+				const uint64_t avail = (static_cast<uint64_t>(vm_stat.free_count) + static_cast<uint64_t>(vm_stat.inactive_count)) * static_cast<uint64_t>(page_size);
+				std::fprintf(out, "  Physical memory      %.1f MiB total, %.1f MiB available\n", static_cast<double>(total_mem) / 1048576.0, static_cast<double>(avail) / 1048576.0);
+			} else {
+				std::fprintf(out, "  Physical memory      %.1f MiB total\n", static_cast<double>(total_mem) / 1048576.0);
+			}
+		}
 #else
 		static constexpr const char* prefixes[] = {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"};
 		copy_matching_lines(out, "/proc/meminfo", prefixes, 4, 8);
@@ -214,6 +258,18 @@ public:
 			};
 			std::fprintf(out, "  CPU time             user %.2f s, kernel %.2f s\n", to_seconds(user_time), to_seconds(kernel_time));
 		}
+#elif defined(__APPLE__)
+		mach_task_basic_info_data_t task_info_data{};
+		mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+		if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&task_info_data), &count) == KERN_SUCCESS) {
+			std::fprintf(out, "  Resident memory      %.1f MiB (virtual %.1f MiB)\n", static_cast<double>(task_info_data.resident_size) / 1048576.0, static_cast<double>(task_info_data.virtual_size) / 1048576.0);
+		}
+		struct rusage usage{};
+		if (::getrusage(RUSAGE_SELF, &usage) == 0) {
+			const double user_s = static_cast<double>(usage.ru_utime.tv_sec) + static_cast<double>(usage.ru_utime.tv_usec) * 1.0e-6;
+			const double sys_s = static_cast<double>(usage.ru_stime.tv_sec) + static_cast<double>(usage.ru_stime.tv_usec) * 1.0e-6;
+			std::fprintf(out, "  CPU time             user %.2f s, kernel %.2f s\n", user_s, sys_s);
+		}
 #else
 		static constexpr const char* prefixes[] = {"VmPeak", "VmSize", "VmRSS", "VmHWM", "Threads"};
 		copy_matching_lines(out, "/proc/self/status", prefixes, 5, 8);
@@ -242,6 +298,14 @@ public:
 		}
 		CloseHandle(snapshot);
 		std::fprintf(out, "  (%zu modules)\n", count);
+#elif defined(__APPLE__)
+		const uint32_t image_count = _dyld_image_count();
+		for (uint32_t i = 0; i < image_count && i < 600U; ++i) {
+			const char* name = _dyld_get_image_name(i);
+			const struct mach_header* header = _dyld_get_image_header(i);
+			std::fprintf(out, "  0x%016llX  %s\n", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(header)), (name != nullptr) ? name : "<unnamed>");
+		}
+		std::fprintf(out, "  (%u loaded images)\n", image_count);
 #else
 		std::FILE* file = std::fopen("/proc/self/maps", "r");
 		if (file == nullptr) {
@@ -532,6 +596,26 @@ public:
 				set_environment("os.kernel", text);
 			}
 		}
+#if defined(__APPLE__)
+		{
+			char pv[64]{};
+			size_t pv_sz = sizeof(pv) - 1U;
+			if (::sysctlbyname("kern.osproductversion", pv, &pv_sz, nullptr, 0) == 0 && pv[0] != '\0') {
+				set_environment("os.distribution", std::string("macOS ") + pv);
+			}
+			uint32_t phys_cores = 0;
+			size_t pc_sz = sizeof(phys_cores);
+			if (::sysctlbyname("hw.physicalcpu", &phys_cores, &pc_sz, nullptr, 0) == 0) {
+				set_environment("cpu.physical.cores", std::to_string(phys_cores));
+			}
+			uint64_t mem_bytes = 0;
+			size_t mem_sz = sizeof(mem_bytes);
+			if (::sysctlbyname("hw.memsize", &mem_bytes, &mem_sz, nullptr, 0) == 0) {
+				std::snprintf(text, sizeof(text), "%.2f GiB physical", static_cast<double>(mem_bytes) / 1073741824.0);
+				set_environment("memory.total", text);
+			}
+		}
+#else
 		if (read_first_match("/etc/os-release", "PRETTY_NAME=", text, sizeof(text))) {
 			set_environment("os.distribution", text);
 		}
@@ -544,6 +628,7 @@ public:
 		if (read_first_match("/proc/meminfo", "MemTotal:", text, sizeof(text))) {
 			set_environment("memory.total", text);
 		}
+#endif
 		{
 			std::string caches;
 			for (int index = 0; index < 8; ++index) {
@@ -651,6 +736,11 @@ public:
 				std::fprintf(out, "  Affinity mask        process 0x%llX, system 0x%llX\n", static_cast<unsigned long long>(process_affinity), static_cast<unsigned long long>(system_affinity));
 			}
 			std::fprintf(out, "  Priority class       0x%lX\n", static_cast<unsigned long>(GetPriorityClass(GetCurrentProcess())));
+#elif defined(__APPLE__)
+			double loads[3]{};
+			if (::getloadavg(loads, 3) == 3) {
+				std::fprintf(out, "  Load average         %.2f %.2f %.2f\n", loads[0], loads[1], loads[2]);
+			}
 #else
 			char value[256];
 			if (read_text_file("/proc/uptime", value, sizeof(value))) {

@@ -2,6 +2,7 @@
 
 #include "relativistic/core/diagnostics/diagnostics_registry.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -27,24 +28,45 @@ public:
 	static constexpr size_t kRetainedSessionLogs = 40;
 	static constexpr size_t kRetainedCrashFolders = 25;
 
-	[[nodiscard]] static DiagnosticsPaths resolve(std::time_t start_time) {
+	[[nodiscard]] static std::string sanitize_app_folder(std::string_view application_name) {
+		std::string folder;
+		folder.reserve(application_name.size());
+		for (const char ch : application_name) {
+			const unsigned char uch = static_cast<unsigned char>(ch);
+			if (std::isalnum(uch) != 0 || ch == '_' || ch == '-' || ch == '.') {
+				folder.push_back(ch);
+			} else if (ch == ' ') {
+				folder.push_back('_');
+			}
+		}
+		if (folder.empty()) {
+			folder = "RelativisticEngine";
+		}
+		return folder;
+	}
+
+	[[nodiscard]] static DiagnosticsPaths resolve(std::time_t start_time, std::string_view application_name = {}) {
 		DiagnosticsPaths paths;
 		std::error_code ec;
 		bool first_candidate = true;
+		std::filesystem::path base_directory;
 		for (const std::filesystem::path& candidate : candidate_roots()) {
 			if (is_writable_directory(candidate)) {
-				paths.root_directory = std::filesystem::absolute(candidate, ec);
+				base_directory = std::filesystem::absolute(candidate, ec);
 				if (ec) {
-					paths.root_directory = candidate;
+					base_directory = candidate;
 				}
 				paths.relocated = !first_candidate;
 				break;
 			}
 			first_candidate = false;
 		}
-		if (paths.root_directory.empty()) {
+		if (base_directory.empty()) {
 			return paths;
 		}
+
+		paths.root_directory = base_directory / sanitize_app_folder(application_name);
+		std::filesystem::create_directories(paths.root_directory, ec);
 
 		char stamp[48];
 		format_wall_clock(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", start_time);

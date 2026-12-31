@@ -473,6 +473,7 @@ Relativity-Simulator/
 │       │   └── galaxy_model.hpp
 │       │
 │       ├── distributed/
+│       │   ├── application_registration.hpp
 │       │   ├── body_catalog.hpp
 │       │   ├── cluster_config.hpp
 │       │   ├── cluster_master_service.hpp
@@ -487,14 +488,17 @@ Relativity-Simulator/
 │       │   ├── distribution_scheduler.hpp
 │       │   ├── gpu_nbody_executor.hpp
 │       │   ├── network_transport.hpp
+│       │   ├── network_utils.hpp
 │       │   ├── node_registry.hpp
 │       │   ├── packet_protocol.hpp
 │       │   ├── session_protocol.hpp
 │       │   ├── slurm_interface.hpp
 │       │   ├── task_payloads.hpp
 │       │   ├── tile_renderer.hpp
+│       │   ├── worker_instance_guard.hpp
 │       │   ├── worker_options.hpp
-│       │   └── worker_service.hpp
+│       │   ├── worker_service.hpp
+│       │   └── worker_window.hpp
 │       │
 │       ├── dynamics/
 │       │   ├── pn/
@@ -734,13 +738,16 @@ Relativity-Simulator/
 │       ├── startup/
 │       │   ├── application_info.hpp
 │       │   ├── application_info.hpp.in
+│       │   ├── application_registration.hpp
 │       │   ├── application_resources.h
+│       │   ├── machine_resource_coordinator.hpp
 │       │   ├── platform_bootstrap.hpp
 │       │   ├── single_instance_guard.hpp
 │       │   ├── startup_preview_session.hpp
 │       │   ├── startup_progress.hpp
 │       │   ├── startup_sequence.hpp
-│       │   └── startup_window.hpp
+│       │   ├── startup_window.hpp
+│       │   └── window_icon.hpp
 │       │
 │       ├── ui/
 │       │   ├── body_manager/
@@ -868,6 +875,10 @@ Relativity-Simulator/
 ├── resources/
 │   ├── app.manifest
 │   ├── app.rc.in
+│   ├── cluster_worker.manifest
+│   ├── cluster_worker.rc.in
+│   ├── headless_exporter.manifest
+│   ├── headless_exporter.rc.in
 │   ├── icon.ico
 │   └── icon.png
 │
@@ -939,12 +950,14 @@ Relativity-Simulator/
 │   │   ├── distribution_scheduler.cpp
 │   │   ├── gpu_nbody_executor.cpp
 │   │   ├── network_transport.cpp
+│   │   ├── network_utils.cpp
 │   │   ├── packet_protocol.cpp
 │   │   ├── slurm_interface.cpp
 │   │   ├── task_payloads.cpp
 │   │   ├── tile_renderer.cpp
 │   │   ├── worker_options.cpp
-│   │   └── worker_service.cpp
+│   │   ├── worker_service.cpp
+│   │   └── worker_window.cpp
 │   │
 │   └── render/
 │       ├── embedded_ds_shaders.cpp

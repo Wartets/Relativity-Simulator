@@ -20,10 +20,12 @@ struct WorkerOptions {
 	std::string master_host{};
 	uint16_t master_port{kDefaultClusterPort};
 	std::string listen_interface{"0.0.0.0"};
-	uint16_t listen_port{kDefaultClusterPort};
+	uint16_t listen_port{kDefaultWorkerPort};
+	bool listen_port_explicit{false};
 	bool listen_enabled{true};
 	std::array<uint8_t, 32> auth_token{};
 	bool has_auth_token{false};
+	bool allow_unauthenticated_lan{false};
 	size_t thread_count{0};
 	int vulkan_device{-1};
 	WorkerBackend backend{WorkerBackend::Auto};
@@ -39,6 +41,8 @@ struct WorkerOptions {
 	uint32_t slurm_task_count{1};
 	std::string cluster_config_path{};
 	uint32_t reconnect_interval_ms{2000};
+	bool auto_connect_discovered{true};
+	bool headless{false};
 	bool show_help{false};
 	bool show_version{false};
 	std::span<const uint32_t> embedded_tile_shader{};

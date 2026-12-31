@@ -26,6 +26,12 @@ A 1024-pixel tile generated with PCG64 seed `0xA1B2C3D4E5F60718ULL`; structured 
 | SIMD Vector Sanitization | Clean state | Radiance finite in [0, 1e8] and second pass reports clean |
 | Wire Envelope Encoding & Parsing | Serialization | Task payload serializes to exact byte size and deserializes |
 | Wire Envelope Encoding & Parsing | Error handling | Truncated buffer fails deserialization |
+| Partial Edge-Tile Codecs & Long-Run QOI-HDR | Edge-tile QOI-HDR | Uniform partial edge tile compresses to compact long-run stream and restores status flags |
+| Partial Edge-Tile Codecs & Long-Run QOI-HDR | Buffer bounds | Undersized output buffer returns `CodecStatus::OutputTooSmall` |
+| Tile Result Round-Trip & Framebuffer Window Storage | Geometry & round-trip | Partial edge tile resolves geometry, encodes, and decodes header and pixels |
+| Tile Result Round-Trip & Framebuffer Window Storage | Framebuffer storage | `store_tile_pixels()`, `extract_tile_pixels()`, and `FrameWindow::store_tile()` match bit-for-bit |
+| BodyCatalogStore, NBodyStateStore, Policy & HalfFloat | Catalog & N-Body store | Multi-chunk `BodyCatalogStore` and `NBodyStateStore` ingest, publish, retrieve, and detect duplicates |
+| BodyCatalogStore, NBodyStateStore, Policy & HalfFloat | Policy & HalfFloat | `TileCompressionPolicy::select()` chooses DirectRaw/QoiHdrRle/Lz4Block by link speed; `HalfFloat` preserves Inf/NaN/subnormals |
 
 ## Justification
 

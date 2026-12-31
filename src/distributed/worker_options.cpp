@@ -143,10 +143,12 @@ constexpr const char* kTokenEnvironmentVariable = "RELATIVISTIC_CLUSTER_TOKEN";
 [[nodiscard]] bool apply_configuration_entry(const std::string& section, const std::string& key, const std::string& value, WorkerOptions& options, std::string& error) {
 	if (section == "cluster") {
 		if (key == "listen_port") {
-			if (!parse_port(value, options.listen_port)) {
+			uint16_t master_port = kDefaultClusterPort;
+			if (!parse_port(value, master_port)) {
 				error = "Invalid listen_port in the cluster configuration";
 				return false;
 			}
+			options.master_port = master_port;
 		} else if (key == "listen_interface") {
 			options.listen_interface = value;
 		} else if (key == "cluster_name") {
@@ -166,7 +168,14 @@ constexpr const char* kTokenEnvironmentVariable = "RELATIVISTIC_CLUSTER_TOKEN";
 		}
 	} else if (section == "security") {
 		if (key == "cluster_shared_token") {
-			return apply_token_text(value, options, error);
+			if (!trimmed(value).empty()) {
+				return apply_token_text(value, options, error);
+			}
+		} else if (key == "allow_unauthenticated_lan") {
+			if (!parse_boolean(value, options.allow_unauthenticated_lan)) {
+				error = "Invalid allow_unauthenticated_lan in the cluster configuration";
+				return false;
+			}
 		}
 	}
 	return true;
@@ -270,7 +279,9 @@ bool parse_worker_options(int argument_count, const char* const* arguments, Work
 			options.show_help = true;
 		} else if (name == "--version") {
 			options.show_version = true;
-		} else if (name == "--headless" || name == "--verbose") {
+		} else if (name == "--headless") {
+			options.headless = true;
+		} else if (name == "--verbose") {
 			continue;
 		} else if (name == "--slurm-mode") {
 			options.slurm_mode = true;
@@ -278,6 +289,8 @@ bool parse_worker_options(int argument_count, const char* const* arguments, Work
 			options.listen_enabled = false;
 		} else if (name == "--no-discovery") {
 			options.discovery_enabled = false;
+		} else if (name == "--no-auto-connect") {
+			options.auto_connect_discovered = false;
 		} else if (name == "--master-address") {
 			if (!take_value(value)) {
 				return false;
@@ -310,6 +323,7 @@ bool parse_worker_options(int argument_count, const char* const* arguments, Work
 				}
 				return false;
 			}
+			options.listen_port_explicit = true;
 		} else if (name == "--listen-interface") {
 			if (!take_value(value)) {
 				return false;
@@ -416,23 +430,25 @@ bool parse_worker_options(int argument_count, const char* const* arguments, Work
 			return false;
 		}
 	}
-	if (!options.has_auth_token) {
-		error = "A cluster token is required (--auth-token, --auth-token-file, the configuration file or " + std::string(kTokenEnvironmentVariable) + ")";
-		return false;
-	}
-	if (!options.listen_enabled && !options.has_master()) {
-		error = "The worker needs either a listening port or a master address";
-		return false;
+	if (options.headless || options.slurm_mode) {
+		if (!options.has_auth_token && !options.allow_unauthenticated_lan) {
+			error = "A cluster token is required (--auth-token, --auth-token-file, the configuration file or " + std::string(kTokenEnvironmentVariable) + ")";
+			return false;
+		}
+		if (!options.listen_enabled && !options.has_master()) {
+			error = "The worker needs either a listening port or a master address";
+			return false;
+		}
 	}
 	return true;
 }
 
 void print_worker_usage(std::ostream& stream) {
-	stream << "Usage: cluster_worker [options]\n"
+	stream << "Usage: ClusterWorker [options]\n"
 	       << "  --master-address <host:port>   Connect to a master (retried automatically)\n"
 	       << "  --auth-token <hex64>           Pre-shared cluster token (64 hexadecimal characters)\n"
 	       << "  --auth-token-file <path>       Read the cluster token from the first line of a file\n"
-	       << "  --listen-port <port>           Port accepting master connections (default " << kDefaultClusterPort << ")\n"
+	       << "  --listen-port <port>           Port accepting master connections (default " << kDefaultWorkerPort << ")\n"
 	       << "  --listen-interface <address>   Interface address to bind (default 0.0.0.0)\n"
 	       << "  --no-listen                    Do not accept inbound connections\n"
 	       << "  --threads <n>                  Render worker threads (default: all logical processors)\n"
@@ -442,13 +458,14 @@ void print_worker_usage(std::ostream& stream) {
 	       << "  --name <text>                  Node name announced to masters\n"
 	       << "  --cluster-name <text>          Cluster name used for discovery matching\n"
 	       << "  --no-discovery                 Disable multicast discovery announcements\n"
+	       << "  --no-auto-connect              Do not automatically connect to discovered masters\n"
 	       << "  --discovery-interface <addr>   Interface used for multicast discovery\n"
 	       << "  --discovery-group <addr>       Multicast group (default " << kDefaultMulticastGroup << ")\n"
 	       << "  --discovery-port <port>        Multicast port (default " << kDefaultDiscoveryPort << ")\n"
 	       << "  --reconnect-interval-ms <ms>   Delay between master connection attempts\n"
 	       << "  --cluster-config <path>        Read listen, discovery and token entries from a cluster configuration file\n"
 	       << "  --slurm-mode                   Derive rank, ports and master host from the Slurm environment\n"
-	       << "  --headless                     Accepted for compatibility, the worker never opens a window\n"
+	       << "  --headless                     Run without opening the graphical worker interface\n"
 	       << "  --version                      Print the version\n"
 	       << "  --help                         Print this message\n";
 }

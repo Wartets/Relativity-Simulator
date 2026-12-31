@@ -1,4 +1,17 @@
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
+
 #include "relativistic/distributed/discovery_service.hpp"
+#include "relativistic/distributed/network_utils.hpp"
+#include "relativistic/core/engine_log.hpp"
 #include "relativistic/core/pcg64.hpp"
 #include "relativistic/core/sha256.hpp"
 #include <algorithm>
@@ -12,13 +25,7 @@
 #include <mutex>
 #include <thread>
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
+#if !defined(_WIN32)
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -188,6 +195,8 @@ DiscoveryBeacon make_discovery_beacon(
 	beacon.performance_weight = configuration.performance_weight;
 	const size_t name_length = std::min(configuration.node_name.size(), kMaximumNodeNameBytes - 1U);
 	std::memcpy(beacon.node_name.data(), configuration.node_name.data(), name_length);
+	const size_t version_length = std::min(configuration.engine_version.size(), kMaximumVersionBytes - 1U);
+	std::memcpy(beacon.engine_version.data(), configuration.engine_version.data(), version_length);
 	beacon.payload_crc32 = beacon_checksum(beacon);
 	return beacon;
 }
@@ -218,6 +227,7 @@ std::optional<DiscoveryBeacon> parse_discovery_beacon(std::span<const uint8_t> b
 		return std::nullopt;
 	}
 	beacon.node_name[beacon.node_name.size() - 1U] = '\0';
+	beacon.engine_version[beacon.engine_version.size() - 1U] = '\0';
 	return beacon;
 }
 
@@ -261,6 +271,11 @@ struct DiscoveryService::Impl {
 	uint64_t instance_identifier{0};
 	NativeSocket socket{kInvalidNativeSocket};
 	sockaddr_in group_address{};
+	sockaddr_in broadcast_address{};
+	sockaddr_in loopback_broadcast_address{};
+	std::vector<in_addr> multicast_interfaces{};
+	bool broadcast_enabled{false};
+	size_t multicast_joined_count{0};
 	mutable std::mutex mutex{};
 	std::map<uint64_t, PeerRecord> peers{};
 	std::deque<DiscoveryEvent> events{};
@@ -301,24 +316,56 @@ struct DiscoveryService::Impl {
 		}
 
 		in_addr group{};
-		in_addr interface_address{};
-		interface_address.s_addr = htonl(INADDR_ANY);
 		if (!parse_ipv4(configuration.multicast_group, group)) {
 			failure = "Invalid multicast group";
 			return false;
 		}
-		if (!configuration.interface_address.empty() && !parse_ipv4(configuration.interface_address, interface_address)) {
-			failure = "Invalid interface address";
-			return false;
+
+		multicast_interfaces.clear();
+		if (!configuration.interface_address.empty() && configuration.interface_address != "0.0.0.0") {
+			in_addr specific{};
+			if (!parse_ipv4(configuration.interface_address, specific)) {
+				failure = "Invalid interface address";
+				return false;
+			}
+			multicast_interfaces.push_back(specific);
+		} else {
+			for (const std::string& ip : enumerate_local_ipv4_addresses()) {
+				in_addr addr{};
+				if (parse_ipv4(ip, addr)) {
+					multicast_interfaces.push_back(addr);
+				}
+			}
+			if (configuration.multicast_loopback) {
+				in_addr loopback_addr{};
+				loopback_addr.s_addr = htonl(INADDR_LOOPBACK);
+				multicast_interfaces.push_back(loopback_addr);
+			}
+			in_addr any_addr{};
+			any_addr.s_addr = htonl(INADDR_ANY);
+			multicast_interfaces.push_back(any_addr);
 		}
 
-		ip_mreq membership{};
-		membership.imr_multiaddr = group;
-		membership.imr_interface = interface_address;
-		if (!set_socket_option(socket, IPPROTO_IP, IP_ADD_MEMBERSHIP, membership)) {
-			failure = "Multicast membership failed: " + describe_socket_error();
+		multicast_joined_count = 0;
+		for (const in_addr& iface : multicast_interfaces) {
+			ip_mreq membership{};
+			membership.imr_multiaddr = group;
+			membership.imr_interface = iface;
+			if (set_socket_option(socket, IPPROTO_IP, IP_ADD_MEMBERSHIP, membership)) {
+				++multicast_joined_count;
+			}
+		}
+
+		const int broadcast_flag = 1;
+		broadcast_enabled = set_socket_option(socket, SOL_SOCKET, SO_BROADCAST, broadcast_flag);
+		if (multicast_joined_count == 0U && !broadcast_enabled) {
+			failure = "Multicast membership and broadcast both failed: " + describe_socket_error();
 			return false;
 		}
+		if (multicast_joined_count == 0U) {
+			Core::log_warning("[Discovery] Multicast membership failed on all interfaces; using UDP broadcast fallback.");
+		}
+
 #if defined(_WIN32)
 		const DWORD ttl = configuration.time_to_live;
 		const DWORD loopback = configuration.multicast_loopback ? 1U : 0U;
@@ -326,14 +373,9 @@ struct DiscoveryService::Impl {
 		const auto ttl = static_cast<unsigned char>(configuration.time_to_live);
 		const unsigned char loopback = configuration.multicast_loopback ? 1U : 0U;
 #endif
-		if (!set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_TTL, ttl) || !set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_LOOP, loopback)) {
-			failure = "Multicast options failed: " + describe_socket_error();
-			return false;
-		}
-		if (!configuration.interface_address.empty() && !set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_IF, interface_address)) {
-			failure = "Multicast interface selection failed: " + describe_socket_error();
-			return false;
-		}
+		static_cast<void>(set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_TTL, ttl));
+		static_cast<void>(set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_LOOP, loopback));
+
 		if (!make_nonblocking(socket)) {
 			failure = "Non-blocking mode failed: " + describe_socket_error();
 			return false;
@@ -343,6 +385,16 @@ struct DiscoveryService::Impl {
 		group_address.sin_family = AF_INET;
 		group_address.sin_addr = group;
 		group_address.sin_port = htons(configuration.port);
+
+		broadcast_address = sockaddr_in{};
+		broadcast_address.sin_family = AF_INET;
+		broadcast_address.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+		broadcast_address.sin_port = htons(configuration.port);
+
+		loopback_broadcast_address = sockaddr_in{};
+		loopback_broadcast_address.sin_family = AF_INET;
+		loopback_broadcast_address.sin_addr.s_addr = htonl(0x7FFFFFFFU);
+		loopback_broadcast_address.sin_port = htons(configuration.port);
 		return true;
 	}
 
@@ -360,7 +412,20 @@ struct DiscoveryService::Impl {
 		const DiscoveryBeacon beacon = make_discovery_beacon(configuration, instance_identifier, kind, cluster_tag);
 		std::array<uint8_t, sizeof(DiscoveryBeacon)> bytes{};
 		std::memcpy(bytes.data(), &beacon, sizeof(beacon));
-		static_cast<void>(sendto(socket, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0, reinterpret_cast<const sockaddr*>(&destination), static_cast<SocketLength>(sizeof(destination))));
+		if (is_multicast_address(destination.sin_addr)) {
+			for (const in_addr& iface : multicast_interfaces) {
+				static_cast<void>(set_socket_option(socket, IPPROTO_IP, IP_MULTICAST_IF, iface));
+				static_cast<void>(sendto(socket, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0, reinterpret_cast<const sockaddr*>(&destination), static_cast<SocketLength>(sizeof(destination))));
+			}
+			if (broadcast_enabled) {
+				static_cast<void>(sendto(socket, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0, reinterpret_cast<const sockaddr*>(&broadcast_address), static_cast<SocketLength>(sizeof(broadcast_address))));
+				if (configuration.multicast_loopback && multicast_joined_count == 0U) {
+					static_cast<void>(sendto(socket, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0, reinterpret_cast<const sockaddr*>(&loopback_broadcast_address), static_cast<SocketLength>(sizeof(loopback_broadcast_address))));
+				}
+			}
+		} else {
+			static_cast<void>(sendto(socket, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0, reinterpret_cast<const sockaddr*>(&destination), static_cast<SocketLength>(sizeof(destination))));
+		}
 	}
 
 	void handle_datagram(std::span<const uint8_t> bytes, const sockaddr_in& from, ClusterTimePoint now) {
@@ -401,6 +466,7 @@ struct DiscoveryService::Impl {
 			candidate.name = std::string(beacon.node_name.data());
 			candidate.abi_signature = beacon.abi_signature;
 			candidate.performance_weight = beacon.performance_weight;
+			candidate.engine_version = std::string(beacon.engine_version.data());
 			candidate.last_seen = now;
 
 			auto [it, inserted] = peers.try_emplace(beacon.instance_identifier);
@@ -409,7 +475,8 @@ struct DiscoveryService::Impl {
 				|| record.peer.address != candidate.address
 				|| record.peer.service_port != candidate.service_port
 				|| record.peer.role != candidate.role
-				|| record.peer.abi_signature != candidate.abi_signature;
+				|| record.peer.abi_signature != candidate.abi_signature
+				|| record.peer.engine_version != candidate.engine_version;
 			record.peer = candidate;
 			if (inserted) {
 				push_event_unlocked(DiscoveryEventType::PeerDiscovered, record.peer);
@@ -429,6 +496,9 @@ struct DiscoveryService::Impl {
 			sockaddr_in destination = from;
 			destination.sin_port = htons(configuration.port);
 			send_beacon(DiscoveryMessageKind::Reply, destination);
+			if (configuration.multicast_loopback) {
+				send_beacon(DiscoveryMessageKind::Reply, group_address);
+			}
 		}
 	}
 

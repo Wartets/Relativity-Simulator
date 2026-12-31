@@ -939,6 +939,20 @@ inline void write_posix_report(int number, const siginfo_t* info, const void* co
 		std::fprintf(out, "  RIP=%016llX RSP=%016llX RBP=%016llX\n", static_cast<unsigned long long>(user->uc_mcontext.gregs[REG_RIP]), static_cast<unsigned long long>(user->uc_mcontext.gregs[REG_RSP]), static_cast<unsigned long long>(user->uc_mcontext.gregs[REG_RBP]));
 		std::fprintf(out, "  RAX=%016llX RBX=%016llX RCX=%016llX RDX=%016llX\n", static_cast<unsigned long long>(user->uc_mcontext.gregs[REG_RAX]), static_cast<unsigned long long>(user->uc_mcontext.gregs[REG_RBX]), static_cast<unsigned long long>(user->uc_mcontext.gregs[REG_RCX]), static_cast<unsigned long long>(user->uc_mcontext.gregs[REG_RDX]));
 	}
+#elif defined(__linux__) && defined(__aarch64__)
+	if (context != nullptr) {
+		const ucontext_t* user = static_cast<const ucontext_t*>(context);
+		write_section(out, "CPU registers");
+		std::fprintf(out, "  PC=%016llX SP=%016llX FP=%016llX\n", static_cast<unsigned long long>(user->uc_mcontext.pc), static_cast<unsigned long long>(user->uc_mcontext.sp), static_cast<unsigned long long>(user->uc_mcontext.regs[29]));
+		std::fprintf(out, "  X0=%016llX X1=%016llX X2=%016llX X3=%016llX\n", static_cast<unsigned long long>(user->uc_mcontext.regs[0]), static_cast<unsigned long long>(user->uc_mcontext.regs[1]), static_cast<unsigned long long>(user->uc_mcontext.regs[2]), static_cast<unsigned long long>(user->uc_mcontext.regs[3]));
+	}
+#elif defined(__APPLE__) && defined(__aarch64__)
+	if (context != nullptr) {
+		const ucontext_t* user = static_cast<const ucontext_t*>(context);
+		write_section(out, "CPU registers");
+		std::fprintf(out, "  PC=%016llX SP=%016llX FP=%016llX\n", static_cast<unsigned long long>(user->uc_mcontext->__ss.__pc), static_cast<unsigned long long>(user->uc_mcontext->__ss.__sp), static_cast<unsigned long long>(user->uc_mcontext->__ss.__fp));
+		std::fprintf(out, "  X0=%016llX X1=%016llX X2=%016llX X3=%016llX\n", static_cast<unsigned long long>(user->uc_mcontext->__ss.__x[0]), static_cast<unsigned long long>(user->uc_mcontext->__ss.__x[1]), static_cast<unsigned long long>(user->uc_mcontext->__ss.__x[2]), static_cast<unsigned long long>(user->uc_mcontext->__ss.__x[3]));
+	}
 #else
 	static_cast<void>(context);
 #endif

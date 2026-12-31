@@ -41,6 +41,7 @@ private:
 	static void pause_for(StartupProgress& progress, double seconds, double speed) {
 		const auto end = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds / speed));
 		while (std::chrono::steady_clock::now() < end) {
+			progress.pump();
 			progress.throw_if_cancelled();
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		}
@@ -161,6 +162,7 @@ private:
 	static void hold_visible(StartupProgress& progress, double seconds) {
 		const auto end = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
 		while (std::chrono::steady_clock::now() < end && !progress.cancel_requested()) {
+			progress.pump();
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
 		}
 	}

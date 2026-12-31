@@ -1,4 +1,7 @@
 #include "relativistic/distributed/worker_service.hpp"
+#include "relativistic/core/diagnostics/diagnostics_registry.hpp"
+#include "relativistic/startup/application_info.hpp"
+#include "relativistic/startup/machine_resource_coordinator.hpp"
 #include "relativistic/core/engine_log.hpp"
 #include "relativistic/core/pcg64.hpp"
 #include "relativistic/core/thread_pool.hpp"
@@ -79,7 +82,7 @@ struct PeerSession {
 	CryptoChannel channel{};
 	uint32_t session_identifier{0};
 	std::mutex send_mutex{};
-	uint32_t transmit_sequence{0};
+	std::array<uint32_t, 2> transmit_sequence{};
 	std::atomic<bool> open{true};
 	std::atomic<bool> rekey_required{false};
 	std::atomic<uint32_t> in_flight{0};
@@ -124,6 +127,23 @@ template <typename Value>
 	return "cluster-worker";
 }
 
+[[nodiscard]] const char* describe_disconnect_reason(uint32_t code) noexcept {
+	switch (static_cast<DisconnectReason>(code)) {
+		case DisconnectReason::Requested: return "disconnect requested";
+		case DisconnectReason::Shutdown: return "master shut down";
+		case DisconnectReason::AuthenticationFailed: return "authentication failed (check that the 64-character cluster token matches the master)";
+		case DisconnectReason::AbiMismatch: return "version/ABI mismatch with master (please update cluster_worker or RelativisticEngine)";
+		case DisconnectReason::InvalidCapabilities: return "invalid hardware capabilities advertised";
+		case DisconnectReason::InsufficientCapabilities: return "insufficient hardware capabilities for master requirements";
+		case DisconnectReason::RoleMismatch: return "incompatible node role";
+		case DisconnectReason::HandshakeTimeout: return "handshake timed out (check firewall or network connectivity)";
+		case DisconnectReason::ProtocolViolation: return "protocol violation";
+		case DisconnectReason::RekeyRequired: return "session rekey required";
+		case DisconnectReason::SessionLimit: return "master session limit or duplicate connection";
+	}
+	return "unknown disconnect reason";
+}
+
 }
 
 struct ClusterWorkerService::Impl {
@@ -146,6 +166,14 @@ struct ClusterWorkerService::Impl {
 	std::vector<uint8_t> plain_buffer{};
 	std::mutex jobs_mutex{};
 	std::map<JobKey, std::shared_ptr<TileJob>> jobs{};
+	mutable std::mutex state_mutex{};
+	std::map<uint64_t, DiscoveredPeer> discovered_masters_map{};
+	std::string pending_master_host{};
+	uint16_t pending_master_port{0};
+	bool pending_master_connect{false};
+	std::atomic<uint16_t> active_listen_port{0};
+	std::atomic<size_t> active_sessions{0};
+	std::atomic<bool> loop_running{false};
 	std::atomic<uint64_t> sessions_accepted{0};
 	std::atomic<uint64_t> tiles_received{0};
 	std::atomic<uint64_t> tiles_completed{0};
@@ -156,6 +184,17 @@ struct ClusterWorkerService::Impl {
 	std::atomic<uint64_t> tiles_on_cpu{0};
 	std::atomic<uint64_t> packets_rejected{0};
 	std::atomic<uint64_t> catalogs_received{0};
+	std::atomic<uint64_t> nbody_tasks_completed{0};
+	std::atomic<uint64_t> montecarlo_tasks_completed{0};
+	std::atomic<uint64_t> bytes_sent{0};
+	std::atomic<uint64_t> bytes_received{0};
+	std::atomic<uint64_t> total_tile_time_us{0};
+	std::atomic<uint64_t> last_tile_time_us{0};
+	size_t configured_threads{1};
+	std::vector<WorkerSessionInfo> session_snapshots{};
+	WorkerStartupProgress startup_progress_state{};
+	mutable std::mutex startup_progress_mutex{};
+	ClusterTimePoint startup_begin_time{ClusterClock::now()};
 	bool started{false};
 
 	explicit Impl(const WorkerOptions& configured) : options(configured) {}
@@ -177,63 +216,117 @@ struct ClusterWorkerService::Impl {
 		return stop.load(std::memory_order_relaxed) || (external_stop != nullptr && external_stop->load(std::memory_order_relaxed));
 	}
 
+	void update_startup_progress(bool active, float fraction, std::string_view stage, std::string_view detail) {
+		std::lock_guard<std::mutex> lock(startup_progress_mutex);
+		startup_progress_state.active = active;
+		startup_progress_state.fraction = std::clamp(fraction, 0.0f, 1.0f);
+		startup_progress_state.elapsed_seconds = seconds_between(startup_begin_time, ClusterClock::now());
+		startup_progress_state.stage = std::string(stage);
+		startup_progress_state.detail = std::string(detail);
+	}
+
 	[[nodiscard]] bool initialize() {
+		startup_begin_time = ClusterClock::now();
+		update_startup_progress(true, 0.05f, "Checking machine resources", "Coordinating CPU/GPU budget with sibling instances...");
 		node_name = options.node_name.empty() ? default_node_name() : options.node_name;
 		instance_identifier = entropy_seed();
+
+		const auto machine_summary = Startup::MachineResourceCoordinator::query_summary(
+			Startup::MachineAppRole::ClusterWorker,
+			options.thread_count
+		);
+		if (stop_requested()) {
+			update_startup_progress(false, 0.0f, "Cancelled", "Initialization cancelled by user");
+			return false;
+		}
 
 		TileRendererConfiguration tile_configuration{};
 		tile_configuration.backend = options.backend;
 		tile_configuration.vulkan_device = options.vulkan_device;
 		tile_configuration.embedded_shader = options.embedded_tile_shader;
 		renderer = std::make_unique<TileRenderer>(tile_configuration);
-		if (!renderer->initialize()) {
-			set_error("The tile renderer could not be initialized");
+		const std::atomic<bool>* active_cancel = external_stop != nullptr ? external_stop : &stop;
+		const bool gpu_init_ok = renderer->initialize(
+			[this](float local_frac, std::string_view stage, std::string_view detail) {
+				update_startup_progress(true, 0.10f + 0.65f * local_frac, stage, detail);
+			},
+			active_cancel
+		);
+		if (!gpu_init_ok || stop_requested()) {
+			set_error("Initialization cancelled");
+			update_startup_progress(false, 0.0f, "Cancelled", "Initialization cancelled by user");
 			return false;
 		}
 		if (options.backend == WorkerBackend::Gpu && !renderer->gpu_available()) {
 			Core::log_warning("The GPU backend was requested but no usable device exists; unsupported tiles fall back to the CPU.");
 		}
 
+		update_startup_progress(true, 0.80f, "Configuring compute pool", "Creating CPU SIMD thread pool...");
 		hardware = detect_local_hardware_capabilities(renderer->gpu_info());
 		if (options.performance_weight > 0.0) {
 			hardware.relative_performance_weight = static_cast<float>(options.performance_weight);
 		}
 
-		const size_t threads = (options.thread_count > 0U) ? options.thread_count : std::max<size_t>(1U, std::thread::hardware_concurrency());
+		const size_t threads = std::max<size_t>(1U, machine_summary.recommended_threads);
+		configured_threads = threads;
 		pool = std::make_unique<Core::ThreadPool>(threads);
 		plain_buffer.assign(kMaximumTransportPacketBytes, 0U);
+		update_startup_progress(true, 0.88f, "Opening network transport", "Binding UDP ENet sockets...");
 
 		TransportConfiguration transport_configuration{};
 		transport_configuration.maximum_peers = kMaximumSessions;
-		std::optional<TransportEndpoint> listen_endpoint;
+		uint16_t bound_port = options.listen_port;
+		bool transport_opened = false;
 		if (options.listen_enabled) {
-			listen_endpoint = TransportEndpoint{options.listen_interface, options.listen_port};
+			const uint16_t max_attempts = (!options.listen_port_explicit && !options.slurm_mode) ? 16U : 1U;
+			for (uint16_t offset = 0; offset < max_attempts; ++offset) {
+				if (static_cast<uint32_t>(options.listen_port) + offset > 65535U) {
+					break;
+				}
+				const uint16_t candidate = static_cast<uint16_t>(options.listen_port + offset);
+				if (transport.open(TransportEndpoint{options.listen_interface, candidate}, transport_configuration)) {
+					bound_port = candidate;
+					transport_opened = true;
+					break;
+				}
+			}
+		} else {
+			transport_opened = transport.open(std::nullopt, transport_configuration);
 		}
-		if (!transport.open(listen_endpoint, transport_configuration)) {
-			set_error("The network transport could not be opened");
+		if (!transport_opened) {
+			set_error("The network transport could not be opened on port " + std::to_string(options.listen_port));
 			return false;
 		}
+		active_listen_port.store(options.listen_enabled ? bound_port : 0U, std::memory_order_release);
 
-		if (options.listen_enabled && options.discovery_enabled) {
+		if (options.discovery_enabled) {
 			DiscoveryConfiguration discovery_configuration{};
 			discovery_configuration.multicast_group = options.discovery_group;
 			discovery_configuration.port = options.discovery_port;
 			discovery_configuration.interface_address = options.discovery_interface;
 			discovery_configuration.role = ClusterNodeRole::Worker;
-			discovery_configuration.service_port = options.listen_port;
+			discovery_configuration.service_port = options.listen_enabled ? bound_port : kDefaultWorkerPort;
 			discovery_configuration.node_name = node_name;
 			discovery_configuration.cluster_name = options.cluster_name;
 			discovery_configuration.cluster_token = options.auth_token;
 			discovery_configuration.abi_signature = hardware.engine_abi_signature;
 			discovery_configuration.performance_weight = hardware.relative_performance_weight;
+			discovery_configuration.engine_version = std::string(Startup::ApplicationInfo::kVersion);
 			if (!discovery.start(discovery_configuration)) {
 				Core::log_warning("Discovery announcements are disabled: " + discovery.last_error());
 			}
 		}
 
+		update_startup_progress(false, 1.0f, "Operational", "Worker ready");
 		next_connect_attempt = ClusterClock::now();
 		started = true;
-		Core::log_info("Cluster worker '" + node_name + "' ready: " + std::to_string(threads) + " threads, GPU " + renderer->gpu_description() + ", weight " + std::to_string(static_cast<double>(hardware.relative_performance_weight)) + (options.listen_enabled ? ", listening on port " + std::to_string(options.listen_port) : std::string(", outbound only")));
+		Core::Diagnostics::set_environment("worker.node.name", node_name);
+		Core::Diagnostics::set_environment("worker.cluster.name", options.cluster_name);
+		Core::Diagnostics::set_environment("worker.threads", std::to_string(threads));
+		Core::Diagnostics::set_environment("worker.gpu", renderer->gpu_description());
+		Core::Diagnostics::set_environment("worker.listen.port", options.listen_enabled ? std::to_string(bound_port) : "disabled");
+		Core::Diagnostics::record_milestone("cluster worker initialized on port " + std::to_string(bound_port));
+		Core::log_info("Cluster worker '" + node_name + "' ready: " + std::to_string(threads) + " threads, GPU " + renderer->gpu_description() + ", weight " + std::to_string(static_cast<double>(hardware.relative_performance_weight)) + (options.listen_enabled ? ", listening on port " + std::to_string(bound_port) : std::string(", outbound only")));
 		return true;
 	}
 
@@ -274,8 +367,9 @@ struct ClusterWorkerService::Impl {
 		if (!session.open.load(std::memory_order_acquire)) {
 			return false;
 		}
+		const size_t ch = (channel == TransportChannel::Control) ? 0U : 1U;
 		std::lock_guard<std::mutex> lock(session.send_mutex);
-		if (session.transmit_sequence >= kSessionRekeyPacketLimit) {
+		if (session.transmit_sequence[ch] >= kSessionRekeyPacketLimit) {
 			session.rekey_required.store(true, std::memory_order_release);
 			return false;
 		}
@@ -283,14 +377,18 @@ struct ClusterWorkerService::Impl {
 		if (ciphertext.size() < plaintext.size()) {
 			ciphertext.resize(plaintext.size());
 		}
-		PacketEnvelope envelope = make_envelope(type, session.session_identifier, session.transmit_sequence, frame_index, plaintext);
+		PacketEnvelope envelope = make_envelope(type, session.session_identifier, session.transmit_sequence[ch], frame_index, plaintext);
 		const std::span<uint8_t, 16> tag(envelope.authentication_tag);
 		const std::span<uint8_t> cipher_view(ciphertext.data(), plaintext.size());
-		if (!session.channel.encrypt_and_authenticate_packet(envelope.authenticated_header(), plaintext, cipher_view, tag)) {
+		if (!session.channel.encrypt_and_authenticate_packet(envelope.authenticated_header(), plaintext, cipher_view, tag, static_cast<uint8_t>(ch))) {
 			return false;
 		}
-		++session.transmit_sequence;
-		return transport.send_gather(session.peer_id, channel, bytes_of(envelope), std::span<const uint8_t>(ciphertext.data(), plaintext.size()));
+		++session.transmit_sequence[ch];
+		const bool sent = transport.send_gather(session.peer_id, channel, bytes_of(envelope), std::span<const uint8_t>(ciphertext.data(), plaintext.size()));
+		if (sent) {
+			bytes_sent.fetch_add(sizeof(PacketEnvelope) + plaintext.size(), std::memory_order_relaxed);
+		}
+		return sent;
 	}
 
 	void close_session(PeerSession& session, DisconnectReason reason) {
@@ -421,6 +519,8 @@ struct ClusterWorkerService::Impl {
 
 		if (send_encrypted(*job->session, PacketType::TileResultData, job->frame_index, std::span<const uint8_t>(encoded.data(), encoded_result.bytes), TransportChannel::TileData)) {
 			tiles_completed.fetch_add(1, std::memory_order_relaxed);
+			total_tile_time_us.fetch_add(outcome.execution_time_us, std::memory_order_relaxed);
+			last_tile_time_us.store(outcome.execution_time_us, std::memory_order_relaxed);
 			if (outcome.used_gpu) {
 				tiles_on_gpu.fetch_add(1, std::memory_order_relaxed);
 			} else {
@@ -512,7 +612,11 @@ struct ClusterWorkerService::Impl {
 			return;
 		}
 		if (send_encrypted(*owner, type, job_id, reply, TransportChannel::Control)) {
-			tiles_completed.fetch_add(0, std::memory_order_relaxed);
+			if (type == PacketType::SimulationSubStepData) {
+				nbody_tasks_completed.fetch_add(1, std::memory_order_relaxed);
+			} else if (type == PacketType::MonteCarloBatchData) {
+				montecarlo_tasks_completed.fetch_add(1, std::memory_order_relaxed);
+			}
 		}
 	}
 
@@ -573,10 +677,25 @@ struct ClusterWorkerService::Impl {
 					NodeHardwareCapabilities master_caps{};
 					std::memcpy(&master_caps, payload.data(), sizeof(NodeHardwareCapabilities));
 					if (master_caps.engine_abi_signature != hardware.engine_abi_signature) {
+						char msg[256];
+						std::snprintf(msg, sizeof(msg), "Master version/ABI mismatch (master=0x%08X, worker=0x%08X). Please update cluster_worker or RelativisticEngine.", master_caps.engine_abi_signature, hardware.engine_abi_signature);
+						set_error(msg);
+						Core::log_warning(std::string("[Worker] ") + msg);
 						close_session(session, DisconnectReason::AbiMismatch);
-					} else {
+					} else if (!session.capabilities_accepted) {
 						session.capabilities_accepted = true;
-						static_cast<void>(send_encrypted(session, PacketType::CapabilitiesAdvertisement, 0U, bytes_of(hardware), TransportChannel::Control));
+						std::array<uint8_t, sizeof(CapabilitiesAdvertisementWire)> wire_buf{};
+						NodeAdvertisement ad{};
+						ad.hardware = hardware;
+						ad.role = ClusterNodeRole::Worker;
+						ad.listen_port = active_listen_port.load(std::memory_order_acquire);
+						ad.name = node_name;
+						const size_t ad_bytes = encode_capabilities_advertisement(ad, wire_buf);
+						if (ad_bytes > 0U) {
+							static_cast<void>(send_encrypted(session, PacketType::CapabilitiesAdvertisement, 0U, std::span<const uint8_t>(wire_buf.data(), ad_bytes), TransportChannel::Control));
+						} else {
+							static_cast<void>(send_encrypted(session, PacketType::CapabilitiesAdvertisement, 0U, bytes_of(hardware), TransportChannel::Control));
+						}
 					}
 				}
 				break;
@@ -710,10 +829,47 @@ struct ClusterWorkerService::Impl {
 	}
 
 	void run_event_loop() {
+		Core::Diagnostics::set_thread_name("worker-net");
+		loop_running.store(true, std::memory_order_release);
 		while (!stop_requested()) {
 			const ClusterTimePoint now = ClusterClock::now();
 
-			if (options.has_master() && outbound_peer == kInvalidPeerId && now >= next_connect_attempt) {
+			{
+				std::vector<DiscoveryEvent> disc_events;
+				discovery.drain_events(disc_events);
+				if (!disc_events.empty()) {
+					std::lock_guard<std::mutex> lock(state_mutex);
+					for (const auto& de : disc_events) {
+						if (de.type == DiscoveryEventType::PeerLost) {
+							discovered_masters_map.erase(de.peer.instance_identifier);
+						} else if (de.peer.role == ClusterNodeRole::Master || de.peer.role == ClusterNodeRole::Hybrid) {
+							discovered_masters_map[de.peer.instance_identifier] = de.peer;
+						}
+					}
+				}
+			}
+
+			{
+				std::lock_guard<std::mutex> lock(state_mutex);
+				if (pending_master_connect) {
+					pending_master_connect = false;
+					options.master_host = pending_master_host;
+					options.master_port = pending_master_port;
+					outbound_peer = kInvalidPeerId;
+					next_connect_attempt = now;
+				} else if (options.auto_connect_discovered && !options.has_master() && sessions.empty() && outbound_peer == kInvalidPeerId && now >= next_connect_attempt) {
+					for (const auto& [id, peer] : discovered_masters_map) {
+						if (peer.abi_signature == hardware.engine_abi_signature && !peer.address.empty() && peer.service_port != 0U) {
+							options.master_host = peer.address;
+							options.master_port = peer.service_port;
+							Core::log_info("[Worker] Auto-connecting to discovered master '" + peer.name + "' at " + peer.address + ":" + std::to_string(peer.service_port));
+							break;
+						}
+					}
+				}
+			}
+
+			if (options.has_master() && sessions.empty() && outbound_peer == kInvalidPeerId && now >= next_connect_attempt) {
 				const auto maybe_peer = transport.connect(TransportEndpoint{options.master_host, options.master_port});
 				if (maybe_peer.has_value()) {
 					outbound_peer = *maybe_peer;
@@ -734,8 +890,24 @@ struct ClusterWorkerService::Impl {
 						static_cast<void>(send_plain(*it->second, PacketType::NodeAuthentication, bytes_of(it->second->identity.public_key)));
 					}
 				} else if (event.type == TransportEventType::Disconnected) {
+					if (event.disconnect_reason != 0U) {
+						const char* reason_text = describe_disconnect_reason(event.disconnect_reason);
+						if (event.disconnect_reason != static_cast<uint32_t>(DisconnectReason::Shutdown)
+							&& event.disconnect_reason != static_cast<uint32_t>(DisconnectReason::Requested)
+							&& event.disconnect_reason != static_cast<uint32_t>(DisconnectReason::RekeyRequired)) {
+							set_error(std::string("Disconnected by master: ") + reason_text);
+						}
+						if (event.disconnect_reason == static_cast<uint32_t>(DisconnectReason::RekeyRequired)) {
+							next_connect_attempt = now;
+						}
+						Core::log_warning("[Worker] Disconnected from peer " + std::to_string(event.peer_id) + ": " + reason_text + ".");
+					}
+					if (event.peer_id == outbound_peer) {
+						outbound_peer = kInvalidPeerId;
+					}
 					on_peer_disconnected(event.peer_id);
 				} else if (event.type == TransportEventType::Received) {
+					bytes_received.fetch_add(event.payload_bytes, std::memory_order_relaxed);
 					auto it = sessions.find(event.peer_id);
 					if (it == sessions.end() || event.truncated || event.payload_bytes < sizeof(PacketEnvelope)) {
 						continue;
@@ -758,7 +930,8 @@ struct ClusterWorkerService::Impl {
 					if (session.phase == SessionPhase::ServerAwaitAuthentication || session.phase == SessionPhase::ClientAwaitChallenge) {
 						handle_unauthenticated_packet(session, envelope.type, ciphertext, now);
 					} else {
-						if (!session.channel.verify_and_decrypt_packet(envelope.authenticated_header(), envelope.packet_sequence, ciphertext, tag, plaintext)) {
+						const auto ch = static_cast<uint8_t>(event.channel);
+						if (!session.channel.verify_and_decrypt_packet(envelope.authenticated_header(), envelope.packet_sequence, ciphertext, tag, plaintext, ch)) {
 							++session.integrity_failures;
 							packets_rejected.fetch_add(1, std::memory_order_relaxed);
 							if (session.integrity_failures > kMaximumIntegrityFailures) {
@@ -778,7 +951,21 @@ struct ClusterWorkerService::Impl {
 							session.established_at = now;
 							sessions_accepted.fetch_add(1, std::memory_order_relaxed);
 							Core::log_info("[Worker] Successfully connected and authenticated with master (peer " + std::to_string(session.peer_id) + "). Ready for compute tasks.");
-							static_cast<void>(send_encrypted(session, PacketType::CapabilitiesAdvertisement, 0U, bytes_of(hardware), TransportChannel::Control));
+							if (envelope.type != PacketType::CapabilitiesAdvertisement) {
+								std::array<uint8_t, sizeof(CapabilitiesAdvertisementWire)> wire_buf{};
+								NodeAdvertisement ad{};
+								ad.hardware = hardware;
+								ad.role = ClusterNodeRole::Worker;
+								ad.listen_port = active_listen_port.load(std::memory_order_acquire);
+								ad.name = node_name;
+								const size_t ad_bytes = encode_capabilities_advertisement(ad, wire_buf);
+								if (ad_bytes > 0U) {
+									static_cast<void>(send_encrypted(session, PacketType::CapabilitiesAdvertisement, 0U, std::span<const uint8_t>(wire_buf.data(), ad_bytes), TransportChannel::Control));
+								} else {
+									static_cast<void>(send_encrypted(session, PacketType::CapabilitiesAdvertisement, 0U, bytes_of(hardware), TransportChannel::Control));
+								}
+								session.capabilities_accepted = true;
+							}
 						}
 						if (session.phase == SessionPhase::Established) {
 							if (event.channel == TransportChannel::TileData) {
@@ -821,7 +1008,36 @@ struct ClusterWorkerService::Impl {
 					}
 				}
 			}
+			{
+				std::vector<WorkerSessionInfo> snap;
+				snap.reserve(sessions.size());
+				for (const auto& [peer, session] : sessions) {
+					WorkerSessionInfo info{};
+					info.peer_id = peer;
+					info.address = transport.peer_address(peer);
+					info.initiated = session->initiated;
+					info.established = (session->phase == SessionPhase::Established);
+					info.in_flight = session->in_flight.load(std::memory_order_relaxed);
+					const PeerStatistics ps = transport.peer_statistics(peer);
+					if (ps.valid) {
+						info.round_trip_ms = ps.round_trip_time_ms;
+						info.packet_loss_fraction = ps.packet_loss_fraction;
+						info.packets_sent = ps.packets_sent;
+						info.packets_lost = ps.packets_lost;
+					}
+					snap.push_back(std::move(info));
+				}
+				std::lock_guard<std::mutex> lock(state_mutex);
+				session_snapshots = std::move(snap);
+			}
+			active_sessions.store(sessions.size(), std::memory_order_relaxed);
 		}
+		{
+			std::lock_guard<std::mutex> lock(state_mutex);
+			session_snapshots.clear();
+		}
+		active_sessions.store(0, std::memory_order_relaxed);
+		loop_running.store(false, std::memory_order_release);
 	}
 };
 
@@ -848,6 +1064,68 @@ void ClusterWorkerService::request_stop() noexcept {
 	impl_->stop.store(true, std::memory_order_relaxed);
 }
 
+bool ClusterWorkerService::is_running() const noexcept {
+	return impl_->started && impl_->loop_running.load(std::memory_order_acquire);
+}
+
+uint16_t ClusterWorkerService::bound_listen_port() const noexcept {
+	return impl_->active_listen_port.load(std::memory_order_acquire);
+}
+
+bool ClusterWorkerService::gpu_available() const noexcept {
+	return impl_->renderer != nullptr && impl_->renderer->gpu_available();
+}
+
+std::string ClusterWorkerService::gpu_description() const {
+	return (impl_->renderer != nullptr) ? impl_->renderer->gpu_description() : std::string("none");
+}
+
+size_t ClusterWorkerService::active_session_count() const noexcept {
+	return impl_->active_sessions.load(std::memory_order_relaxed);
+}
+
+std::vector<DiscoveredPeer> ClusterWorkerService::discovered_masters() const {
+	std::lock_guard<std::mutex> lock(impl_->state_mutex);
+	std::vector<DiscoveredPeer> result;
+	result.reserve(impl_->discovered_masters_map.size());
+	for (const auto& [id, peer] : impl_->discovered_masters_map) {
+		result.push_back(peer);
+	}
+	return result;
+}
+
+std::vector<WorkerSessionInfo> ClusterWorkerService::active_sessions_info() const {
+	std::lock_guard<std::mutex> lock(impl_->state_mutex);
+	return impl_->session_snapshots;
+}
+
+uint32_t ClusterWorkerService::abi_signature() const noexcept {
+	return impl_->hardware.engine_abi_signature;
+}
+
+double ClusterWorkerService::performance_weight() const noexcept {
+	return static_cast<double>(impl_->hardware.relative_performance_weight);
+}
+
+size_t ClusterWorkerService::thread_count() const noexcept {
+	return impl_->configured_threads;
+}
+
+void ClusterWorkerService::trigger_discovery_announce() noexcept {
+	impl_->discovery.announce_now();
+}
+
+bool ClusterWorkerService::connect_to_master(const std::string& host, uint16_t port) {
+	if (host.empty() || port == 0U) {
+		return false;
+	}
+	std::lock_guard<std::mutex> lock(impl_->state_mutex);
+	impl_->pending_master_host = host;
+	impl_->pending_master_port = port;
+	impl_->pending_master_connect = true;
+	return true;
+}
+
 WorkerStatistics ClusterWorkerService::statistics() const noexcept {
 	WorkerStatistics stats{};
 	stats.sessions_accepted = impl_->sessions_accepted.load(std::memory_order_relaxed);
@@ -860,12 +1138,30 @@ WorkerStatistics ClusterWorkerService::statistics() const noexcept {
 	stats.tiles_on_cpu = impl_->tiles_on_cpu.load(std::memory_order_relaxed);
 	stats.packets_rejected = impl_->packets_rejected.load(std::memory_order_relaxed);
 	stats.catalogs_received = impl_->catalogs_received.load(std::memory_order_relaxed);
+	stats.nbody_tasks_completed = impl_->nbody_tasks_completed.load(std::memory_order_relaxed);
+	stats.montecarlo_tasks_completed = impl_->montecarlo_tasks_completed.load(std::memory_order_relaxed);
+	stats.bytes_sent = impl_->bytes_sent.load(std::memory_order_relaxed);
+	stats.bytes_received = impl_->bytes_received.load(std::memory_order_relaxed);
+	const auto elapsed_sec = std::chrono::duration_cast<std::chrono::seconds>(ClusterClock::now() - impl_->epoch).count();
+	stats.uptime_seconds = static_cast<uint64_t>(std::max<long long>(elapsed_sec, 0LL));
+	const uint64_t total_us = impl_->total_tile_time_us.load(std::memory_order_relaxed);
+	stats.avg_tile_execution_ms = (stats.tiles_completed > 0ULL) ? (static_cast<double>(total_us) / static_cast<double>(stats.tiles_completed)) * 1.0e-3 : 0.0;
+	stats.last_tile_execution_ms = static_cast<double>(impl_->last_tile_time_us.load(std::memory_order_relaxed)) * 1.0e-3;
 	return stats;
 }
 
 std::string ClusterWorkerService::last_error() const {
 	std::lock_guard<std::mutex> lock(impl_->error_mutex);
 	return impl_->error;
+}
+
+WorkerStartupProgress ClusterWorkerService::startup_progress() const {
+	std::lock_guard<std::mutex> lock(impl_->startup_progress_mutex);
+	WorkerStartupProgress snapshot = impl_->startup_progress_state;
+	if (snapshot.active) {
+		snapshot.elapsed_seconds = seconds_between(impl_->startup_begin_time, ClusterClock::now());
+	}
+	return snapshot;
 }
 
 }

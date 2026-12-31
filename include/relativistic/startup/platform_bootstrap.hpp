@@ -14,8 +14,13 @@
 #endif
 #include <windows.h>
 #elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
 #include <mach-o/dyld.h>
 #include <vector>
+#else
+#include <cstdlib>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 namespace Relativistic::Startup {
@@ -148,11 +153,7 @@ public:
 	static void show_notice(std::string_view title, std::string_view message) noexcept {
 		try {
 			std::fprintf(stderr, "[INFO] %.*s\n", static_cast<int>(message.size()), message.data());
-#if defined(_WIN32)
-			MessageBoxW(nullptr, widen_utf8(message).c_str(), widen_utf8(title).c_str(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
-#else
-			static_cast<void>(title);
-#endif
+			show_platform_dialog(title, message, false);
 		} catch (...) {
 		}
 	}
@@ -160,13 +161,48 @@ public:
 	static void show_fatal_error(std::string_view title, std::string_view message) noexcept {
 		try {
 			std::fprintf(stderr, "[ERROR] %.*s\n", static_cast<int>(message.size()), message.data());
-#if defined(_WIN32)
-			MessageBoxW(nullptr, widen_utf8(message).c_str(), widen_utf8(title).c_str(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
-#else
-			static_cast<void>(title);
-#endif
+			show_platform_dialog(title, message, true);
 		} catch (...) {
 		}
+	}
+
+private:
+	static void show_platform_dialog(std::string_view title, std::string_view message, bool is_error) {
+#if defined(_WIN32)
+		const UINT flags = MB_OK | MB_SETFOREGROUND | (is_error ? MB_ICONERROR : MB_ICONINFORMATION);
+		MessageBoxW(nullptr, widen_utf8(message).c_str(), widen_utf8(title).c_str(), flags);
+#elif defined(__APPLE__)
+		const std::string title_str(title);
+		const std::string msg_str(message);
+		CFStringRef cf_title = CFStringCreateWithCString(kCFAllocatorDefault, title_str.c_str(), kCFStringEncodingUTF8);
+		CFStringRef cf_msg = CFStringCreateWithCString(kCFAllocatorDefault, msg_str.c_str(), kCFStringEncodingUTF8);
+		if (cf_title != nullptr && cf_msg != nullptr) {
+			CFOptionFlags response = 0;
+			const CFOptionFlags level = is_error ? kCFUserNotificationStopAlertLevel : kCFUserNotificationNoteAlertLevel;
+			CFUserNotificationDisplayAlert(0.0, level, nullptr, nullptr, nullptr, cf_title, cf_msg, CFSTR("OK"), nullptr, nullptr, &response);
+		}
+		if (cf_title != nullptr) CFRelease(cf_title);
+		if (cf_msg != nullptr) CFRelease(cf_msg);
+#else
+		const char* display = std::getenv("DISPLAY");
+		const char* wayland = std::getenv("WAYLAND_DISPLAY");
+		if ((display == nullptr || display[0] == '\0') && (wayland == nullptr || wayland[0] == '\0')) {
+			return;
+		}
+		const std::string title_str(title);
+		const std::string msg_str(message);
+		const pid_t pid = ::fork();
+		if (pid == 0) {
+			const char* zenity_flag = is_error ? "--error" : "--info";
+			::execlp("zenity", "zenity", zenity_flag, "--title", title_str.c_str(), "--text", msg_str.c_str(), nullptr);
+			const char* kdialog_flag = is_error ? "--error" : "--msgbox";
+			::execlp("kdialog", "kdialog", "--title", title_str.c_str(), kdialog_flag, msg_str.c_str(), nullptr);
+			::_exit(127);
+		} else if (pid > 0) {
+			int status = 0;
+			static_cast<void>(::waitpid(pid, &status, 0));
+		}
+#endif
 	}
 };
 

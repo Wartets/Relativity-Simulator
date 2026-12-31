@@ -84,9 +84,11 @@ private:
 				interface_flagged = false;
 				simulation_flagged = false;
 			}
-			const bool interface_expected = (phase == AppPhase::Running);
-			const bool simulation_expected = (phase == AppPhase::Running || phase == AppPhase::Headless);
-			if (!simulation_expected || now < grace_until) {
+			const uint64_t ui_tid = g_registry.ui_thread_id.load(std::memory_order_acquire);
+			const uint64_t sim_tid = g_registry.simulation_thread_id.load(std::memory_order_acquire);
+			const bool interface_expected = (phase == AppPhase::Running) && (ui_tid != 0ULL);
+			const bool simulation_expected = (phase == AppPhase::Running || phase == AppPhase::Headless) && (sim_tid != 0ULL);
+			if ((!interface_expected && !simulation_expected) || now < grace_until) {
 				continue;
 			}
 
@@ -111,9 +113,11 @@ private:
 			};
 
 			if (interface_expected) {
-				evaluate(g_registry.last_frame_ns.load(std::memory_order_relaxed), config_.interface_stall_seconds, interface_flagged, "the interface thread", "interface thread stalled", g_registry.ui_thread_id.load(std::memory_order_acquire), !interface_thread_in_system_loop());
+				evaluate(g_registry.last_frame_ns.load(std::memory_order_relaxed), config_.interface_stall_seconds, interface_flagged, "the interface thread", "interface thread stalled", ui_tid, !interface_thread_in_system_loop());
 			}
-			evaluate(g_registry.simulation_heartbeat_ns.load(std::memory_order_relaxed), config_.simulation_stall_seconds, simulation_flagged, "the simulation thread", "simulation thread stalled", g_registry.simulation_thread_id.load(std::memory_order_acquire), true);
+			if (simulation_expected) {
+				evaluate(g_registry.simulation_heartbeat_ns.load(std::memory_order_relaxed), config_.simulation_stall_seconds, simulation_flagged, "the simulation thread", "simulation thread stalled", sim_tid, true);
+			}
 		}
 	}
 

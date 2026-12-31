@@ -13,9 +13,27 @@
 #include "relativistic/metrics/schwarzschild.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/gpu_types.hpp"
+#include "relativistic/core/diagnostics/crash_reporter.hpp"
+#include "relativistic/core/diagnostics/diagnostics_registry.hpp"
+#include "relativistic/core/diagnostics/diagnostics_session.hpp"
+#include "relativistic/core/engine_log.hpp"
+#include "relativistic/core/system_console.hpp"
 #include "relativistic/render/software_compute_engine.hpp"
+#include "relativistic/startup/application_info.hpp"
+#include "relativistic/startup/application_registration.hpp"
+#include "relativistic/startup/application_resources.h"
+#include "relativistic/startup/machine_resource_coordinator.hpp"
+#include "relativistic/startup/platform_bootstrap.hpp"
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -38,8 +56,34 @@ struct CliOptions {
 	uint32_t width{1920};
 	uint32_t height{1080};
 	bool run_benchmarks{false};
+	bool interactive_console{false};
+	bool show_version{false};
 	bool verbose{false};
 };
+
+static void apply_console_icon() noexcept {
+#if defined(_WIN32)
+	const HWND console = GetConsoleWindow();
+	if (console == nullptr) {
+		return;
+	}
+	const HINSTANCE instance = GetModuleHandleW(nullptr);
+	HICON big_icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APPLICATION_ICON), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+	HICON small_icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APPLICATION_ICON), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+	if (big_icon == nullptr) {
+		big_icon = static_cast<HICON>(LoadImageW(nullptr, L"resources/icon.ico", IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE));
+	}
+	if (small_icon == nullptr) {
+		small_icon = static_cast<HICON>(LoadImageW(nullptr, L"resources/icon.ico", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
+	}
+	if (big_icon != nullptr) {
+		SendMessageW(console, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big_icon));
+	}
+	if (small_icon != nullptr) {
+		SendMessageW(console, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small_icon));
+	}
+#endif
+}
 
 static void print_usage(const char* prog) {
 	std::cout << "Relativistic Engine - Headless Batch Exporter & Verification Tool\n"
@@ -53,7 +97,9 @@ static void print_usage(const char* prog) {
 	          << "  --width <pixels>        Image width for raytracing (default: 1920)\n"
 	          << "  --height <pixels>       Image height for raytracing (default: 1080)\n"
 	          << "  --validate-benchmarks   Execute formal analytical validation test suite\n"
+	          << "  --console               Open interactive command prompt\n"
 	          << "  --verbose               Enable detailed numerical telemetry logging\n"
+	          << "  --version               Print application version\n"
 	          << "  --help, -h              Display this help message\n";
 }
 
@@ -229,54 +275,22 @@ static bool run_analytical_benchmarks() {
 	return all_passed;
 }
 
-int main(int argc, char* argv[]) {
+static int execute_scenario_batch(const CliOptions& options) {
 	using namespace Relativistic;
-
-	CliOptions options;
-
-	for (int i = 1; i < argc; ++i) {
-		const std::string_view arg = argv[i];
-		if (arg == "--help" || arg == "-h") {
-			print_usage(argv[0]);
-			return 0;
-		} else if (arg == "--validate-benchmarks") {
-			options.run_benchmarks = true;
-		} else if (arg == "--verbose") {
-			options.verbose = true;
-		} else if (arg == "--scenario" && i + 1 < argc) {
-			options.scenario_path = argv[++i];
-		} else if (arg == "--output-dir" && i + 1 < argc) {
-			options.output_dir = argv[++i];
-		} else if (arg == "--format" && i + 1 < argc) {
-			options.format = argv[++i];
-		} else if (arg == "--steps" && i + 1 < argc) {
-			options.steps = static_cast<size_t>(std::stoull(argv[++i]));
-		} else if (arg == "--dt" && i + 1 < argc) {
-			options.dt = std::stod(argv[++i]);
-		} else if (arg == "--width" && i + 1 < argc) {
-			options.width = static_cast<uint32_t>(std::stoul(argv[++i]));
-		} else if (arg == "--height" && i + 1 < argc) {
-			options.height = static_cast<uint32_t>(std::stoul(argv[++i]));
-		}
-	}
-
-	if (options.run_benchmarks) {
-		const bool passed = run_analytical_benchmarks();
-		if (options.scenario_path.empty()) {
-			return passed ? 0 : 1;
-		}
-	}
-
 	if (options.scenario_path.empty()) {
-		if (!options.run_benchmarks) {
-			print_usage(argv[0]);
-		}
-		return 0;
+		std::cerr << "Error: No scenario file specified.\n";
+		return 1;
 	}
+
+	Core::Diagnostics::set_environment("headless.scenario", options.scenario_path);
+	Core::Diagnostics::set_environment("headless.output_dir", options.output_dir);
+	Core::Diagnostics::set_environment("headless.format", options.format);
+	Core::Diagnostics::record_milestone("executing scenario batch: " + options.scenario_path);
 
 	std::ifstream file(options.scenario_path);
 	if (!file.is_open()) {
 		std::cerr << "Error: Unable to open scenario file: " << options.scenario_path << "\n";
+		Core::log_error("Unable to open scenario file: " + options.scenario_path);
 		return 1;
 	}
 
@@ -426,5 +440,199 @@ int main(int argc, char* argv[]) {
 	}
 
 	std::cout << "Headless batch execution completed successfully.\n";
+	Core::Diagnostics::record_milestone("scenario batch completed: " + options.scenario_path);
 	return 0;
+}
+
+static void run_headless_console(CliOptions& options) {
+	std::cout << "Relativistic Engine Headless Exporter - Interactive Console\n"
+	          << "Type 'help' for available commands or 'quit' to exit.\n";
+	std::string raw_line;
+	while (true) {
+		std::cout << "headless> " << std::flush;
+		if (!std::getline(std::cin, raw_line)) {
+			break;
+		}
+		if (!raw_line.empty() && raw_line.back() == '\r') {
+			raw_line.pop_back();
+		}
+		std::istringstream iss(raw_line);
+		std::string cmd;
+		iss >> cmd;
+		std::transform(cmd.begin(), cmd.end(), cmd.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		if (cmd.empty()) {
+			continue;
+		}
+		Relativistic::Core::Diagnostics::record_command("headless-cli> " + raw_line);
+
+		if (cmd == "help" || cmd == "?") {
+			std::cout << "Available commands:\n"
+			          << "  status                     Show current scenario, format, resolution, and step settings\n"
+			          << "  scenario <path>            Set active YAML scenario file\n"
+			          << "  output-dir <dir>           Set export destination directory\n"
+			          << "  format <fits|hdf5|vtk|all> Set export format\n"
+			          << "  steps <N>                  Set N-body integration steps\n"
+			          << "  dt <value>                 Set integration time step\n"
+			          << "  resolution <W> <H>         Set raytracing image dimensions\n"
+			          << "  run                        Execute the active scenario export\n"
+			          << "  benchmarks                 Run the formal analytical validation suite\n"
+			          << "  snapshot                   Capture a full diagnostic snapshot\n"
+			          << "  journal                    Print recent commands and warnings/errors\n"
+			          << "  quit | exit                Exit HeadlessExporter\n";
+		} else if (cmd == "status") {
+			const auto summary = Relativistic::Startup::MachineResourceCoordinator::query_summary(Relativistic::Startup::MachineAppRole::HeadlessExporter);
+			std::cout << "Scenario: " << (options.scenario_path.empty() ? "(none)" : options.scenario_path)
+			          << " | Output: " << options.output_dir
+			          << " | Format: " << options.format
+			          << " | Resolution: " << options.width << "x" << options.height
+			          << " | Steps: " << options.steps << " (dt=" << options.dt << ")"
+			          << " | Machine threads budget: " << summary.recommended_threads << "/" << summary.total_logical_cores << "\n";
+		} else if (cmd == "scenario") {
+			if (!(iss >> options.scenario_path)) {
+				std::cout << "Usage: scenario <path>\n";
+			} else {
+				std::cout << "Scenario set to: " << options.scenario_path << "\n";
+			}
+		} else if (cmd == "output-dir") {
+			if (!(iss >> options.output_dir)) {
+				std::cout << "Usage: output-dir <dir>\n";
+			} else {
+				std::cout << "Output directory set to: " << options.output_dir << "\n";
+			}
+		} else if (cmd == "format") {
+			if (!(iss >> options.format)) {
+				std::cout << "Usage: format <fits|hdf5|vtk|all>\n";
+			} else {
+				std::cout << "Format set to: " << options.format << "\n";
+			}
+		} else if (cmd == "steps") {
+			size_t n = 0;
+			if (!(iss >> n) || n == 0) {
+				std::cout << "Usage: steps <N>\n";
+			} else {
+				options.steps = n;
+				std::cout << "Steps set to: " << options.steps << "\n";
+			}
+		} else if (cmd == "dt") {
+			double v = 0.0;
+			if (!(iss >> v) || !(v > 0.0)) {
+				std::cout << "Usage: dt <value>\n";
+			} else {
+				options.dt = v;
+				std::cout << "dt set to: " << options.dt << "\n";
+			}
+		} else if (cmd == "resolution") {
+			uint32_t w = 0, h = 0;
+			if (!(iss >> w >> h) || w == 0 || h == 0) {
+				std::cout << "Usage: resolution <width> <height>\n";
+			} else {
+				options.width = w;
+				options.height = h;
+				std::cout << "Resolution set to: " << options.width << "x" << options.height << "\n";
+			}
+		} else if (cmd == "run") {
+			static_cast<void>(execute_scenario_batch(options));
+		} else if (cmd == "benchmarks") {
+			static_cast<void>(run_analytical_benchmarks());
+		} else if (cmd == "snapshot") {
+			const std::string folder = Relativistic::Core::Diagnostics::CrashReporter::capture_snapshot("snapshot requested from headless console");
+			if (folder.empty()) {
+				std::cout << "Error: diagnostic snapshot could not be written.\n";
+			} else {
+				std::cout << "Diagnostic snapshot saved to: " << folder << "\n";
+			}
+		} else if (cmd == "journal") {
+			std::cout << "Command journal:\n";
+			std::cout.flush();
+			Relativistic::Core::Diagnostics::ring_write(stdout, Relativistic::Core::Diagnostics::g_registry.commands, 64);
+			std::cout << "Recent warnings and errors:\n";
+			std::cout.flush();
+			Relativistic::Core::Diagnostics::ring_write(stdout, Relativistic::Core::Diagnostics::g_registry.problems, 32);
+			std::fflush(stdout);
+		} else if (cmd == "quit" || cmd == "exit") {
+			break;
+		} else {
+			std::cout << "Unknown command '" << cmd << "'. Type 'help' for available commands.\n";
+		}
+	}
+}
+
+int main(int argc, char* argv[]) {
+	Relativistic::Startup::PlatformBootstrap::initialize();
+	Relativistic::Core::SystemConsole::attach(true);
+	apply_console_icon();
+	using namespace Relativistic;
+
+	CliOptions options;
+
+	for (int i = 1; i < argc; ++i) {
+		const std::string_view arg = argv[i];
+		if (arg == "--help" || arg == "-h") {
+			print_usage(argv[0]);
+			return 0;
+		} else if (arg == "--version") {
+			options.show_version = true;
+		} else if (arg == "--console" || arg == "--interactive") {
+			options.interactive_console = true;
+		} else if (arg == "--validate-benchmarks") {
+			options.run_benchmarks = true;
+		} else if (arg == "--verbose") {
+			options.verbose = true;
+		} else if (arg == "--scenario" && i + 1 < argc) {
+			options.scenario_path = argv[++i];
+		} else if (arg == "--output-dir" && i + 1 < argc) {
+			options.output_dir = argv[++i];
+		} else if (arg == "--format" && i + 1 < argc) {
+			options.format = argv[++i];
+		} else if (arg == "--steps" && i + 1 < argc) {
+			options.steps = static_cast<size_t>(std::stoull(argv[++i]));
+		} else if (arg == "--dt" && i + 1 < argc) {
+			options.dt = std::stod(argv[++i]);
+		} else if (arg == "--width" && i + 1 < argc) {
+			options.width = static_cast<uint32_t>(std::stoul(argv[++i]));
+		} else if (arg == "--height" && i + 1 < argc) {
+			options.height = static_cast<uint32_t>(std::stoul(argv[++i]));
+		}
+	}
+
+	if (options.show_version) {
+		std::cout << Startup::ApplicationInfo::kProductName << " Headless Exporter " << Startup::ApplicationInfo::kVersion << "\n";
+		return 0;
+	}
+
+	Startup::MachineResourceLease resource_lease;
+	resource_lease.acquire(Startup::MachineAppRole::HeadlessExporter);
+
+	static_cast<void>(Core::Diagnostics::DiagnosticsSession::begin(Core::Diagnostics::SessionDescriptor{
+		.product_name = "Relativistic Engine Headless Exporter",
+		.product_version = Startup::ApplicationInfo::kVersion,
+		.application_id = "HeadlessExporter",
+		.has_ui_loop = false,
+		.argument_count = argc,
+		.arguments = argv
+	}));
+	Startup::StartupApplicationRegistration::register_headless_exporter();
+	Core::Diagnostics::set_phase(Core::Diagnostics::AppPhase::Headless);
+
+	int exit_code = 0;
+	if (options.run_benchmarks) {
+		const bool passed = run_analytical_benchmarks();
+		if (!passed) {
+			exit_code = 1;
+		}
+	}
+	if (!options.scenario_path.empty()) {
+		const int batch_rc = execute_scenario_batch(options);
+		if (batch_rc != 0) {
+			exit_code = batch_rc;
+		}
+	}
+	if (options.interactive_console) {
+		run_headless_console(options);
+	} else if (!options.run_benchmarks && options.scenario_path.empty()) {
+		print_usage(argv[0]);
+	}
+
+	Core::Diagnostics::DiagnosticsSession::end_clean();
+	return exit_code;
 }

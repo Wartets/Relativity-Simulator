@@ -17,9 +17,9 @@ struct SessionSecurityContext {
 	std::array<uint8_t, 32> shared_secret{};
 	std::array<uint8_t, 32> transmission_key{};
 	std::array<uint8_t, 32> reception_key{};
-	uint64_t transmit_sequence{0};
-	uint64_t receive_sequence{0};
-	uint64_t replay_window_mask{0};
+	std::array<uint64_t, 2> transmit_sequence{};
+	std::array<uint64_t, 2> receive_sequence{};
+	std::array<std::array<uint64_t, 4>, 2> replay_window_mask{};
 	uint32_t session_epoch{0};
 	bool authenticated{false};
 };
@@ -50,7 +50,7 @@ private:
 		std::span<uint8_t, 32> out_rx_key
 	) noexcept;
 
-	[[nodiscard]] bool check_and_update_replay_window(uint64_t sequence) noexcept;
+	[[nodiscard]] bool check_and_update_replay_window(uint64_t sequence, uint8_t channel) noexcept;
 
 public:
 	CryptoChannel() noexcept = default;
@@ -74,7 +74,8 @@ public:
 		std::span<const uint8_t> associated_header,
 		std::span<const uint8_t> plaintext_payload,
 		std::span<uint8_t> output_ciphertext,
-		std::span<uint8_t, 16> output_tag
+		std::span<uint8_t, 16> output_tag,
+		uint8_t channel = 0U
 	) noexcept;
 
 	[[nodiscard]] bool verify_and_decrypt_packet(
@@ -82,7 +83,8 @@ public:
 		uint64_t packet_sequence,
 		std::span<const uint8_t> ciphertext_payload,
 		std::span<const uint8_t, 16> authentication_tag,
-		std::span<uint8_t> output_plaintext
+		std::span<uint8_t> output_plaintext,
+		uint8_t channel = 0U
 	) noexcept;
 
 	[[nodiscard]] bool is_established() const noexcept {

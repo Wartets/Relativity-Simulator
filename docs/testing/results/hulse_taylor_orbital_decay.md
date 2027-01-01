@@ -4,11 +4,11 @@ Verifies the Hulse-Taylor binary pulsar: the Peters-Mathews orbital period deriv
 
 | Property | Value |
 | --- | --- |
-| Status | FAILED |
+| Status | PASSED |
 | Checks | 5 |
-| Failed checks | 1 |
-| Duration | 0.01239 s |
-| Generated | 2026-12-31 18:49:00 UTC |
+| Failed checks | 0 |
+| Duration | 0.02016 s |
+| Generated | 2027-01-01 16:43:43 UTC |
 
 ## Peters-Mathews period derivative
 
@@ -21,7 +21,7 @@ Verifies the Hulse-Taylor binary pulsar: the Peters-Mathews orbital period deriv
 | Result | Check | Detail |
 | --- | --- | --- |
 | PASS | the pulsar system contains exactly two bodies |  |
-| FAIL | the initial gravitational wave luminosity is positive |  |
+| PASS | the initial gravitational wave luminosity is positive |  |
 | PASS | the integrator recorded at least one step |  |
 | PASS | the system time advanced |  |
 

@@ -553,6 +553,10 @@ public:
 			}
 		}
 
+		for (size_t i = 0; i < n; ++i) {
+			active_bodies[i].acceleration = bodies_[active_indices[i]].acceleration;
+		}
+
 		latest_gw_emission_ = GravitationalWaveCalculator::compute_nbody_quadrupole(
 			active_bodies, config_.speed_of_light, config_.gravitational_constant
 		);

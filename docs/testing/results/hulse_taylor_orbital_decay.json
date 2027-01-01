@@ -1,13 +1,13 @@
 {
   "suite": "hulse_taylor_orbital_decay",
   "description": "Verifies the Hulse-Taylor binary pulsar: the Peters-Mathews orbital period derivative agrees with the observed value, the post-Newtonian system of the pulsar is built with two bodies and a positive gravitational wave luminosity, and the adaptive integrator advances it.",
-  "generated": "2026-12-31 18:49:00 UTC",
-  "duration_seconds": 0.0123872,
-  "passed": false,
+  "generated": "2027-01-01 16:43:43 UTC",
+  "duration_seconds": 0.0201616,
+  "passed": true,
   "checks": [
     {"section": "Peters-Mathews period derivative", "label": "the analytical period derivative agrees with the observed value within 1 percent", "detail": "value=0.00838583 limit=0.01", "passed": true},
     {"section": "Post-Newtonian orbital evolution", "label": "the pulsar system contains exactly two bodies", "detail": "", "passed": true},
-    {"section": "Post-Newtonian orbital evolution", "label": "the initial gravitational wave luminosity is positive", "detail": "", "passed": false},
+    {"section": "Post-Newtonian orbital evolution", "label": "the initial gravitational wave luminosity is positive", "detail": "", "passed": true},
     {"section": "Post-Newtonian orbital evolution", "label": "the integrator recorded at least one step", "detail": "", "passed": true},
     {"section": "Post-Newtonian orbital evolution", "label": "the system time advanced", "detail": "", "passed": true}
   ],

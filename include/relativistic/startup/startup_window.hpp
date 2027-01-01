@@ -1536,14 +1536,26 @@ private:
 				if (!selection_mode_) {
 					selection_ = snapshot.selected_shader;
 					compile_all_armed_ = false;
+					archive_index_ = -1;
+					if (!selection_.archived_entry_id.empty()) {
+						for (size_t i = 0; i < catalog_summary_.archives.size(); ++i) {
+							const auto& item = catalog_summary_.archives[i];
+							if (item.entry_id == selection_.archived_entry_id && item.compatible) {
+								archive_index_ = static_cast<int>(i);
+								selection_.precision_mode = item.precision;
+								selection_.opt_level = item.opt_level;
+								selection_.use_cpu_only = false;
+								break;
+							}
+						}
+						if (archive_index_ < 0) {
+							selection_.archived_entry_id.clear();
+						}
+					}
 					const uint32_t opt = std::min<uint32_t>(selection_.opt_level, 2U);
 					const bool fp64_ok = catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
 					const bool ds_ok = catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
 					const bool fp32_ok = catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
-					if (archive_index_ >= 0 && (static_cast<size_t>(archive_index_) >= catalog_summary_.archives.size() || !catalog_summary_.archives[static_cast<size_t>(archive_index_)].compatible)) {
-						archive_index_ = -1;
-						selection_.archived_entry_id.clear();
-					}
 					if (!catalog_summary_.vulkan_available) {
 						selection_.use_cpu_only = true;
 					} else if (!selection_.use_cpu_only) {
@@ -2252,14 +2264,26 @@ private:
 			if (!selection_mode_) {
 				selection_ = snapshot.selected_shader;
 				compile_all_armed_ = false;
+				archive_index_ = -1;
+				if (!selection_.archived_entry_id.empty()) {
+					for (size_t i = 0; i < catalog_summary_.archives.size(); ++i) {
+						const auto& item = catalog_summary_.archives[i];
+						if (item.entry_id == selection_.archived_entry_id && item.compatible) {
+							archive_index_ = static_cast<int>(i);
+							selection_.precision_mode = item.precision;
+							selection_.opt_level = item.opt_level;
+							selection_.use_cpu_only = false;
+							break;
+						}
+					}
+					if (archive_index_ < 0) {
+						selection_.archived_entry_id.clear();
+					}
+				}
 				const uint32_t opt = std::min<uint32_t>(selection_.opt_level, 2U);
 				const bool fp64_ok = catalog_summary_.vulkan_available && catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
 				const bool ds_ok = catalog_summary_.vulkan_available && catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
 				const bool fp32_ok = catalog_summary_.vulkan_available && catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
-				if (archive_index_ >= 0 && (static_cast<size_t>(archive_index_) >= catalog_summary_.archives.size() || !catalog_summary_.archives[static_cast<size_t>(archive_index_)].compatible)) {
-					archive_index_ = -1;
-					selection_.archived_entry_id.clear();
-				}
 				if (!catalog_summary_.vulkan_available) {
 					selection_.use_cpu_only = true;
 				} else if (!selection_.use_cpu_only) {

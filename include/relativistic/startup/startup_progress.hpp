@@ -6,10 +6,13 @@
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -166,6 +169,7 @@ private:
 	StartupDecisionState decision_state_{StartupDecisionState::NotStarted};
 	StartupCatalogSummary catalog_summary_{};
 	StartupShaderSelection selected_shader_{};
+	bool has_persisted_selection_{false};
 	bool compiling_shaders_{false};
 	bool compilation_indeterminate_{false};
 	float compilation_fraction_{0.0f};
@@ -199,6 +203,132 @@ private:
 		return false;
 	}
 
+	[[nodiscard]] static std::filesystem::path shader_selection_config_path() {
+		return std::filesystem::path("config") / "preferences" / "startup_shader.cfg";
+	}
+
+	[[nodiscard]] static std::string_view trim_ascii(std::string_view text) noexcept {
+		while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n')) {
+			text.remove_prefix(1);
+		}
+		while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) {
+			text.remove_suffix(1);
+		}
+		return text;
+	}
+
+	void load_persisted_shader_selection() noexcept {
+		try {
+			std::error_code ec;
+			const std::filesystem::path path = shader_selection_config_path();
+			if (!std::filesystem::is_regular_file(path, ec)) {
+				return;
+			}
+			std::ifstream in(path);
+			if (!in.is_open()) {
+				return;
+			}
+			StartupShaderSelection loaded{};
+			bool any_key = false;
+			std::string line;
+			while (std::getline(in, line)) {
+				const std::string_view trimmed = trim_ascii(line);
+				if (trimmed.empty() || trimmed.front() == '#') {
+					continue;
+				}
+				const size_t eq = trimmed.find('=');
+				if (eq == std::string_view::npos) {
+					continue;
+				}
+				const std::string_view key = trim_ascii(trimmed.substr(0, eq));
+				const std::string_view val = trim_ascii(trimmed.substr(eq + 1));
+				if (key == "use_cpu_only") {
+					loaded.use_cpu_only = (val == "1" || val == "true" || val == "yes");
+					any_key = true;
+				} else if (key == "precision_mode") {
+					try {
+						const unsigned long parsed = std::stoul(std::string(val));
+						loaded.precision_mode = static_cast<uint32_t>(std::min<unsigned long>(parsed, 2UL));
+						any_key = true;
+					} catch (...) {
+					}
+				} else if (key == "opt_level") {
+					try {
+						const unsigned long parsed = std::stoul(std::string(val));
+						loaded.opt_level = static_cast<uint32_t>(std::min<unsigned long>(parsed, 2UL));
+						any_key = true;
+					} catch (...) {
+					}
+				} else if (key == "archived_entry_id") {
+					loaded.archived_entry_id.assign(val);
+					any_key = true;
+				}
+			}
+			if (any_key) {
+				selected_shader_ = std::move(loaded);
+				has_persisted_selection_ = true;
+			}
+		} catch (...) {
+		}
+	}
+
+	static void save_persisted_shader_selection(const StartupShaderSelection& selection) noexcept {
+		try {
+			std::error_code ec;
+			const std::filesystem::path path = shader_selection_config_path();
+			std::filesystem::create_directories(path.parent_path(), ec);
+			std::ofstream out(path, std::ios::trunc);
+			if (!out.is_open()) {
+				return;
+			}
+			out << "use_cpu_only=" << (selection.use_cpu_only ? 1 : 0) << "\n"
+			    << "precision_mode=" << std::min<uint32_t>(selection.precision_mode, 2U) << "\n"
+			    << "opt_level=" << std::min<uint32_t>(selection.opt_level, 2U) << "\n"
+			    << "archived_entry_id=" << selection.archived_entry_id << "\n";
+		} catch (...) {
+		}
+	}
+
+	void normalize_selection_for_catalog() noexcept {
+		selected_shader_.precision_mode = std::min<uint32_t>(selected_shader_.precision_mode, 2U);
+		selected_shader_.opt_level = std::min<uint32_t>(selected_shader_.opt_level, 2U);
+		if (!selected_shader_.archived_entry_id.empty()) {
+			bool matched = false;
+			for (const auto& item : catalog_summary_.archives) {
+				if (item.entry_id == selected_shader_.archived_entry_id && item.compatible) {
+					selected_shader_.precision_mode = std::min<uint32_t>(item.precision, 2U);
+					selected_shader_.opt_level = std::min<uint32_t>(item.opt_level, 2U);
+					selected_shader_.use_cpu_only = false;
+					matched = true;
+					break;
+				}
+			}
+			if (!matched) {
+				selected_shader_.archived_entry_id.clear();
+			}
+		}
+		if (!catalog_summary_.vulkan_available) {
+			selected_shader_.use_cpu_only = true;
+			return;
+		}
+		if (selected_shader_.use_cpu_only) {
+			return;
+		}
+		const uint32_t opt = selected_shader_.opt_level;
+		const bool fp64_ok = catalog_summary_.fp64[opt].supported && catalog_summary_.fp64[opt].binary_available;
+		const bool ds_ok = catalog_summary_.ds[opt].supported && catalog_summary_.ds[opt].binary_available;
+		const bool fp32_ok = catalog_summary_.fp32[opt].supported && catalog_summary_.fp32[opt].binary_available;
+		const bool current_ok = (selected_shader_.precision_mode == 0U && fp64_ok)
+			|| (selected_shader_.precision_mode == 1U && ds_ok)
+			|| (selected_shader_.precision_mode == 2U && fp32_ok);
+		if (!current_ok) {
+			if (fp64_ok) selected_shader_.precision_mode = 0U;
+			else if (ds_ok) selected_shader_.precision_mode = 1U;
+			else if (fp32_ok) selected_shader_.precision_mode = 2U;
+			else selected_shader_.use_cpu_only = true;
+		}
+	}
+
 	template <typename Mutator>
 	void update(Mutator&& mutator) {
 		std::function<void()> listener;
@@ -221,6 +351,10 @@ private:
 	}
 
 public:
+	StartupProgress() noexcept {
+		load_persisted_shader_selection();
+	}
+
 	void set_listener(std::function<void()> listener) {
 		std::lock_guard<std::mutex> lock(mutex_);
 		listener_ = std::move(listener);
@@ -416,7 +550,9 @@ public:
 
 	void set_default_shader_selection(const StartupShaderSelection& selection) {
 		std::lock_guard<std::mutex> lock(mutex_);
-		selected_shader_ = selection;
+		if (!has_persisted_selection_) {
+			selected_shader_ = selection;
+		}
 	}
 
 	[[nodiscard]] StartupShaderSelection default_shader_selection() const {
@@ -427,6 +563,7 @@ public:
 	void set_catalog_summary(const StartupCatalogSummary& summary) {
 		update([&]() {
 			catalog_summary_ = summary;
+			normalize_selection_for_catalog();
 			decision_state_ = StartupDecisionState::WaitingForShaderSelection;
 		});
 	}
@@ -435,9 +572,11 @@ public:
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
 			selected_shader_ = selection;
+			has_persisted_selection_ = true;
 			selection_error_.clear();
 			decision_state_ = selection.use_cpu_only ? StartupDecisionState::BypassedToCpu : StartupDecisionState::SelectionConfirmed;
 		}
+		save_persisted_shader_selection(selection);
 		decision_cv_.notify_all();
 		update([]() {});
 	}

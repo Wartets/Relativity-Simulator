@@ -1,19 +1,19 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 30,
-		"projectVersion": "0.5.4.036",
+		"version": 31,
+		"projectVersion": "0.5.4.037",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2027-01-01T20:04:18.1530118Z",
+		"generatedAtUtc": "2027-01-01T20:47:07.2929085Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "f1c2702d040becbf36c3ae8e8cc86192b0fe8744",
-			"shortCommit": "f1c2702",
-			"tag": "unstable-dbddb67-53180228370-1",
+			"commit": "5ea0927e51d071c2b9388e06033ac6787a38baa4",
+			"shortCommit": "5ea0927",
+			"tag": "unstable-5ea0927-53192287243-1",
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
 			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
 			"commonDirectory": "D:\\Documents\\Github\\Relativity-Simulator\\.git",
@@ -24,28 +24,28 @@
 		"cmakeProject": {
 			"file": "CMakeLists.txt",
 			"name": "RelativisticEngine",
-			"version": "0.5.4.036",
+			"version": "0.5.4.037",
 			"description": "Relativistic Physics and Raytracing Engine",
 			"cmakeMinimumVersion": "3.25",
 			"cxxStandard": "23"
 		},
 		"scanStats": {
 			"totalFiles": 511,
-			"cachedFiles": 509,
-			"analyzedFiles": 2,
+			"cachedFiles": 508,
+			"analyzedFiles": 3,
 			"removedFiles": 0,
-			"totalSizeBytes": 9185043,
-			"totalSizeKB": 8969.77,
-			"totalSizeMB": 8.76,
-			"totalLines": 208584,
-			"totalCodeLines": 188758,
+			"totalSizeBytes": 9190809,
+			"totalSizeKB": 8975.4,
+			"totalSizeMB": 8.765,
+			"totalLines": 208747,
+			"totalCodeLines": 188915,
 			"totalCommentLines": 19,
-			"totalBlankLines": 19807,
-			"totalCharacters": 9184996,
-			"totalWords": 878993,
+			"totalBlankLines": 19813,
+			"totalCharacters": 9190762,
+			"totalWords": 879539,
 			"totalInternalEdges": 1780,
 			"maxDependencyDepth": 21,
-			"durationMs": 20128
+			"durationMs": 27540
 		}
 	},
 	"summary": {
@@ -70,9 +70,9 @@
 			},
 			"C++ Header": {
 				"files": 365,
-				"sizeBytes": 7177493,
-				"lines": 160659,
-				"codeLines": 145111
+				"sizeBytes": 7183259,
+				"lines": 160822,
+				"codeLines": 145268
 			},
 			"C/C++ Header": {
 				"files": 1,
@@ -1939,7 +1939,7 @@
 				]
 			},
 			"filesystem": {
-				"usageCount": 42,
+				"usageCount": 43,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -1971,6 +1971,7 @@
 					"include/relativistic/startup/machine_resource_coordinator.hpp",
 					"include/relativistic/startup/platform_bootstrap.hpp",
 					"include/relativistic/startup/single_instance_guard.hpp",
+					"include/relativistic/startup/startup_progress.hpp",
 					"include/relativistic/startup/startup_window.hpp",
 					"include/relativistic/startup/window_icon.hpp",
 					"include/relativistic/ui/cluster_panel.hpp",
@@ -1986,7 +1987,7 @@
 				]
 			},
 			"fstream": {
-				"usageCount": 30,
+				"usageCount": 31,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -2010,6 +2011,7 @@
 					"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
 					"include/relativistic/startup/application_registration.hpp",
 					"include/relativistic/startup/machine_resource_coordinator.hpp",
+					"include/relativistic/startup/startup_progress.hpp",
 					"include/relativistic/startup/window_icon.hpp",
 					"include/relativistic/ui/polarization_panel.hpp",
 					"include/relativistic/ui/scenario_selector_window.hpp",
@@ -3216,7 +3218,7 @@
 				]
 			},
 			"system_error": {
-				"usageCount": 13,
+				"usageCount": 14,
 				"usedBy": [
 					"include/relativistic/core/diagnostics/crash_reporter.hpp",
 					"include/relativistic/core/diagnostics/diagnostics_paths.hpp",
@@ -3229,6 +3231,7 @@
 					"include/relativistic/startup/machine_resource_coordinator.hpp",
 					"include/relativistic/startup/platform_bootstrap.hpp",
 					"include/relativistic/startup/single_instance_guard.hpp",
+					"include/relativistic/startup/startup_progress.hpp",
 					"include/relativistic/startup/window_icon.hpp",
 					"include/relativistic/ui/ui_manager.hpp"
 				]
@@ -4447,8 +4450,8 @@
 			},
 			{
 				"path": "include/relativistic/startup/startup_window.hpp",
-				"sizeBytes": 115157,
-				"lines": 2801
+				"sizeBytes": 115821,
+				"lines": 2825
 			},
 			{
 				"path": "include/relativistic/capture/motion_script.hpp",
@@ -5879,8 +5882,8 @@
 			"codeLines": 1323,
 			"commentLines": 0,
 			"blankLines": 167,
-			"sha256": "66d513d0b56ab0b085b39adc5e8a2f449dfc9b618665e86bde53d72405cd0ea8",
-			"lastModifiedUtc": "2027-01-01T19:17:53.0063444Z",
+			"sha256": "45ff290c629dcc82ea0d5eea57f327822359eb9ad9295168a3034c00402a4d2e",
+			"lastModifiedUtc": "2027-01-01T20:46:34.0534921Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -6628,7 +6631,7 @@
 			],
 			"cmakeDetails": {
 				"projectName": "RelativisticEngine",
-				"projectVersion": "0.5.4.036",
+				"projectVersion": "0.5.4.037",
 				"projectDescription": "Relativistic Physics and Raytracing Engine",
 				"cmakeMinimumVersion": "3.25",
 				"cxxStandard": "23",
@@ -35045,20 +35048,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 20252,
-			"sizeKB": 19.78,
-			"characters": 20252,
-			"words": 1773,
-			"lines": 672,
-			"codeLines": 608,
+			"sizeBytes": 25354,
+			"sizeKB": 24.76,
+			"characters": 25354,
+			"words": 2249,
+			"lines": 811,
+			"codeLines": 741,
 			"commentLines": 0,
-			"blankLines": 64,
-			"sha256": "797a5ac23b771a7673e3882c0a11811b6ca8a3668758f41813dde6b057528522",
-			"lastModifiedUtc": "2026-12-31T16:00:41.5000301Z",
+			"blankLines": 70,
+			"sha256": "e91ff669d551c9a36657b87e7bf280494cb07c002a9029baa7ca42bf75e2ea28",
+			"lastModifiedUtc": "2027-01-01T20:39:24.3383533Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 108,
+			"symbolCount": 118,
 			"includes": {
 				"raw": [
 					{
@@ -35086,6 +35089,14 @@
 						"kind": "system"
 					},
 					{
+						"path": "filesystem",
+						"kind": "system"
+					},
+					{
+						"path": "fstream",
+						"kind": "system"
+					},
+					{
 						"path": "functional",
 						"kind": "system"
 					},
@@ -35099,6 +35110,10 @@
 					},
 					{
 						"path": "string_view",
+						"kind": "system"
+					},
+					{
+						"path": "system_error",
 						"kind": "system"
 					},
 					{
@@ -35118,10 +35133,13 @@
 					"condition_variable",
 					"cstdint",
 					"exception",
+					"filesystem",
+					"fstream",
 					"functional",
 					"mutex",
 					"string",
 					"string_view",
+					"system_error",
 					"thread",
 					"vector"
 				],
@@ -35134,10 +35152,13 @@
 				"condition_variable",
 				"cstdint",
 				"exception",
+				"filesystem",
+				"fstream",
 				"functional",
 				"mutex",
 				"string",
 				"string_view",
+				"system_error",
 				"thread",
 				"vector"
 			],
@@ -35234,16 +35255,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 115157,
-			"sizeKB": 112.46,
-			"characters": 115157,
-			"words": 10747,
-			"lines": 2801,
-			"codeLines": 2588,
+			"sizeBytes": 115821,
+			"sizeKB": 113.11,
+			"characters": 115821,
+			"words": 10817,
+			"lines": 2825,
+			"codeLines": 2612,
 			"commentLines": 0,
 			"blankLines": 213,
-			"sha256": "9a50ef422a3b6ba50074de079fde37e6e8ae4083c2ae63d95e29ece02f69c9a2",
-			"lastModifiedUtc": "2026-12-31T16:01:29.1489057Z",
+			"sha256": "3e72f7501ee944e254329d419aa6dc8e896e8fd150ee26040e59fd8e39ac1180",
+			"lastModifiedUtc": "2027-01-01T20:39:42.1873385Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 1,
@@ -60307,11 +60328,11 @@
 		"stats": {
 			"directFiles": 2,
 			"totalFiles": 511,
-			"sizeBytes": 9185043,
-			"sizeKB": 8969.77,
-			"lines": 208584,
-			"codeLines": 188758,
-			"characters": 9184996,
+			"sizeBytes": 9190809,
+			"sizeKB": 8975.4,
+			"lines": 208747,
+			"codeLines": 188915,
+			"characters": 9190762,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -60626,11 +60647,11 @@
 				"stats": {
 					"directFiles": 0,
 					"totalFiles": 362,
-					"sizeBytes": 7148024,
-					"sizeKB": 6980.49,
-					"lines": 159945,
-					"codeLines": 144467,
-					"characters": 7147977,
+					"sizeBytes": 7153790,
+					"sizeKB": 6986.12,
+					"lines": 160108,
+					"codeLines": 144624,
+					"characters": 7153743,
 					"languages": [
 						"C/C++ Header",
 						"C++ Header"
@@ -60644,11 +60665,11 @@
 						"stats": {
 							"directFiles": 0,
 							"totalFiles": 362,
-							"sizeBytes": 7148024,
-							"sizeKB": 6980.49,
-							"lines": 159945,
-							"codeLines": 144467,
-							"characters": 7147977,
+							"sizeBytes": 7153790,
+							"sizeKB": 6986.12,
+							"lines": 160108,
+							"codeLines": 144624,
+							"characters": 7153743,
 							"languages": [
 								"C/C++ Header",
 								"C++ Header"
@@ -64351,11 +64372,11 @@
 								"stats": {
 									"directFiles": 11,
 									"totalFiles": 11,
-									"sizeBytes": 181782,
-									"sizeKB": 177.52,
-									"lines": 4793,
-									"codeLines": 4379,
-									"characters": 181781,
+									"sizeBytes": 187548,
+									"sizeKB": 183.15,
+									"lines": 4956,
+									"codeLines": 4536,
+									"characters": 187547,
 									"languages": [
 										"C/C++ Header",
 										"C++ Header"
@@ -64452,8 +64473,8 @@
 										"path": "include/relativistic/startup/startup_progress.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 20252,
-										"lines": 672,
+										"sizeBytes": 25354,
+										"lines": 811,
 										"dependencyCount": 0,
 										"dependentCount": 10,
 										"dependencyDepth": 0
@@ -64476,8 +64497,8 @@
 										"path": "include/relativistic/startup/startup_window.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 115157,
-										"lines": 2801,
+										"sizeBytes": 115821,
+										"lines": 2825,
 										"dependencyCount": 5,
 										"dependentCount": 2,
 										"dependencyDepth": 3

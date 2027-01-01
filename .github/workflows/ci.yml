@@ -3,8 +3,28 @@ name: Relativistic Engine Tests
 on:
   push:
     branches: [ main, develop ]
+    paths-ignore:
+      - '.github/**'
+      - 'docs/**'
+      - 'assets/**'
+      - '**/*.md'
+      - 'index.html'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - 'sitemap.xml'
+      - 'LICENSE'
   pull_request:
     branches: [ main, develop ]
+    paths-ignore:
+      - '.github/**'
+      - 'docs/**'
+      - 'assets/**'
+      - '**/*.md'
+      - 'index.html'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - 'sitemap.xml'
+      - 'LICENSE'
   workflow_dispatch:
 
 concurrency:

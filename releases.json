@@ -1,0 +1,642 @@
+{
+  "schema_version": 1,
+  "repository": "Wartets/Relativity-Simulator",
+  "generated_at": "2027-01-01T23:22:26Z",
+  "releases": [
+    {
+      "tag_name": "unstable-v0.5.4.037",
+      "name": "Relativity-Simulator v0.5.4.037 (Unstable)",
+      "prerelease": true,
+      "created_at": "2027-01-01T23:14:38Z",
+      "published_at": "2027-01-01T23:22:23Z",
+      "target_commitish": "61e6b422d6801426c1ed72bf91255c6c3c7e9e4b",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/unstable-v0.5.4.037",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/unstable-v0.5.4.037",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/unstable-v0.5.4.037",
+      "body": "## Relativity-Simulator v0.5.4.037\n\nAutomated unstable pre-release build generated from `main`. This pre-release is replaced automatically by the next unstable build.\n\n### Build Information\n- **Version:** `0.5.4.037` (`0.5.4.037`)\n- **Branch:** `main`\n- **Commit:** [`61e6b42`](https://github.com/Wartets/Relativity-Simulator/commit/61e6b422d6801426c1ed72bf91255c6c3c7e9e4b) (`61e6b422d6801426c1ed72bf91255c6c3c7e9e4b`)\n- **Commit Message:** Improve Windows Vulkan release checks\n- **Author:** Wartets\n- **Build Date:** 2027-01-01 23:22:00 UTC\n\n### Included Packages\n| Artifact | Target / Contents |\n| :--- | :--- |\n| `Relativity-Simulator_v0.5.4.037_Windows-x64.zip` | Windows x64 binaries |\n| `Relativity-Simulator_v0.5.4.037_Windows-x64-Setup.exe` | Windows x64 NSIS installer |\n| `Relativity-Simulator_v0.5.4.037_Linux-x64.tar.gz` | Linux x64 portable archive |\n| `Relativity-Simulator_v0.5.4.037_Linux-x64.deb` | Linux x64 Debian package |\n| `Relativity-Simulator_v0.5.4.037_macOS-universal.zip` | macOS Universal (arm64 + x86_64) ZIP archive |\n| `Relativity-Simulator_v0.5.4.037_macOS-universal.tar.gz` | macOS Universal (arm64 + x86_64) tarball |\n| `Relativity-Simulator_v0.5.4.037_macOS-universal.dmg` | macOS Universal (arm64 + x86_64) disk image |\n| `Relativity-Simulator-Cluster-Worker_v0.5.4.037_Windows-x64.zip` | Windows x64 Cluster Worker binary |\n| `Relativity-Simulator-Cluster-Worker_v0.5.4.037_Linux-x64.tar.gz` | Linux x64 Cluster Worker binary |\n| `Relativity-Simulator-Cluster-Worker_v0.5.4.037_macOS-universal.zip` | macOS Universal Cluster Worker ZIP archive |\n| `Relativity-Simulator-Cluster-Worker_v0.5.4.037_macOS-universal.tar.gz` | macOS Universal Cluster Worker tarball |\n| `Relativity-Simulator-Headless-Exporter_v0.5.4.037_Windows-x64.zip` | Windows x64 Headless Exporter binary |\n| `Relativity-Simulator-Headless-Exporter_v0.5.4.037_Linux-x64.tar.gz` | Linux x64 Headless Exporter binary |\n| `Relativity-Simulator-Headless-Exporter_v0.5.4.037_macOS-universal.zip` | macOS Universal Headless Exporter ZIP archive |\n| `Relativity-Simulator-Headless-Exporter_v0.5.4.037_macOS-universal.tar.gz` | macOS Universal Headless Exporter tarball |\n| `Relativity-Simulator-Symbols_v0.5.4.037_Windows-x64.zip` | Windows x64 PDB debug symbols |\n| `Relativity-Simulator-Symbols_v0.5.4.037_Linux-x64.tar.gz` | Linux x64 DWARF debug symbols |\n| `Relativity-Simulator-Symbols_v0.5.4.037_macOS-universal.tar.gz` | macOS Universal dSYM debug symbols |\n| `Relativity-Simulator_v0.5.4.037_Runtime-Data.zip` | Runtime data (`assets` excluding `assets/media`, `docs`, `scenarios`, `textures`, `shaders/compiled/current/*.spv`, `LICENSE`, `README.md`, `build-manifest.json`, `THIRD_PARTY_NOTICES.txt`, `sbom.spdx.json`) |\n| `build-manifest.json` | Build metadata (commit SHA, CMake, compiler, Vulkan SDK versions, CMake options) |\n| `THIRD_PARTY_NOTICES.txt` | Licenses of bundled third-party dependencies |\n| `sbom.spdx.json` | SPDX 2.3 Software Bill of Materials |\n\n> Extract `Relativity-Simulator_v0.5.4.037_Runtime-Data.zip` into the same directory as the executable before launching.\n\n### Changes Since `v0.5.3`\n#### Features\n- [`ef5486d`](https://github.com/Wartets/Relativity-Simulator/commit/ef5486d1097e518f67f2b0d5ae6d24302ee45b25) Add Vulkan SDK to smoke test PATH (Wartets)\n- [`5ea0927`](https://github.com/Wartets/Relativity-Simulator/commit/5ea0927e51d071c2b9388e06033ac6787a38baa4) Add per-platform CI test badges (Wartets)\n- [`4044e28`](https://github.com/Wartets/Relativity-Simulator/commit/4044e288d26c6ff173c970cc6f991653946a3d4c) Add app-specific icons and Windows resources (Wartets)\n- [`1b3df3c`](https://github.com/Wartets/Relativity-Simulator/commit/1b3df3c8376e33a437b3a04f69a8fd221845526c) Add adaptive camera-motion rendering (Wartets)\n- [`3964cf5`](https://github.com/Wartets/Relativity-Simulator/commit/3964cf5dde8a1d0ad355ed232535644b9564c45b) Add cross-platform CI and fix constexpr errors (Wartets)\n- [`7ae9633`](https://github.com/Wartets/Relativity-Simulator/commit/7ae9633eea262599afc5b582271b429050434659) Add cross-platform unstable release workflow (Wartets)\n- [`3bfe72c`](https://github.com/Wartets/Relativity-Simulator/commit/3bfe72cd071b36e08784a3128bb0959be9c5d751) Add shader catalog and startup selection (Wartets)\n- [`adb3641`](https://github.com/Wartets/Relativity-Simulator/commit/adb3641723a953220edf69609faf81814164ffea) Add advanced body shading and shape controls (Wartets)\n- [`97d030e`](https://github.com/Wartets/Relativity-Simulator/commit/97d030ec945d17e4f064478387e7e29df0baaccf) Add analysis dashboard and tune graph physics (Wartets)\n- [`137f147`](https://github.com/Wartets/Relativity-Simulator/commit/137f1475e22a8f85357ce2879bf164f21d810f02) Add complex procedural and mesh bodies (Wartets)\n- [`88f828f`](https://github.com/Wartets/Relativity-Simulator/commit/88f828fa96ddf66534e4d7847e0898e6b1bbaea5) Add scene-aware capture naming and controls (Wartets)\n\n#### Fixes\n- [`210ab9d`](https://github.com/Wartets/Relativity-Simulator/commit/210ab9da0285b87a412024412b5088b3e4cbcb5c) Fix N-body GW luminosity calculation (Wartets)\n- [`4cfe692`](https://github.com/Wartets/Relativity-Simulator/commit/4cfe69273b5fb6904fe8ba8a305f4d53cf20f7d8) Fix shader portability and FP64 fallback (Wartets)\n- [`4dc934f`](https://github.com/Wartets/Relativity-Simulator/commit/4dc934ffe41f2909cfccde14efe00eef284e978d) Fix cross-platform and type compatibility (Wartets)\n- [`74df9e0`](https://github.com/Wartets/Relativity-Simulator/commit/74df9e0d343b3d71e29c042cdd5cd66eba129748) Fix type mismatches across UI and settings (Wartets)\n- [`27b041b`](https://github.com/Wartets/Relativity-Simulator/commit/27b041b0935250f1de3f462cbb1881a67a6fc5f3) Fix atmosphere tonemapping on Apple (Wartets)\n- [`a14dce1`](https://github.com/Wartets/Relativity-Simulator/commit/a14dce124182dd88069c908e6b647a9e4021c4df) Fix cross-platform build issues (Wartets)\n- [`8ed43b0`](https://github.com/Wartets/Relativity-Simulator/commit/8ed43b014e741cefbe006df7fa7e2bf2b088a17c) Fix Windows version name (Wartets)\n- [`9b9a31e`](https://github.com/Wartets/Relativity-Simulator/commit/9b9a31e18dbd4bb31118aa3cfead2c8dace99d48) Fix collision radii and complex mesh rendering (Wartets)\n- [`12da98d`](https://github.com/Wartets/Relativity-Simulator/commit/12da98df995011a49fa1b6f961ba4c343c15ea68) Fix complex 3D geometry rendering and collisions (Wartets)\n\n#### Other\n- [`61e6b42`](https://github.com/Wartets/Relativity-Simulator/commit/61e6b422d6801426c1ed72bf91255c6c3c7e9e4b) Improve Windows Vulkan release checks (Wartets)\n- [`7d1cbec`](https://github.com/Wartets/Relativity-Simulator/commit/7d1cbec7391acec31640e20a50e974ea495ea8fd) Improve CI badges and release publishing (Wartets)\n- [`7862052`](https://github.com/Wartets/Relativity-Simulator/commit/7862052ce26039e08161594a7be4093461ee9f5b) Check textures in the correct bundle path (Wartets)\n- [`99a68b0`](https://github.com/Wartets/Relativity-Simulator/commit/99a68b04238e4225138c342b99d0e1f647d16b23) Skip CI for non-code changes (Wartets)\n- [`d241cf3`](https://github.com/Wartets/Relativity-Simulator/commit/d241cf3d932d79829fc2d0697b29565c2dedbe67) Check smoke-test exit codes reliably (Wartets)\n- [`f328818`](https://github.com/Wartets/Relativity-Simulator/commit/f328818c77228a3e322ffd45c66d473aa5be0e1e) Use help for exporter release checks (Wartets)\n- [`896b83d`](https://github.com/Wartets/Relativity-Simulator/commit/896b83d363886e5908d9ae934d960fff687568da) Unify stable and unstable release workflows (Wartets)\n- [`97a7c76`](https://github.com/Wartets/Relativity-Simulator/commit/97a7c76c83cda8baacc2aaaf4c457f570dff607d) Persist startup shader selection (Wartets)\n- [`f1c2702`](https://github.com/Wartets/Relativity-Simulator/commit/f1c2702d040becbf36c3ae8e8cc86192b0fe8744) Refine unstable release workflow (Wartets)\n- [`774baea`](https://github.com/Wartets/Relativity-Simulator/commit/774baeab84a9c33f189300d98077aa39da02e7e7) Expand SIMD bundle benchmark coverage (Wartets)\n- [`dbddb67`](https://github.com/Wartets/Relativity-Simulator/commit/dbddb670ba3e33141e99787eb2d012759565de1b) Prewarm and report Vulkan shader caches (Wartets)\n- [`4230c44`](https://github.com/Wartets/Relativity-Simulator/commit/4230c44df141b752e84409b655f66563a284ea5e) Support backward uncertainty propagation (Wartets)\n- [`f58741e`](https://github.com/Wartets/Relativity-Simulator/commit/f58741ee63fa75802286fc8fb80af285ca64ee5b) Synchronize persistent chunk dispatch (Wartets)\n- [`d1282e4`](https://github.com/Wartets/Relativity-Simulator/commit/d1282e4d2ed5004ca4a07934406a0fdacb79077e) Improve SI metric inversion checks (Wartets)\n- [`bd36b94`](https://github.com/Wartets/Relativity-Simulator/commit/bd36b94b385d5e56486a63ba5b79732683d7386d) Scale inline rendering with hardware threads (Wartets)\n- [`731d294`](https://github.com/Wartets/Relativity-Simulator/commit/731d294fe2d6f5f7b271ba6a14163b6da79cfaad) Refresh test and benchmark result reports (Wartets)\n- [`9c71e1d`](https://github.com/Wartets/Relativity-Simulator/commit/9c71e1d631f66566eaa7d2cb346f7a1c65cfccc1) Make HeadlessExporter installation optional (Wartets)\n- [`357f2f0`](https://github.com/Wartets/Relativity-Simulator/commit/357f2f019848e67832abcbcff5a2ebe1a2fd25e2) Expand cluster worker and recovery features (Wartets)\n- [`babb2c7`](https://github.com/Wartets/Relativity-Simulator/commit/babb2c71b6211726fd2bdcc32635c4861a868baf) Improve release gating and media reliability (Wartets)\n- [`d4caafa`](https://github.com/Wartets/Relativity-Simulator/commit/d4caafa3c84496d266912444ead3dafe0a87ce3e) Organize performance and schematic UI headers (Wartets)\n- [`904f6dd`](https://github.com/Wartets/Relativity-Simulator/commit/904f6dd603213daad847630eec0eaf34ce4037ef) Use unique tags for unstable releases (Wartets)\n- [`f8e620c`](https://github.com/Wartets/Relativity-Simulator/commit/f8e620c87a8ec78bcc485148827220fa683e90a8) Improve shader startup recovery and status UI (Wartets)\n- [`efe200d`](https://github.com/Wartets/Relativity-Simulator/commit/efe200dea8940986147f8558841b498e9643a207) Enhance unstable release artifacts and notes (Wartets)\n- [`386afa6`](https://github.com/Wartets/Relativity-Simulator/commit/386afa6733081e6a34d39ba5a38cbcb0484367c5) Scope unstable releases to repository (Wartets)\n- [`628faf8`](https://github.com/Wartets/Relativity-Simulator/commit/628faf8e26e8fa8b3a200dcf7c775535b6dcb08a) Update unstable release SDK setup (Wartets)\n- [`c8af944`](https://github.com/Wartets/Relativity-Simulator/commit/c8af9444d8a73492a05804c7d020c5e505fa344e) Unify deferred shading across DS shaders (Wartets)\n- [`568df8c`](https://github.com/Wartets/Relativity-Simulator/commit/568df8c292ed047a6a0b04c9cfedad3b8207fc2a) Update GLFW and LZ4 versions (Wartets)\n- [`2dd2732`](https://github.com/Wartets/Relativity-Simulator/commit/2dd27329d1abc3c1578fb00b6337c8059a612238) Improve FP32 tracing and shader compilation (Wartets)\n- [`0b87813`](https://github.com/Wartets/Relativity-Simulator/commit/0b8781304d4fbddeb425dbb0110d8dad73c52638) Improve startup shader selection and diagnostics (Wartets)\n- [`f0ad5c0`](https://github.com/Wartets/Relativity-Simulator/commit/f0ad5c0c4d5524c5dc606a05805397c604a8a583) Improve GPU fallback diagnostics and rendering (Wartets)\n- [`8f7dc28`](https://github.com/Wartets/Relativity-Simulator/commit/8f7dc282b7bbd837698e6418b3181ca9d09574e2) Improve complex body ray tracing (Wartets)\n- [`4cbdbdd`](https://github.com/Wartets/Relativity-Simulator/commit/4cbdbdd49dbd2048c179b091a6dd7e6faf80e3f4) Improve complex body rendering and controls (Wartets)\n- [`1472f7b`](https://github.com/Wartets/Relativity-Simulator/commit/1472f7b68301d45af506771965593fdd7e50e8f0) Stabilize multi-source tracing near horizons (Wartets)\n- [`a143b31`](https://github.com/Wartets/Relativity-Simulator/commit/a143b3141e16704901a9fd9c49793273d1c18b8f) Improve panorama loading and sampling (Wartets)\n- [`cf0237e`](https://github.com/Wartets/Relativity-Simulator/commit/cf0237e5eb236b5f9588f469c3d9ecd807b6352c) Expand schematic visualization and controls (Wartets)\n- [`db7c09a`](https://github.com/Wartets/Relativity-Simulator/commit/db7c09a5e8590f57704f2edbcfdf2aea46f98715) Harden compute shutdown and compilation cancellation (Wartets)\n\n**Full Changelog**: [v0.5.3...61e6b42](https://github.com/Wartets/Relativity-Simulator/compare/v0.5.3...61e6b422d6801426c1ed72bf91255c6c3c7e9e4b)\n",
+      "assets": [
+        {
+          "name": "build-manifest.json",
+          "size": 1160,
+          "download_count": 0,
+          "content_type": "application/json",
+          "digest": "sha256:d5adc265fe0b1f7cf3a9812c37da90bfd34de23660fcdd10b7f667135c78bc04",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/build-manifest.json"
+        },
+        {
+          "name": "Relativity-Simulator-Cluster-Worker_v0.5.4.037_Linux-x64.tar.gz",
+          "size": 10116827,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:25552de38267c111daceba9acc710c0afa18216a3a56ddd010c39ffa3b285783",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Cluster-Worker_v0.5.4.037_Linux-x64.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator-Cluster-Worker_v0.5.4.037_macOS-universal.tar.gz",
+          "size": 7201336,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:2a2025df9b7d480cbc96f8456da900423ac4154570976aca7ed91b01e390f817",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Cluster-Worker_v0.5.4.037_macOS-universal.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator-Cluster-Worker_v0.5.4.037_macOS-universal.zip",
+          "size": 7232684,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:31e8a59b9af183f6cea63f0e0db49a24f3c54fcef97ed8e5dd39139f2abddbb4",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Cluster-Worker_v0.5.4.037_macOS-universal.zip"
+        },
+        {
+          "name": "Relativity-Simulator-Cluster-Worker_v0.5.4.037_Windows-x64.zip",
+          "size": 6469135,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:3eed17d4d84ca06c9b0ed6236c858d5596952a80083477f2385cedc4a799f492",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Cluster-Worker_v0.5.4.037_Windows-x64.zip"
+        },
+        {
+          "name": "Relativity-Simulator-Headless-Exporter_v0.5.4.037_Linux-x64.tar.gz",
+          "size": 8422574,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:19a65b5e5f0de90d32150c50fe28b6f45deba2b354437f2d8c89302874cbaf6a",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Headless-Exporter_v0.5.4.037_Linux-x64.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator-Headless-Exporter_v0.5.4.037_macOS-universal.tar.gz",
+          "size": 6065630,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:b0d72f49f2f8ae33ff7b6ee0375ffaab84f12a8006a5f85fcc26f80cb650a97c",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Headless-Exporter_v0.5.4.037_macOS-universal.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator-Headless-Exporter_v0.5.4.037_macOS-universal.zip",
+          "size": 6094126,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:44dced4ac2feee072d248b7e5a6fb0143c4fc285a5571c601ba35e35d600f057",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Headless-Exporter_v0.5.4.037_macOS-universal.zip"
+        },
+        {
+          "name": "Relativity-Simulator-Headless-Exporter_v0.5.4.037_Windows-x64.zip",
+          "size": 5936578,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:855bcc7e691e40e09c760b1085dd80b8e3d081acd16bc042c9edd00d0b09da89",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Headless-Exporter_v0.5.4.037_Windows-x64.zip"
+        },
+        {
+          "name": "Relativity-Simulator-Symbols_v0.5.4.037_Linux-x64.tar.gz",
+          "size": 11340083,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:f0d3376f9fc5bda23f1102ef9c824c66cc30d72c5664818563f440386e16b329",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Symbols_v0.5.4.037_Linux-x64.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator-Symbols_v0.5.4.037_macOS-universal.tar.gz",
+          "size": 7323854,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:a86bdf9c6e76028deb8c3f7c98820565e72fa0c2ca4c9588da9853be1d7cb8ff",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Symbols_v0.5.4.037_macOS-universal.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator-Symbols_v0.5.4.037_Windows-x64.zip",
+          "size": 10289425,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:4e94d1a050c8a2a58b00a8fd201b2194e47fd77bb1464c5130325c4aa23e7ad3",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator-Symbols_v0.5.4.037_Windows-x64.zip"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_Linux-x64.deb",
+          "size": 18375890,
+          "download_count": 0,
+          "content_type": "application/x-debian-package",
+          "digest": "sha256:c27c7dbebae07124ef78135e64b6c955dce494bf11125bd3a6275629a2c08db7",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_Linux-x64.deb"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_Linux-x64.tar.gz",
+          "size": 18368860,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:70506819c50ce190d46a188d3fefe26c5188e3257847e7a3dccac383f9f8acef",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_Linux-x64.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_macOS-universal.dmg",
+          "size": 17419469,
+          "download_count": 0,
+          "content_type": "application/x-apple-diskimage",
+          "digest": "sha256:9f142190a47b06bb1cb9955af353950e6586e6e0d4a260e4d671614bd9191e16",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_macOS-universal.dmg"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_macOS-universal.tar.gz",
+          "size": 17445851,
+          "download_count": 0,
+          "content_type": "application/x-gtar",
+          "digest": "sha256:304b2c5b78affd4cbd31629d1bce7775eac0882ef27504ae6a8193e626367a9f",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_macOS-universal.tar.gz"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_macOS-universal.zip",
+          "size": 17778871,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:39bddcb5eff3821b326731c9edcec4ec35af490795bf5c190a0f4e9e30437eca",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_macOS-universal.zip"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_Runtime-Data.zip",
+          "size": 5926981,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:2a07a5937d292d6c4f3dce075474e0529a36bca7fd566f5a416043c09d985ddc",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_Runtime-Data.zip"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_Windows-x64-Setup.exe",
+          "size": 9004326,
+          "download_count": 0,
+          "content_type": "application/octet-stream",
+          "digest": "sha256:5b33c3df5d5d0d8930f7c7fa1a9d2b7b647d4c4c3ce44472f5800ea24bc0cad5",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_Windows-x64-Setup.exe"
+        },
+        {
+          "name": "Relativity-Simulator_v0.5.4.037_Windows-x64.zip",
+          "size": 16504813,
+          "download_count": 0,
+          "content_type": "application/zip",
+          "digest": "sha256:7e1cfd5130078cf56a3d515d33eabad0a4ad47b3a951be3f448165a0353b2b6d",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/Relativity-Simulator_v0.5.4.037_Windows-x64.zip"
+        },
+        {
+          "name": "sbom.spdx.json",
+          "size": 2124,
+          "download_count": 0,
+          "content_type": "application/json",
+          "digest": "sha256:ef1f1db5210e7dd86102fd135cde2b68328724b41f4f903a5a4e6c899d120588",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/sbom.spdx.json"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "size": 2632,
+          "download_count": 0,
+          "content_type": "text/plain; charset=utf-8",
+          "digest": "sha256:57d4734dc3f83df28e9f69bd7adefa7bc992cd8c506f21d496c99ddf4ddc79ac",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/SHA256SUMS.txt"
+        },
+        {
+          "name": "THIRD_PARTY_NOTICES.txt",
+          "size": 647,
+          "download_count": 0,
+          "content_type": "text/plain; charset=utf-8",
+          "digest": "sha256:98841df3e9277976ae8375e2d139057b917ebcf1cea1714893c6e7abd786089f",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/unstable-v0.5.4.037/THIRD_PARTY_NOTICES.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.5.3",
+      "name": "Relativity-Simulator v0.5.3",
+      "prerelease": false,
+      "created_at": "2026-12-17T16:18:38Z",
+      "published_at": "2026-12-17T16:33:41Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.5.3",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.5.3",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.5.3",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.5.2...v0.5.3\r\n\r\n**Requirements:**\r\n- 64-bit operating system (Windows x64 or Linux x86_64)\r\n- OpenGL 3.3+ compatible display driver for the interface\r\n- Vulkan compute-capable GPU (optional; multithreaded CPU SIMD/scalar fallback is used when unavailable)\r\n- No additional application dependencies required (`ffmpeg` optional for video export assembly)\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.5.3_Windows-x64-Vulkan.zip",
+          "size": 93099917,
+          "download_count": 3,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:ef34ac022d128bdd5e6e10f14178e1eaf79025abc52c3cab4584a877ebc2a175",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.5.3/Relativity-Simulator_v0.5.3_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.5.2",
+      "name": "Relativity-Simulator v0.5.2",
+      "prerelease": false,
+      "created_at": "2026-12-08T15:01:45Z",
+      "published_at": "2026-12-08T15:09:57Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.5.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.5.2",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.5.2",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.5.1...v0.5.2\r\n\r\n**Requirements:**\r\n- 64-bit operating system (Windows x64 or Linux x86_64)\r\n- OpenGL 3.3+ compatible display driver for the interface\r\n- Vulkan compute-capable GPU (optional; multithreaded CPU SIMD/scalar fallback is used when unavailable)\r\n- No additional application dependencies required (`ffmpeg` optional for video export assembly)\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.5.2_Windows-x64-Vulkan.zip",
+          "size": 154427845,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:2cf205a2ea2f6ff03630aeda9fb4a23c0cbf0371fa86ddb29be6369969ed996f",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.5.2/Relativity-Simulator_v0.5.2_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.5.1",
+      "name": "Relativity-Simulator v0.5.1",
+      "prerelease": false,
+      "created_at": "2026-11-27T16:28:19Z",
+      "published_at": "2026-11-27T16:40:58Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.5.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.5.1",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.5.1",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.4.2...v0.5.1\r\n\r\n**Requirements:**\r\n- 64-bit operating system (Windows x64 or Linux x86_64)\r\n- OpenGL 3.3+ compatible display driver for the interface\r\n- Vulkan compute-capable GPU (optional; multithreaded CPU SIMD/scalar fallback is used when unavailable)\r\n- No additional application dependencies required (`ffmpeg` optional for video export assembly)\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.5.1_Windows-x64-Vulkan.zip",
+          "size": 152305436,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:5ccf169e8dbd882b855698575d977c92717af1eca1b7113b70b1d3443aa01138",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.5.1/Relativity-Simulator_v0.5.1_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.4.2",
+      "name": "Relativity-Simulator v0.4.2",
+      "prerelease": false,
+      "created_at": "2026-10-19T22:58:04Z",
+      "published_at": "2026-10-19T23:38:56Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.4.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.4.2",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.4.2",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.4.1...v0.4.2\r\n\r\n**Requirements:**\r\n- 64-bit operating system (Windows x64 or Linux x86_64)\r\n- OpenGL 3.3+ compatible display driver for the interface\r\n- Vulkan compute-capable GPU (optional; multithreaded CPU SIMD/scalar fallback is used when unavailable)\r\n- No additional application dependencies required (`ffmpeg` optional for video export assembly)\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.4.2_Windows-x64-Vulkan.zip",
+          "size": 113895155,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:6eb7694ca9de44ad377bcb142c66e3c86a89b17b6f9acf54e4cb2cc68944d515",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.4.2/Relativity-Simulator_v0.4.2_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.4.1",
+      "name": "Relativity-Simulator v0.4.1",
+      "prerelease": false,
+      "created_at": "2026-10-07T14:33:48Z",
+      "published_at": "2026-10-07T15:21:01Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.4.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.4.1",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.4.1",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.4.0...v0.4.1\r\n\r\n**Requirements:**\r\n- 64-bit operating system (Windows x64 or Linux x86_64)\r\n- OpenGL 3.3+ compatible display driver for the interface\r\n- Vulkan compute-capable GPU (optional; multithreaded CPU SIMD/scalar fallback is used when unavailable)\r\n- No additional application dependencies required (`ffmpeg` optional for video export assembly)\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.4.1_Windows-x64-Vulkan.zip",
+          "size": 113065246,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:3b3d9b9bc44fafd0e128f9fda539a619164ef1520927448ceab1812f23230045",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.4.1/Relativity-Simulator_v0.4.1_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.4.0",
+      "name": "Relativity-Simulator v0.4.0",
+      "prerelease": false,
+      "created_at": "2026-10-03T10:51:52Z",
+      "published_at": "2026-10-03T10:57:52Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.4.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.4.0",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.4.0",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.3.0...v0.4.0\r\n\r\n**Requirements:**\r\n- 64-bit operating system (Windows x64 or Linux x86_64)\r\n- OpenGL 3.3+ compatible display driver for the interface\r\n- Vulkan compute-capable GPU (optional; multithreaded CPU SIMD/scalar fallback is used when unavailable)\r\n- No additional application dependencies required (`ffmpeg` optional for video export assembly)\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.4.0_Windows-x64-Vulkan.zip",
+          "size": 47630924,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:8ec6a5300d33ac74dac0de2454975c496f4b7a3f435c288ff080eed35b847cf2",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.4.0/Relativity-Simulator_v0.4.0_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.3.0",
+      "name": "Relativity-Simulator v0.3.0",
+      "prerelease": false,
+      "created_at": "2026-09-30T01:32:03Z",
+      "published_at": "2026-09-30T02:29:41Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.3.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.3.0",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.3.0",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.2.1...v0.3.0\r\n\r\n**Requirements:**\r\n- Windows x64\r\n- Vulkan-compatible GPU and Vulkan-compatible graphics driver\r\n- No additional application dependencies are required\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.3.0_Windows-x64-Vulkan.zip",
+          "size": 47233405,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:97fca4bf1ad573129b729985232ae7c01277475ce49ef33008e014f01280cff3",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.3.0/Relativity-Simulator_v0.3.0_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.2.1",
+      "name": "Relativity-Simulator v0.2.1",
+      "prerelease": false,
+      "created_at": "2026-09-24T23:00:28Z",
+      "published_at": "2026-09-24T23:13:29Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.2.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.2.1",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.2.1",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.2.0...v0.2.1\r\n\r\n**Requirements:**\r\n- Windows x64\r\n- Vulkan-compatible GPU and Vulkan-compatible graphics driver\r\n- No additional application dependencies are required\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.2.1_Windows-x64-Vulkan.zip",
+          "size": 47200083,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:0e2b687fbf93bcbe50549b2ba93adbfbb441431fec45ab9f10e68fa35e039bc2",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.2.1/Relativity-Simulator_v0.2.1_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.2.0",
+      "name": "Relativity-Simulator v0.2.0",
+      "prerelease": false,
+      "created_at": "2026-09-23T14:02:37Z",
+      "published_at": "2026-09-23T14:40:55Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.2.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.2.0",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.2.0",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.1.2...v0.2.0\r\n\r\n**Requirements:**\r\n- Windows x64\r\n- Vulkan-compatible GPU and Vulkan-compatible graphics driver\r\n- No additional application dependencies are required\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.2.0_Windows-x64-Vulkan.zip",
+          "size": 3194696,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:e7bbb2f6f9a4007776cbd428ee8e2aa59f08d7bb567132a8386caa77b5a08417",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.2.0/Relativity-Simulator_v0.2.0_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.2",
+      "name": "Relativity-Simulator v0.1.2",
+      "prerelease": false,
+      "created_at": "2026-09-12T14:15:11Z",
+      "published_at": "2026-09-12T14:30:06Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.1.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.1.2",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.1.2",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.1.1...v0.1.2\r\n\r\n**Requirements:**\r\n- Windows x64\r\n- Vulkan-compatible GPU and Vulkan-compatible graphics driver\r\n- No additional application dependencies are required\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.1.2_Windows-x64-Vulkan.zip",
+          "size": 3082506,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:4002a98f0859fb60d57fd125294af330d88174a20f63bffcb9f97e66b4e7640d",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.1.2/Relativity-Simulator_v0.1.2_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.1",
+      "name": "Relativity-Simulator v0.1.1",
+      "prerelease": false,
+      "created_at": "2026-09-10T21:36:44Z",
+      "published_at": "2026-09-10T22:11:18Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.1.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.1.1",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.1.1",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.1.0...v0.1.1\r\n\r\n**Requirements:**\r\n- Windows x64\r\n- Vulkan-compatible GPU and Vulkan-compatible graphics driver\r\n- No additional application dependencies are required\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.1.1_Windows-x64-Vulkan.zip",
+          "size": 2989752,
+          "download_count": 2,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:b5e2df2767b05fe5c0fa63e9319846f17882c72cb098a15b822d32495a3c012e",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.1.1/Relativity-Simulator_v0.1.1_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0",
+      "name": "Relativity-Simulator v0.1.0",
+      "prerelease": false,
+      "created_at": "2026-09-08T21:31:42Z",
+      "published_at": "2026-09-08T21:49:26Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.1.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.1.0",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.1.0",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.1.0-beta.3...v0.1.0\r\n\r\n**Requirements:**\r\n- Windows x64\r\n- Vulkan-compatible GPU and Vulkan-compatible graphics driver\r\n- No additional application dependencies are required\r\n",
+      "assets": [
+        {
+          "name": "Relativity-Simulator_v0.1.0_Windows-x64-Vulkan.zip",
+          "size": 2927315,
+          "download_count": 1,
+          "content_type": "application/x-zip-compressed",
+          "digest": "sha256:bae6a3a71d767f97fc5fae85d0ab2fa32959c8eeae551c3676ed430a01a5882a",
+          "browser_download_url": "https://github.com/Wartets/Relativity-Simulator/releases/download/v0.1.0/Relativity-Simulator_v0.1.0_Windows-x64-Vulkan.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta.3",
+      "name": "Relativity-Simulator v0.1.0-beta.3",
+      "prerelease": true,
+      "created_at": "2026-09-05T18:49:09Z",
+      "published_at": "2026-09-05T18:54:09Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.1.0-beta.3",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.1.0-beta.3",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.1.0-beta.3",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.1.0-beta.2...v0.1.0-beta.3",
+      "assets": []
+    },
+    {
+      "tag_name": "v0.1.0-beta.2",
+      "name": "Relativity-Simulator v0.1.0-beta.2",
+      "prerelease": true,
+      "created_at": "2026-09-03T13:07:58Z",
+      "published_at": "2026-09-03T13:10:43Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.1.0-beta.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.1.0-beta.2",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.1.0-beta.2",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/compare/v0.1.0-beta.1...v0.1.0-beta.2",
+      "assets": []
+    },
+    {
+      "tag_name": "v0.1.0-beta.1",
+      "name": "Relativity-Simulator v0.1.0-beta.1",
+      "prerelease": true,
+      "created_at": "2026-09-02T17:07:27Z",
+      "published_at": "2026-09-02T17:11:53Z",
+      "target_commitish": "main",
+      "html_url": "https://github.com/Wartets/Relativity-Simulator/releases/tag/v0.1.0-beta.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/v0.1.0-beta.1",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/v0.1.0-beta.1",
+      "body": "**Full Changelog**: https://github.com/Wartets/Relativity-Simulator/commits/v0.1.0-beta.1",
+      "assets": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "v0.5.3",
+      "commit_sha": "42c88b022a2796139d153030844db60c443fcc2a",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.5.3",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.5.3"
+    },
+    {
+      "name": "v0.5.2",
+      "commit_sha": "30dd54513ae35dc9d2ff4659f23eddb60c083d63",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.5.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.5.2"
+    },
+    {
+      "name": "v0.5.1",
+      "commit_sha": "c762c277f29525740a2215385796ca906609920b",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.5.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.5.1"
+    },
+    {
+      "name": "v0.5.0",
+      "commit_sha": "3dd185d77edfb23c0cbdcd3f3cffbf92452f9380",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.5.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.5.0"
+    },
+    {
+      "name": "v0.4.2",
+      "commit_sha": "9e977b07b8d927b663173479f616759d812f4c94",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.4.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.4.2"
+    },
+    {
+      "name": "v0.4.1",
+      "commit_sha": "7848deee3de60cee0c2767990e5447969782a6c9",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.4.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.4.1"
+    },
+    {
+      "name": "v0.4.0",
+      "commit_sha": "c89a7dab005e90a4f5e8be07f837008db066271c",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.4.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.4.0"
+    },
+    {
+      "name": "v0.3.0",
+      "commit_sha": "13d14cf9763a46bffa15a2a69458fe2f32fd01b9",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.3.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.3.0"
+    },
+    {
+      "name": "v0.2.1",
+      "commit_sha": "a3fcc05d09fa7c540eb49aebd720eabde9c96739",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.2.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.2.1"
+    },
+    {
+      "name": "v0.2.0",
+      "commit_sha": "c56562b8832a5187e7842121d92d5d307fdc9fb2",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.2.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.2.0"
+    },
+    {
+      "name": "v0.1.2",
+      "commit_sha": "520c13cbcc2bc4509429d47863059e6aa936a17d",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.1.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.1.2"
+    },
+    {
+      "name": "v0.1.1",
+      "commit_sha": "a2e53eb258c7a92db15896de63bd509ea641d1a9",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.1.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.1.1"
+    },
+    {
+      "name": "v0.1.0",
+      "commit_sha": "591b440d6fceb4728220e7e702253bcf6d722c10",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.1.0",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.1.0"
+    },
+    {
+      "name": "v0.1.0-beta.3",
+      "commit_sha": "86f6b123f9e174b27d1a3d13925d9456b9205074",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.1.0-beta.3",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.1.0-beta.3"
+    },
+    {
+      "name": "v0.1.0-beta.2",
+      "commit_sha": "17116199f49e95f4bdcc3f677eb8d2584052ff35",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.1.0-beta.2",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.1.0-beta.2"
+    },
+    {
+      "name": "v0.1.0-beta.1",
+      "commit_sha": "4a5a55f117fe9b6aba57403447acaaf25c83e258",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/v0.1.0-beta.1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/v0.1.0-beta.1"
+    },
+    {
+      "name": "unstable-v0.5.4.037",
+      "commit_sha": "61e6b422d6801426c1ed72bf91255c6c3c7e9e4b",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/unstable-v0.5.4.037",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/unstable-v0.5.4.037"
+    },
+    {
+      "name": "unstable-d4caafa-52793486424-1",
+      "commit_sha": "d4caafa3c84496d266912444ead3dafe0a87ce3e",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/unstable-d4caafa-52793486424-1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/unstable-d4caafa-52793486424-1"
+    },
+    {
+      "name": "unstable-babb2c7-52799700753-1",
+      "commit_sha": "babb2c71b6211726fd2bdcc32635c4861a868baf",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/unstable-babb2c7-52799700753-1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/unstable-babb2c7-52799700753-1"
+    },
+    {
+      "name": "unstable-904f6dd-52664540072-1",
+      "commit_sha": "904f6dd603213daad847630eec0eaf34ce4037ef",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/unstable-904f6dd-52664540072-1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/unstable-904f6dd-52664540072-1"
+    },
+    {
+      "name": "unstable-9c71e1d-53001284124-1",
+      "commit_sha": "9c71e1d631f66566eaa7d2cb346f7a1c65cfccc1",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/unstable-9c71e1d-53001284124-1",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/unstable-9c71e1d-53001284124-1"
+    },
+    {
+      "name": "unstable",
+      "commit_sha": "386afa6733081e6a34d39ba5a38cbcb0484367c5",
+      "zipball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/zipball/refs/tags/unstable",
+      "tarball_url": "https://api.github.com/repos/Wartets/Relativity-Simulator/tarball/refs/tags/unstable"
+    }
+  ]
+}

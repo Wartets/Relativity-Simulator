@@ -41,13 +41,21 @@ public:
 			for (size_t i = start_idx; i < end_idx; ++i) {
 				auto& pstate = ensemble[i];
 				Integrators::GeodesicState<Scalar> rk_state{pstate.x, pstate.p};
+				const bool backward = (target_lambda < static_cast<Scalar>(0.0));
 				Scalar lambda = static_cast<Scalar>(0.0);
 				Scalar dt = rk_config.initial_step;
+				if (backward && dt > static_cast<Scalar>(0.0)) {
+					dt = -dt;
+				} else if (!backward && dt < static_cast<Scalar>(0.0)) {
+					dt = -dt;
+				}
 
-				while (lambda < target_lambda) {
-					if (lambda + dt > target_lambda) dt = target_lambda - lambda;
+				while (backward ? (lambda > target_lambda) : (lambda < target_lambda)) {
+					if (backward ? (lambda + dt < target_lambda) : (lambda + dt > target_lambda)) {
+						dt = target_lambda - lambda;
+					}
 					const auto dt_actual = integrator.step(rk_state, dt);
-					if (!dt_actual.has_value()) break;
+					if (!dt_actual.has_value() || *dt_actual == static_cast<Scalar>(0.0)) break;
 					lambda += *dt_actual;
 				}
 				pstate.x = rk_state.x;

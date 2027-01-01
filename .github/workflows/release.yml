@@ -289,7 +289,8 @@ jobs:
           if (Test-Path "C:\VulkanSDK") {
             $sdkDir = Get-ChildItem -Path "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1
           }
-          if (-not $sdkDir) {
+          $hasSystemVulkan = Test-Path "$env:SystemRoot\System32\vulkan-1.dll"
+          if (-not $sdkDir -or -not $hasSystemVulkan) {
             $installer = "$env:TEMP\VulkanSDK.exe"
             Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe" -OutFile $installer
             Start-Process -FilePath $installer -ArgumentList "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait
@@ -301,6 +302,10 @@ jobs:
           $sdkPath = $sdkDir.FullName
           "VULKAN_SDK=$sdkPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$sdkPath\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $vkDll = Get-ChildItem -Path $sdkPath -Recurse -Filter "vulkan-1.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($vkDll) {
+            $vkDll.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
 
       - name: Cache FetchContent Dependencies
         uses: actions/cache@v4
@@ -447,8 +452,14 @@ jobs:
       - name: Smoke Test Binaries and Packages
         shell: pwsh
         run: |
-          if ($env:VULKAN_SDK -and (Test-Path "$env:VULKAN_SDK\Bin")) {
-            $env:PATH = "$env:VULKAN_SDK\Bin;$env:PATH"
+          if ($env:VULKAN_SDK) {
+            if (Test-Path "$env:VULKAN_SDK\Bin") {
+              $env:PATH = "$env:VULKAN_SDK\Bin;$env:PATH"
+            }
+            $vkDll = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter "vulkan-1.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($vkDll) {
+              $env:PATH = "$($vkDll.DirectoryName);$env:PATH"
+            }
           }
           function Invoke-SmokeCheck([string]$ExePath, [string[]]$CliArgs) {
             $proc = Start-Process -FilePath $ExePath -ArgumentList $CliArgs -NoNewWindow -Wait -PassThru
@@ -1038,6 +1049,9 @@ jobs:
             fi
           } > release_notes.md
 
+          rm -f dist/SHA256SUMS.txt
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+
           if [ "$IS_STABLE" = "true" ]; then
             gh release create "$RELEASE_TAG" dist/* \
               --repo "$REPO" \
@@ -1087,3 +1101,84 @@ jobs:
             done
           fi
           rm -f release_notes.md
+
+          REMOTE_URL="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git ls-remote --exit-code --heads "$REMOTE_URL" badges >/dev/null 2>&1; then
+            git clone --depth 1 --branch badges "$REMOTE_URL" badges-repo
+            cd badges-repo
+          else
+            mkdir badges-repo
+            cd badges-repo
+            git init
+            git checkout --orphan badges
+            git remote add origin "$REMOTE_URL"
+          fi
+
+          gh api --paginate "repos/${REPO}/releases?per_page=100" > raw_releases.json
+          gh api --paginate "repos/${REPO}/tags?per_page=100" > raw_tags.json
+          python3 - "$REPO" << 'PY'
+          import datetime, json, sys
+
+          repo = sys.argv[1]
+          with open("raw_releases.json", "r", encoding="utf-8") as f:
+              releases_raw = json.load(f)
+          with open("raw_tags.json", "r", encoding="utf-8") as f:
+              tags_raw = json.load(f)
+
+          releases = []
+          for r in releases_raw:
+              if r.get("draft"):
+                  continue
+              assets = []
+              for a in r.get("assets", []):
+                  assets.append({
+                      "name": a.get("name", ""),
+                      "size": a.get("size", 0),
+                      "download_count": a.get("download_count", 0),
+                      "content_type": a.get("content_type", ""),
+                      "browser_download_url": a.get("browser_download_url", ""),
+                  })
+              releases.append({
+                  "tag_name": r.get("tag_name", ""),
+                  "name": r.get("name", ""),
+                  "prerelease": bool(r.get("prerelease", False)),
+                  "created_at": r.get("created_at", ""),
+                  "published_at": r.get("published_at", ""),
+                  "target_commitish": r.get("target_commitish", ""),
+                  "html_url": r.get("html_url", ""),
+                  "tarball_url": r.get("tarball_url", ""),
+                  "zipball_url": r.get("zipball_url", ""),
+                  "body": r.get("body", ""),
+                  "assets": assets,
+              })
+
+          tags = []
+          for t in tags_raw:
+              commit = t.get("commit") or {}
+              tags.append({
+                  "name": t.get("name", ""),
+                  "commit_sha": commit.get("sha", ""),
+                  "zipball_url": t.get("zipball_url", ""),
+                  "tarball_url": t.get("tarball_url", ""),
+              })
+
+          payload = {
+              "schema_version": 1,
+              "repository": repo,
+              "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "releases": releases,
+              "tags": tags,
+          }
+          with open("releases.json", "w", encoding="utf-8") as f:
+              json.dump(payload, f, indent=2)
+          PY
+          rm -f raw_releases.json raw_tags.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update releases manifest for ${RELEASE_TAG}"
+            git push origin badges
+          fi
+          cd ..
+          rm -rf badges-repo

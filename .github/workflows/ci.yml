@@ -325,6 +325,30 @@ jobs:
                   return "#fe7d37"
               return "#e05d44"
 
+          def relative_luminance(hex_color):
+              h = hex_color.lstrip("#")
+              if len(h) == 3:
+                  h = "".join(c * 2 for c in h)
+              if len(h) != 6:
+                  return 0.0
+              r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+              def lin(c):
+                  return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+              return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+          def contrast_ratio(l1, l2):
+              hi = max(l1, l2)
+              lo = min(l1, l2)
+              return (hi + 0.05) / (lo + 0.05)
+
+          def contrast_colors(bg_hex):
+              bg_lum = relative_luminance(bg_hex)
+              light_lum = relative_luminance("#ffffff")
+              dark_lum = relative_luminance("#111111")
+              if contrast_ratio(bg_lum, dark_lum) >= contrast_ratio(bg_lum, light_lum):
+                  return "#111111", "#ffffff", "0.35"
+              return "#ffffff", "#010101", "0.3"
+
           def make_svg(label, value, color):
               lw = text_width(label) + 16
               rw = text_width(value) + 16
@@ -334,6 +358,9 @@ jobs:
               esc_label = html.escape(label)
               esc_value = html.escape(value)
               aria = html.escape(f"{label}: {value}")
+              label_bg = "#555555"
+              l_fg, l_sh, l_sh_op = contrast_colors(label_bg)
+              r_fg, r_sh, r_sh_op = contrast_colors(color)
               return (
                   f'<svg xmlns="http://www.w3.org/2000/svg" width="{tw}" height="20" role="img" aria-label="{aria}">'
                   f'<title>{aria}</title>'
@@ -343,15 +370,16 @@ jobs:
                   f'</linearGradient>'
                   f'<clipPath id="r"><rect width="{tw}" height="20" rx="3" fill="#fff"/></clipPath>'
                   f'<g clip-path="url(#r)">'
-                  f'<rect width="{lw}" height="20" fill="#555"/>'
+                  f'<rect width="{lw}" height="20" fill="{label_bg}"/>'
                   f'<rect x="{lw}" width="{rw}" height="20" fill="{color}"/>'
                   f'<rect width="{tw}" height="20" fill="url(#s)"/>'
+                  f'<rect width="{tw}" height="20" rx="3" fill="none" stroke="#888" stroke-opacity=".35" stroke-width="2"/>'
                   f'</g>'
-                  f'<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">'
-                  f'<text aria-hidden="true" x="{lx}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">{esc_label}</text>'
-                  f'<text x="{lx}" y="140" transform="scale(.1)" fill="#fff">{esc_label}</text>'
-                  f'<text aria-hidden="true" x="{rx}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">{esc_value}</text>'
-                  f'<text x="{rx}" y="140" transform="scale(.1)" fill="#fff">{esc_value}</text>'
+                  f'<g text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">'
+                  f'<text aria-hidden="true" x="{lx}" y="150" fill="{l_sh}" fill-opacity="{l_sh_op}" transform="scale(.1)">{esc_label}</text>'
+                  f'<text x="{lx}" y="140" transform="scale(.1)" fill="{l_fg}">{esc_label}</text>'
+                  f'<text aria-hidden="true" x="{rx}" y="150" fill="{r_sh}" fill-opacity="{r_sh_op}" transform="scale(.1)">{esc_value}</text>'
+                  f'<text x="{rx}" y="140" transform="scale(.1)" fill="{r_fg}">{esc_value}</text>'
                   f'</g>'
                   f'</svg>'
               )
@@ -368,16 +396,23 @@ jobs:
               result = os.environ.get(r_var, "").strip().lower()
               if p_raw and t_raw:
                   try:
-                      passed = int(p_raw)
+                      passed = max(0, int(p_raw))
                       total = int(t_raw)
-                      value = f"{passed}/{total}"
-                      color = badge_color(passed, total)
+                      if total <= 0:
+                          value = "no tests"
+                          color = "#9f9f9f"
+                      else:
+                          value = f"{passed}/{total}"
+                          color = badge_color(min(passed, total), total)
                   except ValueError:
                       value = "unknown"
                       color = "#9f9f9f"
               elif result == "failure":
                   value = "build failed"
                   color = "#e05d44"
+              elif result in ("cancelled", "skipped"):
+                  value = result
+                  color = "#9f9f9f"
               elif not os.path.exists(filename):
                   value = "pending"
                   color = "#9f9f9f"

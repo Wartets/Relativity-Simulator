@@ -289,8 +289,23 @@ jobs:
           if (Test-Path "C:\VulkanSDK") {
             $sdkDir = Get-ChildItem -Path "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1
           }
-          $hasSystemVulkan = Test-Path "$env:SystemRoot\System32\vulkan-1.dll"
-          if (-not $sdkDir -or -not $hasSystemVulkan) {
+          $systemVkDll = "$env:SystemRoot\System32\vulkan-1.dll"
+          if ($sdkDir -and -not (Test-Path $systemVkDll)) {
+            $rtInstaller = Get-ChildItem -Path $sdkDir.FullName -Recurse -Filter "VulkanRT*Installer*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($rtInstaller) {
+              Start-Process -FilePath $rtInstaller.FullName -ArgumentList "/S" -Wait
+            }
+          }
+          if ($sdkDir -and -not (Test-Path $systemVkDll)) {
+            $cachedVkDll = Get-ChildItem -Path $sdkDir.FullName -Recurse -Filter "vulkan-1.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($cachedVkDll) {
+              Copy-Item -Path $cachedVkDll.FullName -Destination $systemVkDll -Force
+            }
+          }
+          if (-not $sdkDir -or -not (Test-Path $systemVkDll)) {
+            if (Test-Path "C:\VulkanSDK") {
+              Remove-Item -Path "C:\VulkanSDK" -Recurse -Force
+            }
             $installer = "$env:TEMP\VulkanSDK.exe"
             Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe" -OutFile $installer
             Start-Process -FilePath $installer -ArgumentList "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait
@@ -461,9 +476,32 @@ jobs:
               $env:PATH = "$($vkDll.DirectoryName);$env:PATH"
             }
           }
+          function Show-MissingDlls([string]$ExePath) {
+            $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            if (-not (Test-Path $vsWhere)) { return }
+            $vsPath = (& $vsWhere -latest -property installationPath) | Select-Object -First 1
+            if (-not $vsPath) { return }
+            $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Recurse -Filter "dumpbin.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match "\\Hostx64\\x64\\" } | Select-Object -First 1
+            if (-not $dumpbin) { return }
+            $deps = & $dumpbin.FullName /dependents $ExePath | Select-String -Pattern '^\s+([A-Za-z0-9_.\-]+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+            $exeDir = Split-Path -Parent $ExePath
+            $searchDirs = @($exeDir, "$env:SystemRoot\System32") + ($env:PATH -split ';' | Where-Object { $_ })
+            foreach ($dll in $deps) {
+              $found = $false
+              foreach ($d in $searchDirs) {
+                if (Test-Path (Join-Path $d $dll)) { $found = $true; break }
+              }
+              if (-not $found) {
+                Write-Warning "Missing dependent DLL for ${ExePath}: $dll"
+              }
+            }
+          }
           function Invoke-SmokeCheck([string]$ExePath, [string[]]$CliArgs) {
             $proc = Start-Process -FilePath $ExePath -ArgumentList $CliArgs -NoNewWindow -Wait -PassThru
             if ($proc.ExitCode -ne 0) {
+              if ($proc.ExitCode -eq -1073741515) {
+                Show-MissingDlls $ExePath
+              }
               throw "$ExePath $($CliArgs -join ' ') failed with exit code $($proc.ExitCode)"
             }
           }
@@ -1136,6 +1174,7 @@ jobs:
                       "size": a.get("size", 0),
                       "download_count": a.get("download_count", 0),
                       "content_type": a.get("content_type", ""),
+                      "digest": a.get("digest", ""),
                       "browser_download_url": a.get("browser_download_url", ""),
                   })
               releases.append({

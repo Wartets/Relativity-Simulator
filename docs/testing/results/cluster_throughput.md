@@ -7,8 +7,8 @@ Benchmarks distributed geodesic rendering throughput, parallel scaling efficienc
 | Status | PASSED |
 | Checks | 11 |
 | Failed checks | 0 |
-| Duration | 12.53 s |
-| Generated | 2026-12-31 18:20:16 UTC |
+| Duration | 9.355 s |
+| Generated | 2027-01-01 15:17:25 UTC |
 
 ## Correctness & Invariant Validation (Decoupled from Timing)
 
@@ -45,11 +45,11 @@ Benchmarks distributed geodesic rendering throughput, parallel scaling efficienc
 
 | Section | Name | Value | Unit |
 | --- | --- | --- | --- |
-| Baseline Local Throughput | baseline_throughput | 0.239955038 | MPx/s |
-| Baseline Local Throughput | baseline_frame_time | 273.117833 | ms |
-| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_throughput | 0.267272867 | MPx/s |
-| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_speedup_factor | 1.11384561 | ratio |
-| Compression Codec Bandwidth Comparison | codec_direct_raw_throughput | 33783783.8 | MB/s |
-| Compression Codec Bandwidth Comparison | codec_lz4_compression_throughput | 21367521.4 | MB/s |
-| Compression Codec Bandwidth Comparison | codec_qoi_hdr_compression_throughput | 30120481.9 | MB/s |
+| Baseline Local Throughput | baseline_throughput | 0.302353351 | MPx/s |
+| Baseline Local Throughput | baseline_frame_time | 216.753013 | ms |
+| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_throughput | 0.373615517 | MPx/s |
+| Multi-Worker Scaling Simulation (1, 2, 4, 8 Workers) | cluster_speedup_factor | 1.23569167 | ratio |
+| Compression Codec Bandwidth Comparison | codec_direct_raw_throughput | 34153005.5 | MB/s |
+| Compression Codec Bandwidth Comparison | codec_lz4_compression_throughput | 33967391.3 | MB/s |
+| Compression Codec Bandwidth Comparison | codec_qoi_hdr_compression_throughput | 33783783.8 | MB/s |
 

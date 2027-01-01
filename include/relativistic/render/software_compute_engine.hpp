@@ -77,7 +77,7 @@ public:
 			static thread_local std::vector<GpuPixelOutput> strip;
 			static thread_local std::vector<uint8_t> selection;
 			static thread_local std::vector<uint8_t> exclusion;
-			static thread_local Core::ThreadPool inline_pool(1);
+			static Core::ThreadPool inline_pool(std::max(1U, std::thread::hardware_concurrency()));
 
 			const size_t strip_pixels = width * static_cast<size_t>(region.height);
 			if (strip.size() < strip_pixels) {

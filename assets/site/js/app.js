@@ -919,15 +919,21 @@ async function openDocument(docPath, sectionId = "") {
 					}, 600 * (netRetries + 1));
 				}
 			});
-			img.addEventListener("click", (e) => {
-				if (img.closest("a")) {
-					e.preventDefault();
-				}
-				const src = img.getAttribute("src");
-				if (src) {
-					mediaController.openSingleImage(img.currentSrc || src, img.getAttribute("alt") || "");
-				}
-			});
+			if (img.classList.contains("md-badge")) {
+				img.addEventListener("error", () => {
+					const fallback = document.createElement("span");
+					fallback.className = "md-badge-fallback";
+					fallback.textContent = img.getAttribute("alt") || "Status";
+					img.replaceWith(fallback);
+				}, { once: true });
+			} else if (!img.closest("a")) {
+				img.addEventListener("click", () => {
+					const src = img.getAttribute("src");
+					if (src) {
+						mediaController.openSingleImage(img.currentSrc || src, img.getAttribute("alt") || "");
+					}
+				});
+			}
 		}
 
 		const docVideos = els.docContent.querySelectorAll("video");

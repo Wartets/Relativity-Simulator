@@ -267,6 +267,8 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 		}
 	}
 
+	const isBadgeSrc = (url) => /\/badge\.svg(?:[?#]|$)|\/badges\/|img\.shields\.io|badgen\.net/i.test(String(url || ""));
+
 	const images = container.querySelectorAll("img");
 	for (const img of images) {
 		const rawSrc = img.getAttribute("src") || "";
@@ -291,8 +293,36 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 		if (resolvedSrc) {
 			img.setAttribute("src", resolvedSrc);
 		}
-		img.setAttribute("loading", "lazy");
+		if (isBadgeSrc(resolvedSrc)) {
+			img.classList.add("md-badge");
+			const parentLink = img.closest("a");
+			if (parentLink) {
+				parentLink.classList.add("md-badge-link");
+			}
+		} else {
+			img.setAttribute("loading", "lazy");
+		}
 		img.setAttribute("decoding", "async");
+	}
+
+	const paragraphs = container.querySelectorAll("p");
+	for (const p of paragraphs) {
+		const hasBadge = Boolean(p.querySelector("img.md-badge"));
+		if (!hasBadge) {
+			continue;
+		}
+		const onlyBadges = Array.from(p.childNodes).every((node) => {
+			if (node.nodeType === Node.TEXT_NODE) {
+				return node.textContent.trim() === "";
+			}
+			if (node.nodeType === Node.ELEMENT_NODE) {
+				return node.matches("img.md-badge, a.md-badge-link, br");
+			}
+			return false;
+		});
+		if (onlyBadges) {
+			p.classList.add("md-badge-row");
+		}
 	}
 
 	const videos = container.querySelectorAll("video");
@@ -335,7 +365,7 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 			link.setAttribute("rel", "noopener noreferrer");
 			const lowerHref = hrefAttr.toLowerCase();
 			const isInsideRepo = normalizedRepoBase && lowerHref.startsWith(normalizedRepoBase);
-			if (!isInsideRepo) {
+			if (!isInsideRepo && !link.classList.contains("md-badge-link")) {
 				link.classList.add("is-external-link");
 				link.title = link.title ? `${link.title} (External link)` : "External link outside repository";
 			}

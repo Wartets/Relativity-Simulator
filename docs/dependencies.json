@@ -1,18 +1,18 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 29,
+		"version": 30,
 		"projectVersion": "0.5.4.036",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2027-01-01T19:30:55.5397989Z",
+		"generatedAtUtc": "2027-01-01T20:04:18.1530118Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "774baeab84a9c33f189300d98077aa39da02e7e7",
-			"shortCommit": "774baea",
+			"commit": "f1c2702d040becbf36c3ae8e8cc86192b0fe8744",
+			"shortCommit": "f1c2702",
 			"tag": "unstable-dbddb67-53180228370-1",
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
 			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
@@ -34,18 +34,18 @@
 			"cachedFiles": 509,
 			"analyzedFiles": 2,
 			"removedFiles": 0,
-			"totalSizeBytes": 9183814,
-			"totalSizeKB": 8968.57,
-			"totalSizeMB": 8.758,
-			"totalLines": 208548,
-			"totalCodeLines": 188724,
+			"totalSizeBytes": 9185043,
+			"totalSizeKB": 8969.77,
+			"totalSizeMB": 8.76,
+			"totalLines": 208584,
+			"totalCodeLines": 188758,
 			"totalCommentLines": 19,
-			"totalBlankLines": 19805,
-			"totalCharacters": 9183767,
-			"totalWords": 878886,
+			"totalBlankLines": 19807,
+			"totalCharacters": 9184996,
+			"totalWords": 878993,
 			"totalInternalEdges": 1780,
 			"maxDependencyDepth": 21,
-			"durationMs": 22232
+			"durationMs": 20128
 		}
 	},
 	"summary": {
@@ -58,9 +58,9 @@
 			},
 			"JavaScript": {
 				"files": 9,
-				"sizeBytes": 301279,
-				"lines": 8498,
-				"codeLines": 7887
+				"sizeBytes": 302508,
+				"lines": 8534,
+				"codeLines": 7921
 			},
 			"CMake": {
 				"files": 1,
@@ -5448,20 +5448,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 49979,
-			"sizeKB": 48.81,
-			"characters": 49979,
-			"words": 4555,
-			"lines": 1536,
-			"codeLines": 1441,
+			"sizeBytes": 50280,
+			"sizeKB": 49.1,
+			"characters": 50280,
+			"words": 4581,
+			"lines": 1542,
+			"codeLines": 1447,
 			"commentLines": 0,
 			"blankLines": 95,
-			"sha256": "212450d18162f5643d5d8785ea4972b608f67a0c0f18eea3b8a9c804f66b3dea",
-			"lastModifiedUtc": "2026-12-30T16:55:42.2101955Z",
+			"sha256": "bcab5f52e4eeaaa1df1da6fb8394e6f33edcb6b4bd4a89f317a53a1a66deca15",
+			"lastModifiedUtc": "2027-01-01T20:01:55.4036017Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 251,
+			"symbolCount": 252,
 			"includes": {
 				"raw": [
 					{
@@ -5697,20 +5697,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 13854,
-			"sizeKB": 13.53,
-			"characters": 13854,
-			"words": 1264,
-			"lines": 453,
-			"codeLines": 414,
+			"sizeBytes": 14782,
+			"sizeKB": 14.44,
+			"characters": 14782,
+			"words": 1345,
+			"lines": 483,
+			"codeLines": 442,
 			"commentLines": 0,
-			"blankLines": 39,
-			"sha256": "8400205bbce5c64ffa249ad86cde46a51e2e8550740b73346002921480d24b39",
-			"lastModifiedUtc": "2026-12-17T15:08:56.2959742Z",
+			"blankLines": 41,
+			"sha256": "3ef4b5b6d535edc27cde743f15f6b84cd5189b6a82d99d7d63760a20dbca3bd2",
+			"lastModifiedUtc": "2027-01-01T19:51:11.9907830Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 98,
+			"symbolCount": 104,
 			"includes": {
 				"raw": [
 					{
@@ -60307,11 +60307,11 @@
 		"stats": {
 			"directFiles": 2,
 			"totalFiles": 511,
-			"sizeBytes": 9183814,
-			"sizeKB": 8968.57,
-			"lines": 208548,
-			"codeLines": 188724,
-			"characters": 9183767,
+			"sizeBytes": 9185043,
+			"sizeKB": 8969.77,
+			"lines": 208584,
+			"codeLines": 188758,
+			"characters": 9184996,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -60473,11 +60473,11 @@
 				"stats": {
 					"directFiles": 0,
 					"totalFiles": 8,
-					"sizeBytes": 297674,
-					"sizeKB": 290.7,
-					"lines": 8372,
-					"codeLines": 7772,
-					"characters": 297674,
+					"sizeBytes": 298903,
+					"sizeKB": 291.9,
+					"lines": 8408,
+					"codeLines": 7806,
+					"characters": 298903,
 					"languages": [
 						"JavaScript"
 					]
@@ -60490,11 +60490,11 @@
 						"stats": {
 							"directFiles": 0,
 							"totalFiles": 8,
-							"sizeBytes": 297674,
-							"sizeKB": 290.7,
-							"lines": 8372,
-							"codeLines": 7772,
-							"characters": 297674,
+							"sizeBytes": 298903,
+							"sizeKB": 291.9,
+							"lines": 8408,
+							"codeLines": 7806,
+							"characters": 298903,
 							"languages": [
 								"JavaScript"
 							]
@@ -60507,11 +60507,11 @@
 								"stats": {
 									"directFiles": 8,
 									"totalFiles": 8,
-									"sizeBytes": 297674,
-									"sizeKB": 290.7,
-									"lines": 8372,
-									"codeLines": 7772,
-									"characters": 297674,
+									"sizeBytes": 298903,
+									"sizeKB": 291.9,
+									"lines": 8408,
+									"codeLines": 7806,
+									"characters": 298903,
 									"languages": [
 										"JavaScript"
 									]
@@ -60535,8 +60535,8 @@
 										"path": "assets/site/js/app.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 49979,
-										"lines": 1536,
+										"sizeBytes": 50280,
+										"lines": 1542,
 										"dependencyCount": 5,
 										"dependentCount": 0,
 										"dependencyDepth": 5
@@ -60583,8 +60583,8 @@
 										"path": "assets/site/js/markdown.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 13854,
-										"lines": 453,
+										"sizeBytes": 14782,
+										"lines": 483,
 										"dependencyCount": 1,
 										"dependentCount": 6,
 										"dependencyDepth": 2

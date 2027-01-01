@@ -1758,6 +1758,53 @@ mark.doc-search-hit.is-current {
 	cursor: zoom-in;
 }
 
+.markdown-body img.md-badge {
+	display: inline-block;
+	vertical-align: middle;
+	border: none;
+	cursor: default;
+	margin: 0;
+}
+
+.markdown-body a.md-badge-link {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+	border: none;
+}
+
+.markdown-body a.md-badge-link img.md-badge {
+	cursor: pointer;
+}
+
+.markdown-body a.md-badge-link:hover {
+	text-decoration: none;
+	opacity: 0.9;
+}
+
+.markdown-body p.md-badge-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.markdown-body .md-badge-fallback {
+	display: inline-flex;
+	align-items: center;
+	height: 20px;
+	padding: 0 8px;
+	border-radius: 3px;
+	background-color: var(--bg-muted);
+	border: 1px solid var(--border-color);
+	color: var(--text-secondary);
+	font-family: var(--font-sans);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+}
+
 .load-error-panel {
 	padding: 16px 18px;
 	background-color: var(--bg-panel);

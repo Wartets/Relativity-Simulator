@@ -1,5 +1,10 @@
 # Relativity-Simulator
 
+[![Relativistic Engine Tests](https://github.com/Wartets/Relativity-Simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/Wartets/Relativity-Simulator/actions/workflows/ci.yml)
+[![Linux Tests](https://raw.githubusercontent.com/Wartets/Relativity-Simulator/badges/tests-linux.svg)](https://github.com/Wartets/Relativity-Simulator/actions/workflows/ci.yml)
+[![Windows Tests](https://raw.githubusercontent.com/Wartets/Relativity-Simulator/badges/tests-windows.svg)](https://github.com/Wartets/Relativity-Simulator/actions/workflows/ci.yml)
+[![macOS Tests](https://raw.githubusercontent.com/Wartets/Relativity-Simulator/badges/tests-macos.svg)](https://github.com/Wartets/Relativity-Simulator/actions/workflows/ci.yml)
+
 Deterministic simulation and ray-tracing engine for General Relativity, Post-Newtonian dynamics, relativistic hydrodynamics, and polarized radiative transfer in curved spacetimes.
 
 ---

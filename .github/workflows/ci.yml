@@ -15,6 +15,9 @@ jobs:
   test-linux:
     name: Tests (Linux, gcc-13)
     runs-on: ubuntu-24.04
+    outputs:
+      passed: ${{ steps.run_tests.outputs.passed }}
+      total: ${{ steps.run_tests.outputs.total }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -48,6 +51,7 @@ jobs:
         run: cmake --build build --parallel $(nproc)
 
       - name: Run Tests One by One
+        id: run_tests
         env:
           RELATIVISTIC_VERBOSE_SHADER_COMPILE: "1"
         run: |
@@ -58,26 +62,37 @@ jobs:
             exit 1
           fi
           failed=0
+          passed=0
+          total=0
           {
             echo "### Linux Test Results"
             echo "| Test | Status |"
             echo "| :--- | :--- |"
           } >> "$GITHUB_STEP_SUMMARY"
           for t in $tests; do
+            total=$((total + 1))
             echo "::group::Test: $t"
             if ctest --test-dir build --verbose --timeout 600 -R "^${t}$"; then
               echo "| $t | PASS |" >> "$GITHUB_STEP_SUMMARY"
+              passed=$((passed + 1))
             else
               echo "| $t | FAIL |" >> "$GITHUB_STEP_SUMMARY"
               failed=1
             fi
             echo "::endgroup::"
           done
+          {
+            echo "passed=$passed"
+            echo "total=$total"
+          } >> "$GITHUB_OUTPUT"
           exit $failed
 
   test-windows:
     name: Tests (Windows, MSVC)
     runs-on: windows-latest
+    outputs:
+      passed: ${{ steps.run_tests.outputs.passed }}
+      total: ${{ steps.run_tests.outputs.total }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -115,6 +130,7 @@ jobs:
         run: cmake --build build --config Release --parallel $env:NUMBER_OF_PROCESSORS
 
       - name: Run Tests One by One
+        id: run_tests
         shell: pwsh
         env:
           RELATIVISTIC_VERBOSE_SHADER_COMPILE: "1"
@@ -128,6 +144,8 @@ jobs:
             throw "No CTest targets discovered."
           }
           $failed = $false
+          $passed = 0
+          $total = $json.tests.Count
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Test Results"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Test | Status |"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| :--- | :--- |"
@@ -137,12 +155,15 @@ jobs:
             ctest --test-dir build -C Release --verbose --timeout 600 -R "^$name$"
             if ($LASTEXITCODE -eq 0) {
               Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $name | PASS |"
+              $passed++
             } else {
               Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $name | FAIL |"
               $failed = $true
             }
             Write-Output "::endgroup::"
           }
+          "passed=$passed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "total=$total" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           if ($failed) {
             exit 1
           }
@@ -150,6 +171,9 @@ jobs:
   test-macos:
     name: Tests (macOS, Clang)
     runs-on: macos-latest
+    outputs:
+      passed: ${{ steps.run_tests.outputs.passed }}
+      total: ${{ steps.run_tests.outputs.total }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -176,6 +200,7 @@ jobs:
         run: cmake --build build --parallel $(sysctl -n hw.ncpu)
 
       - name: Run Tests One by One
+        id: run_tests
         env:
           RELATIVISTIC_VERBOSE_SHADER_COMPILE: "1"
         run: |
@@ -186,19 +211,166 @@ jobs:
             exit 1
           fi
           failed=0
+          passed=0
+          total=0
           {
             echo "### macOS Test Results"
             echo "| Test | Status |"
             echo "| :--- | :--- |"
           } >> "$GITHUB_STEP_SUMMARY"
           for t in $tests; do
+            total=$((total + 1))
             echo "::group::Test: $t"
             if ctest --test-dir build --verbose --timeout 600 -R "^${t}$"; then
               echo "| $t | PASS |" >> "$GITHUB_STEP_SUMMARY"
+              passed=$((passed + 1))
             else
               echo "| $t | FAIL |" >> "$GITHUB_STEP_SUMMARY"
               failed=1
             fi
             echo "::endgroup::"
           done
+          {
+            echo "passed=$passed"
+            echo "total=$total"
+          } >> "$GITHUB_OUTPUT"
           exit $failed
+
+  update-badges:
+    name: Update Test Badges
+    needs: [ test-linux, test-windows, test-macos ]
+    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Generate and Push Per-OS SVG Badges
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX_PASSED: ${{ needs.test-linux.outputs.passed }}
+          LINUX_TOTAL: ${{ needs.test-linux.outputs.total }}
+          LINUX_RESULT: ${{ needs.test-linux.result }}
+          WINDOWS_PASSED: ${{ needs.test-windows.outputs.passed }}
+          WINDOWS_TOTAL: ${{ needs.test-windows.outputs.total }}
+          WINDOWS_RESULT: ${{ needs.test-windows.result }}
+          MACOS_PASSED: ${{ needs.test-macos.outputs.passed }}
+          MACOS_TOTAL: ${{ needs.test-macos.outputs.total }}
+          MACOS_RESULT: ${{ needs.test-macos.result }}
+        run: |
+          set -euo pipefail
+          REMOTE_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$REMOTE_URL" badges >/dev/null 2>&1; then
+            git clone --depth 1 --branch badges "$REMOTE_URL" badges-repo
+            cd badges-repo
+          else
+            mkdir badges-repo
+            cd badges-repo
+            git init
+            git checkout --orphan badges
+            git remote add origin "$REMOTE_URL"
+          fi
+
+          python3 - << 'PY'
+          import html
+          import os
+
+          def text_width(s):
+              narrow = set("ijlI1./:| ")
+              wide = set("mwMWGOQD")
+              total = 0.0
+              for ch in s:
+                  if ch in narrow:
+                      total += 4.2
+                  elif ch in wide:
+                      total += 9.0
+                  elif ch.isupper():
+                      total += 7.6
+                  else:
+                      total += 6.5
+              return int(round(total))
+
+          def badge_color(passed, total):
+              if total <= 0:
+                  return "#9f9f9f"
+              if passed >= total:
+                  return "#4c1"
+              if passed <= 0:
+                  return "#e05d44"
+              ratio = passed / total
+              if ratio >= 0.9:
+                  return "#97ca00"
+              if ratio >= 0.7:
+                  return "#dfb317"
+              if ratio >= 0.4:
+                  return "#fe7d37"
+              return "#e05d44"
+
+          def make_svg(label, value, color):
+              lw = text_width(label) + 16
+              rw = text_width(value) + 16
+              tw = lw + rw
+              lx = int(round(lw * 5))
+              rx = int(round((lw + rw / 2.0) * 10))
+              esc_label = html.escape(label)
+              esc_value = html.escape(value)
+              aria = html.escape(f"{label}: {value}")
+              return (
+                  f'<svg xmlns="http://www.w3.org/2000/svg" width="{tw}" height="20" role="img" aria-label="{aria}">'
+                  f'<title>{aria}</title>'
+                  f'<linearGradient id="s" x2="0" y2="100%">'
+                  f'<stop offset="0" stop-color="#bbb" stop-opacity=".1"/>'
+                  f'<stop offset="1" stop-opacity=".1"/>'
+                  f'</linearGradient>'
+                  f'<clipPath id="r"><rect width="{tw}" height="20" rx="3" fill="#fff"/></clipPath>'
+                  f'<g clip-path="url(#r)">'
+                  f'<rect width="{lw}" height="20" fill="#555"/>'
+                  f'<rect x="{lw}" width="{rw}" height="20" fill="{color}"/>'
+                  f'<rect width="{tw}" height="20" fill="url(#s)"/>'
+                  f'</g>'
+                  f'<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">'
+                  f'<text aria-hidden="true" x="{lx}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">{esc_label}</text>'
+                  f'<text x="{lx}" y="140" transform="scale(.1)" fill="#fff">{esc_label}</text>'
+                  f'<text aria-hidden="true" x="{rx}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">{esc_value}</text>'
+                  f'<text x="{rx}" y="140" transform="scale(.1)" fill="#fff">{esc_value}</text>'
+                  f'</g>'
+                  f'</svg>'
+              )
+
+          targets = [
+              ("Linux tests", "tests-linux.svg", "LINUX_PASSED", "LINUX_TOTAL", "LINUX_RESULT"),
+              ("Windows tests", "tests-windows.svg", "WINDOWS_PASSED", "WINDOWS_TOTAL", "WINDOWS_RESULT"),
+              ("macOS tests", "tests-macos.svg", "MACOS_PASSED", "MACOS_TOTAL", "MACOS_RESULT"),
+          ]
+
+          for label, filename, p_var, t_var, r_var in targets:
+              p_raw = os.environ.get(p_var, "").strip()
+              t_raw = os.environ.get(t_var, "").strip()
+              result = os.environ.get(r_var, "").strip().lower()
+              if p_raw and t_raw:
+                  try:
+                      passed = int(p_raw)
+                      total = int(t_raw)
+                      value = f"{passed}/{total}"
+                      color = badge_color(passed, total)
+                  except ValueError:
+                      value = "unknown"
+                      color = "#9f9f9f"
+              elif result == "failure":
+                  value = "build failed"
+                  color = "#e05d44"
+              elif not os.path.exists(filename):
+                  value = "pending"
+                  color = "#9f9f9f"
+              else:
+                  continue
+              with open(filename, "w", encoding="utf-8") as f:
+                  f.write(make_svg(label, value, color))
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "Update CI test badges for ${GITHUB_SHA:0:7}"
+            git push origin badges
+          fi

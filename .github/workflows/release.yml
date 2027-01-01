@@ -447,26 +447,27 @@ jobs:
       - name: Smoke Test Binaries and Packages
         shell: pwsh
         run: |
+          function Invoke-SmokeCheck([string]$ExePath, [string[]]$CliArgs) {
+            $proc = Start-Process -FilePath $ExePath -ArgumentList $CliArgs -NoNewWindow -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+              throw "$ExePath $($CliArgs -join ' ') failed with exit code $($proc.ExitCode)"
+            }
+          }
           $engine = Get-ChildItem -Path "build" -Recurse -Filter "RelativisticEngine.exe" | Select-Object -First 1
           if (-not $engine) { throw "RelativisticEngine.exe not found" }
-          & $engine.FullName --version
-          if ($LASTEXITCODE -ne 0) { throw "RelativisticEngine.exe --version failed" }
+          Invoke-SmokeCheck $engine.FullName @("--version")
           $preview = Get-ChildItem -Path "build" -Recurse -Filter "startup_preview.exe" | Select-Object -First 1
           if ($preview) {
-            & $preview.FullName --help
-            if ($LASTEXITCODE -ne 0) { throw "startup_preview.exe --help failed" }
+            Invoke-SmokeCheck $preview.FullName @("--help")
           }
           $worker = Get-ChildItem -Path "build" -Recurse -Filter "ClusterWorker.exe" | Select-Object -First 1
           if ($worker) {
-            & $worker.FullName --version
-            if ($LASTEXITCODE -ne 0) { throw "ClusterWorker.exe --version failed" }
+            Invoke-SmokeCheck $worker.FullName @("--version")
           }
           $exporter = Get-ChildItem -Path "build" -Recurse -Filter "HeadlessExporter.exe" | Select-Object -First 1
           if ($exporter) {
-            & $exporter.FullName --version
-            if ($LASTEXITCODE -ne 0) { throw "HeadlessExporter.exe --version failed" }
-            & $exporter.FullName --help
-            if ($LASTEXITCODE -ne 0) { throw "HeadlessExporter.exe --help failed" }
+            Invoke-SmokeCheck $exporter.FullName @("--version")
+            Invoke-SmokeCheck $exporter.FullName @("--help")
           }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           foreach ($z in (Get-ChildItem -Path "dist-windows", "dist-cluster-windows", "dist-headless-windows", "dist-symbols-windows" -Filter "*.zip" -ErrorAction SilentlyContinue)) {

@@ -447,9 +447,11 @@ void main() {
 	while (true) {
 		uint chunk_idx = 0u;
 		if (use_persistent) {
+			barrier();
 			if (gl_LocalInvocationIndex == 0u) {
 				shared_persistent_chunk = atomicAdd(persistent_next_pixel_index, chunk_stride);
 			}
+			memoryBarrierShared();
 			barrier();
 			if (shared_persistent_chunk >= total_chunks) {
 				break;

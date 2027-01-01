@@ -1,0 +1,1085 @@
+name: Release
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'CMakeLists.txt'
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: Extract Project Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.get_version.outputs.version }}
+      main_version: ${{ steps.get_version.outputs.main_version }}
+      is_stable: ${{ steps.get_version.outputs.is_stable }}
+      should_release: ${{ steps.get_version.outputs.should_release }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read Version from CMakeLists.txt
+        id: get_version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --tags --force
+          APP_VERSION=$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\+\([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)
+          if [ -z "$APP_VERSION" ]; then
+            echo "Failed to extract project VERSION from CMakeLists.txt" >&2
+            exit 1
+          fi
+          APP_MAIN_VERSION="$(printf '%s' "$APP_VERSION" | cut -d. -f1-3)"
+          IS_STABLE="false"
+          if echo "$APP_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.0+$'; then
+            IS_STABLE="true"
+          fi
+          MANUAL_TAGS=$(git tag --points-at "$GITHUB_SHA" | grep -v '^unstable' || true)
+          if [ -n "$MANUAL_TAGS" ]; then
+            echo "Skipping automated release: manual release tag present on commit ($MANUAL_TAGS)."
+            echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+            echo "main_version=$APP_MAIN_VERSION" >> "$GITHUB_OUTPUT"
+            echo "is_stable=$IS_STABLE" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SHOULD_RELEASE="true"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            BASE_SHA="${{ github.event.before }}"
+            if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null 2>&1; then
+              BASE_SHA="$(git rev-parse HEAD~1 2>/dev/null || true)"
+            fi
+            if [ -n "$BASE_SHA" ]; then
+              NON_DOC_ASSET_CHANGES="$(git diff --name-only "$BASE_SHA" "$GITHUB_SHA" -- . ':!docs/**' ':!assets/**' 2>/dev/null || true)"
+              PREV_VERSION="$(git show "${BASE_SHA}:CMakeLists.txt" 2>/dev/null | sed -n 's/^[[:space:]]*VERSION[[:space:]]\+\([0-9][0-9.]*\).*/\1/p' | head -n 1 || true)"
+              if [ -z "$NON_DOC_ASSET_CHANGES" ]; then
+                echo "Skipping automated release: only docs or assets changed."
+                SHOULD_RELEASE="false"
+              elif [ "$APP_VERSION" = "$PREV_VERSION" ]; then
+                echo "Skipping automated release: project VERSION did not change ($APP_VERSION)."
+                SHOULD_RELEASE="false"
+              fi
+            fi
+          fi
+          if [ "$IS_STABLE" = "true" ] && [ "$SHOULD_RELEASE" = "true" ]; then
+            STABLE_TAG="v${APP_MAIN_VERSION}"
+            if gh release view "$STABLE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/${STABLE_TAG}" >/dev/null 2>&1; then
+              echo "Skipping automated release: stable tag ${STABLE_TAG} already exists."
+              SHOULD_RELEASE="false"
+            fi
+          fi
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "main_version=$APP_MAIN_VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_stable=$IS_STABLE" >> "$GITHUB_OUTPUT"
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux (x64)
+    needs: version
+    if: needs.version.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build g++-13 gcc-13 \
+            libvulkan-dev vulkan-tools glslang-tools libgl1-mesa-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
+            dpkg-dev file
+
+      - name: Cache FetchContent Dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: ${{ runner.os }}-fetchcontent-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-fetchcontent-
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_CXX_COMPILER=g++-13 \
+            -DENABLE_LTO=ON
+
+      - name: Build
+        run: cmake --build build --target RelativisticEngine startup_preview --parallel $(nproc)
+
+      - name: Package Artifacts
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cpack --config build/CPackConfig.cmake -G "TGZ;DEB" -B dist-linux
+          for f in dist-linux/*.tar.gz; do
+            [ -f "$f" ] && mv "$f" "dist-linux/Relativity-Simulator_v${APP_VERSION}_Linux-x64.tar.gz"
+          done
+          for f in dist-linux/*.deb; do
+            [ -f "$f" ] && mv "$f" "dist-linux/Relativity-Simulator_v${APP_VERSION}_Linux-x64.deb"
+          done
+
+      - name: Build Cluster Worker
+        id: build_cluster_worker
+        continue-on-error: true
+        run: cmake --build build --target cluster_worker --parallel $(nproc)
+
+      - name: Package Cluster Worker
+        if: steps.build_cluster_worker.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-cluster-linux/stage
+          if [ -f build/ClusterWorker ]; then
+            cp build/ClusterWorker dist-cluster-linux/stage/
+            tar -czf "dist-cluster-linux/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Linux-x64.tar.gz" -C dist-cluster-linux/stage ClusterWorker
+          fi
+          rm -rf dist-cluster-linux/stage
+
+      - name: Build Headless Exporter
+        id: build_headless_exporter
+        continue-on-error: true
+        run: cmake --build build --target headless_exporter --parallel $(nproc)
+
+      - name: Package Headless Exporter
+        if: steps.build_headless_exporter.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-headless-linux/stage
+          if [ -f build/HeadlessExporter ]; then
+            cp build/HeadlessExporter dist-headless-linux/stage/
+            tar -czf "dist-headless-linux/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Linux-x64.tar.gz" -C dist-headless-linux/stage HeadlessExporter
+          fi
+          rm -rf dist-headless-linux/stage
+
+      - name: Generate Build Metadata
+        run: |
+          CMAKE_VER="$(cmake --version | head -n 1 | awk '{print $3}')"
+          CXX_VER="$(g++-13 --version | head -n 1)"
+          VULKAN_VER="$(dpkg-query -W -f='${Version}' libvulkan-dev 2>/dev/null || echo 'unknown')"
+          python3 -c '
+          import json, sys
+          data = {
+              "target": "linux-x64",
+              "cmake_version": sys.argv[1],
+              "cxx_compiler": sys.argv[2],
+              "vulkan_sdk": sys.argv[3],
+              "build_type": "Release",
+              "options": {"ENABLE_LTO": "ON", "ENGINE_ENABLE_DISTRIBUTED": "ON"}
+          }
+          with open("build-meta-linux.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          ' "$CMAKE_VER" "$CXX_VER" "$VULKAN_VER"
+
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist-linux/*.tar.gz
+            dist-linux/*.deb
+
+      - name: Upload Linux Cluster Worker Artifacts
+        if: steps.build_cluster_worker.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cluster-linux
+          path: dist-cluster-linux/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Package Debug Symbols
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-symbols-linux/stage
+          for bin in build/RelativisticEngine build/startup_preview build/ClusterWorker build/HeadlessExporter; do
+            if [ -f "$bin" ]; then
+              base="$(basename "$bin")"
+              objcopy --only-keep-debug "$bin" "dist-symbols-linux/stage/${base}.debug"
+            fi
+          done
+          if [ -n "$(ls -A dist-symbols-linux/stage 2>/dev/null || true)" ]; then
+            tar -czf "dist-symbols-linux/Relativity-Simulator-Symbols_v${APP_VERSION}_Linux-x64.tar.gz" -C dist-symbols-linux/stage .
+          fi
+          rm -rf dist-symbols-linux/stage
+
+      - name: Smoke Test Binaries and Packages
+        run: |
+          ./build/RelativisticEngine --version
+          ./build/startup_preview --help
+          if [ -f build/ClusterWorker ]; then
+            ./build/ClusterWorker --version
+          fi
+          if [ -f build/HeadlessExporter ]; then
+            ./build/HeadlessExporter --version
+            ./build/HeadlessExporter --validate-benchmarks
+          fi
+          for f in dist-linux/*.tar.gz dist-cluster-linux/*.tar.gz dist-headless-linux/*.tar.gz dist-symbols-linux/*.tar.gz; do
+            [ -f "$f" ] && tar -tzf "$f" >/dev/null
+          done
+          for f in dist-linux/*.deb; do
+            [ -f "$f" ] && dpkg-deb -c "$f" >/dev/null
+          done
+
+      - name: Upload Linux Headless Exporter Artifacts
+        if: steps.build_headless_exporter.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-headless-linux
+          path: dist-headless-linux/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Upload Linux Debug Symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-symbols-linux
+          path: dist-symbols-linux/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Upload Compiled Shaders
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled-shaders
+          path: shaders/compiled/current/*.spv
+
+      - name: Upload Linux Build Metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-meta-linux
+          path: build-meta-linux.json
+
+  build-windows:
+    name: Build Windows (x64)
+    needs: version
+    if: needs.version.outputs.should_release == 'true'
+    runs-on: windows-2022
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cache Vulkan SDK
+        uses: actions/cache@v4
+        with:
+          path: C:\VulkanSDK
+          key: ${{ runner.os }}-vulkan-sdk-latest
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $sdkDir = $null
+          if (Test-Path "C:\VulkanSDK") {
+            $sdkDir = Get-ChildItem -Path "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          }
+          if (-not $sdkDir) {
+            $installer = "$env:TEMP\VulkanSDK.exe"
+            Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe" -OutFile $installer
+            Start-Process -FilePath $installer -ArgumentList "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait
+            $sdkDir = Get-ChildItem -Path "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          }
+          if (-not $sdkDir) {
+            throw "Vulkan SDK installation directory not found under C:\VulkanSDK"
+          }
+          $sdkPath = $sdkDir.FullName
+          "VULKAN_SDK=$sdkPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$sdkPath\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Cache FetchContent Dependencies
+        uses: actions/cache@v4
+        with:
+          path: build\_deps
+          key: ${{ runner.os }}-fetchcontent-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-fetchcontent-
+
+      - name: Configure CMake
+        shell: pwsh
+        run: cmake -B build -A x64
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --target RelativisticEngine startup_preview --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Package Artifacts
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          if (Test-Path "$nsisDir\makensis.exe") {
+            $env:PATH = "$nsisDir;$env:PATH"
+          }
+          $hasNsis = [bool](Get-Command makensis -ErrorAction SilentlyContinue)
+          $generators = if ($hasNsis) { "ZIP;NSIS" } else { "ZIP" }
+          cpack --config build/CPackConfig.cmake -C Release -G $generators -B dist-windows
+          $zipFile = Get-ChildItem -Path "dist-windows" -Filter "*.zip" | Select-Object -First 1
+          if (-not $zipFile) {
+            throw "Packaged Windows ZIP archive not found in dist-windows"
+          }
+          Rename-Item -Path $zipFile.FullName -NewName "Relativity-Simulator_v$($env:APP_VERSION)_Windows-x64.zip"
+          $exeInstaller = Get-ChildItem -Path "dist-windows" -Filter "*.exe" | Select-Object -First 1
+          if ($exeInstaller) {
+            Rename-Item -Path $exeInstaller.FullName -NewName "Relativity-Simulator_v$($env:APP_VERSION)_Windows-x64-Setup.exe"
+          }
+
+      - name: Build Cluster Worker
+        id: build_cluster_worker
+        continue-on-error: true
+        shell: pwsh
+        run: cmake --build build --config Release --target cluster_worker --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Package Cluster Worker
+        if: steps.build_cluster_worker.outcome == 'success'
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist-cluster-windows\stage" | Out-Null
+          $exe = Get-ChildItem -Path "build" -Recurse -Filter "ClusterWorker.exe" | Select-Object -First 1
+          if ($exe) {
+            Copy-Item -Path $exe.FullName -Destination "dist-cluster-windows\stage\ClusterWorker.exe"
+            Get-ChildItem -Path $exe.DirectoryName -Filter "*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item -Path $_.FullName -Destination "dist-cluster-windows\stage\"
+            }
+            Compress-Archive -Path "dist-cluster-windows\stage\*" -DestinationPath "dist-cluster-windows\Relativity-Simulator-Cluster-Worker_v$($env:APP_VERSION)_Windows-x64.zip" -Force
+          }
+          Remove-Item -Path "dist-cluster-windows\stage" -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Build Headless Exporter
+        id: build_headless_exporter
+        continue-on-error: true
+        shell: pwsh
+        run: cmake --build build --config Release --target headless_exporter --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Package Headless Exporter
+        if: steps.build_headless_exporter.outcome == 'success'
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist-headless-windows\stage" | Out-Null
+          $exe = Get-ChildItem -Path "build" -Recurse -Filter "HeadlessExporter.exe" | Select-Object -First 1
+          if ($exe) {
+            Copy-Item -Path $exe.FullName -Destination "dist-headless-windows\stage\HeadlessExporter.exe"
+            Get-ChildItem -Path $exe.DirectoryName -Filter "*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item -Path $_.FullName -Destination "dist-headless-windows\stage\"
+            }
+            Compress-Archive -Path "dist-headless-windows\stage\*" -DestinationPath "dist-headless-windows\Relativity-Simulator-Headless-Exporter_v$($env:APP_VERSION)_Windows-x64.zip" -Force
+          }
+          Remove-Item -Path "dist-headless-windows\stage" -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Generate Build Metadata
+        shell: pwsh
+        run: |
+          $cmakeVer = (cmake --version | Select-Object -First 1) -replace '^cmake version ', ''
+          $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsVer = if (Test-Path $vsWhere) { (& $vsWhere -latest -property catalog_productDisplayVersion) | Select-Object -First 1 } else { "MSVC" }
+          $clVer = Get-ChildItem -Path "${env:ProgramFiles}\Microsoft Visual Studio\2022" -Recurse -Filter "cl.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $cxxStr = if ($clVer) { "MSVC $vsVer ($($clVer.VersionInfo.ProductVersion))" } else { "MSVC $vsVer" }
+          $vkVer = Split-Path -Leaf $env:VULKAN_SDK
+          @{
+            target = "windows-x64"
+            cmake_version = $cmakeVer
+            cxx_compiler = $cxxStr
+            vulkan_sdk = $vkVer
+            build_type = "Release"
+            options = @{
+              ENABLE_LTO = "OFF"
+              ENGINE_ENABLE_DISTRIBUTED = "ON"
+            }
+          } | ConvertTo-Json -Depth 4 | Out-File -FilePath "build-meta-windows.json" -Encoding utf8
+
+      - name: Package Debug Symbols
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist-symbols-windows\stage" | Out-Null
+          $pdbs = Get-ChildItem -Path "build" -Recurse -Filter "*.pdb" | Where-Object {
+            $_.Name -in @("RelativisticEngine.pdb", "startup_preview.pdb", "ClusterWorker.pdb", "HeadlessExporter.pdb")
+          }
+          foreach ($pdb in $pdbs) {
+            Copy-Item -Path $pdb.FullName -Destination "dist-symbols-windows\stage\" -Force
+          }
+          if ((Get-ChildItem -Path "dist-symbols-windows\stage" | Measure-Object).Count -gt 0) {
+            Compress-Archive -Path "dist-symbols-windows\stage\*" -DestinationPath "dist-symbols-windows\Relativity-Simulator-Symbols_v$($env:APP_VERSION)_Windows-x64.zip" -Force
+          }
+          Remove-Item -Path "dist-symbols-windows\stage" -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Optional Code Signing
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_CERT_BASE64: ${{ secrets['WINDOWS_SIGN_CERT_BASE64'] }}
+          WINDOWS_SIGN_CERT_PASSWORD: ${{ secrets['WINDOWS_SIGN_CERT_PASSWORD'] }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WINDOWS_SIGN_CERT_BASE64)) {
+            Write-Output "Skipping Windows code signing: WINDOWS_SIGN_CERT_BASE64 is not configured."
+            exit 0
+          }
+          $certPath = "$env:TEMP\codesign.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_SIGN_CERT_BASE64))
+          $signTool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" | Where-Object { $_.FullName -match "\\x64\\" } | Sort-Object FullName -Descending | Select-Object -First 1
+          if ($signTool) {
+            foreach ($installer in (Get-ChildItem -Path "dist-windows" -Filter "*.exe")) {
+              & $signTool.FullName sign /f $certPath /p $env:WINDOWS_SIGN_CERT_PASSWORD /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 $installer.FullName
+            }
+          }
+          Remove-Item -Path $certPath -Force -ErrorAction SilentlyContinue
+
+      - name: Smoke Test Binaries and Packages
+        shell: pwsh
+        run: |
+          $engine = Get-ChildItem -Path "build" -Recurse -Filter "RelativisticEngine.exe" | Select-Object -First 1
+          if (-not $engine) { throw "RelativisticEngine.exe not found" }
+          & $engine.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw "RelativisticEngine.exe --version failed" }
+          $preview = Get-ChildItem -Path "build" -Recurse -Filter "startup_preview.exe" | Select-Object -First 1
+          if ($preview) {
+            & $preview.FullName --help
+            if ($LASTEXITCODE -ne 0) { throw "startup_preview.exe --help failed" }
+          }
+          $worker = Get-ChildItem -Path "build" -Recurse -Filter "ClusterWorker.exe" | Select-Object -First 1
+          if ($worker) {
+            & $worker.FullName --version
+            if ($LASTEXITCODE -ne 0) { throw "ClusterWorker.exe --version failed" }
+          }
+          $exporter = Get-ChildItem -Path "build" -Recurse -Filter "HeadlessExporter.exe" | Select-Object -First 1
+          if ($exporter) {
+            & $exporter.FullName --version
+            if ($LASTEXITCODE -ne 0) { throw "HeadlessExporter.exe --version failed" }
+            & $exporter.FullName --validate-benchmarks
+            if ($LASTEXITCODE -ne 0) { throw "HeadlessExporter.exe --validate-benchmarks failed" }
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($z in (Get-ChildItem -Path "dist-windows", "dist-cluster-windows", "dist-headless-windows", "dist-symbols-windows" -Filter "*.zip" -ErrorAction SilentlyContinue)) {
+            $arc = [System.IO.Compression.ZipFile]::OpenRead($z.FullName)
+            if ($arc.Entries.Count -eq 0) { throw "Empty zip archive: $($z.FullName)" }
+            $arc.Dispose()
+          }
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist-windows/*.zip
+            dist-windows/*.exe
+
+      - name: Upload Windows Cluster Worker Artifacts
+        if: steps.build_cluster_worker.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cluster-windows
+          path: dist-cluster-windows/*.zip
+          if-no-files-found: ignore
+
+      - name: Upload Windows Headless Exporter Artifacts
+        if: steps.build_headless_exporter.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-headless-windows
+          path: dist-headless-windows/*.zip
+          if-no-files-found: ignore
+
+      - name: Upload Windows Debug Symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-symbols-windows
+          path: dist-symbols-windows/*.zip
+          if-no-files-found: ignore
+
+      - name: Upload Windows Build Metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-meta-windows
+          path: build-meta-windows.json
+
+  build-macos:
+    name: Build macOS (Universal)
+    needs: version
+    if: needs.version.outputs.should_release == 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Dependencies
+        run: brew install cmake ninja vulkan-headers vulkan-loader molten-vk glslang
+
+      - name: Cache FetchContent Dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: ${{ runner.os }}-fetchcontent-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-fetchcontent-
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENGINE_UNIVERSAL_MACOS=ON \
+            -DENABLE_LTO=OFF
+
+      - name: Build
+        run: cmake --build build --target RelativisticEngine startup_preview --parallel $(sysctl -n hw.ncpu)
+
+      - name: Package Artifacts
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cpack --config build/CPackConfig.cmake -G "ZIP;TGZ;DragNDrop" -B dist-macos
+          for f in dist-macos/*.zip; do
+            [ -f "$f" ] && mv "$f" "dist-macos/Relativity-Simulator_v${APP_VERSION}_macOS-universal.zip"
+          done
+          for f in dist-macos/*.tar.gz; do
+            [ -f "$f" ] && mv "$f" "dist-macos/Relativity-Simulator_v${APP_VERSION}_macOS-universal.tar.gz"
+          done
+          for f in dist-macos/*.dmg; do
+            [ -f "$f" ] && mv "$f" "dist-macos/Relativity-Simulator_v${APP_VERSION}_macOS-universal.dmg"
+          done
+
+      - name: Build Cluster Worker
+        id: build_cluster_worker
+        continue-on-error: true
+        run: cmake --build build --target cluster_worker --parallel $(sysctl -n hw.ncpu)
+
+      - name: Package Cluster Worker
+        if: steps.build_cluster_worker.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-cluster-macos/stage
+          if [ -f build/ClusterWorker ]; then
+            cp build/ClusterWorker dist-cluster-macos/stage/
+            (cd dist-cluster-macos/stage && zip -r "../Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-universal.zip" ClusterWorker)
+            tar -czf "dist-cluster-macos/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-universal.tar.gz" -C dist-cluster-macos/stage ClusterWorker
+          fi
+          rm -rf dist-cluster-macos/stage
+
+      - name: Build Headless Exporter
+        id: build_headless_exporter
+        continue-on-error: true
+        run: cmake --build build --target headless_exporter --parallel $(sysctl -n hw.ncpu)
+
+      - name: Package Headless Exporter
+        if: steps.build_headless_exporter.outcome == 'success'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-headless-macos/stage
+          if [ -f build/HeadlessExporter ]; then
+            cp build/HeadlessExporter dist-headless-macos/stage/
+            (cd dist-headless-macos/stage && zip -r "../Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-universal.zip" HeadlessExporter)
+            tar -czf "dist-headless-macos/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-universal.tar.gz" -C dist-headless-macos/stage HeadlessExporter
+          fi
+          rm -rf dist-headless-macos/stage
+
+      - name: Package Debug Symbols
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist-symbols-macos/stage
+          for bin in build/RelativisticEngine build/startup_preview build/ClusterWorker build/HeadlessExporter; do
+            if [ -f "$bin" ]; then
+              base="$(basename "$bin")"
+              dsymutil "$bin" -o "dist-symbols-macos/stage/${base}.dSYM"
+            fi
+          done
+          if [ -n "$(ls -A dist-symbols-macos/stage 2>/dev/null || true)" ]; then
+            tar -czf "dist-symbols-macos/Relativity-Simulator-Symbols_v${APP_VERSION}_macOS-universal.tar.gz" -C dist-symbols-macos/stage .
+          fi
+          rm -rf dist-symbols-macos/stage
+
+      - name: Optional Code Signing and Notarization
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets['MACOS_SIGN_IDENTITY'] }}
+          APPLE_ID: ${{ secrets['APPLE_ID'] }}
+          APPLE_APP_PASSWORD: ${{ secrets['APPLE_APP_PASSWORD'] }}
+          APPLE_TEAM_ID: ${{ secrets['APPLE_TEAM_ID'] }}
+        run: |
+          if [ -z "${MACOS_SIGN_IDENTITY:-}" ]; then
+            echo "Skipping macOS code signing: MACOS_SIGN_IDENTITY is not configured."
+            exit 0
+          fi
+          for dmg in dist-macos/*.dmg; do
+            if [ -f "$dmg" ]; then
+              codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg"
+              if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+                xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+                xcrun stapler staple "$dmg"
+              fi
+            fi
+          done
+
+      - name: Smoke Test Binaries and Packages
+        run: |
+          ./build/RelativisticEngine --version
+          ./build/startup_preview --help
+          if [ -f build/ClusterWorker ]; then
+            ./build/ClusterWorker --version
+          fi
+          if [ -f build/HeadlessExporter ]; then
+            ./build/HeadlessExporter --version
+            ./build/HeadlessExporter --validate-benchmarks
+          fi
+          for f in dist-macos/*.zip dist-cluster-macos/*.zip dist-headless-macos/*.zip; do
+            [ -f "$f" ] && unzip -t "$f" >/dev/null
+          done
+          for f in dist-macos/*.tar.gz dist-cluster-macos/*.tar.gz dist-headless-macos/*.tar.gz dist-symbols-macos/*.tar.gz; do
+            [ -f "$f" ] && tar -tzf "$f" >/dev/null
+          done
+
+      - name: Generate Build Metadata
+        run: |
+          CMAKE_VER="$(cmake --version | head -n 1 | awk '{print $3}')"
+          CXX_VER="$(clang++ --version | head -n 1)"
+          VULKAN_VER="$(brew list --versions vulkan-headers molten-vk 2>/dev/null | tr '\n' ';' | sed 's/;$//')"
+          python3 -c '
+          import json, sys
+          data = {
+              "target": "macos-universal",
+              "cmake_version": sys.argv[1],
+              "cxx_compiler": sys.argv[2],
+              "vulkan_sdk": sys.argv[3],
+              "build_type": "Release",
+              "options": {"ENABLE_LTO": "OFF", "ENGINE_UNIVERSAL_MACOS": "ON", "ENGINE_ENABLE_DISTRIBUTED": "ON"}
+          }
+          with open("build-meta-macos.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          ' "$CMAKE_VER" "$CXX_VER" "$VULKAN_VER"
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist-macos/*.zip
+            dist-macos/*.tar.gz
+            dist-macos/*.dmg
+
+      - name: Upload macOS Cluster Worker Artifacts
+        if: steps.build_cluster_worker.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cluster-macos
+          path: |
+            dist-cluster-macos/*.zip
+            dist-cluster-macos/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Upload macOS Headless Exporter Artifacts
+        if: steps.build_headless_exporter.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-headless-macos
+          path: |
+            dist-headless-macos/*.zip
+            dist-headless-macos/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Upload macOS Debug Symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-symbols-macos
+          path: dist-symbols-macos/*.tar.gz
+          if-no-files-found: ignore
+
+      - name: Upload macOS Build Metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-meta-macos
+          path: build-meta-macos.json
+
+  publish-release:
+    name: ${{ needs.version.outputs.is_stable == 'true' && 'Publish Stable Release' || 'Publish Unstable Release' }}
+    needs: [ version, build-linux, build-windows, build-macos ]
+    if: needs.version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Release Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Download Compiled Shaders
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-shaders
+          path: bundle/shaders/compiled/current
+
+      - name: Download Build Metadata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: build-meta-*
+          path: meta
+          merge-multiple: true
+
+      - name: Generate Manifest, Third-Party Notices and Runtime Data Archive
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python3 -c '
+          import glob, json, os
+          targets = []
+          for p in sorted(glob.glob("meta/build-meta-*.json")):
+              with open(p, "r", encoding="utf-8-sig") as f:
+                  targets.append(json.load(f))
+          manifest = {
+              "product": "Relativity-Simulator",
+              "version": os.environ["APP_VERSION"],
+              "commit_sha": os.environ["COMMIT_SHA"],
+              "branch": os.environ["REF_NAME"],
+              "targets": targets
+          }
+          with open("dist/build-manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          '
+
+          python3 - << 'PY'
+          import datetime, json, os, re
+
+          with open("CMakeLists.txt", "r", encoding="utf-8") as f:
+              cmake_text = f.read()
+
+          deps = {}
+          for m in re.finditer(r"FetchContent_Declare\(\s*([A-Za-z0-9_]+)(.*?)\)", cmake_text, re.DOTALL):
+              name = m.group(1)
+              body = m.group(2)
+              repo_m = re.search(r"GIT_REPOSITORY\s+(\S+)", body)
+              tag_m = re.search(r"GIT_TAG\s+(\S+)", body)
+              deps[name] = {
+                  "repo": repo_m.group(1).removesuffix(".git") if repo_m else "unknown",
+                  "tag": tag_m.group(1) if tag_m else "unknown",
+              }
+
+          licenses = {
+              "glfw": ("GLFW", "Zlib"),
+              "imgui": ("Dear ImGui", "MIT"),
+              "implot": ("ImPlot", "MIT"),
+              "lz4": ("LZ4", "BSD-2-Clause"),
+              "enet": ("ENet", "MIT"),
+          }
+
+          lines = [
+              "THIRD-PARTY SOFTWARE NOTICES AND INFORMATION",
+              "",
+              "This project incorporates components from the following third-party projects:",
+              "",
+          ]
+          spdx_packages = [
+              {
+                  "name": "Relativity-Simulator",
+                  "SPDXID": "SPDXRef-Package-Root",
+                  "versionInfo": os.environ["APP_VERSION"],
+                  "downloadLocation": "https://github.com/Wartets/Relativity-Simulator",
+                  "licenseConcluded": "MIT",
+                  "licenseDeclared": "MIT",
+              }
+          ]
+
+          idx = 1
+          for key, (display, lic) in licenses.items():
+              info = deps.get(key, {"repo": "unknown", "tag": "unknown"})
+              lines.append(f"{idx}. {display} ({info['tag']})")
+              lines.append(f"   URL: {info['repo']}")
+              lines.append(f"   License: {lic}")
+              lines.append("")
+              spdx_packages.append({
+                  "name": display,
+                  "SPDXID": f"SPDXRef-Package-{key}",
+                  "versionInfo": info["tag"],
+                  "downloadLocation": info["repo"],
+                  "licenseConcluded": lic,
+                  "licenseDeclared": lic,
+              })
+              idx += 1
+
+          lines.extend([
+              f"{idx}. Vulkan SDK / Vulkan-Headers / Vulkan-Loader / glslang / MoltenVK",
+              "   URL: https://www.khronos.org/vulkan/",
+              "   License: Apache-2.0 / MIT",
+          ])
+          spdx_packages.append({
+              "name": "Vulkan-Ecosystem",
+              "SPDXID": "SPDXRef-Package-vulkan",
+              "versionInfo": "1.2+",
+              "downloadLocation": "https://www.khronos.org/vulkan/",
+              "licenseConcluded": "Apache-2.0 AND MIT",
+              "licenseDeclared": "Apache-2.0 AND MIT",
+          })
+
+          with open("dist/THIRD_PARTY_NOTICES.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+
+          sbom = {
+              "spdxVersion": "SPDX-2.3",
+              "dataLicense": "CC0-1.0",
+              "SPDXID": "SPDXRef-DOCUMENT",
+              "name": f"Relativity-Simulator-v{os.environ['APP_VERSION']}",
+              "documentNamespace": f"https://github.com/Wartets/Relativity-Simulator/spdx/{os.environ['APP_VERSION']}-{os.environ['COMMIT_SHA'][:12]}",
+              "creationInfo": {
+                  "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "creators": ["Organization: Wartets", "Tool: release.yml"],
+              },
+              "packages": spdx_packages,
+          }
+          with open("dist/sbom.spdx.json", "w", encoding="utf-8") as f:
+              json.dump(sbom, f, indent=2)
+          PY
+
+          mkdir -p bundle
+          if [ -d assets ]; then
+            cp -r assets bundle/
+            rm -rf bundle/assets/media
+          fi
+          if [ -d docs ]; then
+            cp -r docs bundle/
+          fi
+          if [ -d scenarios ]; then
+            cp -r scenarios bundle/
+          fi
+          if [ -d textures ]; then
+            cp -r textures bundle/
+          fi
+          if [ -f LICENSE ]; then
+            cp LICENSE bundle/
+          fi
+          if [ -f README.md ]; then
+            cp README.md bundle/
+          fi
+          for req_dir in bundle/shaders/compiled/current bundle/scenarios bundle/textures bundle/assets; do
+            if [ ! -d "$req_dir" ] || [ -z "$(ls -A "$req_dir" 2>/dev/null || true)" ]; then
+              echo "Required runtime directory missing or empty: $req_dir" >&2
+              exit 1
+            fi
+          done
+          if [ -z "$(find bundle/shaders/compiled/current -maxdepth 1 -name '*.spv' -print -quit)" ]; then
+            echo "No compiled SPIR-V shaders found in bundle/shaders/compiled/current" >&2
+            exit 1
+          fi
+          cp dist/build-manifest.json bundle/
+          cp dist/THIRD_PARTY_NOTICES.txt bundle/
+          cp dist/sbom.spdx.json bundle/
+          (cd bundle && zip -r "../dist/Relativity-Simulator_v${APP_VERSION}_Runtime-Data.zip" .)
+          rm -rf bundle meta
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.version.outputs.version }}
+          MAIN_VERSION: ${{ needs.version.outputs.main_version }}
+          IS_STABLE: ${{ needs.version.outputs.is_stable }}
+          COMMIT_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          COMMIT_SHORT="${COMMIT_SHA:0:7}"
+          if [ "$IS_STABLE" = "true" ]; then
+            DISPLAY_VERSION="${MAIN_VERSION}"
+            RELEASE_TAG="v${MAIN_VERSION}"
+            RELEASE_TITLE="Relativity-Simulator v${MAIN_VERSION}"
+            RELEASE_SUBTITLE="Automated stable release build generated from \`${REF_NAME}\`."
+          else
+            DISPLAY_VERSION="${APP_VERSION}"
+            RELEASE_TAG="unstable-v${APP_VERSION}"
+            RELEASE_TITLE="Relativity-Simulator v${APP_VERSION} (Unstable)"
+            RELEASE_SUBTITLE="Automated unstable pre-release build generated from \`${REF_NAME}\`. This pre-release is replaced automatically by the next unstable build."
+          fi
+          COMMIT_URL="${SERVER_URL}/${REPO}/commit/${COMMIT_SHA}"
+          COMMIT_SUBJECT="$(git log -1 --pretty=%s "$COMMIT_SHA" 2>/dev/null || echo 'N/A')"
+          COMMIT_AUTHOR="$(git log -1 --pretty=%an "$COMMIT_SHA" 2>/dev/null || echo 'N/A')"
+          BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+
+          PREV_TAG="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 10 --json tagName --jq '[.[] | select(.tagName != "'"$RELEASE_TAG"'")][0].tagName // empty' 2>/dev/null || true)"
+          if [ -z "$PREV_TAG" ]; then
+            PREV_TAG="$(gh release list --repo "$REPO" --exclude-drafts --limit 50 --json tagName --jq '[.[] | select((.tagName | startswith("unstable")) | not) | select(.tagName != "'"$RELEASE_TAG"'")][0].tagName // empty' 2>/dev/null || true)"
+          fi
+
+          {
+            echo "## Relativity-Simulator v${DISPLAY_VERSION}"
+            echo ""
+            echo "${RELEASE_SUBTITLE}"
+            echo ""
+            echo "### Build Information"
+            echo "- **Version:** \`${DISPLAY_VERSION}\` (\`${APP_VERSION}\`)"
+            echo "- **Branch:** \`${REF_NAME}\`"
+            echo "- **Commit:** [\`${COMMIT_SHORT}\`](${COMMIT_URL}) (\`${COMMIT_SHA}\`)"
+            echo "- **Commit Message:** ${COMMIT_SUBJECT}"
+            echo "- **Author:** ${COMMIT_AUTHOR}"
+            echo "- **Build Date:** ${BUILD_DATE}"
+            echo ""
+            echo "### Included Packages"
+            echo "| Artifact | Target / Contents |"
+            echo "| :--- | :--- |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Windows-x64.zip\` | Windows x64 binaries |"
+            [ -f "dist/Relativity-Simulator_v${APP_VERSION}_Windows-x64-Setup.exe" ] && echo "| \`Relativity-Simulator_v${APP_VERSION}_Windows-x64-Setup.exe\` | Windows x64 NSIS installer |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Linux-x64.tar.gz\` | Linux x64 portable archive |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Linux-x64.deb\` | Linux x64 Debian package |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_macOS-universal.zip\` | macOS Universal (arm64 + x86_64) ZIP archive |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_macOS-universal.tar.gz\` | macOS Universal (arm64 + x86_64) tarball |"
+            [ -f "dist/Relativity-Simulator_v${APP_VERSION}_macOS-universal.dmg" ] && echo "| \`Relativity-Simulator_v${APP_VERSION}_macOS-universal.dmg\` | macOS Universal (arm64 + x86_64) disk image |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Windows-x64.zip" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Windows-x64.zip\` | Windows x64 Cluster Worker binary |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Linux-x64.tar.gz" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_Linux-x64.tar.gz\` | Linux x64 Cluster Worker binary |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-universal.zip" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-universal.zip\` | macOS Universal Cluster Worker ZIP archive |"
+            [ -f "dist/Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-universal.tar.gz" ] && echo "| \`Relativity-Simulator-Cluster-Worker_v${APP_VERSION}_macOS-universal.tar.gz\` | macOS Universal Cluster Worker tarball |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Windows-x64.zip" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Windows-x64.zip\` | Windows x64 Headless Exporter binary |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Linux-x64.tar.gz" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_Linux-x64.tar.gz\` | Linux x64 Headless Exporter binary |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-universal.zip" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-universal.zip\` | macOS Universal Headless Exporter ZIP archive |"
+            [ -f "dist/Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-universal.tar.gz" ] && echo "| \`Relativity-Simulator-Headless-Exporter_v${APP_VERSION}_macOS-universal.tar.gz\` | macOS Universal Headless Exporter tarball |"
+            [ -f "dist/Relativity-Simulator-Symbols_v${APP_VERSION}_Windows-x64.zip" ] && echo "| \`Relativity-Simulator-Symbols_v${APP_VERSION}_Windows-x64.zip\` | Windows x64 PDB debug symbols |"
+            [ -f "dist/Relativity-Simulator-Symbols_v${APP_VERSION}_Linux-x64.tar.gz" ] && echo "| \`Relativity-Simulator-Symbols_v${APP_VERSION}_Linux-x64.tar.gz\` | Linux x64 DWARF debug symbols |"
+            [ -f "dist/Relativity-Simulator-Symbols_v${APP_VERSION}_macOS-universal.tar.gz" ] && echo "| \`Relativity-Simulator-Symbols_v${APP_VERSION}_macOS-universal.tar.gz\` | macOS Universal dSYM debug symbols |"
+            echo "| \`Relativity-Simulator_v${APP_VERSION}_Runtime-Data.zip\` | Runtime data (\`assets\` excluding \`assets/media\`, \`docs\`, \`scenarios\`, \`textures\`, \`shaders/compiled/current/*.spv\`, \`LICENSE\`, \`README.md\`, \`build-manifest.json\`, \`THIRD_PARTY_NOTICES.txt\`, \`sbom.spdx.json\`) |"
+            echo "| \`build-manifest.json\` | Build metadata (commit SHA, CMake, compiler, Vulkan SDK versions, CMake options) |"
+            echo "| \`THIRD_PARTY_NOTICES.txt\` | Licenses of bundled third-party dependencies |"
+            echo "| \`sbom.spdx.json\` | SPDX 2.3 Software Bill of Materials |"
+            echo ""
+            echo "> Extract \`Relativity-Simulator_v${APP_VERSION}_Runtime-Data.zip\` into the same directory as the executable before launching."
+            echo ""
+            python3 - "$IS_STABLE" "$MAIN_VERSION" "$PREV_TAG" "$COMMIT_SHA" "$SERVER_URL" "$REPO" << 'PY'
+          import os, re, subprocess, sys
+
+          is_stable, main_version, prev_tag, commit_sha, server_url, repo = sys.argv[1:7]
+          changelog_section = ""
+          if is_stable == "true" and os.path.isfile("CHANGELOG.md"):
+              with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+                  content = f.read()
+              pat = re.compile(rf"^##\s+\[?v?{re.escape(main_version)}\]?.*?\n(.*?)(?=^##\s+|\Z)", re.MULTILINE | re.DOTALL)
+              m = pat.search(content)
+              if m and m.group(1).strip():
+                  changelog_section = m.group(1).strip()
+
+          if changelog_section:
+              print(f"### Release Notes (v{main_version})")
+              print(changelog_section)
+              print("")
+          elif prev_tag:
+              raw = subprocess.check_output(
+                  ["git", "log", f"{prev_tag}..{commit_sha}", "--pretty=format:%H%x1f%s%x1f%an"],
+                  text=True,
+                  errors="replace",
+              )
+              cats = {
+                  "Features": [],
+                  "Fixes": [],
+                  "Performance": [],
+                  "Build & CI": [],
+                  "Documentation": [],
+                  "Other": [],
+              }
+              for line in raw.splitlines():
+                  parts = line.split("\x1f")
+                  if len(parts) != 3:
+                      continue
+                  h, subj, author = parts
+                  entry = f"- [`{h[:7]}`]({server_url}/{repo}/commit/{h}) {subj} ({author})"
+                  low = subj.lower()
+                  if low.startswith(("feat", "add")):
+                      cats["Features"].append(entry)
+                  elif low.startswith(("fix", "bug", "hotfix")):
+                      cats["Fixes"].append(entry)
+                  elif low.startswith(("perf", "opt")):
+                      cats["Performance"].append(entry)
+                  elif low.startswith(("ci", "build", "chore", "release", "cmake")):
+                      cats["Build & CI"].append(entry)
+                  elif low.startswith(("doc", "readme")):
+                      cats["Documentation"].append(entry)
+                  else:
+                      cats["Other"].append(entry)
+              if any(cats.values()):
+                  print(f"### Changes Since `{prev_tag}`")
+                  for cname, items in cats.items():
+                      if items:
+                          print(f"#### {cname}")
+                          for item in items:
+                              print(item)
+                          print("")
+          PY
+            if [ -n "$PREV_TAG" ]; then
+              COMPARE_URL="${SERVER_URL}/${REPO}/compare/${PREV_TAG}...${COMMIT_SHA}"
+              echo "**Full Changelog**: [${PREV_TAG}...${COMMIT_SHORT}](${COMPARE_URL})"
+            else
+              echo "**Full Changelog**: [Commits up to \`${COMMIT_SHORT}\`](${SERVER_URL}/${REPO}/commits/${COMMIT_SHA})"
+            fi
+          } > release_notes.md
+
+          if [ "$IS_STABLE" = "true" ]; then
+            gh release create "$RELEASE_TAG" dist/* \
+              --repo "$REPO" \
+              --target "$COMMIT_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes-file release_notes.md \
+              --draft
+            UPLOADED_ASSETS="$(gh release view "$RELEASE_TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
+            for f in dist/*; do
+              [ -f "$f" ] || continue
+              fname="$(basename "$f")"
+              if ! printf '%s\n' "$UPLOADED_ASSETS" | grep -Fxq "$fname"; then
+                echo "Missing uploaded asset on draft release: $fname" >&2
+                exit 1
+              fi
+            done
+            gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false --latest=true
+          else
+            if gh release view "$RELEASE_TAG" --repo "$REPO" >/dev/null 2>&1; then
+              gh release delete "$RELEASE_TAG" --repo "$REPO" --yes --cleanup-tag || true
+            elif git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+              git push origin ":refs/tags/${RELEASE_TAG}" || true
+            fi
+            gh release create "$RELEASE_TAG" dist/* \
+              --repo "$REPO" \
+              --target "$COMMIT_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes-file release_notes.md \
+              --prerelease \
+              --draft
+            UPLOADED_ASSETS="$(gh release view "$RELEASE_TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
+            for f in dist/*; do
+              [ -f "$f" ] || continue
+              fname="$(basename "$f")"
+              if ! printf '%s\n' "$UPLOADED_ASSETS" | grep -Fxq "$fname"; then
+                echo "Missing uploaded asset on draft release: $fname" >&2
+                exit 1
+              fi
+            done
+            gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false --latest=false
+
+            OLD_UNSTABLE_TAGS="$(gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[] | select(.tagName | startswith("unstable")) | .tagName' 2>/dev/null || true)"
+            for old_tag in $OLD_UNSTABLE_TAGS; do
+              if [ "$old_tag" != "$RELEASE_TAG" ]; then
+                gh release delete "$old_tag" --repo "$REPO" --yes --cleanup-tag || true
+              fi
+            done
+          fi
+          rm -f release_notes.md

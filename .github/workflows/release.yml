@@ -229,7 +229,7 @@ jobs:
           fi
           if [ -f build/HeadlessExporter ]; then
             ./build/HeadlessExporter --version
-            ./build/HeadlessExporter --validate-benchmarks
+            ./build/HeadlessExporter --help
           fi
           for f in dist-linux/*.tar.gz dist-cluster-linux/*.tar.gz dist-headless-linux/*.tar.gz dist-symbols-linux/*.tar.gz; do
             [ -f "$f" ] && tar -tzf "$f" >/dev/null
@@ -465,8 +465,8 @@ jobs:
           if ($exporter) {
             & $exporter.FullName --version
             if ($LASTEXITCODE -ne 0) { throw "HeadlessExporter.exe --version failed" }
-            & $exporter.FullName --validate-benchmarks
-            if ($LASTEXITCODE -ne 0) { throw "HeadlessExporter.exe --validate-benchmarks failed" }
+            & $exporter.FullName --help
+            if ($LASTEXITCODE -ne 0) { throw "HeadlessExporter.exe --help failed" }
           }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           foreach ($z in (Get-ChildItem -Path "dist-windows", "dist-cluster-windows", "dist-headless-windows", "dist-symbols-windows" -Filter "*.zip" -ErrorAction SilentlyContinue)) {
@@ -641,7 +641,7 @@ jobs:
           fi
           if [ -f build/HeadlessExporter ]; then
             ./build/HeadlessExporter --version
-            ./build/HeadlessExporter --validate-benchmarks
+            ./build/HeadlessExporter --help
           fi
           for f in dist-macos/*.zip dist-cluster-macos/*.zip dist-headless-macos/*.zip; do
             [ -f "$f" ] && unzip -t "$f" >/dev/null

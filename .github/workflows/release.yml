@@ -447,6 +447,9 @@ jobs:
       - name: Smoke Test Binaries and Packages
         shell: pwsh
         run: |
+          if ($env:VULKAN_SDK -and (Test-Path "$env:VULKAN_SDK\Bin")) {
+            $env:PATH = "$env:VULKAN_SDK\Bin;$env:PATH"
+          }
           function Invoke-SmokeCheck([string]$ExePath, [string[]]$CliArgs) {
             $proc = Start-Process -FilePath $ExePath -ArgumentList $CliArgs -NoNewWindow -Wait -PassThru
             if ($proc.ExitCode -ne 0) {

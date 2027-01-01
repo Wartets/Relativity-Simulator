@@ -142,6 +142,8 @@ Relativity-Simulator/
 │   │   │   │
 │   │   │   ├── barnes_hut_octree.json
 │   │   │   ├── barnes_hut_octree.md
+│   │   │   ├── benchmark_simd_bundle.json
+│   │   │   ├── benchmark_simd_bundle.md
 │   │   │   ├── bssn_gauge_wave.json
 │   │   │   ├── bssn_gauge_wave.md
 │   │   │   ├── camera_navigation_modes.json

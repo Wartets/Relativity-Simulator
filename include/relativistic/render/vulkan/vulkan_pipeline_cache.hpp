@@ -104,6 +104,11 @@ private:
 		return tasks;
 	}
 
+	static std::atomic<bool>& console_progress_flag() noexcept {
+		static std::atomic<bool> flag{false};
+		return flag;
+	}
+
 	VkPipelineCache cache_{VK_NULL_HANDLE};
 	size_t loaded_bytes_{0};
 	std::string active_shader_name_{};
@@ -179,6 +184,18 @@ public:
 		const double variance = std::max(m2 / static_cast<double>(samples - 1U), 0.0);
 		const double stddev = std::sqrt(variance);
 		return std::max(stddev, mean * 0.08);
+	}
+
+	static void set_console_progress(bool enabled) noexcept {
+		console_progress_flag().store(enabled, std::memory_order_release);
+	}
+
+	[[nodiscard]] static bool console_progress_enabled() noexcept {
+		if (console_progress_flag().load(std::memory_order_acquire)) {
+			return true;
+		}
+		const char* env = std::getenv("RELATIVISTIC_VERBOSE_SHADER_COMPILE");
+		return env != nullptr && env[0] != '\0' && env[0] != '0';
 	}
 
 	VulkanPipelineCache() = default;
@@ -557,8 +574,10 @@ public:
 		std::filesystem::path resolved_path = path;
 		if (!std::filesystem::exists(resolved_path, ec)) {
 			const std::filesystem::path local_legacy = std::filesystem::path(kCacheDirectory) / path.filename();
+			const std::filesystem::path parent_legacy = std::filesystem::path("..") / kCacheDirectory / path.filename();
+			const std::filesystem::path grandparent_legacy = std::filesystem::path("../..") / kCacheDirectory / path.filename();
 			const std::filesystem::path config_legacy = std::filesystem::path("config/pipeline_cache") / path.filename();
-			for (const auto& legacy_path : {local_legacy, config_legacy}) {
+			for (const auto& legacy_path : {local_legacy, parent_legacy, grandparent_legacy, config_legacy}) {
 				ec.clear();
 				if (legacy_path != path && std::filesystem::exists(legacy_path, ec)) {
 					std::filesystem::create_directories(path.parent_path(), ec);
@@ -606,6 +625,27 @@ public:
 			&& vendor_id == properties.vendorID
 			&& device_id == properties.deviceID
 			&& std::memcmp(blob.data() + 4U * sizeof(uint32_t), properties.pipelineCacheUUID, VK_UUID_SIZE) == 0;
+	}
+
+	[[nodiscard]] static bool has_valid_cache(
+		VkPhysicalDevice physical_device,
+		std::string_view shader_name,
+		ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance
+	) noexcept {
+		if (physical_device == VK_NULL_HANDLE || shader_name.empty()) {
+			return false;
+		}
+		try {
+			std::filesystem::path cache_path = cache_file_path(shader_name, opt_level);
+			std::vector<uint8_t> blob = read_cache_file(cache_path);
+			if (blob.size() < 1024U && opt_level == ShaderOptimizationLevel::MaxPerformance) {
+				const std::filesystem::path legacy = resolve_cache_directory() / (std::string(shader_name) + ".cache");
+				blob = read_cache_file(legacy);
+			}
+			return blob.size() >= 1024U && matches_device(physical_device, blob);
+		} catch (...) {
+			return false;
+		}
 	}
 
 	void create(VkDevice device, VkPhysicalDevice physical_device, std::string_view shader_name, bool report_progress = true, ShaderOptimizationLevel opt_level = ShaderOptimizationLevel::MaxPerformance) {
@@ -820,6 +860,15 @@ public:
 		if (!active_shader_name_.empty()) {
 			initial_stage += ": " + active_shader_name_;
 		}
+		if (console_progress_enabled()) {
+			const char* label = active_shader_name_.empty() ? "compute pipeline" : active_shader_name_.c_str();
+			std::printf("  [shader] %s (%s): %s (%zu KiB)...\n",
+				label,
+				shader_optimization_level_key(active_opt_level_),
+				warm ? "loading warm PSO cache" : "compiling SPIR-V from scratch",
+				warm ? (loaded_bytes_ / 1024U) : (active_spirv_bytes_ / 1024U));
+			std::fflush(stdout);
+		}
 		if (report_progress) {
 			Startup::set_compilation_state(true, 0.0f, initial_stage, 0.0, !has_recorded_timing, 0.0);
 		}
@@ -828,6 +877,7 @@ public:
 		}
 
 		double last_cpu_seconds = 0.0;
+		auto last_console_report = started;
 		for (;;) {
 			double cpu_seconds = last_cpu_seconds;
 			{
@@ -884,6 +934,26 @@ public:
 				std::snprintf(detail_buf, sizeof(detail_buf), "%s", stage_buf);
 			}
 
+			if (console_progress_enabled()) {
+				const auto now_tp = std::chrono::steady_clock::now();
+				if (std::chrono::duration<double>(now_tp - last_console_report).count() >= 2.0) {
+					last_console_report = now_tp;
+					if (within_recorded) {
+						std::printf("  [shader] %s: %d%% (%.1fs / ~%.1fs, CPU %.1fs)\n",
+							shader_label,
+							static_cast<int>(comp_fraction * 100.0f),
+							elapsed,
+							recorded_seconds,
+							cpu_seconds);
+					} else {
+						std::printf("  [shader] %s: compiling... (%.1fs elapsed, CPU %.1fs)\n",
+							shader_label,
+							elapsed,
+							cpu_seconds);
+					}
+					std::fflush(stdout);
+				}
+			}
 			if (report_progress) {
 				Startup::set_compilation_state(true, comp_fraction, detail_buf, elapsed, indeterminate, cpu_seconds);
 			}
@@ -894,6 +964,15 @@ public:
 
 		const double total_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 		if (task->result == VK_SUCCESS) {
+			if (console_progress_enabled()) {
+				const char* label = active_shader_name_.empty() ? "compute pipeline" : active_shader_name_.c_str();
+				std::printf("  [shader] %s: ready in %.3fs (%s, CPU %.2fs)\n",
+					label,
+					total_elapsed,
+					warm ? "warm cache hit" : "cold compile",
+					last_cpu_seconds);
+				std::fflush(stdout);
+			}
 			out_pipeline = task->pipeline;
 			if (warm) {
 				timing.warm_seconds = total_elapsed;

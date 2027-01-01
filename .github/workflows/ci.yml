@@ -34,10 +34,22 @@ jobs:
             -DCMAKE_C_COMPILER=gcc-13 \
             -DCMAKE_CXX_COMPILER=g++-13
 
+      - name: Cache Vulkan Shader PSOs
+        uses: actions/cache@v4
+        with:
+          path: |
+            cache/shaders
+            ~/.cache/relativistic-engine
+          key: ${{ runner.os }}-shader-cache-${{ hashFiles('shaders/**', 'include/relativistic/render/gpu_types.hpp') }}
+          restore-keys: |
+            ${{ runner.os }}-shader-cache-
+
       - name: Build
         run: cmake --build build --parallel $(nproc)
 
       - name: Run Tests One by One
+        env:
+          RELATIVISTIC_VERBOSE_SHADER_COMPILE: "1"
         run: |
           set -euo pipefail
           tests=$(ctest --test-dir build --show-only=json-v1 | jq -r '.tests[].name')
@@ -53,7 +65,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           for t in $tests; do
             echo "::group::Test: $t"
-            if ctest --test-dir build --output-on-failure --test-output-size-passed 0 --test-output-size-failed 0 -R "^${t}$"; then
+            if ctest --test-dir build --verbose --timeout 600 -R "^${t}$"; then
               echo "| $t | PASS |" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "| $t | FAIL |" >> "$GITHUB_STEP_SUMMARY"
@@ -88,12 +100,24 @@ jobs:
         shell: pwsh
         run: cmake -B build -A x64
 
+      - name: Cache Vulkan Shader PSOs
+        uses: actions/cache@v4
+        with:
+          path: |
+            cache\shaders
+            ~\AppData\Local\RelativisticEngine\cache
+          key: ${{ runner.os }}-shader-cache-${{ hashFiles('shaders/**', 'include/relativistic/render/gpu_types.hpp') }}
+          restore-keys: |
+            ${{ runner.os }}-shader-cache-
+
       - name: Build
         shell: pwsh
         run: cmake --build build --config Release --parallel $env:NUMBER_OF_PROCESSORS
 
       - name: Run Tests One by One
         shell: pwsh
+        env:
+          RELATIVISTIC_VERBOSE_SHADER_COMPILE: "1"
         run: |
           $raw = ctest --test-dir build -C Release --show-only=json-v1
           if ($LASTEXITCODE -ne 0) {
@@ -110,7 +134,7 @@ jobs:
           foreach ($t in $json.tests) {
             $name = $t.name
             Write-Output "::group::Test: $name"
-            ctest --test-dir build -C Release --output-on-failure --test-output-size-passed 0 --test-output-size-failed 0 -R "^$name$"
+            ctest --test-dir build -C Release --verbose --timeout 600 -R "^$name$"
             if ($LASTEXITCODE -eq 0) {
               Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $name | PASS |"
             } else {
@@ -138,10 +162,22 @@ jobs:
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release
 
+      - name: Cache Vulkan Shader PSOs
+        uses: actions/cache@v4
+        with:
+          path: |
+            cache/shaders
+            ~/Library/Caches/RelativisticEngine
+          key: ${{ runner.os }}-shader-cache-${{ hashFiles('shaders/**', 'include/relativistic/render/gpu_types.hpp') }}
+          restore-keys: |
+            ${{ runner.os }}-shader-cache-
+
       - name: Build
         run: cmake --build build --parallel $(sysctl -n hw.ncpu)
 
       - name: Run Tests One by One
+        env:
+          RELATIVISTIC_VERBOSE_SHADER_COMPILE: "1"
         run: |
           set -euo pipefail
           tests=$(ctest --test-dir build --show-only=json-v1 | jq -r '.tests[].name')
@@ -157,7 +193,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           for t in $tests; do
             echo "::group::Test: $t"
-            if ctest --test-dir build --output-on-failure --test-output-size-passed 0 --test-output-size-failed 0 -R "^${t}$"; then
+            if ctest --test-dir build --verbose --timeout 600 -R "^${t}$"; then
               echo "| $t | PASS |" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "| $t | FAIL |" >> "$GITHUB_STEP_SUMMARY"

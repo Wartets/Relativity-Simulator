@@ -8,7 +8,9 @@ Verifies the angular size of the black hole shadow produced by `GeodesicComputeP
 
 ## Scenario
 
-M = 1, observer at r = 50 M on the equator with a stationary tetrad, field of view 0.4 rad, 128 by 128 pixels, 512 steps, escape radius 100. The shadow edge is the first celestial pixel to the right of the centre on the central row.
+M = 1, observer at r = 50 M on the equator with an orthonormal Cartesian camera basis oriented toward the origin (mapped by the pipeline to a stationary observer tetrad), pinhole projection (`projection_mode = 0`), accretion disk disabled, field of view 0.4 rad, 128 by 128 pixels, 512 steps, escape radius 100. The shadow edge is the first celestial pixel to the right of the centre on the central row.
+
+Before constructing `GeodesicComputePipeline`, the suite verifies the Vulkan PSO cache via `VulkanPipelineCache::has_valid_cache` and pre-warms only uncached full-screen shaders via `VulkanComputeExecutor::prewarm_shader_cache` with live console progress, with `gpu_specialized_pipelines` disabled to avoid redundant background compilations.
 
 ## Checks
 

@@ -1,4 +1,5 @@
 #include "support/test_harness.hpp"
+#include "support/gpu_test_utils.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/render/accretion_disk/accretion_disk_settings.hpp"
 #include "relativistic/render/accretion_disk/hydro_disk_settings.hpp"
@@ -7,6 +8,7 @@
 #include "relativistic/metrics/schwarzschild.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -63,6 +65,7 @@ struct ScenarioCase {
 	c.max_integration_steps = max_steps;
 	c.projection_mode = static_cast<uint32_t>(ProjectionMode::Pinhole);
 	c.tonemapping_mode = 1U;
+	c.gpu_specialized_pipelines = 0U;
 	c.sky.enabled = 1U;
 	c.sky.stars_enabled = 1U;
 	c.sky.nebula_enabled = 1U;
@@ -110,11 +113,12 @@ struct ScenarioCase {
 	const uint32_t w = constants.screen_width;
 	const uint32_t h = constants.screen_height;
 	out_frame.assign(static_cast<size_t>(w) * static_cast<size_t>(h), GpuPixelOutput{});
+	std::vector<GpuPixelOutput> tile_pixels;
 	for (uint32_t ty = 0; ty < h; ty += 32U) {
 		for (uint32_t tx = 0; tx < w; tx += 32U) {
 			const uint32_t tw = std::min(32U, w - tx);
 			const uint32_t th = std::min(32U, h - ty);
-			std::vector<GpuPixelOutput> tile_pixels(static_cast<size_t>(tw) * static_cast<size_t>(th));
+			tile_pixels.resize(static_cast<size_t>(tw) * static_cast<size_t>(th));
 			const SoftwareComputeEngine::TileRegion region{tx, ty, tw, th};
 			if (!pipeline.render_tile(constants, region, bodies, tile_pixels)) {
 				return false;
@@ -155,6 +159,19 @@ int main() {
 	};
 
 	suite.section("Pipeline initialization");
+	VulkanPipelineCache::set_console_progress(true);
+	const std::array<PrecisionMode, 3> warmup_precisions{
+		PrecisionMode::NativeFloat64,
+		PrecisionMode::DoubleSingleEmulation,
+		PrecisionMode::NativeFloat32
+	};
+	{
+		VulkanContext probe_context;
+		static_cast<void>(probe_context.initialize(true, true, false));
+		Relativistic::Testing::prepare_gpu_shader_cache(suite, probe_context, warmup_precisions, true);
+		probe_context.shutdown();
+	}
+	Relativistic::Testing::log_gpu_progress("Initializing GeodesicComputePipeline...");
 	GeodesicComputePipeline pipeline(config);
 	suite.check(pipeline.context().is_initialized(), "the graphics context is initialized");
 	suite.check(pipeline.context().has_compute_device(), "a Vulkan compute device is available");
@@ -362,16 +379,23 @@ int main() {
 		{"CPU_FP32", PrecisionMode::NativeFloat32, false}
 	}};
 
-	for (const auto& sc : scenarios) {
-		suite.section(sc.name);
+	std::vector<std::vector<GpuPixelOutput>> reference_frames(scenarios.size());
 
-		pipeline.set_gpu_compute_enabled(has_fp64);
-		pipeline.set_precision_mode(PrecisionMode::NativeFloat64);
+	suite.section("Reference FP64");
+	Relativistic::Testing::log_gpu_progress(std::string("Running reference FP64 pass (") + (has_fp64 ? "GPU" : "CPU fallback") + ") across " + std::to_string(scenarios.size()) + " scenarios...");
+	const auto ref_t0 = std::chrono::steady_clock::now();
+	pipeline.set_gpu_compute_enabled(has_fp64);
+	pipeline.set_precision_mode(PrecisionMode::NativeFloat64);
+
+	for (size_t s_idx = 0; s_idx < scenarios.size(); ++s_idx) {
+		const auto& sc = scenarios[s_idx];
+		const auto sc_t0 = std::chrono::steady_clock::now();
 		GpuCameraPushConstants ref_constants = sc.constants;
 		ref_constants.precision_mode = static_cast<uint32_t>(PrecisionMode::NativeFloat64);
 		pipeline.dispatch(ref_constants, sc.bodies, static_cast<uint32_t>(sc.bodies.size()));
 		const auto ref_span = pipeline.framebuffer();
-		const std::vector<GpuPixelOutput> ref_fb(ref_span.begin(), ref_span.end());
+		reference_frames[s_idx].assign(ref_span.begin(), ref_span.end());
+		const auto& ref_fb = reference_frames[s_idx];
 
 		if (has_fp64) {
 			suite.check(pipeline.telemetry().used_gpu_path, std::string(sc.name) + " GPU_FP64 reference used Vulkan compute");
@@ -384,10 +408,27 @@ int main() {
 		suite.check(check_frame_finite(ref_tiled), std::string(sc.name) + " GPU_FP64 tile output is finite");
 		const double ref_tile_match = compute_status_match_ratio(ref_fb, ref_tiled);
 		suite.check(ref_tile_match >= 0.99, std::string(sc.name) + " GPU_FP64 tile matches full-screen flags");
+		const double sc_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - sc_t0).count();
+		Relativistic::Testing::log_gpu_progress(
+			"Reference [" + std::to_string(s_idx + 1) + "/" + std::to_string(scenarios.size()) + "] " + sc.name
+			+ " (" + (pipeline.telemetry().used_gpu_path ? "GPU" : "CPU") + ", " + Relativistic::Testing::format_number(sc_elapsed, 3) + " s)"
+		);
+	}
+	const double ref_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - ref_t0).count();
+	suite.measure("reference_fp64_seconds", ref_elapsed, "s");
 
-		for (const auto& path : target_paths) {
-			pipeline.set_gpu_compute_enabled(path.use_gpu);
-			pipeline.set_precision_mode(path.precision);
+	const bool has_compute_device = pipeline.context().has_compute_device();
+	for (const auto& path : target_paths) {
+		suite.section(path.label);
+		Relativistic::Testing::log_gpu_progress(std::string("Running ") + path.label + " across " + std::to_string(scenarios.size()) + " scenarios...");
+		const auto path_t0 = std::chrono::steady_clock::now();
+		pipeline.set_gpu_compute_enabled(path.use_gpu);
+		pipeline.set_precision_mode(path.precision);
+
+		for (size_t s_idx = 0; s_idx < scenarios.size(); ++s_idx) {
+			const auto& sc = scenarios[s_idx];
+			const auto& ref_fb = reference_frames[s_idx];
+			const auto sc_t0 = std::chrono::steady_clock::now();
 			GpuCameraPushConstants path_constants = sc.constants;
 			path_constants.precision_mode = static_cast<uint32_t>(path.precision);
 			pipeline.dispatch(path_constants, sc.bodies, static_cast<uint32_t>(sc.bodies.size()));
@@ -395,6 +436,9 @@ int main() {
 			const std::vector<GpuPixelOutput> path_fb(path_span.begin(), path_span.end());
 
 			const std::string prefix = std::string(sc.name) + " " + path.label;
+			if (path.use_gpu && has_compute_device) {
+				suite.check(pipeline.telemetry().used_gpu_path, prefix + " used Vulkan compute");
+			}
 			suite.check(check_frame_finite(path_fb), prefix + " full-screen output is finite");
 
 			const double threshold = (path.precision == PrecisionMode::NativeFloat32)
@@ -413,7 +457,15 @@ int main() {
 
 			const double ref_vs_tile_ratio = compute_status_match_ratio(ref_fb, path_tiled);
 			suite.check(ref_vs_tile_ratio >= threshold, prefix + " tile status_flags match GPU_FP64", "ratio=" + std::to_string(ref_vs_tile_ratio));
+			const double sc_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - sc_t0).count();
+			Relativistic::Testing::log_gpu_progress(
+				std::string(path.label) + " [" + std::to_string(s_idx + 1) + "/" + std::to_string(scenarios.size()) + "] " + sc.name
+				+ " (" + (pipeline.telemetry().used_gpu_path ? "GPU" : "CPU") + ", match=" + Relativistic::Testing::format_number(status_ratio * 100.0, 2)
+				+ "%, " + Relativistic::Testing::format_number(sc_elapsed, 3) + " s)"
+			);
 		}
+		const double path_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - path_t0).count();
+		suite.measure(std::string(path.label) + "_seconds", path_elapsed, "s");
 	}
 
 	return suite.finish();

@@ -1,8 +1,10 @@
 #include "support/test_harness.hpp"
+#include "support/gpu_test_utils.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
 #include "relativistic/observer/observer_tetrad.hpp"
 #include "relativistic/metrics/schwarzschild.hpp"
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -33,6 +35,19 @@ int main() {
 	};
 
 	suite.section("Pipeline initialization");
+	VulkanPipelineCache::set_console_progress(true);
+	const std::array<PrecisionMode, 3> warmup_precisions{
+		PrecisionMode::NativeFloat64,
+		PrecisionMode::DoubleSingleEmulation,
+		PrecisionMode::NativeFloat32
+	};
+	{
+		VulkanContext probe_context;
+		static_cast<void>(probe_context.initialize(true, true, false));
+		Relativistic::Testing::prepare_gpu_shader_cache(suite, probe_context, warmup_precisions, true);
+		probe_context.shutdown();
+	}
+	Relativistic::Testing::log_gpu_progress("Initializing GeodesicComputePipeline...");
 	GeodesicComputePipeline pipeline(config);
 	suite.check(pipeline.context().is_initialized(), "the graphics context is initialized");
 	const bool has_fp64 = pipeline.context().supports_fp64();
@@ -58,9 +73,13 @@ int main() {
 	constants.escape_radius = 50.0;
 	constants.initial_step_size = -0.05;
 	constants.max_integration_steps = 1024;
+	constants.gpu_specialized_pipelines = 0U;
 
 	suite.section("Frame dispatch");
+	Relativistic::Testing::log_gpu_progress("Dispatching 64x64 Schwarzschild frame...");
+	const auto frame_t0 = std::chrono::steady_clock::now();
 	pipeline.dispatch(constants);
+	suite.measure("frame_dispatch_seconds", std::chrono::duration<double>(std::chrono::steady_clock::now() - frame_t0).count(), "s");
 	const auto framebuffer = pipeline.framebuffer();
 	const auto& telemetry = pipeline.telemetry();
 	suite.note(std::string("GPU compute path used: ") + (telemetry.used_gpu_path ? "yes" : "no"));
@@ -102,6 +121,9 @@ int main() {
 		if (!has_fp64 && mode == PrecisionMode::NativeFloat64) {
 			continue;
 		}
+		const char* mode_label = ShaderCatalogManager::precision_label(mode);
+		Relativistic::Testing::log_gpu_progress(std::string("Testing GPU full-screen + tile parity for ") + mode_label);
+		const auto mode_t0 = std::chrono::steady_clock::now();
 		pipeline.set_gpu_compute_enabled(true);
 		pipeline.set_precision_mode(mode);
 		GpuCameraPushConstants mode_constants = constants;
@@ -147,6 +169,11 @@ int main() {
 		}
 		const double tile_ratio = static_cast<double>(tile_match) / static_cast<double>(mode_fb.size());
 		suite.check(tile_ratio > 0.99, "GPU tile dispatch matches full-screen dispatch above 99 percent", "mode=" + std::to_string(static_cast<uint32_t>(mode)));
+		const double mode_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - mode_t0).count();
+		Relativistic::Testing::log_gpu_progress(
+			std::string("Completed ") + mode_label + " (" + (pipeline.telemetry().used_gpu_path ? "GPU" : "CPU") + ") in "
+			+ Relativistic::Testing::format_number(mode_elapsed, 3) + " s"
+		);
 	}
 
 	suite.section("Double-single trajectory");

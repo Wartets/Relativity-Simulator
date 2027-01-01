@@ -10,6 +10,8 @@ Verifies `GeodesicComputePipeline` and the path selection of [ARCHITECTURE.md](.
 
 A headless 64 by 64 frame, Schwarzschild M = 1, observer at r = 15, 60 degree field of view, 1024 steps, equirectangular projection. The double-single trajectory is 50 steps of a single ray compared with native double.
 
+Before constructing `GeodesicComputePipeline`, the suite checks the Vulkan PSO cache via `VulkanPipelineCache::has_valid_cache` and pre-warms only missing full-screen and tile shaders via `VulkanComputeExecutor::prewarm_shader_cache` with live console progress, with `gpu_specialized_pipelines` disabled.
+
 ## Checks
 
 | Section | Check | Criterion |

@@ -1213,137 +1213,131 @@ public:
 	VulkanComputeExecutor(const VulkanComputeExecutor&) = delete;
 	VulkanComputeExecutor& operator=(const VulkanComputeExecutor&) = delete;
 
-	[[nodiscard]] bool initialize(VulkanContext& context) {
-		return initialize(context, ShaderSource{});
-	}
-
-	[[nodiscard]] bool initialize(VulkanContext& context, const ShaderSource& source, std::recursive_mutex* queue_mutex = nullptr) {
-		if (!context.has_compute_device()) {
-			return false;
-		}
-
-		device_ = context.device();
-		physical_device_ = context.physical_device();
-		compute_queue_ = context.compute_queue();
-		command_pool_ = context.command_pool();
-		queue_mutex_ = queue_mutex;
-		vkGetPhysicalDeviceMemoryProperties(physical_device_, &memory_properties_);
-		const bool report_progress = source.report_startup_progress;
-
-		std::string selected_shader_name(source.file_name);
-		std::optional<std::vector<uint32_t>> embedded_bytecode;
-		if (!context.supports_fp64() && (selected_shader_name == "geodesic_tracer_fp64.comp.spv"
-			|| selected_shader_name == "geodesic_core_fp64.comp.spv"
-			|| selected_shader_name == "geodesic_extended_fp64.comp.spv"
-			|| selected_shader_name == "geodesic_complex_fp64.comp.spv")) {
+	private:
+	[[nodiscard]] static bool resolve_shader_selection(
+		const VulkanContext& context,
+		const ShaderSource& source,
+		std::string& out_shader_name,
+		std::optional<std::vector<uint32_t>>& out_embedded_bytecode,
+		std::string& out_error
+	) {
+		out_shader_name.assign(source.file_name);
+		out_embedded_bytecode.reset();
+		if (!context.supports_fp64() && (out_shader_name == "geodesic_tracer_fp64.comp.spv"
+			|| out_shader_name == "geodesic_core_fp64.comp.spv"
+			|| out_shader_name == "geodesic_extended_fp64.comp.spv"
+			|| out_shader_name == "geodesic_complex_fp64.comp.spv")) {
 			std::span<const uint32_t> ds_spv{};
 			std::string ds_name = "geodesic_tracer_ds.comp.spv";
-			if (selected_shader_name == "geodesic_core_fp64.comp.spv") {
+			if (out_shader_name == "geodesic_core_fp64.comp.spv") {
 				ds_spv = embedded_geodesic_core_ds();
 				ds_name = "geodesic_core_ds.comp.spv";
-			} else if (selected_shader_name == "geodesic_extended_fp64.comp.spv") {
+			} else if (out_shader_name == "geodesic_extended_fp64.comp.spv") {
 				ds_spv = embedded_geodesic_extended_ds();
 				ds_name = "geodesic_extended_ds.comp.spv";
-			} else if (selected_shader_name == "geodesic_complex_fp64.comp.spv") {
+			} else if (out_shader_name == "geodesic_complex_fp64.comp.spv") {
 				ds_spv = embedded_geodesic_complex_ds();
 				ds_name = "geodesic_complex_ds.comp.spv";
 			} else {
 				ds_spv = embedded_geodesic_tracer_ds();
 			}
 			if (!ds_spv.empty()) {
-				selected_shader_name = ds_name;
-				embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
+				out_shader_name = ds_name;
+				out_embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
 			} else {
-				selected_shader_name = "geodesic_tracer_fp32.comp.spv";
+				out_shader_name = "geodesic_tracer_fp32.comp.spv";
 				const auto fp32_spv = embedded_geodesic_tracer_fp32();
 				if (!fp32_spv.empty()) {
-					embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());
+					out_embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());
 				}
 			}
-		} else if (!context.supports_fp64() && selected_shader_name == "cluster_tile_tracer_fp64.comp.spv") {
+		} else if (!context.supports_fp64() && out_shader_name == "cluster_tile_tracer_fp64.comp.spv") {
 			const auto tile_ds_spv = embedded_cluster_tile_tracer_ds();
 			if (!tile_ds_spv.empty()) {
-				selected_shader_name = "cluster_tile_tracer_ds.comp.spv";
-				embedded_bytecode = std::vector<uint32_t>(tile_ds_spv.begin(), tile_ds_spv.end());
+				out_shader_name = "cluster_tile_tracer_ds.comp.spv";
+				out_embedded_bytecode = std::vector<uint32_t>(tile_ds_spv.begin(), tile_ds_spv.end());
 			} else {
-				selected_shader_name = "cluster_tile_tracer_fp32.comp.spv";
+				out_shader_name = "cluster_tile_tracer_fp32.comp.spv";
 				const auto tile_fp32_spv = embedded_cluster_tile_tracer_fp32();
 				if (!tile_fp32_spv.empty()) {
-					embedded_bytecode = std::vector<uint32_t>(tile_fp32_spv.begin(), tile_fp32_spv.end());
+					out_embedded_bytecode = std::vector<uint32_t>(tile_fp32_spv.begin(), tile_fp32_spv.end());
 				}
 			}
 		} else if (!source.embedded.empty()) {
-			embedded_bytecode = std::vector<uint32_t>(source.embedded.begin(), source.embedded.end());
-		} else if (selected_shader_name == "geodesic_tracer_ds.comp.spv") {
+			out_embedded_bytecode = std::vector<uint32_t>(source.embedded.begin(), source.embedded.end());
+		} else if (out_shader_name == "geodesic_tracer_ds.comp.spv") {
 			const auto ds_spv = embedded_geodesic_tracer_ds();
 			if (!ds_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(ds_spv.begin(), ds_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_core_ds.comp.spv") {
+		} else if (out_shader_name == "geodesic_core_ds.comp.spv") {
 			const auto core_ds_spv = embedded_geodesic_core_ds();
 			if (!core_ds_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(core_ds_spv.begin(), core_ds_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(core_ds_spv.begin(), core_ds_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_extended_ds.comp.spv") {
+		} else if (out_shader_name == "geodesic_extended_ds.comp.spv") {
 			const auto ext_ds_spv = embedded_geodesic_extended_ds();
 			if (!ext_ds_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(ext_ds_spv.begin(), ext_ds_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(ext_ds_spv.begin(), ext_ds_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_complex_ds.comp.spv") {
+		} else if (out_shader_name == "geodesic_complex_ds.comp.spv") {
 			const auto cmp_ds_spv = embedded_geodesic_complex_ds();
 			if (!cmp_ds_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(cmp_ds_spv.begin(), cmp_ds_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(cmp_ds_spv.begin(), cmp_ds_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_tracer_fp32.comp.spv") {
+		} else if (out_shader_name == "geodesic_tracer_fp32.comp.spv") {
 			const auto fp32_spv = embedded_geodesic_tracer_fp32();
 			if (!fp32_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(fp32_spv.begin(), fp32_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_core_fp32.comp.spv") {
+		} else if (out_shader_name == "geodesic_core_fp32.comp.spv") {
 			const auto core_fp32_spv = embedded_geodesic_core_fp32();
 			if (!core_fp32_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(core_fp32_spv.begin(), core_fp32_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(core_fp32_spv.begin(), core_fp32_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_extended_fp32.comp.spv") {
+		} else if (out_shader_name == "geodesic_extended_fp32.comp.spv") {
 			const auto ext_fp32_spv = embedded_geodesic_extended_fp32();
 			if (!ext_fp32_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(ext_fp32_spv.begin(), ext_fp32_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(ext_fp32_spv.begin(), ext_fp32_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_complex_fp32.comp.spv") {
+		} else if (out_shader_name == "geodesic_complex_fp32.comp.spv") {
 			const auto cmp_fp32_spv = embedded_geodesic_complex_fp32();
 			if (!cmp_fp32_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(cmp_fp32_spv.begin(), cmp_fp32_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(cmp_fp32_spv.begin(), cmp_fp32_spv.end());
 			}
-		} else if (selected_shader_name == "geodesic_tracer_fp64.comp.spv") {
+		} else if (out_shader_name == "geodesic_tracer_fp64.comp.spv") {
 			const auto fp64_spv = embedded_geodesic_tracer_fp64();
 			if (!fp64_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(fp64_spv.begin(), fp64_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(fp64_spv.begin(), fp64_spv.end());
 			}
-		} else if (selected_shader_name == "cluster_tile_tracer_fp32.comp.spv") {
+		} else if (out_shader_name == "cluster_tile_tracer_fp32.comp.spv") {
 			const auto fp32_tile_spv = embedded_cluster_tile_tracer_fp32();
 			if (!fp32_tile_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(fp32_tile_spv.begin(), fp32_tile_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(fp32_tile_spv.begin(), fp32_tile_spv.end());
 			}
-		} else if (selected_shader_name == "cluster_tile_tracer_ds.comp.spv") {
+		} else if (out_shader_name == "cluster_tile_tracer_ds.comp.spv") {
 			const auto ds_tile_spv = embedded_cluster_tile_tracer_ds();
 			if (!ds_tile_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(ds_tile_spv.begin(), ds_tile_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(ds_tile_spv.begin(), ds_tile_spv.end());
 			}
-		} else if (selected_shader_name == "cluster_tile_tracer_fp64.comp.spv") {
+		} else if (out_shader_name == "cluster_tile_tracer_fp64.comp.spv") {
 			const auto fp64_tile_spv = embedded_cluster_tile_tracer_fp64();
 			if (!fp64_tile_spv.empty()) {
-				embedded_bytecode = std::vector<uint32_t>(fp64_tile_spv.begin(), fp64_tile_spv.end());
+				out_embedded_bytecode = std::vector<uint32_t>(fp64_tile_spv.begin(), fp64_tile_spv.end());
 			}
 		}
-		last_error_message_.clear();
-		if (!context.supports_fp64() && selected_shader_name.find("fp64") != std::string::npos) {
-			last_error_message_ = "Active Vulkan device does not support shaderFloat64 for " + selected_shader_name + ".";
+		if (!context.supports_fp64() && out_shader_name.find("fp64") != std::string::npos) {
+			out_error = "Active Vulkan device does not support shaderFloat64 for " + out_shader_name + ".";
 			return false;
 		}
-		if (report_progress) {
-			Startup::begin_subtask("shader.spirv", "SPIR-V modules & descriptor layouts", "Locating " + selected_shader_name, 3);
-			Startup::note("Locating the compute shader bytecode (" + selected_shader_name + ")...");
-		}
+		return true;
+	}
+
+	[[nodiscard]] static std::optional<std::vector<uint32_t>> load_resolved_bytecode(
+		const ShaderSource& source,
+		std::string_view selected_shader_name,
+		const std::optional<std::vector<uint32_t>>& embedded_bytecode
+	) {
 		std::optional<std::vector<uint32_t>> bytecode;
 		if (!source.spirv_override_path.empty()) {
 			bytecode = VulkanPipelineCache::load_spirv_bytecode(source.spirv_override_path);
@@ -1357,34 +1351,14 @@ public:
 		if (!bytecode.has_value() && embedded_bytecode.has_value() && embedded_bytecode->size() >= 64U && embedded_bytecode->front() == 0x07230203U) {
 			bytecode = embedded_bytecode;
 		}
-		if (!bytecode.has_value()) {
-			last_error_message_ = "SPIR-V bytecode not found or invalid for " + selected_shader_name + ".";
-			if (report_progress) {
-				Startup::fail_subtask("shader.spirv", "SPIR-V bytecode not found");
-			}
-			return false;
-		}
+		return bytecode;
+	}
 
-		if (report_progress) {
-			Startup::update_subtask("shader.spirv", 0.33f, "Creating VkShaderModule (" + std::to_string(bytecode->size() * sizeof(uint32_t) / 1024U) + " KiB)", 1, 3);
-			Startup::note("Validating and loading the SPIR-V module (" + std::to_string(bytecode->size() * sizeof(uint32_t) / 1024U) + " KiB)...");
-		}
-		VkShaderModuleCreateInfo shader_info{};
-		shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-		shader_info.codeSize = bytecode->size() * sizeof(uint32_t);
-		shader_info.pCode = bytecode->data();
-		if (const VkResult mod_res = vkCreateShaderModule(device_, &shader_info, nullptr, &shader_module_); mod_res != VK_SUCCESS) {
-			last_error_message_ = "vkCreateShaderModule failed for " + selected_shader_name + " (" + vk_result_name(mod_res) + " = " + std::to_string(static_cast<int>(mod_res)) + ").";
-			if (report_progress) {
-				Startup::fail_subtask("shader.spirv", "Failed to create VkShaderModule");
-			}
-			return false;
-		}
-
-		if (report_progress) {
-			Startup::update_subtask("shader.spirv", 0.66f, "Creating descriptor set layout", 2, 3);
-			Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
-		}
+	[[nodiscard]] static bool create_compute_layouts(
+		VkDevice device,
+		VkDescriptorSetLayout& out_descriptor_layout,
+		VkPipelineLayout& out_pipeline_layout
+	) noexcept {
 		std::array<VkDescriptorSetLayoutBinding, 12> bindings{};
 		bindings[0].binding = 0;
 		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -1450,22 +1424,82 @@ public:
 		layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 		layout_info.bindingCount = static_cast<uint32_t>(bindings.size());
 		layout_info.pBindings = bindings.data();
+		if (vkCreateDescriptorSetLayout(device, &layout_info, nullptr, &out_descriptor_layout) != VK_SUCCESS) {
+			return false;
+		}
 
-		if (vkCreateDescriptorSetLayout(device_, &layout_info, nullptr, &descriptor_set_layout_) != VK_SUCCESS) {
+		VkPipelineLayoutCreateInfo pipeline_layout_info{};
+		pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+		pipeline_layout_info.setLayoutCount = 1;
+		pipeline_layout_info.pSetLayouts = &out_descriptor_layout;
+		if (vkCreatePipelineLayout(device, &pipeline_layout_info, nullptr, &out_pipeline_layout) != VK_SUCCESS) {
+			vkDestroyDescriptorSetLayout(device, out_descriptor_layout, nullptr);
+			out_descriptor_layout = VK_NULL_HANDLE;
+			return false;
+		}
+		return true;
+	}
+
+public:
+	[[nodiscard]] bool initialize(VulkanContext& context) {
+		return initialize(context, ShaderSource{});
+	}
+
+	[[nodiscard]] bool initialize(VulkanContext& context, const ShaderSource& source, std::recursive_mutex* queue_mutex = nullptr) {
+		if (!context.has_compute_device()) {
+			return false;
+		}
+
+		device_ = context.device();
+		physical_device_ = context.physical_device();
+		compute_queue_ = context.compute_queue();
+		command_pool_ = context.command_pool();
+		queue_mutex_ = queue_mutex;
+		vkGetPhysicalDeviceMemoryProperties(physical_device_, &memory_properties_);
+		const bool report_progress = source.report_startup_progress;
+
+		last_error_message_.clear();
+		std::string selected_shader_name;
+		std::optional<std::vector<uint32_t>> embedded_bytecode;
+		if (!resolve_shader_selection(context, source, selected_shader_name, embedded_bytecode, last_error_message_)) {
+			return false;
+		}
+		if (report_progress) {
+			Startup::begin_subtask("shader.spirv", "SPIR-V modules & descriptor layouts", "Locating " + selected_shader_name, 3);
+			Startup::note("Locating the compute shader bytecode (" + selected_shader_name + ")...");
+		}
+		const auto bytecode = load_resolved_bytecode(source, selected_shader_name, embedded_bytecode);
+		if (!bytecode.has_value()) {
+			last_error_message_ = "SPIR-V bytecode not found or invalid for " + selected_shader_name + ".";
+			if (report_progress) {
+				Startup::fail_subtask("shader.spirv", "SPIR-V bytecode not found");
+			}
 			return false;
 		}
 
 		if (report_progress) {
-			Startup::note("Creating the pipeline layout...");
+			Startup::update_subtask("shader.spirv", 0.33f, "Creating VkShaderModule (" + std::to_string(bytecode->size() * sizeof(uint32_t) / 1024U) + " KiB)", 1, 3);
+			Startup::note("Validating and loading the SPIR-V module (" + std::to_string(bytecode->size() * sizeof(uint32_t) / 1024U) + " KiB)...");
 		}
-		VkPipelineLayoutCreateInfo pipeline_layout_info{};
-		pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-		pipeline_layout_info.setLayoutCount = 1;
-		pipeline_layout_info.pSetLayouts = &descriptor_set_layout_;
-
-		if (vkCreatePipelineLayout(device_, &pipeline_layout_info, nullptr, &pipeline_layout_) != VK_SUCCESS) {
+		VkShaderModuleCreateInfo shader_info{};
+		shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+		shader_info.codeSize = bytecode->size() * sizeof(uint32_t);
+		shader_info.pCode = bytecode->data();
+		if (const VkResult mod_res = vkCreateShaderModule(device_, &shader_info, nullptr, &shader_module_); mod_res != VK_SUCCESS) {
+			last_error_message_ = "vkCreateShaderModule failed for " + selected_shader_name + " (" + vk_result_name(mod_res) + " = " + std::to_string(static_cast<int>(mod_res)) + ").";
 			if (report_progress) {
-				Startup::fail_subtask("shader.spirv", "Failed to create pipeline layout");
+				Startup::fail_subtask("shader.spirv", "Failed to create VkShaderModule");
+			}
+			return false;
+		}
+
+		if (report_progress) {
+			Startup::update_subtask("shader.spirv", 0.66f, "Creating descriptor and pipeline layouts", 2, 3);
+			Startup::note("Declaring descriptor bindings: camera uniform, pixel output, bodies, work counter and texture samplers...");
+		}
+		if (!create_compute_layouts(device_, descriptor_set_layout_, pipeline_layout_)) {
+			if (report_progress) {
+				Startup::fail_subtask("shader.spirv", "Failed to create descriptor or pipeline layout");
 			}
 			return false;
 		}
@@ -1541,6 +1575,8 @@ public:
 						prepass_ci.layout = pipeline_layout_;
 						if (vkCreateComputePipelines(device_, pipeline_cache_.handle(), 1, &prepass_ci, nullptr, &tile_prepass_pipeline_) != VK_SUCCESS) {
 							tile_prepass_pipeline_ = VK_NULL_HANDLE;
+						} else {
+							pipeline_cache_.store(device_, selected_shader_name, false, source.opt_level);
 						}
 					}
 				}
@@ -2973,6 +3009,95 @@ public:
 	}
 
 	public:
+	[[nodiscard]] static bool prewarm_shader_cache(
+		const VulkanContext& context,
+		const ShaderSource& source,
+		std::string* out_error = nullptr
+	) {
+		if (!context.has_compute_device()) {
+			if (out_error != nullptr) *out_error = "No Vulkan compute device available.";
+			return false;
+		}
+		std::string selected_shader_name;
+		std::optional<std::vector<uint32_t>> embedded_bytecode;
+		std::string local_err;
+		if (!resolve_shader_selection(context, source, selected_shader_name, embedded_bytecode, local_err)) {
+			if (out_error != nullptr) *out_error = std::move(local_err);
+			return false;
+		}
+		if (VulkanPipelineCache::has_valid_cache(context.physical_device(), selected_shader_name, source.opt_level)) {
+			return true;
+		}
+		const auto bytecode = load_resolved_bytecode(source, selected_shader_name, embedded_bytecode);
+		if (!bytecode.has_value()) {
+			if (out_error != nullptr) *out_error = "SPIR-V bytecode not found or invalid for " + selected_shader_name + ".";
+			return false;
+		}
+
+		const VkDevice dev = context.device();
+		VkShaderModule shader_mod{VK_NULL_HANDLE};
+		VkShaderModuleCreateInfo shader_info{};
+		shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+		shader_info.codeSize = bytecode->size() * sizeof(uint32_t);
+		shader_info.pCode = bytecode->data();
+		if (const VkResult mr = vkCreateShaderModule(dev, &shader_info, nullptr, &shader_mod); mr != VK_SUCCESS) {
+			if (out_error != nullptr) *out_error = "vkCreateShaderModule failed for " + selected_shader_name + " (" + vk_result_name(mr) + ").";
+			return false;
+		}
+
+		VkDescriptorSetLayout desc_layout{VK_NULL_HANDLE};
+		VkPipelineLayout pipe_layout{VK_NULL_HANDLE};
+		if (!create_compute_layouts(dev, desc_layout, pipe_layout)) {
+			vkDestroyShaderModule(dev, shader_mod, nullptr);
+			if (out_error != nullptr) *out_error = "Failed to create compute layouts for " + selected_shader_name + ".";
+			return false;
+		}
+
+		VulkanPipelineCache cache;
+		cache.set_shader_metadata(selected_shader_name, bytecode->size() * sizeof(uint32_t), source.opt_level);
+		cache.create(dev, context.physical_device(), selected_shader_name, false, source.opt_level);
+
+		VkPipelineShaderStageCreateInfo stage_info{};
+		stage_info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+		stage_info.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+		stage_info.module = shader_mod;
+		stage_info.pName = "main";
+
+		VkComputePipelineCreateInfo pipe_info{};
+		pipe_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+		pipe_info.stage = stage_info;
+		pipe_info.layout = pipe_layout;
+
+		VkPipeline pipe{VK_NULL_HANDLE};
+		const VkResult br = cache.build_compute_pipeline(dev, pipe_info, pipe, false, source.progress_callback, source.abort_flag);
+		if (br == VK_SUCCESS) {
+			cache.store(dev, selected_shader_name, false, source.opt_level);
+			if (pipe != VK_NULL_HANDLE) {
+				vkDestroyPipeline(dev, pipe, nullptr);
+			}
+		} else {
+			if (out_error != nullptr) *out_error = "Pipeline compilation failed for " + selected_shader_name + " (" + vk_result_name(br) + ").";
+			if (auto abandoned = cache.take_abandoned_task()) {
+				std::lock_guard<std::mutex> task_lock(abandoned->mutex);
+				if (!abandoned->finished) {
+					abandoned->shader_module = shader_mod;
+					abandoned->pipeline_layout = pipe_layout;
+					abandoned->descriptor_set_layout = desc_layout;
+					abandoned->pipeline_cache = cache.release_handle();
+					shader_mod = VK_NULL_HANDLE;
+					pipe_layout = VK_NULL_HANDLE;
+					desc_layout = VK_NULL_HANDLE;
+				}
+			}
+		}
+
+		cache.destroy(dev);
+		if (pipe_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, pipe_layout, nullptr);
+		if (desc_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(dev, desc_layout, nullptr);
+		if (shader_mod != VK_NULL_HANDLE) vkDestroyShaderModule(dev, shader_mod, nullptr);
+		return br == VK_SUCCESS;
+	}
+
 	[[nodiscard]] static bool is_platform_supported() {
 		static const bool cached = [] {
 			VulkanContext probe_context;

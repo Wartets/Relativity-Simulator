@@ -1,8 +1,8 @@
 #include "support/test_harness.hpp"
+#include "support/gpu_test_utils.hpp"
 #include "relativistic/render/geodesic_compute_pipeline.hpp"
-#include "relativistic/observer/observer_tetrad.hpp"
-#include "relativistic/metrics/schwarzschild.hpp"
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -14,9 +14,6 @@ using Relativistic::Testing::TestSuite;
 
 int main() {
 	using namespace Relativistic::Render;
-	using namespace Relativistic::Observer;
-	using namespace Relativistic::Metrics;
-	using namespace Relativistic::Core;
 
 	TestSuite suite(
 		"schwarzschild_shadow_render",
@@ -25,9 +22,6 @@ int main() {
 
 	const double mass = 1.0;
 	const double r_obs = 50.0;
-	const SchwarzschildMetric<double> metric(mass);
-	const FourVector<double> observer(0.0, r_obs, std::numbers::pi_v<double> / 2.0, 0.0);
-	const auto tetrad = ObserverTetrad<double>::make_stationary(metric, observer);
 
 	const double critical_impact = 3.0 * std::sqrt(3.0) * mass;
 	const double critical_angle = std::asin((critical_impact * std::sqrt(1.0 - 2.0 * mass / r_obs)) / r_obs);
@@ -45,19 +39,33 @@ int main() {
 		.initial_step = -0.05,
 		.headless = true
 	};
+	VulkanPipelineCache::set_console_progress(true);
+	const std::array<PrecisionMode, 3> warmup_precisions{
+		PrecisionMode::NativeFloat64,
+		PrecisionMode::DoubleSingleEmulation,
+		PrecisionMode::NativeFloat32
+	};
+	{
+		VulkanContext probe_context;
+		static_cast<void>(probe_context.initialize(true, true, false));
+		Relativistic::Testing::prepare_gpu_shader_cache(suite, probe_context, warmup_precisions, false);
+		probe_context.shutdown();
+	}
+	Relativistic::Testing::log_gpu_progress("Initializing GeodesicComputePipeline...");
 	GeodesicComputePipeline pipeline(config);
 
 	GpuCameraPushConstants constants{};
-	constants.observer_position = {observer(0), observer(1), observer(2), observer(3)};
-	for (size_t i = 0; i < 4; ++i) {
-		constants.tetrad_e0[i] = tetrad.e(0)(i);
-		constants.tetrad_e1[i] = tetrad.e(1)(i);
-		constants.tetrad_e2[i] = tetrad.e(2)(i);
-		constants.tetrad_e3[i] = tetrad.e(3)(i);
-	}
+	constants.gpu_specialized_pipelines = 0U;
+	constants.observer_position = {0.0, r_obs, std::numbers::pi_v<double> * 0.5, 0.0};
+	constants.tetrad_e0 = {1.0, 0.0, 0.0, 0.0};
+	constants.tetrad_e1 = {0.0, -1.0, 0.0, 0.0};
+	constants.tetrad_e2 = {0.0, 0.0, 1.0, 0.0};
+	constants.tetrad_e3 = {0.0, 0.0, 0.0, 1.0};
 	constants.screen_width = width;
 	constants.screen_height = height;
 	constants.field_of_view_rad = fov_rad;
+	constants.projection_mode = 0U;
+	constants.primary_disk.enabled = 0.0f;
 	constants.metric_mass = mass;
 	constants.horizon_radius = 2.0 * mass;
 	constants.escape_radius = 100.0;
@@ -65,7 +73,11 @@ int main() {
 	constants.max_integration_steps = 512;
 
 	suite.section("Shadow edge");
+	Relativistic::Testing::log_gpu_progress("Dispatching reference shadow frame (128x128)...");
+	const auto ref_t0 = std::chrono::steady_clock::now();
 	pipeline.dispatch(constants);
+	const double ref_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - ref_t0).count();
+	suite.measure("reference_dispatch_seconds", ref_elapsed, "s");
 	suite.note(std::string("GPU compute path used: ") + (pipeline.telemetry().used_gpu_path ? "yes" : "no"));
 	const auto framebuffer = pipeline.framebuffer();
 	const size_t center_row = height / 2;
@@ -104,11 +116,18 @@ int main() {
 	}};
 
 	for (const auto& path : paths) {
+		Relativistic::Testing::log_gpu_progress(std::string("Dispatching shadow path: ") + path.name);
+		const auto path_t0 = std::chrono::steady_clock::now();
 		pipeline.set_gpu_compute_enabled(path.use_gpu);
 		pipeline.set_precision_mode(path.precision);
 		GpuCameraPushConstants path_constants = constants;
 		path_constants.precision_mode = static_cast<uint32_t>(path.precision);
 		pipeline.dispatch(path_constants);
+		const double path_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - path_t0).count();
+		Relativistic::Testing::log_gpu_progress(
+			std::string("Completed shadow path ") + path.name + " (" + (pipeline.telemetry().used_gpu_path ? "GPU" : "CPU") + ") in "
+			+ Relativistic::Testing::format_number(path_elapsed, 3) + " s"
+		);
 		const auto path_fb = pipeline.framebuffer();
 		suite.check(path_fb.size() == reference_frame.size(), std::string(path.name) + " produces a complete frame");
 

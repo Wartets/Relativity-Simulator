@@ -1,18 +1,18 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 26,
-		"projectVersion": "0.5.4.028",
+		"version": 27,
+		"projectVersion": "0.5.4.035",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2026-12-31T16:25:03.0560379Z",
+		"generatedAtUtc": "2027-01-01T17:44:01.4279531Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "babb2c71b6211726fd2bdcc32635c4861a868baf",
-			"shortCommit": "babb2c7",
+			"commit": "210ab9da0285b87a412024412b5088b3e4cbcb5c",
+			"shortCommit": "210ab9d",
 			"tag": "unstable-babb2c7-52799700753-1",
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
 			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
@@ -24,37 +24,37 @@
 		"cmakeProject": {
 			"file": "CMakeLists.txt",
 			"name": "RelativisticEngine",
-			"version": "0.5.4.028",
+			"version": "0.5.4.035",
 			"description": "Relativistic Physics and Raytracing Engine",
 			"cmakeMinimumVersion": "3.25",
 			"cxxStandard": "23"
 		},
 		"scanStats": {
-			"totalFiles": 510,
-			"cachedFiles": 460,
-			"analyzedFiles": 50,
+			"totalFiles": 511,
+			"cachedFiles": 498,
+			"analyzedFiles": 13,
 			"removedFiles": 0,
-			"totalSizeBytes": 9153347,
-			"totalSizeKB": 8938.82,
-			"totalSizeMB": 8.729,
-			"totalLines": 207810,
-			"totalCodeLines": 188036,
+			"totalSizeBytes": 9166911,
+			"totalSizeKB": 8952.06,
+			"totalSizeMB": 8.742,
+			"totalLines": 208120,
+			"totalCodeLines": 188325,
 			"totalCommentLines": 19,
-			"totalBlankLines": 19755,
-			"totalCharacters": 9153300,
-			"totalWords": 876246,
-			"totalInternalEdges": 1772,
+			"totalBlankLines": 19776,
+			"totalCharacters": 9166864,
+			"totalWords": 877369,
+			"totalInternalEdges": 1779,
 			"maxDependencyDepth": 21,
-			"durationMs": 20552
+			"durationMs": 25381
 		}
 	},
 	"summary": {
 		"byLanguage": {
 			"C++ Source": {
 				"files": 112,
-				"sizeBytes": 988111,
-				"lines": 22587,
-				"codeLines": 20337
+				"sizeBytes": 992444,
+				"lines": 22652,
+				"codeLines": 20400
 			},
 			"JavaScript": {
 				"files": 9,
@@ -64,15 +64,15 @@
 			},
 			"CMake": {
 				"files": 1,
-				"sizeBytes": 73048,
-				"lines": 1434,
-				"codeLines": 1270
+				"sizeBytes": 73344,
+				"lines": 1444,
+				"codeLines": 1279
 			},
 			"C++ Header": {
-				"files": 364,
-				"sizeBytes": 7162849,
-				"lines": 160288,
-				"codeLines": 144767
+				"files": 365,
+				"sizeBytes": 7171742,
+				"lines": 160521,
+				"codeLines": 144982
 			},
 			"C/C++ Header": {
 				"files": 1,
@@ -82,9 +82,9 @@
 			},
 			"GLSL Shader": {
 				"files": 17,
-				"sizeBytes": 610780,
-				"lines": 14535,
-				"codeLines": 13374
+				"sizeBytes": 610822,
+				"lines": 14537,
+				"codeLines": 13376
 			},
 			"Compute Shader": {
 				"files": 6,
@@ -97,14 +97,14 @@
 			"source": 112,
 			"javascript": 9,
 			"build": 1,
-			"header": 365,
+			"header": 366,
 			"shader": 23
 		},
 		"byExtension": {
 			".cpp": 112,
 			".js": 9,
 			".txt": 1,
-			".hpp": 364,
+			".hpp": 365,
 			".h": 1,
 			".glsl": 17,
 			".comp": 6
@@ -827,7 +827,7 @@
 				]
 			},
 			"chrono": {
-				"usageCount": 47,
+				"usageCount": 51,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"apps/engine_cli/main.cpp",
@@ -868,6 +868,7 @@
 					"tests/benchmark_cluster_throughput.cpp",
 					"tests/benchmark_engine_performance.cpp",
 					"tests/benchmark_simd_bundle.cpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp",
 					"tests/test_cluster_crypto_protocol.cpp",
 					"tests/test_cluster_scheduler_stealing.cpp",
@@ -875,7 +876,10 @@
 					"tests/test_cluster_worker_execution.cpp",
 					"tests/test_concurrent_command_injection.cpp",
 					"tests/test_distributed_geodesic_pipeline.cpp",
-					"tests/test_uncertainty_pce.cpp"
+					"tests/test_pipeline_parity.cpp",
+					"tests/test_schwarzschild_shadow_render.cpp",
+					"tests/test_uncertainty_pce.cpp",
+					"tests/test_vulkan_compute_pipeline.cpp"
 				]
 			},
 			"cmake:CheckIPOSupported": {
@@ -1676,7 +1680,7 @@
 				]
 			},
 			"cstdio": {
-				"usageCount": 64,
+				"usageCount": 65,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"apps/engine_cli/main.cpp",
@@ -1741,6 +1745,7 @@
 					"include/relativistic/units/unit_aware_widgets.hpp",
 					"src/distributed/slurm_interface.cpp",
 					"src/distributed/worker_window.cpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp"
 				]
 			},
@@ -1930,7 +1935,7 @@
 				]
 			},
 			"filesystem": {
-				"usageCount": 41,
+				"usageCount": 42,
 				"usedBy": [
 					"apps/headless_exporter/main.cpp",
 					"include/relativistic/capture/capture_coordinator.hpp",
@@ -1972,6 +1977,7 @@
 					"src/distributed/worker_options.cpp",
 					"src/distributed/worker_window.cpp",
 					"tests/benchmark_engine_performance.cpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp"
 				]
 			},
@@ -2269,7 +2275,7 @@
 				]
 			},
 			"iostream": {
-				"usageCount": 11,
+				"usageCount": 12,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"apps/engine_cli/main.cpp",
@@ -2280,6 +2286,7 @@
 					"include/relativistic/startup/startup_preview_session.hpp",
 					"tests/benchmark_engine_performance.cpp",
 					"tests/benchmark_simd_bundle.cpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp",
 					"tests/test_spectral_shift_beaming.cpp"
 				]
@@ -2785,7 +2792,7 @@
 				]
 			},
 			"span": {
-				"usageCount": 73,
+				"usageCount": 74,
 				"usedBy": [
 					"include/relativistic/capture/capture_coordinator.hpp",
 					"include/relativistic/capture/capture_post_process.hpp",
@@ -2858,6 +2865,7 @@
 					"include/relativistic/uncertainty/zonotope.hpp",
 					"tests/benchmark_cluster_throughput.cpp",
 					"tests/benchmark_engine_performance.cpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/test_cluster_crypto_protocol.cpp",
 					"tests/test_cluster_worker_execution.cpp"
 				]
@@ -2906,7 +2914,7 @@
 				]
 			},
 			"string": {
-				"usageCount": 175,
+				"usageCount": 176,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"apps/engine_cli/main.cpp",
@@ -3062,6 +3070,7 @@
 					"tests/benchmark_cluster_throughput.cpp",
 					"tests/benchmark_engine_performance.cpp",
 					"tests/support/engine_scenario.hpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/metric_checks.hpp",
 					"tests/support/test_harness.hpp",
 					"tests/test_bssn_gauge_wave.cpp",
@@ -3086,7 +3095,7 @@
 				]
 			},
 			"string_view": {
-				"usageCount": 97,
+				"usageCount": 98,
 				"usedBy": [
 					"apps/engine_cli/main.cpp",
 					"apps/headless_exporter/main.cpp",
@@ -3181,6 +3190,7 @@
 					"src/distributed/worker_options.cpp",
 					"src/distributed/worker_window.cpp",
 					"tests/benchmark_cluster_throughput.cpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp",
 					"tests/test_fits_exporter.cpp",
 					"tests/test_horizons_parser.cpp",
@@ -3424,7 +3434,7 @@
 				]
 			},
 			"vector": {
-				"usageCount": 163,
+				"usageCount": 164,
 				"usedBy": [
 					"apps/cluster_worker/main.cpp",
 					"apps/headless_exporter/main.cpp",
@@ -3568,6 +3578,7 @@
 					"tests/benchmark_engine_performance.cpp",
 					"tests/benchmark_simd_bundle.cpp",
 					"tests/support/engine_scenario.hpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp",
 					"tests/test_barnes_hut_octree.cpp",
 					"tests/test_cluster_crypto_protocol.cpp",
@@ -4426,8 +4437,8 @@
 			},
 			{
 				"path": "include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
-				"sizeBytes": 123185,
-				"lines": 2997
+				"sizeBytes": 123288,
+				"lines": 2999
 			},
 			{
 				"path": "include/relativistic/startup/startup_window.hpp",
@@ -4451,7 +4462,7 @@
 			},
 			{
 				"path": "include/relativistic/render/gpu_types.hpp",
-				"dependentCount": 57
+				"dependentCount": 58
 			},
 			{
 				"path": "include/relativistic/ui/utils/tooltip_utils.hpp",
@@ -4462,11 +4473,11 @@
 				"dependentCount": 51
 			},
 			{
-				"path": "include/relativistic/metrics/spacetime_concept.hpp",
+				"path": "include/relativistic/core/constants.hpp",
 				"dependentCount": 34
 			},
 			{
-				"path": "include/relativistic/core/constants.hpp",
+				"path": "include/relativistic/metrics/spacetime_concept.hpp",
 				"dependentCount": 34
 			},
 			{
@@ -4478,7 +4489,7 @@
 				"dependentCount": 27
 			},
 			{
-				"path": "include/relativistic/dynamics/pn/pn_body.hpp",
+				"path": "include/relativistic/orchestrator/command.hpp",
 				"dependentCount": 22
 			}
 		],
@@ -4492,11 +4503,11 @@
 				"dependencyCount": 34
 			},
 			{
-				"path": "include/relativistic/ui/control_panel_window.hpp",
+				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
 				"dependencyCount": 31
 			},
 			{
-				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
+				"path": "include/relativistic/ui/control_panel_window.hpp",
 				"dependencyCount": 31
 			},
 			{
@@ -4508,7 +4519,7 @@
 				"dependencyCount": 22
 			},
 			{
-				"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
+				"path": "include/relativistic/render/software_compute_engine.hpp",
 				"dependencyCount": 19
 			},
 			{
@@ -4516,7 +4527,7 @@
 				"dependencyCount": 19
 			},
 			{
-				"path": "include/relativistic/render/software_compute_engine.hpp",
+				"path": "include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"dependencyCount": 19
 			},
 			{
@@ -5855,16 +5866,16 @@
 			"language": "CMake",
 			"category": "build",
 			"eol": "CRLF",
-			"sizeBytes": 73048,
-			"sizeKB": 71.34,
-			"characters": 73048,
-			"words": 3316,
-			"lines": 1434,
-			"codeLines": 1270,
+			"sizeBytes": 73344,
+			"sizeKB": 71.62,
+			"characters": 73344,
+			"words": 3331,
+			"lines": 1444,
+			"codeLines": 1279,
 			"commentLines": 0,
-			"blankLines": 164,
-			"sha256": "9b5cb06e8d84c41a6e64c35ea71c23270da78bf14db42b9e2d9a90aa133a9665",
-			"lastModifiedUtc": "2026-12-31T16:02:23.3499136Z",
+			"blankLines": 165,
+			"sha256": "c48d161ba74d19d851f0a6cd9621e361ed47503d3a4855168aa05f2ddf3857ef",
+			"lastModifiedUtc": "2027-01-01T17:10:25.7413975Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -6242,6 +6253,10 @@
 					"kind": "cmake_file"
 				},
 				{
+					"path": "/CTestCustom.c",
+					"kind": "cmake_file"
+				},
+				{
 					"path": "tests/test_memory_arena.c",
 					"kind": "cmake_file"
 				},
@@ -6608,7 +6623,7 @@
 			],
 			"cmakeDetails": {
 				"projectName": "RelativisticEngine",
-				"projectVersion": "0.5.4.028",
+				"projectVersion": "0.5.4.035",
 				"projectDescription": "Relativistic Physics and Raytracing Engine",
 				"cmakeMinimumVersion": "3.25",
 				"cxxStandard": "23",
@@ -16562,16 +16577,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 27914,
-			"sizeKB": 27.26,
-			"characters": 27914,
-			"words": 2755,
-			"lines": 709,
-			"codeLines": 629,
+			"sizeBytes": 28034,
+			"sizeKB": 27.38,
+			"characters": 28034,
+			"words": 2769,
+			"lines": 713,
+			"codeLines": 632,
 			"commentLines": 0,
-			"blankLines": 80,
-			"sha256": "ab61eb3a2b3fd22fb47f4e925af917470cf692d77c67e6ac515f4ac2cec1d475",
-			"lastModifiedUtc": "2026-12-20T20:51:48.5289524Z",
+			"blankLines": 81,
+			"sha256": "9589e26bdddcff572cba9415abf78368b27a2562b6d78f34d2004d8691ca7e0e",
+			"lastModifiedUtc": "2027-01-01T16:38:19.9496230Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -23928,7 +23943,6 @@
 				"tests/test_mercury_precession.cpp",
 				"tests/test_observer_tetrad.cpp",
 				"tests/test_pipeline_parity.cpp",
-				"tests/test_schwarzschild_shadow_render.cpp",
 				"tests/test_shapiro_delay.cpp",
 				"tests/test_solar_deflection.cpp",
 				"tests/test_spectral_shift_beaming.cpp",
@@ -23938,7 +23952,7 @@
 				"tests/test_vulkan_compute_pipeline.cpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 19,
+			"dependentCount": 18,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -25284,11 +25298,10 @@
 				"include/relativistic/render/tracers/exact_geodesic_tracer.hpp",
 				"tests/test_observer_tetrad.cpp",
 				"tests/test_pipeline_parity.cpp",
-				"tests/test_schwarzschild_shadow_render.cpp",
 				"tests/test_vulkan_compute_pipeline.cpp"
 			],
 			"dependencyCount": 4,
-			"dependentCount": 8,
+			"dependentCount": 7,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -30837,10 +30850,11 @@
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
 				"src/distributed/tile_renderer.cpp",
 				"src/render/embedded_ds_shaders.cpp",
-				"src/render/embedded_shaders.cpp"
+				"src/render/embedded_shaders.cpp",
+				"tests/support/gpu_test_utils.hpp"
 			],
 			"dependencyCount": 0,
-			"dependentCount": 8,
+			"dependentCount": 9,
 			"dependencyDepth": 0,
 			"isRoot": false,
 			"isLeaf": true,
@@ -31267,12 +31281,13 @@
 				"include/relativistic/ui/viewport/secondary_viewport_manager.hpp",
 				"tests/benchmark_cluster_throughput.cpp",
 				"tests/support/engine_scenario.hpp",
+				"tests/support/gpu_test_utils.hpp",
 				"tests/test_cluster_serialization_codecs.cpp",
 				"tests/test_cluster_worker_execution.cpp",
 				"tests/test_dark_matter_field.cpp"
 			],
 			"dependencyCount": 2,
-			"dependentCount": 57,
+			"dependentCount": 58,
 			"dependencyDepth": 4,
 			"isRoot": false,
 			"isLeaf": false,
@@ -31954,16 +31969,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 73378,
-			"sizeKB": 71.66,
-			"characters": 73378,
+			"sizeBytes": 73413,
+			"sizeKB": 71.69,
+			"characters": 73413,
 			"words": 6449,
 			"lines": 1331,
 			"codeLines": 1202,
 			"commentLines": 0,
 			"blankLines": 129,
-			"sha256": "acf028b7cd98c86ee7f058de669b58615d628cd1ce31e8e1e7ede7598b9ea7b6",
-			"lastModifiedUtc": "2026-12-29T20:04:07.9934422Z",
+			"sha256": "e2ba0cf6ef612ba7dbfa62a23e0bc04a4a9591c93d0be689a62e837ace835a62",
+			"lastModifiedUtc": "2027-01-01T15:05:17.6491444Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -33167,10 +33182,11 @@
 			"includedBy": [
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
-				"include/relativistic/startup/startup_preview_session.hpp"
+				"include/relativistic/startup/startup_preview_session.hpp",
+				"tests/support/gpu_test_utils.hpp"
 			],
 			"dependencyCount": 9,
-			"dependentCount": 3,
+			"dependentCount": 4,
 			"dependencyDepth": 7,
 			"isRoot": false,
 			"isLeaf": false,
@@ -33376,16 +33392,16 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 123185,
-			"sizeKB": 120.3,
-			"characters": 123185,
-			"words": 9305,
-			"lines": 2997,
-			"codeLines": 2716,
+			"sizeBytes": 123288,
+			"sizeKB": 120.4,
+			"characters": 123288,
+			"words": 9312,
+			"lines": 2999,
+			"codeLines": 2718,
 			"commentLines": 0,
 			"blankLines": 281,
-			"sha256": "112ba0aa487145ac84bc0438fbdb4d792f6329ae0c9b983d8d34c37202f158a2",
-			"lastModifiedUtc": "2026-12-30T01:47:11.7287458Z",
+			"sha256": "83eba1c664f6ebd831bb2fbd6582ea634ad07c31090c4a639fbb28f94839b377",
+			"lastModifiedUtc": "2027-01-01T17:36:55.2458681Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
@@ -33634,10 +33650,11 @@
 			"includedBy": [
 				"apps/cluster_worker/main.cpp",
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
-				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp"
+				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
+				"tests/support/gpu_test_utils.hpp"
 			],
 			"dependencyCount": 16,
-			"dependentCount": 3,
+			"dependentCount": 4,
 			"dependencyDepth": 7,
 			"isRoot": false,
 			"isLeaf": false,
@@ -33797,10 +33814,11 @@
 				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
 				"include/relativistic/startup/startup_preview_session.hpp",
-				"src/distributed/gpu_nbody_executor.cpp"
+				"src/distributed/gpu_nbody_executor.cpp",
+				"tests/support/gpu_test_utils.hpp"
 			],
 			"dependencyCount": 5,
-			"dependentCount": 7,
+			"dependentCount": 8,
 			"dependencyDepth": 6,
 			"isRoot": false,
 			"isLeaf": false,
@@ -33905,20 +33923,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 37176,
-			"sizeKB": 36.3,
-			"characters": 37174,
-			"words": 3314,
-			"lines": 955,
-			"codeLines": 906,
+			"sizeBytes": 39219,
+			"sizeKB": 38.3,
+			"characters": 39217,
+			"words": 3502,
+			"lines": 1011,
+			"codeLines": 959,
 			"commentLines": 0,
-			"blankLines": 49,
-			"sha256": "12e6d7c49896977d8a823a916770321afb5bf6d2edf3ce97ee2a2a9546472cd4",
-			"lastModifiedUtc": "2026-12-29T19:54:02.1139727Z",
+			"blankLines": 52,
+			"sha256": "3549345c4aac1e387d0e14f67c8ea1c3dbf1a35f0329ffc3f340cf13ddfa6e01",
+			"lastModifiedUtc": "2027-01-01T17:36:45.9795573Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 2,
-			"symbolCount": 63,
+			"symbolCount": 66,
 			"includes": {
 				"raw": [
 					{
@@ -34135,10 +34153,11 @@
 				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
 				"include/relativistic/render/vulkan/shader_precompiler_cli.hpp",
 				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
-				"include/relativistic/render/vulkan/vulkan_context.hpp"
+				"include/relativistic/render/vulkan/vulkan_context.hpp",
+				"tests/support/gpu_test_utils.hpp"
 			],
 			"dependencyCount": 3,
-			"dependentCount": 4,
+			"dependentCount": 5,
 			"dependencyDepth": 5,
 			"isRoot": false,
 			"isLeaf": false,
@@ -47015,20 +47034,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 3767,
-			"sizeKB": 3.68,
-			"characters": 3767,
-			"words": 376,
-			"lines": 114,
-			"codeLines": 97,
+			"sizeBytes": 4137,
+			"sizeKB": 4.04,
+			"characters": 4137,
+			"words": 426,
+			"lines": 122,
+			"codeLines": 105,
 			"commentLines": 0,
 			"blankLines": 17,
-			"sha256": "05675d4d4d844b7b40177690bcd33c353c8161d2cd977b4fb3be9be588bd6704",
-			"lastModifiedUtc": "2026-09-01T01:19:57.2360381Z",
+			"sha256": "ddc8156daf875d06d8d154f8fafe335f373391210d04edf0416c0810c3157c87",
+			"lastModifiedUtc": "2027-01-01T16:22:14.0545772Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 10,
+			"symbolCount": 11,
 			"includes": {
 				"raw": [
 					{
@@ -47221,20 +47240,20 @@
 			"language": "C++ Header",
 			"category": "header",
 			"eol": "CRLF",
-			"sizeBytes": 5468,
-			"sizeKB": 5.34,
-			"characters": 5468,
-			"words": 504,
-			"lines": 153,
-			"codeLines": 130,
+			"sizeBytes": 5838,
+			"sizeKB": 5.7,
+			"characters": 5838,
+			"words": 554,
+			"lines": 161,
+			"codeLines": 138,
 			"commentLines": 0,
 			"blankLines": 23,
-			"sha256": "39a1d4470a1c6870c25c58015253bb969783c45f3cdcf6977ce80b6400b0ae62",
-			"lastModifiedUtc": "2026-09-01T01:19:39.1090292Z",
+			"sha256": "1a80dc79996638128a7448d8212ce4afc6d990a69c395a5e810265931adb94d5",
+			"lastModifiedUtc": "2027-01-01T16:22:04.4262710Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": true,
 			"defineCount": 0,
-			"symbolCount": 9,
+			"symbolCount": 10,
 			"includes": {
 				"raw": [
 					{
@@ -48750,16 +48769,16 @@
 			"language": "GLSL Shader",
 			"category": "shader",
 			"eol": "CRLF",
-			"sizeBytes": 51120,
-			"sizeKB": 49.92,
-			"characters": 51120,
-			"words": 5297,
-			"lines": 1108,
-			"codeLines": 1033,
+			"sizeBytes": 51162,
+			"sizeKB": 49.96,
+			"characters": 51162,
+			"words": 5299,
+			"lines": 1110,
+			"codeLines": 1035,
 			"commentLines": 0,
 			"blankLines": 75,
-			"sha256": "b3541e51f796e163cd8029d269a387e3fb42c0ab2540d51c88593bf91a06a12c",
-			"lastModifiedUtc": "2026-12-29T15:29:10.4902540Z",
+			"sha256": "154fc0da0fa9f4ebb56d77422a5a8865881d85d49aabd2f5c06fc874a6c985f5",
+			"lastModifiedUtc": "2027-01-01T16:00:27.2812732Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 183,
@@ -52187,6 +52206,151 @@
 			"dependencyCount": 4,
 			"dependentCount": 2,
 			"dependencyDepth": 13,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"tests/support/gpu_test_utils.hpp": {
+			"name": "gpu_test_utils.hpp",
+			"relativePath": "tests/support/gpu_test_utils.hpp",
+			"directory": "tests/support",
+			"extension": ".hpp",
+			"language": "C++ Header",
+			"category": "header",
+			"eol": "CRLF",
+			"sizeBytes": 5852,
+			"sizeKB": 5.71,
+			"characters": 5852,
+			"words": 484,
+			"lines": 155,
+			"codeLines": 141,
+			"commentLines": 0,
+			"blankLines": 14,
+			"sha256": "55a287c92061703e0a296f19cd1dbf932849594a03ea7eb861a315c44cf55e32",
+			"lastModifiedUtc": "2027-01-01T17:37:15.8492064Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": true,
+			"defineCount": 0,
+			"symbolCount": 13,
+			"includes": {
+				"raw": [
+					{
+						"path": "support/test_harness.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/embedded_shaders.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/gpu_types.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/vulkan/shader_catalog_manager.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/vulkan/vulkan_compute_executor.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/vulkan/vulkan_context.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "chrono",
+						"kind": "system"
+					},
+					{
+						"path": "cstdio",
+						"kind": "system"
+					},
+					{
+						"path": "filesystem",
+						"kind": "system"
+					},
+					{
+						"path": "iostream",
+						"kind": "system"
+					},
+					{
+						"path": "span",
+						"kind": "system"
+					},
+					{
+						"path": "string",
+						"kind": "system"
+					},
+					{
+						"path": "string_view",
+						"kind": "system"
+					},
+					{
+						"path": "vector",
+						"kind": "system"
+					}
+				],
+				"internal": [
+					"include/relativistic/render/embedded_shaders.hpp",
+					"include/relativistic/render/gpu_types.hpp",
+					"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
+					"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
+					"include/relativistic/render/vulkan/vulkan_context.hpp",
+					"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
+				],
+				"external": [
+					"chrono",
+					"cstdio",
+					"filesystem",
+					"iostream",
+					"span",
+					"string",
+					"string_view",
+					"vector"
+				],
+				"unresolved": [
+					"support/test_harness.hpp"
+				]
+			},
+			"externalLibraries": [
+				"chrono",
+				"cstdio",
+				"filesystem",
+				"iostream",
+				"span",
+				"string",
+				"string_view",
+				"vector"
+			],
+			"shaderReferences": [
+				"cluster_tile_tracer_fp64.comp.spv",
+				"cluster_tile_tracer_ds.comp.spv",
+				"cluster_tile_tracer_fp32.comp.spv"
+			],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"include/relativistic/render/embedded_shaders.hpp",
+				"include/relativistic/render/gpu_types.hpp",
+				"include/relativistic/render/vulkan/shader_catalog_manager.hpp",
+				"include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
+				"include/relativistic/render/vulkan/vulkan_context.hpp",
+				"include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp"
+			],
+			"includedBy": [
+				"tests/test_pipeline_parity.cpp",
+				"tests/test_schwarzschild_shadow_render.cpp",
+				"tests/test_vulkan_compute_pipeline.cpp"
+			],
+			"dependencyCount": 6,
+			"dependentCount": 3,
+			"dependencyDepth": 8,
 			"isRoot": false,
 			"isLeaf": false,
 			"inCycle": false
@@ -56867,24 +57031,28 @@
 			"language": "C++ Source",
 			"category": "source",
 			"eol": "CRLF",
-			"sizeBytes": 16540,
-			"sizeKB": 16.15,
-			"characters": 16540,
-			"words": 1473,
-			"lines": 421,
-			"codeLines": 393,
+			"sizeBytes": 18540,
+			"sizeKB": 18.11,
+			"characters": 18540,
+			"words": 1629,
+			"lines": 452,
+			"codeLines": 422,
 			"commentLines": 0,
-			"blankLines": 28,
-			"sha256": "289548cc04cfdc2957a5a3c22c9da7e2a88d18d068925fc76b1784b9f46cc2ce",
-			"lastModifiedUtc": "2026-12-29T21:30:42.8986867Z",
+			"blankLines": 30,
+			"sha256": "343c75b4d11aa0406c78e0abba36205a575c8c6e884a27f7b91e2b344bf95067",
+			"lastModifiedUtc": "2027-01-01T17:38:04.3455880Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 22,
+			"symbolCount": 24,
 			"includes": {
 				"raw": [
 					{
 						"path": "support/test_harness.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "support/gpu_test_utils.hpp",
 						"kind": "local"
 					},
 					{
@@ -56920,6 +57088,10 @@
 						"kind": "system"
 					},
 					{
+						"path": "chrono",
+						"kind": "system"
+					},
+					{
 						"path": "cmath",
 						"kind": "system"
 					},
@@ -56951,11 +57123,13 @@
 					"include/relativistic/render/accretion_disk/hydro_disk_settings.hpp",
 					"include/relativistic/render/geodesic_compute_pipeline.hpp",
 					"include/relativistic/render/jet/jet_settings.hpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp"
 				],
 				"external": [
 					"algorithm",
 					"array",
+					"chrono",
 					"cmath",
 					"cstddef",
 					"cstdint",
@@ -56968,6 +57142,7 @@
 			"externalLibraries": [
 				"algorithm",
 				"array",
+				"chrono",
 				"cmath",
 				"cstddef",
 				"cstdint",
@@ -56986,10 +57161,11 @@
 				"include/relativistic/render/accretion_disk/hydro_disk_settings.hpp",
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
 				"include/relativistic/render/jet/jet_settings.hpp",
+				"tests/support/gpu_test_utils.hpp",
 				"tests/support/test_harness.hpp"
 			],
 			"includedBy": [],
-			"dependencyCount": 7,
+			"dependencyCount": 8,
 			"dependentCount": 0,
 			"dependencyDepth": 12,
 			"isRoot": true,
@@ -58084,20 +58260,20 @@
 			"language": "C++ Source",
 			"category": "source",
 			"eol": "CRLF",
-			"sizeBytes": 6026,
-			"sizeKB": 5.88,
-			"characters": 6026,
-			"words": 620,
-			"lines": 147,
-			"codeLines": 132,
+			"sizeBytes": 6898,
+			"sizeKB": 6.74,
+			"characters": 6898,
+			"words": 675,
+			"lines": 158,
+			"codeLines": 143,
 			"commentLines": 0,
 			"blankLines": 15,
-			"sha256": "50420ae3f7da4d77f36c975f740cf1b078b07b1126db74cb300943039ece6552",
-			"lastModifiedUtc": "2026-12-08T14:34:04.3412058Z",
+			"sha256": "ff68341570be72e0fc28c29470bbab9ab9f5b1f949ccc3cbb9964cd61ed7fba9",
+			"lastModifiedUtc": "2027-01-01T17:38:46.4218383Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 18,
+			"symbolCount": 17,
 			"includes": {
 				"raw": [
 					{
@@ -58105,19 +58281,19 @@
 						"kind": "local"
 					},
 					{
+						"path": "support/gpu_test_utils.hpp",
+						"kind": "local"
+					},
+					{
 						"path": "relativistic/render/geodesic_compute_pipeline.hpp",
 						"kind": "local"
 					},
 					{
-						"path": "relativistic/observer/observer_tetrad.hpp",
-						"kind": "local"
-					},
-					{
-						"path": "relativistic/metrics/schwarzschild.hpp",
-						"kind": "local"
-					},
-					{
 						"path": "array",
+						"kind": "system"
+					},
+					{
+						"path": "chrono",
 						"kind": "system"
 					},
 					{
@@ -58146,13 +58322,13 @@
 					}
 				],
 				"internal": [
-					"include/relativistic/metrics/schwarzschild.hpp",
-					"include/relativistic/observer/observer_tetrad.hpp",
 					"include/relativistic/render/geodesic_compute_pipeline.hpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp"
 				],
 				"external": [
 					"array",
+					"chrono",
 					"cmath",
 					"cstddef",
 					"cstdint",
@@ -58164,6 +58340,7 @@
 			},
 			"externalLibraries": [
 				"array",
+				"chrono",
 				"cmath",
 				"cstddef",
 				"cstdint",
@@ -58176,13 +58353,12 @@
 			"cmakeReferences": [],
 			"cmakeDetails": null,
 			"dependencies": [
-				"include/relativistic/metrics/schwarzschild.hpp",
-				"include/relativistic/observer/observer_tetrad.hpp",
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
+				"tests/support/gpu_test_utils.hpp",
 				"tests/support/test_harness.hpp"
 			],
 			"includedBy": [],
-			"dependencyCount": 4,
+			"dependencyCount": 3,
 			"dependentCount": 0,
 			"dependencyDepth": 12,
 			"isRoot": true,
@@ -58784,20 +58960,20 @@
 			"language": "C++ Source",
 			"category": "source",
 			"eol": "CRLF",
-			"sizeBytes": 11165,
-			"sizeKB": 10.9,
-			"characters": 11165,
-			"words": 1085,
-			"lines": 221,
-			"codeLines": 200,
+			"sizeBytes": 11323,
+			"sizeKB": 11.06,
+			"characters": 11323,
+			"words": 1110,
+			"lines": 225,
+			"codeLines": 204,
 			"commentLines": 0,
 			"blankLines": 21,
-			"sha256": "8a2ccd81ec929a135d8b98fb2c55dd0a217d8eeaa9649f0dd70e88241192c930",
-			"lastModifiedUtc": "2026-11-08T00:57:59.8013581Z",
+			"sha256": "1335758cc1151ad1d95a9449b222c265e12f572a22191e254d96f5f9d941118d",
+			"lastModifiedUtc": "2027-01-01T15:26:33.6531408Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 35,
+			"symbolCount": 36,
 			"includes": {
 				"raw": [
 					{
@@ -59919,24 +60095,28 @@
 			"language": "C++ Source",
 			"category": "source",
 			"eol": "CRLF",
-			"sizeBytes": 9391,
-			"sizeKB": 9.17,
-			"characters": 9391,
-			"words": 946,
-			"lines": 198,
-			"codeLines": 182,
+			"sizeBytes": 10694,
+			"sizeKB": 10.44,
+			"characters": 10694,
+			"words": 1023,
+			"lines": 217,
+			"codeLines": 201,
 			"commentLines": 0,
 			"blankLines": 16,
-			"sha256": "9a00af202da8fc274be418f09a1077067993d41b299ffe966fe25452efaa33d8",
-			"lastModifiedUtc": "2026-12-29T21:30:23.3047745Z",
+			"sha256": "21d1518d1d7a6843c71fb19fa5ce052a45a791488689b0c552a3ed655757ec5d",
+			"lastModifiedUtc": "2027-01-01T17:39:37.6250651Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 29,
+			"symbolCount": 30,
 			"includes": {
 				"raw": [
 					{
 						"path": "support/test_harness.hpp",
+						"kind": "local"
+					},
+					{
+						"path": "support/gpu_test_utils.hpp",
 						"kind": "local"
 					},
 					{
@@ -59956,6 +60136,10 @@
 						"kind": "system"
 					},
 					{
+						"path": "chrono",
+						"kind": "system"
+					},
+					{
 						"path": "cmath",
 						"kind": "system"
 					},
@@ -59972,10 +60156,12 @@
 					"include/relativistic/metrics/schwarzschild.hpp",
 					"include/relativistic/observer/observer_tetrad.hpp",
 					"include/relativistic/render/geodesic_compute_pipeline.hpp",
+					"tests/support/gpu_test_utils.hpp",
 					"tests/support/test_harness.hpp"
 				],
 				"external": [
 					"array",
+					"chrono",
 					"cmath",
 					"numbers",
 					"vector"
@@ -59984,6 +60170,7 @@
 			},
 			"externalLibraries": [
 				"array",
+				"chrono",
 				"cmath",
 				"numbers",
 				"vector"
@@ -59996,10 +60183,11 @@
 				"include/relativistic/metrics/schwarzschild.hpp",
 				"include/relativistic/observer/observer_tetrad.hpp",
 				"include/relativistic/render/geodesic_compute_pipeline.hpp",
+				"tests/support/gpu_test_utils.hpp",
 				"tests/support/test_harness.hpp"
 			],
 			"includedBy": [],
-			"dependencyCount": 4,
+			"dependencyCount": 5,
 			"dependentCount": 0,
 			"dependencyDepth": 12,
 			"isRoot": true,
@@ -60076,12 +60264,12 @@
 		"path": ".",
 		"stats": {
 			"directFiles": 2,
-			"totalFiles": 510,
-			"sizeBytes": 9153347,
-			"sizeKB": 8938.82,
-			"lines": 207810,
-			"codeLines": 188036,
-			"characters": 9153300,
+			"totalFiles": 511,
+			"sizeBytes": 9166911,
+			"sizeKB": 8952.06,
+			"lines": 208120,
+			"codeLines": 188325,
+			"characters": 9166864,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -60396,11 +60584,11 @@
 				"stats": {
 					"directFiles": 0,
 					"totalFiles": 362,
-					"sizeBytes": 7138856,
-					"sizeKB": 6971.54,
-					"lines": 159721,
-					"codeLines": 144257,
-					"characters": 7138809,
+					"sizeBytes": 7141897,
+					"sizeKB": 6974.51,
+					"lines": 159799,
+					"codeLines": 144331,
+					"characters": 7141850,
 					"languages": [
 						"C/C++ Header",
 						"C++ Header"
@@ -60414,11 +60602,11 @@
 						"stats": {
 							"directFiles": 0,
 							"totalFiles": 362,
-							"sizeBytes": 7138856,
-							"sizeKB": 6971.54,
-							"lines": 159721,
-							"codeLines": 144257,
-							"characters": 7138809,
+							"sizeBytes": 7141897,
+							"sizeKB": 6974.51,
+							"lines": 159799,
+							"codeLines": 144331,
+							"characters": 7141850,
 							"languages": [
 								"C/C++ Header",
 								"C++ Header"
@@ -61441,11 +61629,11 @@
 								"stats": {
 									"directFiles": 11,
 									"totalFiles": 18,
-									"sizeBytes": 185847,
-									"sizeKB": 181.49,
-									"lines": 4807,
-									"codeLines": 4279,
-									"characters": 185847,
+									"sizeBytes": 185967,
+									"sizeKB": 181.61,
+									"lines": 4811,
+									"codeLines": 4282,
+									"characters": 185967,
 									"languages": [
 										"C++ Header"
 									]
@@ -61458,11 +61646,11 @@
 										"stats": {
 											"directFiles": 7,
 											"totalFiles": 7,
-											"sizeBytes": 82408,
-											"sizeKB": 80.48,
-											"lines": 2144,
-											"codeLines": 1860,
-											"characters": 82408,
+											"sizeBytes": 82528,
+											"sizeKB": 80.59,
+											"lines": 2148,
+											"codeLines": 1863,
+											"characters": 82528,
 											"languages": [
 												"C++ Header"
 											]
@@ -61522,8 +61710,8 @@
 												"path": "include/relativistic/dynamics/pn/pn_nbody_system.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 27914,
-												"lines": 709,
+												"sizeBytes": 28034,
+												"lines": 713,
 												"dependencyCount": 10,
 												"dependentCount": 10,
 												"dependencyDepth": 10
@@ -62763,7 +62951,7 @@
 										"sizeBytes": 3934,
 										"lines": 127,
 										"dependencyCount": 2,
-										"dependentCount": 19,
+										"dependentCount": 18,
 										"dependencyDepth": 2
 									},
 									{
@@ -62981,7 +63169,7 @@
 										"sizeBytes": 7721,
 										"lines": 218,
 										"dependencyCount": 4,
-										"dependentCount": 8,
+										"dependentCount": 7,
 										"dependencyDepth": 2
 									},
 									{
@@ -63458,11 +63646,11 @@
 								"stats": {
 									"directFiles": 10,
 									"totalFiles": 39,
-									"sizeBytes": 1172585,
-									"sizeKB": 1145.1,
-									"lines": 26264,
-									"codeLines": 24052,
-									"characters": 1172583,
+									"sizeBytes": 1174766,
+									"sizeKB": 1147.23,
+									"lines": 26322,
+									"codeLines": 24107,
+									"characters": 1174764,
 									"languages": [
 										"C++ Header"
 									]
@@ -63846,11 +64034,11 @@
 										"stats": {
 											"directFiles": 6,
 											"totalFiles": 6,
-											"sizeBytes": 242851,
-											"sizeKB": 237.16,
-											"lines": 5854,
-											"codeLines": 5352,
-											"characters": 242849,
+											"sizeBytes": 244997,
+											"sizeKB": 239.25,
+											"lines": 5912,
+											"codeLines": 5407,
+											"characters": 244995,
 											"languages": [
 												"C++ Header"
 											]
@@ -63865,7 +64053,7 @@
 												"sizeBytes": 31074,
 												"lines": 735,
 												"dependencyCount": 9,
-												"dependentCount": 3,
+												"dependentCount": 4,
 												"dependencyDepth": 7
 											},
 											{
@@ -63886,10 +64074,10 @@
 												"path": "include/relativistic/render/vulkan/vulkan_compute_executor.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 123185,
-												"lines": 2997,
+												"sizeBytes": 123288,
+												"lines": 2999,
 												"dependencyCount": 16,
-												"dependentCount": 3,
+												"dependentCount": 4,
 												"dependencyDepth": 7
 											},
 											{
@@ -63901,7 +64089,7 @@
 												"sizeBytes": 25220,
 												"lines": 593,
 												"dependencyCount": 5,
-												"dependentCount": 7,
+												"dependentCount": 8,
 												"dependencyDepth": 6
 											},
 											{
@@ -63922,10 +64110,10 @@
 												"path": "include/relativistic/render/vulkan/vulkan_pipeline_cache.hpp",
 												"language": "C++ Header",
 												"category": "header",
-												"sizeBytes": 37176,
-												"lines": 955,
+												"sizeBytes": 39219,
+												"lines": 1011,
 												"dependencyCount": 3,
-												"dependentCount": 4,
+												"dependentCount": 5,
 												"dependencyDepth": 5
 											}
 										]
@@ -63975,7 +64163,7 @@
 										"sizeBytes": 1425,
 										"lines": 26,
 										"dependencyCount": 0,
-										"dependentCount": 8,
+										"dependentCount": 9,
 										"dependencyDepth": 0
 									},
 									{
@@ -63999,7 +64187,7 @@
 										"sizeBytes": 63483,
 										"lines": 1771,
 										"dependencyCount": 2,
-										"dependentCount": 57,
+										"dependentCount": 58,
 										"dependencyDepth": 4
 									},
 									{
@@ -64032,7 +64220,7 @@
 										"path": "include/relativistic/render/software_compute_engine.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 73378,
+										"sizeBytes": 73413,
 										"lines": 1331,
 										"dependencyCount": 19,
 										"dependentCount": 7,
@@ -65464,11 +65652,11 @@
 								"stats": {
 									"directFiles": 11,
 									"totalFiles": 11,
-									"sizeBytes": 95996,
-									"sizeKB": 93.75,
-									"lines": 2985,
-									"codeLines": 2505,
-									"characters": 95996,
+									"sizeBytes": 96736,
+									"sizeKB": 94.47,
+									"lines": 3001,
+									"codeLines": 2521,
+									"characters": 96736,
 									"languages": [
 										"C++ Header"
 									]
@@ -65516,8 +65704,8 @@
 										"path": "include/relativistic/uncertainty/monte_carlo_bundle.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 3767,
-										"lines": 114,
+										"sizeBytes": 4137,
+										"lines": 122,
 										"dependencyCount": 6,
 										"dependentCount": 1,
 										"dependencyDepth": 4
@@ -65540,8 +65728,8 @@
 										"path": "include/relativistic/uncertainty/pce_geodesic.hpp",
 										"language": "C++ Header",
 										"category": "header",
-										"sizeBytes": 5468,
-										"lines": 153,
+										"sizeBytes": 5838,
+										"lines": 161,
 										"dependencyCount": 4,
 										"dependentCount": 1,
 										"dependencyDepth": 4
@@ -65674,11 +65862,11 @@
 				"stats": {
 					"directFiles": 23,
 					"totalFiles": 23,
-					"sizeBytes": 627924,
-					"sizeKB": 613.21,
-					"lines": 14996,
-					"codeLines": 13771,
-					"characters": 627924,
+					"sizeBytes": 627966,
+					"sizeKB": 613.25,
+					"lines": 14998,
+					"codeLines": 13773,
+					"characters": 627966,
 					"languages": [
 						"Compute Shader",
 						"GLSL Shader"
@@ -65835,8 +66023,8 @@
 						"path": "shaders/geodesic_tracer_main.glsl",
 						"language": "GLSL Shader",
 						"category": "shader",
-						"sizeBytes": 51120,
-						"lines": 1108,
+						"sizeBytes": 51162,
+						"lines": 1110,
 						"dependencyCount": 16,
 						"dependentCount": 4,
 						"dependencyDepth": 1
@@ -66278,12 +66466,12 @@
 				"path": "tests",
 				"stats": {
 					"directFiles": 87,
-					"totalFiles": 90,
-					"sizeBytes": 534699,
-					"sizeKB": 522.17,
-					"lines": 11024,
-					"codeLines": 9784,
-					"characters": 534699,
+					"totalFiles": 91,
+					"sizeBytes": 544884,
+					"sizeKB": 532.11,
+					"lines": 11244,
+					"codeLines": 9988,
+					"characters": 544884,
 					"languages": [
 						"C++ Header",
 						"C++ Source"
@@ -66295,13 +66483,13 @@
 						"type": "directory",
 						"path": "tests/support",
 						"stats": {
-							"directFiles": 3,
-							"totalFiles": 3,
-							"sizeBytes": 24129,
-							"sizeKB": 23.56,
-							"lines": 574,
-							"codeLines": 514,
-							"characters": 24129,
+							"directFiles": 4,
+							"totalFiles": 4,
+							"sizeBytes": 29981,
+							"sizeKB": 29.28,
+							"lines": 729,
+							"codeLines": 655,
+							"characters": 29981,
 							"languages": [
 								"C++ Header"
 							]
@@ -66318,6 +66506,18 @@
 								"dependencyCount": 4,
 								"dependentCount": 2,
 								"dependencyDepth": 13
+							},
+							{
+								"name": "gpu_test_utils.hpp",
+								"type": "file",
+								"path": "tests/support/gpu_test_utils.hpp",
+								"language": "C++ Header",
+								"category": "header",
+								"sizeBytes": 5852,
+								"lines": 155,
+								"dependencyCount": 6,
+								"dependentCount": 3,
+								"dependencyDepth": 8
 							},
 							{
 								"name": "metric_checks.hpp",
@@ -66963,9 +67163,9 @@
 						"path": "tests/test_pipeline_parity.cpp",
 						"language": "C++ Source",
 						"category": "source",
-						"sizeBytes": 16540,
-						"lines": 421,
-						"dependencyCount": 7,
+						"sizeBytes": 18540,
+						"lines": 452,
+						"dependencyCount": 8,
 						"dependentCount": 0,
 						"dependencyDepth": 12
 					},
@@ -67119,9 +67319,9 @@
 						"path": "tests/test_schwarzschild_shadow_render.cpp",
 						"language": "C++ Source",
 						"category": "source",
-						"sizeBytes": 6026,
-						"lines": 147,
-						"dependencyCount": 4,
+						"sizeBytes": 6898,
+						"lines": 158,
+						"dependencyCount": 3,
 						"dependentCount": 0,
 						"dependencyDepth": 12
 					},
@@ -67215,8 +67415,8 @@
 						"path": "tests/test_static_metrics.cpp",
 						"language": "C++ Source",
 						"category": "source",
-						"sizeBytes": 11165,
-						"lines": 221,
+						"sizeBytes": 11323,
+						"lines": 225,
 						"dependencyCount": 12,
 						"dependentCount": 0,
 						"dependencyDepth": 4
@@ -67371,9 +67571,9 @@
 						"path": "tests/test_vulkan_compute_pipeline.cpp",
 						"language": "C++ Source",
 						"category": "source",
-						"sizeBytes": 9391,
-						"lines": 198,
-						"dependencyCount": 4,
+						"sizeBytes": 10694,
+						"lines": 217,
+						"dependencyCount": 5,
 						"dependentCount": 0,
 						"dependencyDepth": 12
 					},
@@ -67397,8 +67597,8 @@
 				"path": "CMakeLists.txt",
 				"language": "CMake",
 				"category": "build",
-				"sizeBytes": 73048,
-				"lines": 1434,
+				"sizeBytes": 73344,
+				"lines": 1444,
 				"dependencyCount": 17,
 				"dependentCount": 0,
 				"dependencyDepth": 2

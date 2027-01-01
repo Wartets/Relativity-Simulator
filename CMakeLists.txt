@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.035
+	VERSION 0.5.4.036
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -1101,6 +1101,25 @@ if (WIN32)
 			PROPERTIES OBJECT_DEPENDS "${ENGINE_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/app.manifest"
 		)
 		set(ENGINE_HAS_RESOURCES ON)
+
+		if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/cluster_worker.ico")
+			set(CLUSTER_WORKER_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/resources/cluster_worker.ico")
+		else()
+			set(CLUSTER_WORKER_ICON_FILE "${ENGINE_ICON_FILE}")
+		endif()
+		if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/headless_exporter.ico")
+			set(HEADLESS_EXPORTER_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/resources/headless_exporter.ico")
+		else()
+			set(HEADLESS_EXPORTER_ICON_FILE "${ENGINE_ICON_FILE}")
+		endif()
+		if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/startup_preview.ico")
+			set(STARTUP_PREVIEW_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/resources/startup_preview.ico")
+		else()
+			set(STARTUP_PREVIEW_ICON_FILE "${ENGINE_ICON_FILE}")
+		endif()
+		set(CLUSTER_WORKER_ICON_RESOURCE_PATH "${CLUSTER_WORKER_ICON_FILE}")
+		set(HEADLESS_EXPORTER_ICON_RESOURCE_PATH "${HEADLESS_EXPORTER_ICON_FILE}")
+		set(STARTUP_PREVIEW_ICON_RESOURCE_PATH "${STARTUP_PREVIEW_ICON_FILE}")
 	else()
 		message(WARNING "resources/icon.ico was not found; the executable is built without embedded icon, manifest and version resources.")
 	endif()
@@ -1182,7 +1201,7 @@ if (WIN32 AND ENGINE_HAS_RESOURCES)
 	list(APPEND HEADLESS_EXPORTER_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.rc)
 	set_source_files_properties(
 		${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.rc
-		PROPERTIES OBJECT_DEPENDS "${ENGINE_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.manifest"
+		PROPERTIES OBJECT_DEPENDS "${HEADLESS_EXPORTER_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/headless_exporter.manifest"
 	)
 endif()
 add_executable(HeadlessExporter ${HEADLESS_EXPORTER_SOURCES})
@@ -1224,7 +1243,13 @@ endif()
 
 set(STARTUP_PREVIEW_SOURCES apps/startup_preview/main.cpp)
 if (WIN32 AND ENGINE_HAS_RESOURCES)
-	list(APPEND STARTUP_PREVIEW_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
+	configure_file(resources/startup_preview.manifest ${CMAKE_CURRENT_BINARY_DIR}/startup_preview.manifest @ONLY)
+	configure_file(resources/startup_preview.rc.in ${CMAKE_CURRENT_BINARY_DIR}/startup_preview.rc @ONLY)
+	list(APPEND STARTUP_PREVIEW_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/startup_preview.rc)
+	set_source_files_properties(
+		${CMAKE_CURRENT_BINARY_DIR}/startup_preview.rc
+		PROPERTIES OBJECT_DEPENDS "${STARTUP_PREVIEW_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/startup_preview.manifest"
+	)
 endif()
 
 add_executable(startup_preview ${STARTUP_PREVIEW_SOURCES})
@@ -1266,7 +1291,7 @@ if (ENGINE_ENABLE_DISTRIBUTED)
 		list(APPEND CLUSTER_WORKER_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.rc)
 		set_source_files_properties(
 			${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.rc
-			PROPERTIES OBJECT_DEPENDS "${ENGINE_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.manifest"
+			PROPERTIES OBJECT_DEPENDS "${CLUSTER_WORKER_ICON_FILE};${CMAKE_CURRENT_BINARY_DIR}/cluster_worker.manifest"
 		)
 	endif()
 	add_executable(ClusterWorker ${CLUSTER_WORKER_SOURCES})
@@ -1407,6 +1432,27 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/textures")
 		COMPONENT RuntimeData
 		FILES_MATCHING PATTERN "*.png" PATTERN "*.txt"
 	)
+endif()
+
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+	if (APPLE)
+		install(DIRECTORY resources
+			DESTINATION ${CMAKE_INSTALL_DATADIR}/relativistic-engine
+			COMPONENT RuntimeData
+			FILES_MATCHING PATTERN "*.icns" PATTERN "*.png"
+		)
+	elseif (UNIX)
+		install(DIRECTORY resources
+			DESTINATION ${CMAKE_INSTALL_DATADIR}/relativistic-engine
+			COMPONENT RuntimeData
+			FILES_MATCHING PATTERN "*.png"
+		)
+		install(DIRECTORY resources/
+			DESTINATION ${CMAKE_INSTALL_DATADIR}/pixmaps
+			COMPONENT RuntimeData
+			FILES_MATCHING PATTERN "*.png"
+		)
+	endif()
 endif()
 
 include(InstallRequiredSystemLibraries)

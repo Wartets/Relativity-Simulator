@@ -71,10 +71,10 @@ static void apply_console_icon() noexcept {
 	HICON big_icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APPLICATION_ICON), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
 	HICON small_icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APPLICATION_ICON), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
 	if (big_icon == nullptr) {
-		big_icon = static_cast<HICON>(LoadImageW(nullptr, L"resources/icon.ico", IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE));
+		big_icon = static_cast<HICON>(LoadImageW(nullptr, L"resources/headless_exporter.ico", IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE));
 	}
 	if (small_icon == nullptr) {
-		small_icon = static_cast<HICON>(LoadImageW(nullptr, L"resources/icon.ico", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
+		small_icon = static_cast<HICON>(LoadImageW(nullptr, L"resources/headless_exporter.ico", IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
 	}
 	if (big_icon != nullptr) {
 		SendMessageW(console, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big_icon));

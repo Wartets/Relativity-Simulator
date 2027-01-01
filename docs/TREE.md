@@ -877,12 +877,24 @@ Relativity-Simulator/
 ├── resources/
 │   ├── app.manifest
 │   ├── app.rc.in
+│   ├── cluster_worker.icns
+│   ├── cluster_worker.ico
 │   ├── cluster_worker.manifest
+│   ├── cluster_worker.png
 │   ├── cluster_worker.rc.in
+│   ├── headless_exporter.icns
+│   ├── headless_exporter.ico
 │   ├── headless_exporter.manifest
+│   ├── headless_exporter.png
 │   ├── headless_exporter.rc.in
+│   ├── icon.icns
 │   ├── icon.ico
-│   └── icon.png
+│   ├── icon.png
+│   ├── startup_preview.icns
+│   ├── startup_preview.ico
+│   ├── startup_preview.manifest
+│   ├── startup_preview.png
+│   └── startup_preview.rc.in
 │
 ├── scenarios/
 │   ├── alcubierre_warp_bubble.yaml

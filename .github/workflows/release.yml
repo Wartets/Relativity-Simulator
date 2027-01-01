@@ -878,7 +878,7 @@ jobs:
           if [ -f README.md ]; then
             cp README.md bundle/
           fi
-          for req_dir in bundle/shaders/compiled/current bundle/scenarios bundle/textures bundle/assets; do
+          for req_dir in bundle/shaders/compiled/current bundle/scenarios bundle/assets/textures bundle/assets; do
             if [ ! -d "$req_dir" ] || [ -z "$(ls -A "$req_dir" 2>/dev/null || true)" ]; then
               echo "Required runtime directory missing or empty: $req_dir" >&2
               exit 1

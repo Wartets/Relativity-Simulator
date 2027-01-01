@@ -6,7 +6,7 @@ if (WIN32)
 endif()
 
 project(RelativisticEngine
-	VERSION 0.5.4.030
+	VERSION 0.5.4.031
 	DESCRIPTION "Relativistic Physics and Raytracing Engine"
 	LANGUAGES C CXX
 )
@@ -645,6 +645,10 @@ endif()
 
 include(CTest)
 enable_testing()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/CTestCustom.cmake"
+	"set(CTEST_CUSTOM_MAXIMUM_PASSED_TEST_OUTPUT_SIZE 10485760)\n"
+	"set(CTEST_CUSTOM_MAXIMUM_FAILED_TEST_OUTPUT_SIZE 10485760)\n"
+)
 
 add_executable(test_memory_arena tests/test_memory_arena.cpp)
 target_link_libraries(test_memory_arena PRIVATE relativistic_core)

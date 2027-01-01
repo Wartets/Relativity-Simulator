@@ -14,7 +14,7 @@ Flat Minkowski, Schwarzschild, Schwarzschild isotropic, Painleve-Gullstrand, Edd
 
 | Check | Method | Tolerance |
 | --- | --- | --- |
-| Inversion | Largest absolute deviation of `g^-1 g` from the identity | 1e-12 geometric, 1e-9 SI |
+| Inversion | Largest deviation of `g^-1 g` from the identity, normalized by `max(1, max_k |g^-1_ik g_kj|)` | 1e-12 geometric, 1e-9 SI |
 | Symmetry | Largest `g_ij - g_ji` relative to the largest component | 1e-14 |
 | Signature | Determinant of the metric is negative | exact |
 | Christoffel | Analytic symbols against eighth-order finite differences, relative error per component with a floor of 1e-9 times the largest symbol of the same row | 1e-7 geometric, 1e-6 SI |

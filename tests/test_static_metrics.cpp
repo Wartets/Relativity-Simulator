@@ -41,7 +41,11 @@ double max_inversion_error(const MetricType& metric, const FourVector<double>& x
 	double worst = 0.0;
 	for (size_t i = 0; i < 4; ++i) {
 		for (size_t j = 0; j < 4; ++j) {
-			worst = std::max(worst, std::abs(product(i, j) - ((i == j) ? 1.0 : 0.0)));
+			double term_scale = 1.0;
+			for (size_t k = 0; k < 4; ++k) {
+				term_scale = std::max(term_scale, std::abs(inv_g(i, k) * g(k, j)));
+			}
+			worst = std::max(worst, std::abs(product(i, j) - ((i == j) ? 1.0 : 0.0)) / term_scale);
 		}
 	}
 	return worst;

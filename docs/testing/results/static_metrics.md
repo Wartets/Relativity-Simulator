@@ -4,11 +4,11 @@ Verifies the static and exotic spacetime metrics: metric inversion, symmetry, Lo
 
 | Property | Value |
 | --- | --- |
-| Status | FAILED |
+| Status | PASSED |
 | Checks | 89 |
-| Failed checks | 2 |
-| Duration | 0.004013 s |
-| Generated | 2026-12-31 19:14:29 UTC |
+| Failed checks | 0 |
+| Duration | 0.00481 s |
+| Generated | 2027-01-01 15:32:41 UTC |
 
 ## Static spherical metrics in geometric units
 
@@ -61,12 +61,12 @@ Verifies the static and exotic spacetime metrics: metric inversion, symmetry, Lo
 | PASS | Schwarzschild isotropic [SI] metric has Lorentzian signature (negative determinant) |  |
 | PASS | Schwarzschild isotropic [SI] analytic Christoffel symbols match eighth-order finite differences | value=3.45103e-13 limit=1e-06 |
 | PASS | Schwarzschild isotropic [SI] Christoffel symbols are symmetric in the lower indices | value=0 limit=1e-14 |
-| FAIL | Painleve-Gullstrand [SI] inverse metric times metric equals identity | value=1.49012e-08 limit=1e-09 |
+| PASS | Painleve-Gullstrand [SI] inverse metric times metric equals identity | value=1.38929e-16 limit=1e-09 |
 | PASS | Painleve-Gullstrand [SI] metric tensor is symmetric | value=0 limit=1e-14 |
 | PASS | Painleve-Gullstrand [SI] metric has Lorentzian signature (negative determinant) |  |
 | PASS | Painleve-Gullstrand [SI] analytic Christoffel symbols match eighth-order finite differences | value=8.38412e-14 limit=1e-06 |
 | PASS | Painleve-Gullstrand [SI] Christoffel symbols are symmetric in the lower indices | value=0 limit=1e-14 |
-| FAIL | Eddington-Finkelstein [SI] inverse metric times metric equals identity | value=2.98023e-08 limit=1e-09 |
+| PASS | Eddington-Finkelstein [SI] inverse metric times metric equals identity | value=1.24262e-16 limit=1e-09 |
 | PASS | Eddington-Finkelstein [SI] metric tensor is symmetric | value=0 limit=1e-14 |
 | PASS | Eddington-Finkelstein [SI] metric has Lorentzian signature (negative determinant) |  |
 | PASS | Eddington-Finkelstein [SI] analytic Christoffel symbols match eighth-order finite differences | value=8.38412e-14 limit=1e-06 |

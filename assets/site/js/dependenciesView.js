@@ -52,6 +52,8 @@ export class DependenciesController {
 		this.zoomInBtn = document.getElementById("deps-zoom-in");
 		this.resetBtn = document.getElementById("deps-reset-camera");
 		this.rerunPhysicsBtn = document.getElementById("deps-rerun-physics");
+		this.resetDefaultsBtn = document.getElementById("deps-reset-defaults");
+		this.exportPngBtn = document.getElementById("deps-export-png");
 		this.livePhysicsCheckbox = document.getElementById("deps-live-physics");
 		this.repulsionRange = document.getElementById("deps-repulsion-range");
 		this.springRange = document.getElementById("deps-spring-range");
@@ -154,10 +156,11 @@ export class DependenciesController {
 		const min = Number(el.min || 0);
 		const max = Number(el.max || 1);
 		const ratio = max > min ? (Number(el.value) - min) / (max - min) : 0.5;
-		const thumbX = rect.left + 6 + ratio * Math.max(0, rect.width - 12);
+		const rawX = rect.left + 6 + ratio * Math.max(0, rect.width - 12);
+		const thumbX = Math.min(window.innerWidth - 28, Math.max(28, rawX));
 		this.sliderTooltipEl.textContent = this.getSliderDisplayValue(el);
 		this.sliderTooltipEl.style.left = `${thumbX}px`;
-		this.sliderTooltipEl.style.top = `${rect.top - 6}px`;
+		this.sliderTooltipEl.style.top = `${rect.bottom + 6}px`;
 		this.sliderTooltipEl.hidden = false;
 	}
 
@@ -423,6 +426,102 @@ export class DependenciesController {
 		this.renderLegend();
 	}
 
+	resetDefaults() {
+		try {
+			localStorage.removeItem(DEPS_PREFS_KEY);
+		} catch {}
+		this.searchQuery = "";
+		this.languageFilter = "";
+		this.categoryFilter = "";
+		if (this.searchInput) { this.searchInput.value = ""; }
+		if (this.langSelect) { this.langSelect.value = ""; }
+		if (this.catSelect) { this.catSelect.value = ""; }
+		if (this.layoutSelect) {
+			this.layoutSelect.value = "force";
+			this.renderer.layoutMode = "force";
+		}
+		if (this.nodeColorSelect) {
+			this.nodeColorSelect.value = "depth";
+			this.renderer.styleOptions.nodeColorMode = "depth";
+		}
+		if (this.edgeColorSelect) {
+			this.edgeColorSelect.value = "source";
+			this.renderer.styleOptions.edgeColorMode = "source";
+		}
+		if (this.dragNodesCheckbox) {
+			this.dragNodesCheckbox.checked = false;
+			this.renderer.setDragNodesEnabled(false);
+		}
+		if (this.hideIsolatedCheckbox) { this.hideIsolatedCheckbox.checked = false; }
+		if (this.isolateSelectionCheckbox) { this.isolateSelectionCheckbox.checked = true; }
+		if (this.showLabelsCheckbox) {
+			this.showLabelsCheckbox.checked = true;
+			this.renderer.styleOptions.showLabels = true;
+		}
+		if (this.showClustersCheckbox) {
+			this.showClustersCheckbox.checked = true;
+			this.renderer.styleOptions.showClusters = true;
+		}
+		if (this.showArrowsCheckbox) {
+			this.showArrowsCheckbox.checked = true;
+			this.renderer.styleOptions.showArrows = true;
+		}
+		if (this.edgesFocusOnlyCheckbox) {
+			this.edgesFocusOnlyCheckbox.checked = false;
+			this.renderer.styleOptions.focusEdgesOnly = false;
+		}
+		if (this.livePhysicsCheckbox) {
+			this.livePhysicsCheckbox.checked = true;
+			this.renderer.setLivePhysicsEnabled(true);
+		}
+		this.renderer.styleOptions.spacingScale = DEFAULT_PHYSICS_CONFIG.spacingScale;
+		this.renderer.styleOptions.nodeScale = DEFAULT_PHYSICS_CONFIG.nodeScale;
+		this.renderer.styleOptions.edgeAlpha = DEFAULT_PHYSICS_CONFIG.edgeAlpha;
+		this.renderer.physicsOptions.repulsionScale = DEFAULT_PHYSICS_CONFIG.repulsionScale;
+		this.renderer.physicsOptions.springScale = DEFAULT_PHYSICS_CONFIG.springScale;
+		this.renderer.physicsOptions.damping = DEFAULT_PHYSICS_CONFIG.damping;
+		this.renderer.physicsOptions.gravityScale = DEFAULT_PHYSICS_CONFIG.gravityScale;
+		this.initControlDefaults();
+		this.updateSliderLabels();
+		this.applyFilters();
+		this.renderer.fitToScreen();
+		this.renderLegend();
+		this.savePreferences();
+	}
+
+	exportPng() {
+		const glCanvas = this.renderer.glCanvas;
+		const labelCanvas = this.renderer.labelCanvas;
+		if (!glCanvas || !labelCanvas || glCanvas.width <= 0 || glCanvas.height <= 0) {
+			return;
+		}
+		this.renderer.render();
+		const outCanvas = document.createElement("canvas");
+		outCanvas.width = glCanvas.width;
+		outCanvas.height = glCanvas.height;
+		const ctx = outCanvas.getContext("2d");
+		if (!ctx) {
+			return;
+		}
+		ctx.fillStyle = this.renderer.isDark ? "#0d0f12" : "#ffffff";
+		ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+		ctx.drawImage(glCanvas, 0, 0);
+		ctx.drawImage(labelCanvas, 0, 0);
+		outCanvas.toBlob((blob) => {
+			if (!blob) {
+				return;
+			}
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = "dependency-graph.png";
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			URL.revokeObjectURL(url);
+		}, "image/png");
+	}
+
 	bindControls() {
 		if (this.searchInput) {
 			this.searchInput.addEventListener("input", () => {
@@ -512,6 +611,16 @@ export class DependenciesController {
 		if (this.rerunPhysicsBtn) {
 			this.rerunPhysicsBtn.addEventListener("click", () => {
 				this.renderer.relaunchPhysics();
+			});
+		}
+		if (this.resetDefaultsBtn) {
+			this.resetDefaultsBtn.addEventListener("click", () => {
+				this.resetDefaults();
+			});
+		}
+		if (this.exportPngBtn) {
+			this.exportPngBtn.addEventListener("click", () => {
+				this.exportPng();
 			});
 		}
 		if (this.livePhysicsCheckbox) {
@@ -842,6 +951,16 @@ export class DependenciesController {
 		wrapper.appendChild(header);
 		wrapper.appendChild(childContainer);
 		return wrapper;
+	}
+
+	resetToInitialView() {
+		if (this.loaded) {
+			this.selectFile(null, false);
+			this.renderer.fitToScreen();
+			if (this.inspectorPanel) {
+				this.inspectorPanel.scrollTop = 0;
+			}
+		}
 	}
 
 	selectFile(path, shouldFocus = true) {

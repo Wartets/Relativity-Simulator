@@ -9,21 +9,42 @@ Deterministic simulation and ray-tracing engine for General Relativity, Post-New
 
 ---
 
+## Downloads & Prebuilt Releases
+
+Prebuilt binaries and runtime data archives are published automatically for Windows (x64), Linux (x64), and macOS (Universal arm64 + x86_64):
+
+- **Latest Stable Release**: [GitHub Latest Release](https://github.com/Wartets/Relativity-Simulator/releases/latest) | [Documentation Site (Stable)](https://wartets.github.io/Relativity-Simulator/#view=downloads&tag=latest-stable)
+- **Latest Development Build (Unstable)**: [GitHub Releases](https://github.com/Wartets/Relativity-Simulator/releases) | [Documentation Site (Dev)](https://wartets.github.io/Relativity-Simulator/#view=downloads&tag=latest-dev)
+- **All Releases & Git Tags**: [GitHub Releases & Tags](https://github.com/Wartets/Relativity-Simulator/releases) | [Documentation Site (Downloads)](https://wartets.github.io/Relativity-Simulator/#view=downloads)
+
+Each release provides:
+
+- **Relativistic Engine & Startup Preview**: desktop simulator archives and installers (`Relativity-Simulator_v<version>_<platform>`).
+- **Standalone Tools**: `ClusterWorker` and `HeadlessExporter` per-platform archives.
+- **Runtime Data Archive** (`Relativity-Simulator_v<version>_Runtime-Data.zip`): required `assets`, `docs`, `scenarios`, `textures`, and compiled SPIR-V shaders. Extract this archive into the same directory as the executable before launching portable builds.
+- **Verification & Symbols**: `SHA256SUMS.txt`, `build-manifest.json`, `sbom.spdx.json`, `THIRD_PARTY_NOTICES.txt`, and debug symbol archives (`PDB`, `DWARF`, `dSYM`).
+
 ## Documentation Map
 
-Primary references:
+Online portal: [Documentation Site](https://wartets.github.io/Relativity-Simulator/)
 
-- [System Description](docs/DESCRIPTION.md): scientific scope, runtime modes, validation targets.
-- [Technical Architecture](docs/ARCHITECTURE.md): subsystem structure, scheduling, concurrency, precision model.
-- [Technical Manual](docs/TECHNICAL_MANUAL.md): component-level implementation and engineering constraints.
-- [Mathematical Formulation](docs/MATHEMATICAL_FORMULATION.md): equations, metrics, transport formalisms, PN terms.
-- [File Formats & I/O](docs/FILE_FORMATS.md): YAML schema, FITS/HDF5/VTK formats, SPICE/HORIZONS ingestion, cluster configuration.
-- [CLI & REPL Reference](docs/CLI_REFERENCE.md): interactive commands, headless exporter options, cluster worker daemon.
-- [Testing Guide](docs/testing/README.md): test suite structure, writing rules, and validation targets.
-- [Documentation Index](docs/INDEX.md): index of the documentation set.
-- [Source Tree](docs/TREE.md): repository layout.
+Primary references (GitHub repository | Documentation Site):
 
----
+- **System Description**: [GitHub](docs/DESCRIPTION.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FDESCRIPTION.md) - scientific scope, runtime modes, validation targets.
+- **Technical Architecture**: [GitHub](docs/ARCHITECTURE.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FARCHITECTURE.md) - subsystem structure, scheduling, concurrency, precision model.
+- **Technical Manual**: [GitHub](docs/TECHNICAL_MANUAL.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FTECHNICAL_MANUAL.md) - component-level implementation and engineering constraints.
+- **Mathematical Formulation**: [GitHub](docs/MATHEMATICAL_FORMULATION.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FMATHEMATICAL_FORMULATION.md) - equations, metrics, transport formalisms, PN terms.
+- **File Formats & I/O**: [GitHub](docs/FILE_FORMATS.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FFILE_FORMATS.md) - YAML schema, FITS/HDF5/VTK formats, SPICE/HORIZONS ingestion, cluster configuration.
+- **CLI & REPL Reference**: [GitHub](docs/CLI_REFERENCE.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FCLI_REFERENCE.md) - interactive commands, headless exporter options, cluster worker daemon.
+- **Testing Guide**: [GitHub](docs/testing/README.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2Ftesting%2FREADME.md) - test suite structure, writing rules, and validation targets.
+- **Documentation Index**: [GitHub](docs/INDEX.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FINDEX.md) - index of the documentation set.
+- **Source Tree**: [GitHub](docs/TREE.md) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FTREE.md) - repository layout.
+
+Interactive site sections:
+
+- **Media Gallery**: [GitHub](assets/media) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#view=media) - recorded renders and trajectory animations.
+- **Dependency Graph**: [GitHub](docs/dependencies.json) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#view=dependencies) - interactive source and shader include graph.
+- **Downloads Portal**: [GitHub Releases](https://github.com/Wartets/Relativity-Simulator/releases) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#view=downloads) - release packages, checksums, and source archives.
 
 ## Key Features
 
@@ -148,22 +169,18 @@ Primary references:
   - [Continuous Jacobi-Lyapunov covariance matrix differential propagation](docs/MATHEMATICAL_FORMULATION.md#73-lyapunov-covariance-matrix-differential-propagation) ([Description](docs/DESCRIPTION.md#72-uncertainty-propagation-frameworks)).
   - [Generalized polynomial chaos expansions (gPCE) on Hermite and Legendre bases](docs/MATHEMATICAL_FORMULATION.md#75-generalized-polynomial-chaos-expansion--numerical-quadratures) ([Description](docs/DESCRIPTION.md#72-uncertainty-propagation-frameworks)).
 
----
-
 ## Visual Overview
 
-The visual renders and trajectory sequences below were recorded and generated using the integrated [Capture Studio](docs/ARCHITECTURE.md#210-capture-subsystem) workspace widget.
+The visual renders and trajectory sequences below were recorded and generated using the integrated Capture Studio workspace widget ([GitHub](docs/ARCHITECTURE.md#210-capture-subsystem) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#doc=docs%2FARCHITECTURE.md&section=210-capture-subsystem)). Additional renders are available in the Media Gallery ([GitHub](assets/media) | [Documentation Site](https://wartets.github.io/Relativity-Simulator/#view=media)).
 
 <p align="center">
-  <img src="/assets/media/schwarzschild_preview.png" alt="Curved Spacetime Null Geodesic Ray-Tracing (Schwarzschild Metric, M = 60.00)" width="100%">
+  <img src="/assets/media/schwarzschild_preview.png" alt="Curved Spacetime Null Geodesic Ray-Tracing (Schwarzschild Metric, M = 60.00)" width="90%">
 </p>
 
 <p align="center">
-  <img src="/assets/media/schwarzschild_orbit_passby.gif" alt="Schwarzschild Metric Flyby Trajectory (M = 60.00)" width="49.5%">
-  <img src="/assets/media/schwarzschild_infall.gif" alt="Schwarzschild Metric Infall Trajectory (M = 60.00)" width="49.5%">
+  <img src="/assets/media/schwarzschild_orbit_passby.gif" alt="Schwarzschild Metric Flyby Trajectory (M = 60.00)" width="44.5%">
+  <img src="/assets/media/schwarzschild_infall.gif" alt="Schwarzschild Metric Infall Trajectory (M = 60.00)" width="44.5%">
 </p>
-
----
 
 ## Building and Installation
 
@@ -181,11 +198,12 @@ The visual renders and trajectory sequences below were recorded and generated us
   - Linux: `libvulkan-dev` (Debian/Ubuntu) or `vulkan-loader-devel` (Fedora/RHEL)
   - macOS: MoltenVK runtime (`brew install molten-vk vulkan-headers vulkan-loader` or LunarG Vulkan SDK)
   - Windows: LunarG Vulkan SDK
-- `glslangValidator` (recommended for compiling compute shaders to SPIR-V bytecode):
+- `glslangValidator` (recommended for compiling compute shaders to SPIR-V bytecode) and `spirv-opt` (optional SPIR-V optimizer):
   - Linux: `glslang-tools` / `glslang`
   - macOS: `brew install glslang`
   - Windows: included in LunarG Vulkan SDK
-- OpenGL and GLFW (automatically fetched and built via CMake FetchContent)
+- OpenGL (system/driver library)
+- GLFW, Dear ImGui, and ImPlot (automatically fetched and built via CMake FetchContent)
 - ENet and LZ4 (automatically fetched and built via CMake FetchContent when `ENGINE_ENABLE_DISTRIBUTED=ON`, enabled by default)
 - `ffmpeg` (optional run-time dependency for automated video assembly in Capture Studio)
 
@@ -203,8 +221,6 @@ The visual renders and trajectory sequences below were recorded and generated us
 | `ENGINE_NATIVE_OPTIMIZATION` | Boolean | `OFF` | Tune CPU instructions for the host compilation architecture (`-march=native`). |
 | `CMAKE_OSX_DEPLOYMENT_TARGET` | String | `11.0`/`10.15` | Minimum target macOS deployment version. |
 
----
-
 ### Windows 11 (MSVC 2022 & MinGW-w64)
 
 
@@ -215,8 +231,8 @@ Install Visual Studio 2022 Community/Professional with the "Desktop development 
 #### Development Build (MSVC 2022)
 
 ```powershell
-cmake -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
+cmake -B build -A x64
+cmake --build build --config Release --parallel $env:NUMBER_OF_PROCESSORS
 ```
 
 #### Release Build (MinGW-w64 Portable Static Binary)
@@ -225,8 +241,6 @@ cmake --build build --config Release -j $env:NUMBER_OF_PROCESSORS
 cmake -S . -B build-release -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO=ON -DENGINE_PORTABLE_EXE=ON
 cmake --build build-release --target RelativisticEngine -j $env:NUMBER_OF_PROCESSORS
 ```
-
----
 
 ### macOS (Apple Silicon & Intel)
 
@@ -290,13 +304,10 @@ cmake --build build -j $(sysctl -n hw.ncpu)
 cmake -B build-universal -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DENGINE_UNIVERSAL_MACOS=ON \
-  -DENABLE_LTO=OFF \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+  -DENABLE_LTO=OFF
 
 cmake --build build-universal -j $(sysctl -n hw.ncpu)
 ```
-
----
 
 ### Linux Distributions
 
@@ -461,8 +472,6 @@ cmake -B build-server -G Ninja \
 cmake --build build-server --target headless_exporter cluster_worker -j $(nproc)
 ```
 
----
-
 ### FreeBSD 13 / 14
 
 ```bash
@@ -476,8 +485,6 @@ cmake -B build -G Ninja \
 
 cmake --build build -j $(sysctl -n hw.ncpu)
 ```
-
----
 
 ### Verification & Analytical Validation
 
@@ -502,8 +509,6 @@ ctest --test-dir build --output-on-failure -j $(nproc 2>/dev/null || sysctl -n h
 ./build/ClusterWorker --auth-token "a8f5c2d3e9b14708215649fbcde71024385960abcedf1234567890abcdef1234" --backend auto
 ```
 
----
-
 ### Profile-Guided Optimization (PGO) Workflow
 
 #### Step 1: Generate Instrument Profile Binary
@@ -521,26 +526,24 @@ cmake -B build-opt -DCMAKE_BUILD_TYPE=Release -DENABLE_PGO_USE=ON
 cmake --build build-opt --config Release -j $(nproc 2>/dev/null || sysctl -n hw.ncpu)
 ```
 
----
-
 ### Installation & Packaging (CPack)
 
 ```bash
-cd build
-cpack -G TGZ
-cpack -G DEB   # Linux Debian/Ubuntu
-cpack -G RPM   # Linux Fedora/RHEL/openSUSE
-cpack -G NSIS  # Windows Nullsoft Installer
-cpack -G DragNDrop # macOS DMG
+cpack --config build/CPackConfig.cmake -G TGZ -B dist
+cpack --config build/CPackConfig.cmake -G DEB -B dist                   # Linux Debian/Ubuntu (requires dpkg-dev, file)
+cpack --config build/CPackConfig.cmake -G RPM -B dist                   # Linux Fedora/RHEL/openSUSE
+cpack --config build/CPackConfig.cmake -C Release -G "ZIP;NSIS" -B dist # Windows ZIP & NSIS installer
+cpack --config build/CPackConfig.cmake -G DragNDrop -B dist             # macOS DMG
 ```
-
----
 
 ## Quickstart
 
 ### Interactive Workspace & REPL Mode
 ```bash
 ./build/RelativisticEngine
+./build/RelativisticEngine --no-splash
+./build/RelativisticEngine --precompile-shaders
+./build/startup_preview
 ```
 Available interactive commands (`warp`, `step`, `set mass`, `status`, etc.) are documented in the [Interactive Terminal Commands (REPL)](docs/CLI_REFERENCE.md#2-interactive-terminal-commands-repl) and navigation keybindings in [Navigation & Viewport Keybindings](docs/CLI_REFERENCE.md#31-navigation--viewport-keybindings).
 
@@ -548,6 +551,7 @@ Available interactive commands (`warp`, `step`, `set mass`, `status`, etc.) are 
 ```bash
 ./build/HeadlessExporter --validate-benchmarks
 ./build/HeadlessExporter --scenario scenarios/kerr_accretion_disk.yaml --output-dir ./output --width 3840 --height 2160
+./build/HeadlessExporter --console
 ```
 Command-line options are documented in [Headless Batch Exporter](docs/CLI_REFERENCE.md#4-headless-batch-exporter-headless_exporter), declarative scenario definitions in [Declarative Scenario Definition](docs/FILE_FORMATS.md#1-declarative-scenario-definition-yaml), and validation targets in [Verification Criteria & Benchmark Protocols](docs/DESCRIPTION.md#12-verification-criteria--benchmark-protocols).
 
@@ -561,8 +565,6 @@ Command-line options are documented in [Headless Batch Exporter](docs/CLI_REFERE
 ```
 Worker options, Slurm HPC submission scripts, and configuration schemas are documented in [Cluster Compute Worker](docs/CLI_REFERENCE.md#5-cluster-compute-worker-cluster_worker) and [Cluster Configuration File](docs/FILE_FORMATS.md#103-configdistributed_clustercfg).
 
----
-
 ## Third-Party Assets and Image Licenses
 
 Sky and panorama assets:
@@ -573,8 +575,6 @@ Sky and panorama assets:
 Earth and planetary assets:
 
 - Solar System Scope Planetary textures (CC BY 4.0): [assets/textures/solarsystemscope/LICENCE.txt](assets/textures/solarsystemscope/LICENCE.txt)
-
----
 
 ## License
 

@@ -1,19 +1,19 @@
 {
 	"metadata": {
 		"schemaVersion": "1.1.0",
-		"version": 31,
+		"version": 32,
 		"projectVersion": "0.5.4.037",
 		"projectName": "RelativisticEngine",
-		"generatedAtUtc": "2027-01-01T20:47:07.2929085Z",
+		"generatedAtUtc": "2027-01-02T01:31:11.0843542Z",
 		"outputPath": "docs/dependencies.json",
 		"eol": "CRLF",
 		"indentation": "tab",
 		"git": {
 			"available": true,
 			"branch": "main",
-			"commit": "5ea0927e51d071c2b9388e06033ac6787a38baa4",
-			"shortCommit": "5ea0927",
-			"tag": "unstable-5ea0927-53192287243-1",
+			"commit": "61e6b422d6801426c1ed72bf91255c6c3c7e9e4b",
+			"shortCommit": "61e6b42",
+			"tag": "unstable-v0.5.4.037",
 			"remoteUrl": "https://github.com/Wartets/Relativity-Simulator.git",
 			"repositoryRoot": "D:/Documents/Github/Relativity-Simulator",
 			"commonDirectory": "D:\\Documents\\Github\\Relativity-Simulator\\.git",
@@ -30,22 +30,22 @@
 			"cxxStandard": "23"
 		},
 		"scanStats": {
-			"totalFiles": 511,
-			"cachedFiles": 508,
-			"analyzedFiles": 3,
+			"totalFiles": 514,
+			"cachedFiles": 503,
+			"analyzedFiles": 11,
 			"removedFiles": 0,
-			"totalSizeBytes": 9190809,
-			"totalSizeKB": 8975.4,
-			"totalSizeMB": 8.765,
-			"totalLines": 208747,
-			"totalCodeLines": 188915,
+			"totalSizeBytes": 9312895,
+			"totalSizeKB": 9094.62,
+			"totalSizeMB": 8.881,
+			"totalLines": 211845,
+			"totalCodeLines": 191832,
 			"totalCommentLines": 19,
-			"totalBlankLines": 19813,
-			"totalCharacters": 9190762,
-			"totalWords": 879539,
-			"totalInternalEdges": 1780,
+			"totalBlankLines": 19994,
+			"totalCharacters": 9312837,
+			"totalWords": 890632,
+			"totalInternalEdges": 1787,
 			"maxDependencyDepth": 21,
-			"durationMs": 27540
+			"durationMs": 18228
 		}
 	},
 	"summary": {
@@ -57,10 +57,10 @@
 				"codeLines": 20626
 			},
 			"JavaScript": {
-				"files": 9,
-				"sizeBytes": 302508,
-				"lines": 8534,
-				"codeLines": 7921
+				"files": 12,
+				"sizeBytes": 424594,
+				"lines": 11632,
+				"codeLines": 10838
 			},
 			"CMake": {
 				"files": 1,
@@ -95,14 +95,14 @@
 		},
 		"byCategory": {
 			"source": 112,
-			"javascript": 9,
+			"javascript": 12,
 			"build": 1,
 			"header": 366,
 			"shader": 23
 		},
 		"byExtension": {
 			".cpp": 112,
-			".js": 9,
+			".js": 12,
 			".txt": 1,
 			".hpp": 365,
 			".h": 1,
@@ -4304,6 +4304,7 @@
 		],
 		"leafFiles": [
 			"assets/site/js/graphRenderer.js",
+			"assets/site/js/icons.js",
 			"include/relativistic/capture/camera_path.hpp",
 			"include/relativistic/capture/capture_progress.hpp",
 			"include/relativistic/capture/expression.hpp",
@@ -4511,11 +4512,11 @@
 				"dependencyCount": 34
 			},
 			{
-				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
+				"path": "include/relativistic/ui/control_panel_window.hpp",
 				"dependencyCount": 31
 			},
 			{
-				"path": "include/relativistic/ui/control_panel_window.hpp",
+				"path": "include/relativistic/ui/viewport/viewport_primary_window.hpp",
 				"dependencyCount": 31
 			},
 			{
@@ -4527,11 +4528,11 @@
 				"dependencyCount": 22
 			},
 			{
-				"path": "include/relativistic/render/software_compute_engine.hpp",
+				"path": "src/distributed/worker_service.cpp",
 				"dependencyCount": 19
 			},
 			{
-				"path": "src/distributed/worker_service.cpp",
+				"path": "include/relativistic/render/software_compute_engine.hpp",
 				"dependencyCount": 19
 			},
 			{
@@ -5390,20 +5391,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 50574,
-			"sizeKB": 49.39,
-			"characters": 50574,
-			"words": 4597,
-			"lines": 1160,
-			"codeLines": 1054,
+			"sizeBytes": 55646,
+			"sizeKB": 54.34,
+			"characters": 55646,
+			"words": 5062,
+			"lines": 1264,
+			"codeLines": 1155,
 			"commentLines": 0,
-			"blankLines": 106,
-			"sha256": "3aeb28ae385be18bd8ff1eb9a927de302ae9733fb1b057a99de2cb420bb755c5",
-			"lastModifiedUtc": "2026-12-18T17:55:16.0345057Z",
+			"blankLines": 109,
+			"sha256": "7a8f2f55712c7a6efa5dfaa918bd0f8d21cdbda34e888385aee07f8312843355",
+			"lastModifiedUtc": "2027-01-02T00:56:13.9338468Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 225,
+			"symbolCount": 249,
 			"includes": {
 				"raw": [
 					{
@@ -5451,20 +5452,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 50280,
-			"sizeKB": 49.1,
-			"characters": 50280,
-			"words": 4581,
-			"lines": 1542,
-			"codeLines": 1447,
+			"sizeBytes": 71162,
+			"sizeKB": 69.49,
+			"characters": 71156,
+			"words": 6268,
+			"lines": 2102,
+			"codeLines": 1989,
 			"commentLines": 0,
-			"blankLines": 95,
-			"sha256": "bcab5f52e4eeaaa1df1da6fb8394e6f33edcb6b4bd4a89f317a53a1a66deca15",
-			"lastModifiedUtc": "2027-01-01T20:01:55.4036017Z",
+			"blankLines": 113,
+			"sha256": "62ed2904b061b62fa4b6bc4e775a7f04396a76f821379b650a49af853889bc24",
+			"lastModifiedUtc": "2027-01-02T01:29:22.6630507Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 252,
+			"symbolCount": 309,
 			"includes": {
 				"raw": [
 					{
@@ -5476,6 +5477,11 @@
 						"path": "./markdown.js",
 						"kind": "js_import",
 						"rawName": "./markdown.js"
+					},
+					{
+						"path": "./docSearch.js",
+						"kind": "js_import",
+						"rawName": "./docSearch.js"
 					},
 					{
 						"path": "./dependenciesView.js",
@@ -5491,12 +5497,25 @@
 						"path": "./analysisView.js",
 						"kind": "js_import",
 						"rawName": "./analysisView.js"
+					},
+					{
+						"path": "./downloadsView.js",
+						"kind": "js_import",
+						"rawName": "./downloadsView.js"
+					},
+					{
+						"path": "./icons.js",
+						"kind": "js_import",
+						"rawName": "./icons.js"
 					}
 				],
 				"internal": [
 					"assets/site/js/analysisView.js",
 					"assets/site/js/dependenciesView.js",
+					"assets/site/js/docSearch.js",
 					"assets/site/js/docsLoader.js",
+					"assets/site/js/downloadsView.js",
+					"assets/site/js/icons.js",
 					"assets/site/js/markdown.js",
 					"assets/site/js/mediaView.js"
 				],
@@ -5511,12 +5530,15 @@
 			"dependencies": [
 				"assets/site/js/analysisView.js",
 				"assets/site/js/dependenciesView.js",
+				"assets/site/js/docSearch.js",
 				"assets/site/js/docsLoader.js",
+				"assets/site/js/downloadsView.js",
+				"assets/site/js/icons.js",
 				"assets/site/js/markdown.js",
 				"assets/site/js/mediaView.js"
 			],
 			"includedBy": [],
-			"dependencyCount": 5,
+			"dependencyCount": 8,
 			"dependentCount": 0,
 			"dependencyDepth": 5,
 			"isRoot": true,
@@ -5531,20 +5553,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 44250,
-			"sizeKB": 43.21,
-			"characters": 44250,
-			"words": 3309,
-			"lines": 1045,
-			"codeLines": 982,
+			"sizeBytes": 48329,
+			"sizeKB": 47.2,
+			"characters": 48329,
+			"words": 3617,
+			"lines": 1164,
+			"codeLines": 1098,
 			"commentLines": 0,
-			"blankLines": 63,
-			"sha256": "5db288ffe933c776e4f9f8ca889f0bb4703f70163b6b5b67dd936789e217a754",
-			"lastModifiedUtc": "2026-12-18T18:34:57.0868361Z",
+			"blankLines": 66,
+			"sha256": "2acca73b4bd4342f25bc93842e82c82c361b4844908187693fba59a7cd908746",
+			"lastModifiedUtc": "2027-01-02T00:50:39.2762999Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 97,
+			"symbolCount": 104,
 			"includes": {
 				"raw": [
 					{
@@ -5591,6 +5613,60 @@
 			"isLeaf": false,
 			"inCycle": false
 		},
+		"assets/site/js/docSearch.js": {
+			"name": "docSearch.js",
+			"relativePath": "assets/site/js/docSearch.js",
+			"directory": "assets/site/js",
+			"extension": ".js",
+			"language": "JavaScript",
+			"category": "javascript",
+			"eol": "CRLF",
+			"sizeBytes": 14868,
+			"sizeKB": 14.52,
+			"characters": 14868,
+			"words": 1764,
+			"lines": 523,
+			"codeLines": 478,
+			"commentLines": 0,
+			"blankLines": 45,
+			"sha256": "2bbba8e4780755683b333f5feaaa225f6350d39b8350c01ff611beafe4b59eae",
+			"lastModifiedUtc": "2027-01-02T01:08:01.1162097Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 136,
+			"includes": {
+				"raw": [
+					{
+						"path": "./markdown.js",
+						"kind": "js_import",
+						"rawName": "./markdown.js"
+					}
+				],
+				"internal": [
+					"assets/site/js/markdown.js"
+				],
+				"external": [],
+				"unresolved": []
+			},
+			"externalLibraries": [],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"assets/site/js/markdown.js"
+			],
+			"includedBy": [
+				"assets/site/js/app.js"
+			],
+			"dependencyCount": 1,
+			"dependentCount": 1,
+			"dependencyDepth": 3,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
 		"assets/site/js/docsLoader.js": {
 			"name": "docsLoader.js",
 			"relativePath": "assets/site/js/docsLoader.js",
@@ -5599,16 +5675,16 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 9135,
-			"sizeKB": 8.92,
-			"characters": 9135,
-			"words": 993,
-			"lines": 292,
-			"codeLines": 274,
+			"sizeBytes": 9322,
+			"sizeKB": 9.1,
+			"characters": 9322,
+			"words": 997,
+			"lines": 296,
+			"codeLines": 278,
 			"commentLines": 0,
 			"blankLines": 18,
-			"sha256": "d102490e181539ca3a7a30aa6f50d0b1cd73568cab967a9b890659d1ff934b27",
-			"lastModifiedUtc": "2026-12-14T00:18:23.6175664Z",
+			"sha256": "2861a35dc86215b752042db3fc9dbd46ea2942e072948621496168a98735c4ca",
+			"lastModifiedUtc": "2027-01-02T00:50:11.3176149Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -5639,11 +5715,80 @@
 				"assets/site/js/analysisView.js",
 				"assets/site/js/app.js",
 				"assets/site/js/dependenciesView.js",
+				"assets/site/js/downloadsView.js",
 				"assets/site/js/mediaView.js"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 4,
+			"dependentCount": 5,
 			"dependencyDepth": 3,
+			"isRoot": false,
+			"isLeaf": false,
+			"inCycle": false
+		},
+		"assets/site/js/downloadsView.js": {
+			"name": "downloadsView.js",
+			"relativePath": "assets/site/js/downloadsView.js",
+			"directory": "assets/site/js",
+			"extension": ".js",
+			"language": "JavaScript",
+			"category": "javascript",
+			"eol": "CRLF",
+			"sizeBytes": 61169,
+			"sizeKB": 59.74,
+			"characters": 61164,
+			"words": 5345,
+			"lines": 1334,
+			"codeLines": 1237,
+			"commentLines": 0,
+			"blankLines": 97,
+			"sha256": "30aa1e8aa876d4695a2fa2541b2cc0ad4e8b2b68f71e12ed6fbbe068a2df9b01",
+			"lastModifiedUtc": "2027-01-02T00:55:28.9682415Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 218,
+			"includes": {
+				"raw": [
+					{
+						"path": "./docsLoader.js",
+						"kind": "js_import",
+						"rawName": "./docsLoader.js"
+					},
+					{
+						"path": "./markdown.js",
+						"kind": "js_import",
+						"rawName": "./markdown.js"
+					},
+					{
+						"path": "./icons.js",
+						"kind": "js_import",
+						"rawName": "./icons.js"
+					}
+				],
+				"internal": [
+					"assets/site/js/docsLoader.js",
+					"assets/site/js/icons.js",
+					"assets/site/js/markdown.js"
+				],
+				"external": [],
+				"unresolved": []
+			},
+			"externalLibraries": [],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [
+				"assets/site/js/docsLoader.js",
+				"assets/site/js/icons.js",
+				"assets/site/js/markdown.js"
+			],
+			"includedBy": [
+				"assets/site/js/app.js"
+			],
+			"dependencyCount": 3,
+			"dependentCount": 1,
+			"dependencyDepth": 4,
 			"isRoot": false,
 			"isLeaf": false,
 			"inCycle": false
@@ -5656,20 +5801,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 61570,
-			"sizeKB": 60.13,
-			"characters": 61570,
-			"words": 7661,
-			"lines": 1950,
-			"codeLines": 1774,
+			"sizeBytes": 62566,
+			"sizeKB": 61.1,
+			"characters": 62566,
+			"words": 7767,
+			"lines": 1980,
+			"codeLines": 1803,
 			"commentLines": 0,
-			"blankLines": 176,
-			"sha256": "a01873d1190321e0ea1ea3d6b61055a841045e07f9a295d313d607881cec44d6",
-			"lastModifiedUtc": "2026-12-30T17:01:34.7826674Z",
+			"blankLines": 177,
+			"sha256": "ad36810d058d3a106358e7b9385580c14a4201e55eb3290671f98e5a69bbc734",
+			"lastModifiedUtc": "2027-01-02T01:26:04.5421388Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 453,
+			"symbolCount": 461,
 			"includes": {
 				"raw": [],
 				"internal": [],
@@ -5692,6 +5837,51 @@
 			"isLeaf": true,
 			"inCycle": false
 		},
+		"assets/site/js/icons.js": {
+			"name": "icons.js",
+			"relativePath": "assets/site/js/icons.js",
+			"directory": "assets/site/js",
+			"extension": ".js",
+			"language": "JavaScript",
+			"category": "javascript",
+			"eol": "CRLF",
+			"sizeBytes": 2779,
+			"sizeKB": 2.71,
+			"characters": 2779,
+			"words": 287,
+			"lines": 56,
+			"codeLines": 52,
+			"commentLines": 0,
+			"blankLines": 4,
+			"sha256": "ce38d3754125d8946f8d461bddd147d980c6e258d8fd0822a93902a73026b764",
+			"lastModifiedUtc": "2027-01-02T00:15:25.1448278Z",
+			"gitStatus": "clean",
+			"hasPragmaOnce": false,
+			"defineCount": 0,
+			"symbolCount": 10,
+			"includes": {
+				"raw": [],
+				"internal": [],
+				"external": [],
+				"unresolved": []
+			},
+			"externalLibraries": [],
+			"shaderReferences": [],
+			"resolvedShaders": [],
+			"cmakeReferences": [],
+			"cmakeDetails": null,
+			"dependencies": [],
+			"includedBy": [
+				"assets/site/js/app.js",
+				"assets/site/js/downloadsView.js"
+			],
+			"dependencyCount": 0,
+			"dependentCount": 2,
+			"dependencyDepth": 0,
+			"isRoot": false,
+			"isLeaf": true,
+			"inCycle": false
+		},
 		"assets/site/js/markdown.js": {
 			"name": "markdown.js",
 			"relativePath": "assets/site/js/markdown.js",
@@ -5700,20 +5890,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 14782,
-			"sizeKB": 14.44,
-			"characters": 14782,
-			"words": 1345,
-			"lines": 483,
-			"codeLines": 442,
+			"sizeBytes": 18045,
+			"sizeKB": 17.62,
+			"characters": 18045,
+			"words": 1631,
+			"lines": 592,
+			"codeLines": 550,
 			"commentLines": 0,
-			"blankLines": 41,
-			"sha256": "3ef4b5b6d535edc27cde743f15f6b84cd5189b6a82d99d7d63760a20dbca3bd2",
-			"lastModifiedUtc": "2027-01-01T19:51:11.9907830Z",
+			"blankLines": 42,
+			"sha256": "ce0bb7dbdebd31b1c1de62a94efa66e963a383d79446bc4705fb070f447aec25",
+			"lastModifiedUtc": "2027-01-02T01:26:16.3231700Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 104,
+			"symbolCount": 126,
 			"includes": {
 				"raw": [
 					{
@@ -5740,12 +5930,14 @@
 				"assets/site/js/analysisView.js",
 				"assets/site/js/app.js",
 				"assets/site/js/dependenciesView.js",
+				"assets/site/js/docSearch.js",
 				"assets/site/js/docsLoader.js",
+				"assets/site/js/downloadsView.js",
 				"assets/site/js/mediaView.js",
 				"assets/site/js/syntaxHighlighter.js"
 			],
 			"dependencyCount": 1,
-			"dependentCount": 6,
+			"dependentCount": 8,
 			"dependencyDepth": 2,
 			"isRoot": false,
 			"isLeaf": false,
@@ -5759,20 +5951,20 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 56023,
-			"sizeKB": 54.71,
-			"characters": 56023,
-			"words": 5501,
-			"lines": 1640,
-			"codeLines": 1559,
+			"sizeBytes": 64498,
+			"sizeKB": 62.99,
+			"characters": 64498,
+			"words": 6323,
+			"lines": 1886,
+			"codeLines": 1797,
 			"commentLines": 0,
-			"blankLines": 81,
-			"sha256": "9e40d5917ed8324c1fd04b081b94d0df02a2b8c11f7c9542d8759c4219a03076",
-			"lastModifiedUtc": "2026-12-30T16:55:31.4774520Z",
+			"blankLines": 89,
+			"sha256": "8b4ac1b4268be924e1769f509fef2b88030fbd93042f08cc1677bb9aeb65aec8",
+			"lastModifiedUtc": "2027-01-02T00:54:44.5192354Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
-			"symbolCount": 233,
+			"symbolCount": 271,
 			"includes": {
 				"raw": [
 					{
@@ -51639,16 +51831,16 @@
 			"language": "JavaScript",
 			"category": "javascript",
 			"eol": "CRLF",
-			"sizeBytes": 3605,
-			"sizeKB": 3.52,
-			"characters": 3605,
-			"words": 332,
-			"lines": 126,
-			"codeLines": 115,
+			"sizeBytes": 3921,
+			"sizeKB": 3.83,
+			"characters": 3921,
+			"words": 351,
+			"lines": 139,
+			"codeLines": 127,
 			"commentLines": 0,
-			"blankLines": 11,
-			"sha256": "fe009714fbaa71ec8ce9f99b008282913356837b75f54c84c8b6031a06108de3",
-			"lastModifiedUtc": "2026-12-30T16:54:32.2922887Z",
+			"blankLines": 12,
+			"sha256": "206b577b35ecd712b757af340a04879aaf13fbe3986c40564226d5e0a4f41a45",
+			"lastModifiedUtc": "2027-01-02T01:29:33.6940044Z",
 			"gitStatus": "clean",
 			"hasPragmaOnce": false,
 			"defineCount": 0,
@@ -60327,12 +60519,12 @@
 		"path": ".",
 		"stats": {
 			"directFiles": 2,
-			"totalFiles": 511,
-			"sizeBytes": 9190809,
-			"sizeKB": 8975.4,
-			"lines": 208747,
-			"codeLines": 188915,
-			"characters": 9190762,
+			"totalFiles": 514,
+			"sizeBytes": 9312895,
+			"sizeKB": 9094.62,
+			"lines": 211845,
+			"codeLines": 191832,
+			"characters": 9312837,
 			"languages": [
 				"C/C++ Header",
 				"C++ Header",
@@ -60493,12 +60685,12 @@
 				"path": "assets",
 				"stats": {
 					"directFiles": 0,
-					"totalFiles": 8,
-					"sizeBytes": 298903,
-					"sizeKB": 291.9,
-					"lines": 8408,
-					"codeLines": 7806,
-					"characters": 298903,
+					"totalFiles": 11,
+					"sizeBytes": 420673,
+					"sizeKB": 410.81,
+					"lines": 11493,
+					"codeLines": 10711,
+					"characters": 420662,
 					"languages": [
 						"JavaScript"
 					]
@@ -60510,12 +60702,12 @@
 						"path": "assets/site",
 						"stats": {
 							"directFiles": 0,
-							"totalFiles": 8,
-							"sizeBytes": 298903,
-							"sizeKB": 291.9,
-							"lines": 8408,
-							"codeLines": 7806,
-							"characters": 298903,
+							"totalFiles": 11,
+							"sizeBytes": 420673,
+							"sizeKB": 410.81,
+							"lines": 11493,
+							"codeLines": 10711,
+							"characters": 420662,
 							"languages": [
 								"JavaScript"
 							]
@@ -60526,13 +60718,13 @@
 								"type": "directory",
 								"path": "assets/site/js",
 								"stats": {
-									"directFiles": 8,
-									"totalFiles": 8,
-									"sizeBytes": 298903,
-									"sizeKB": 291.9,
-									"lines": 8408,
-									"codeLines": 7806,
-									"characters": 298903,
+									"directFiles": 11,
+									"totalFiles": 11,
+									"sizeBytes": 420673,
+									"sizeKB": 410.81,
+									"lines": 11493,
+									"codeLines": 10711,
+									"characters": 420662,
 									"languages": [
 										"JavaScript"
 									]
@@ -60544,8 +60736,8 @@
 										"path": "assets/site/js/analysisView.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 50574,
-										"lines": 1160,
+										"sizeBytes": 55646,
+										"lines": 1264,
 										"dependencyCount": 2,
 										"dependentCount": 1,
 										"dependencyDepth": 4
@@ -60556,9 +60748,9 @@
 										"path": "assets/site/js/app.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 50280,
-										"lines": 1542,
-										"dependencyCount": 5,
+										"sizeBytes": 71162,
+										"lines": 2102,
+										"dependencyCount": 8,
 										"dependentCount": 0,
 										"dependencyDepth": 5
 									},
@@ -60568,11 +60760,23 @@
 										"path": "assets/site/js/dependenciesView.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 44250,
-										"lines": 1045,
+										"sizeBytes": 48329,
+										"lines": 1164,
 										"dependencyCount": 3,
 										"dependentCount": 1,
 										"dependencyDepth": 4
+									},
+									{
+										"name": "docSearch.js",
+										"type": "file",
+										"path": "assets/site/js/docSearch.js",
+										"language": "JavaScript",
+										"category": "javascript",
+										"sizeBytes": 14868,
+										"lines": 523,
+										"dependencyCount": 1,
+										"dependentCount": 1,
+										"dependencyDepth": 3
 									},
 									{
 										"name": "docsLoader.js",
@@ -60580,11 +60784,23 @@
 										"path": "assets/site/js/docsLoader.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 9135,
-										"lines": 292,
+										"sizeBytes": 9322,
+										"lines": 296,
 										"dependencyCount": 1,
-										"dependentCount": 4,
+										"dependentCount": 5,
 										"dependencyDepth": 3
+									},
+									{
+										"name": "downloadsView.js",
+										"type": "file",
+										"path": "assets/site/js/downloadsView.js",
+										"language": "JavaScript",
+										"category": "javascript",
+										"sizeBytes": 61169,
+										"lines": 1334,
+										"dependencyCount": 3,
+										"dependentCount": 1,
+										"dependencyDepth": 4
 									},
 									{
 										"name": "graphRenderer.js",
@@ -60592,10 +60808,22 @@
 										"path": "assets/site/js/graphRenderer.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 61570,
-										"lines": 1950,
+										"sizeBytes": 62566,
+										"lines": 1980,
 										"dependencyCount": 0,
 										"dependentCount": 1,
+										"dependencyDepth": 0
+									},
+									{
+										"name": "icons.js",
+										"type": "file",
+										"path": "assets/site/js/icons.js",
+										"language": "JavaScript",
+										"category": "javascript",
+										"sizeBytes": 2779,
+										"lines": 56,
+										"dependencyCount": 0,
+										"dependentCount": 2,
 										"dependencyDepth": 0
 									},
 									{
@@ -60604,10 +60832,10 @@
 										"path": "assets/site/js/markdown.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 14782,
-										"lines": 483,
+										"sizeBytes": 18045,
+										"lines": 592,
 										"dependencyCount": 1,
-										"dependentCount": 6,
+										"dependentCount": 8,
 										"dependencyDepth": 2
 									},
 									{
@@ -60616,8 +60844,8 @@
 										"path": "assets/site/js/mediaView.js",
 										"language": "JavaScript",
 										"category": "javascript",
-										"sizeBytes": 56023,
-										"lines": 1640,
+										"sizeBytes": 64498,
+										"lines": 1886,
 										"dependencyCount": 2,
 										"dependentCount": 1,
 										"dependencyDepth": 4
@@ -67672,8 +67900,8 @@
 				"path": "sw.js",
 				"language": "JavaScript",
 				"category": "javascript",
-				"sizeBytes": 3605,
-				"lines": 126,
+				"sizeBytes": 3921,
+				"lines": 139,
 				"dependencyCount": 0,
 				"dependentCount": 0,
 				"dependencyDepth": 0

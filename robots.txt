@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Allow: /docs/
+Allow: /assets/media/
+Allow: /README.md
 
 Sitemap: https://wartets.github.io/Relativity-Simulator/sitemap.xml

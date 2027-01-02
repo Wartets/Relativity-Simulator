@@ -219,6 +219,40 @@ function parseBinaryMediaMetadata(ext, bytes) {
 	return {};
 }
 
+function computeAverageColor(source) {
+	try {
+		const sample = document.createElement("canvas");
+		sample.width = 16;
+		sample.height = 16;
+		const ctx = sample.getContext("2d", { willReadFrequently: true });
+		if (!ctx) {
+			return "#000000";
+		}
+		ctx.fillStyle = "#000000";
+		ctx.fillRect(0, 0, 16, 16);
+		ctx.drawImage(source, 0, 0, 16, 16);
+		const data = ctx.getImageData(0, 0, 16, 16).data;
+		let rSum = 0;
+		let gSum = 0;
+		let bSum = 0;
+		const count = data.length / 4;
+		for (let i = 0; i < data.length; i += 4) {
+			rSum += data[i];
+			gSum += data[i + 1];
+			bSum += data[i + 2];
+		}
+		if (count <= 0) {
+			return "#000000";
+		}
+		const r = Math.round(rSum / count);
+		const g = Math.round(gSum / count);
+		const b = Math.round(bSum / count);
+		return `rgb(${r}, ${g}, ${b})`;
+	} catch {
+		return "#000000";
+	}
+}
+
 function formatMetaSummary(item) {
 	const parts = [];
 	if (item.width && item.height) {
@@ -272,6 +306,7 @@ export class MediaController {
 		this.savedScrollTop = 0;
 		this.activeIndex = -1;
 		this.standaloneItem = null;
+		this.lastMediaPath = "";
 		this.lightboxZoom = 1;
 		this.lightboxPanX = 0;
 		this.lightboxPanY = 0;
@@ -281,7 +316,11 @@ export class MediaController {
 		this.lbLastY = 0;
 		this.lbTouchStartX = 0;
 		this.lbTouchStartY = 0;
+		this.lbLastTapTime = 0;
 		this.lbPinchDist = 0;
+		this.lbPinchMidX = 0;
+		this.lbPinchMidY = 0;
+		this.isFullscreenFallback = false;
 		this.maxConcurrentLoads = 2;
 		this.activeLoads = 0;
 		this.loadQueue = [];
@@ -300,8 +339,10 @@ export class MediaController {
 		this.loadingEl = document.getElementById("media-loading");
 		this.statusBanner = document.getElementById("media-status-banner");
 		this.paginationEl = document.getElementById("media-pagination");
+		this.pageNavGroupEl = document.getElementById("media-page-nav-group");
 		this.pageSizeSelect = document.getElementById("media-page-size");
 		this.pagePrevBtn = document.getElementById("media-page-prev");
+		this.pageLabelEl = document.getElementById("media-page-label");
 		this.pageNextBtn = document.getElementById("media-page-next");
 		this.pageSelect = document.getElementById("media-page-select");
 		this.pageTotalEl = document.getElementById("media-page-total");
@@ -427,7 +468,7 @@ export class MediaController {
 			}
 			if (typeof p.allGifsPlaying === "boolean") {
 				this.allGifsPlaying = p.allGifsPlaying;
-				this.gifToggleAllBtn.textContent = p.allGifsPlaying ? "Pause All GIFs" : "Play All GIFs";
+				this.gifToggleAllBtn.textContent = p.allGifsPlaying ? "Pause Auto Play" : "Auto Play";
 			}
 			if (Number.isFinite(p.pageSize) && this.pageSizeSelect) {
 				this.pageSize = p.pageSize;
@@ -481,8 +522,30 @@ export class MediaController {
 		});
 		this.gifToggleAllBtn.addEventListener("click", () => {
 			this.allGifsPlaying = !this.allGifsPlaying;
-			this.gifToggleAllBtn.textContent = this.allGifsPlaying ? "Pause All GIFs" : "Play All GIFs";
-			this.renderGrid();
+			this.gifToggleAllBtn.textContent = this.allGifsPlaying ? "Pause Auto Play" : "Auto Play";
+			for (const card of this.gridEl.querySelectorAll(".media-card")) {
+				const refs = card._refs;
+				if (!refs) {
+					continue;
+				}
+				const { item, thumbWrap, playBtn } = refs;
+				if (item.ext === "gif" && item.loaded) {
+					if (item.playingGif !== this.allGifsPlaying) {
+						this.toggleGifPlayback(card, item, playBtn);
+					}
+				} else if (VIDEO_EXTENSIONS.has(item.ext)) {
+					const video = thumbWrap.querySelector("video");
+					if (video) {
+						if (this.allGifsPlaying) {
+							video.muted = true;
+							video.loop = true;
+							video.play().catch(() => {});
+						} else {
+							video.pause();
+						}
+					}
+				}
+			}
 			this.savePreferences();
 		});
 		if (this.pageSizeSelect) {
@@ -529,9 +592,14 @@ export class MediaController {
 			this.lightboxFullscreen.addEventListener("click", () => this.toggleFullscreen());
 		}
 		document.addEventListener("fullscreenchange", () => {
+			const isNativeFs = document.fullscreenElement === this.lightboxEl;
+			this.isFullscreenFallback = isNativeFs;
+			this.lightboxEl.classList.toggle("is-fullscreen", isNativeFs);
 			if (this.lightboxFullscreen) {
-				this.lightboxFullscreen.textContent = document.fullscreenElement === this.lightboxEl ? "Exit Fullscreen" : "Fullscreen";
+				this.lightboxFullscreen.textContent = isNativeFs ? "Exit Fullscreen" : "Fullscreen";
 			}
+			this.clampLightboxPan();
+			this.applyLightboxTransform();
 		});
 		if (this.lightboxCopyLink) {
 			this.lightboxCopyLink.addEventListener("click", async () => {
@@ -575,17 +643,21 @@ export class MediaController {
 			this.lightboxStage.addEventListener("wheel", (e) => {
 				e.preventDefault();
 				const factor = e.deltaY < 0 ? 1.15 : 0.87;
-				this.setLightboxZoom(this.lightboxZoom * factor);
+				this.zoomAtPoint(this.lightboxZoom * factor, e.clientX, e.clientY);
 			}, { passive: false });
 
-			this.lightboxStage.addEventListener("dblclick", () => {
-				this.setLightboxZoom(this.lightboxZoom > 1.05 ? 1 : 2);
+			this.lightboxStage.addEventListener("dblclick", (e) => {
+				if (this.lightboxImg.hidden) {
+					return;
+				}
+				this.zoomAtPoint(this.lightboxZoom > 1.05 ? 1 : 2.25, e.clientX, e.clientY);
 			});
 
 			this.lightboxStage.addEventListener("mousedown", (e) => {
-				if (e.button !== 0) {
+				if (e.button !== 0 || this.lightboxImg.hidden) {
 					return;
 				}
+				e.preventDefault();
 				this.lbDragging = true;
 				this.lbDragMoved = false;
 				this.lbLastX = e.clientX;
@@ -605,6 +677,7 @@ export class MediaController {
 				if (this.lightboxZoom > 1) {
 					this.lightboxPanX += dx;
 					this.lightboxPanY += dy;
+					this.clampLightboxPan();
 					this.applyLightboxTransform();
 				}
 				this.lbLastX = e.clientX;
@@ -623,6 +696,9 @@ export class MediaController {
 			});
 
 			this.lightboxStage.addEventListener("touchstart", (e) => {
+				if (this.lightboxImg.hidden) {
+					return;
+				}
 				if (e.touches.length === 1) {
 					this.lbDragging = true;
 					this.lbDragMoved = false;
@@ -636,10 +712,15 @@ export class MediaController {
 						e.touches[0].clientX - e.touches[1].clientX,
 						e.touches[0].clientY - e.touches[1].clientY
 					);
+					this.lbPinchMidX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+					this.lbPinchMidY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
 				}
 			}, { passive: true });
 
 			this.lightboxStage.addEventListener("touchmove", (e) => {
+				if (this.lightboxImg.hidden) {
+					return;
+				}
 				if (e.touches.length === 1 && this.lbDragging) {
 					const dx = e.touches[0].clientX - this.lbLastX;
 					const dy = e.touches[0].clientY - this.lbLastY;
@@ -650,33 +731,70 @@ export class MediaController {
 						e.preventDefault();
 						this.lightboxPanX += dx;
 						this.lightboxPanY += dy;
+						this.clampLightboxPan();
 						this.applyLightboxTransform();
 					}
 					this.lbLastX = e.touches[0].clientX;
 					this.lbLastY = e.touches[0].clientY;
 				} else if (e.touches.length === 2) {
 					e.preventDefault();
+					const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+					const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
 					const dist = Math.hypot(
 						e.touches[0].clientX - e.touches[1].clientX,
 						e.touches[0].clientY - e.touches[1].clientY
 					);
-					if (this.lbPinchDist > 0) {
-						this.setLightboxZoom(this.lightboxZoom * (dist / this.lbPinchDist));
+					this.lightboxPanX += midX - this.lbPinchMidX;
+					this.lightboxPanY += midY - this.lbPinchMidY;
+					if (this.lbPinchDist > 0 && dist > 0) {
+						this.zoomAtPoint(this.lightboxZoom * (dist / this.lbPinchDist), midX, midY);
+					} else {
+						this.clampLightboxPan();
+						this.applyLightboxTransform();
 					}
 					this.lbPinchDist = dist;
+					this.lbPinchMidX = midX;
+					this.lbPinchMidY = midY;
 				}
 			}, { passive: false });
 
 			this.lightboxStage.addEventListener("touchend", (e) => {
-				if (e.touches.length === 0 && this.lbDragging && this.lightboxZoom <= 1 && e.changedTouches.length > 0) {
-					const dx = e.changedTouches[0].clientX - this.lbTouchStartX;
-					const dy = e.changedTouches[0].clientY - this.lbTouchStartY;
-					if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-						this.stepLightbox(dx < 0 ? 1 : -1);
-					} else if (dy > 80 && dy > Math.abs(dx) * 1.4) {
-						this.closeLightbox();
+				if (this.lightboxImg.hidden) {
+					return;
+				}
+				if (e.touches.length === 1) {
+					this.lbPinchDist = 0;
+					this.lbDragging = true;
+					this.lbDragMoved = true;
+					this.lbLastX = e.touches[0].clientX;
+					this.lbLastY = e.touches[0].clientY;
+					return;
+				}
+				if (e.touches.length === 0 && e.changedTouches.length > 0) {
+					const touch = e.changedTouches[0];
+					if (!this.lbDragMoved) {
+						const now = Date.now();
+						if (now - this.lbLastTapTime < 280) {
+							this.lbLastTapTime = 0;
+							this.zoomAtPoint(this.lightboxZoom > 1.05 ? 1 : 2.25, touch.clientX, touch.clientY);
+						} else {
+							this.lbLastTapTime = now;
+						}
+					} else if (this.lbDragging && this.lightboxZoom <= 1) {
+						const dx = touch.clientX - this.lbTouchStartX;
+						const dy = touch.clientY - this.lbTouchStartY;
+						if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+							this.stepLightbox(dx < 0 ? 1 : -1);
+						} else if (dy > 80 && dy > Math.abs(dx) * 1.4) {
+							this.closeLightbox();
+						}
 					}
 				}
+				this.lbDragging = false;
+				this.lbPinchDist = 0;
+			}, { passive: true });
+
+			this.lightboxStage.addEventListener("touchcancel", () => {
 				this.lbDragging = false;
 				this.lbPinchDist = 0;
 			}, { passive: true });
@@ -687,7 +805,23 @@ export class MediaController {
 				return;
 			}
 			if (e.key === "Escape") {
+				e.preventDefault();
+				e.stopPropagation();
 				this.closeLightbox();
+			} else if (e.key === "Tab") {
+				const focusables = Array.from(this.lightboxEl.querySelectorAll('button:not([disabled]):not([hidden]), a[href]:not([hidden]), select:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'))
+					.filter((el) => el.offsetParent !== null);
+				if (focusables.length > 0) {
+					const first = focusables[0];
+					const last = focusables[focusables.length - 1];
+					if (e.shiftKey && (document.activeElement === first || !this.lightboxEl.contains(document.activeElement))) {
+						e.preventDefault();
+						last.focus();
+					} else if (!e.shiftKey && document.activeElement === last) {
+						e.preventDefault();
+						first.focus();
+					}
+				}
 			} else if (e.key === "ArrowLeft") {
 				this.stepLightbox(-1);
 			} else if (e.key === "ArrowRight") {
@@ -894,6 +1028,20 @@ export class MediaController {
 		this.renderGrid();
 	}
 
+	resetToInitialView() {
+		if (!this.lightboxEl.hidden) {
+			this.closeLightbox();
+		}
+		this.currentPage = 1;
+		if (this.loaded) {
+			this.renderGrid();
+		}
+		if (this.scrollAreaEl) {
+			this.scrollAreaEl.scrollTop = 0;
+		}
+		this.savePreferences();
+	}
+
 	openMediaByPath(mediaPath) {
 		const clean = normalizePath(mediaPath);
 		if (!clean) {
@@ -948,27 +1096,40 @@ export class MediaController {
 		if (this.currentPage > totalPages) {
 			this.currentPage = totalPages;
 		}
+		const multiPage = totalPages > 1;
+		if (this.pageNavGroupEl) {
+			this.pageNavGroupEl.hidden = !multiPage;
+		}
 		if (this.pagePrevBtn) {
+			this.pagePrevBtn.hidden = !multiPage || this.currentPage <= 1;
 			this.pagePrevBtn.disabled = this.currentPage <= 1;
 		}
 		if (this.pageNextBtn) {
+			this.pageNextBtn.hidden = !multiPage || this.currentPage >= totalPages;
 			this.pageNextBtn.disabled = this.currentPage >= totalPages;
 		}
-		if (this.pageTotalEl) {
-			this.pageTotalEl.textContent = `/ ${totalPages}`;
+		if (this.pageLabelEl) {
+			this.pageLabelEl.hidden = !multiPage;
 		}
 		if (this.pageSelect) {
-			const frag = document.createDocumentFragment();
-			for (let p = 1; p <= totalPages; p += 1) {
-				const opt = document.createElement("option");
-				opt.value = String(p);
-				opt.textContent = String(p);
-				if (p === this.currentPage) {
-					opt.selected = true;
+			this.pageSelect.hidden = !multiPage;
+			if (multiPage) {
+				const frag = document.createDocumentFragment();
+				for (let p = 1; p <= totalPages; p += 1) {
+					const opt = document.createElement("option");
+					opt.value = String(p);
+					opt.textContent = String(p);
+					if (p === this.currentPage) {
+						opt.selected = true;
+					}
+					frag.appendChild(opt);
 				}
-				frag.appendChild(opt);
+				this.pageSelect.replaceChildren(frag);
 			}
-			this.pageSelect.replaceChildren(frag);
+		}
+		if (this.pageTotalEl) {
+			this.pageTotalEl.hidden = !multiPage;
+			this.pageTotalEl.textContent = `/ ${totalPages}`;
 		}
 	}
 
@@ -1000,6 +1161,9 @@ export class MediaController {
 
 			const thumbWrap = document.createElement("div");
 			thumbWrap.className = "media-thumb-wrap";
+			if (item.avgColor) {
+				thumbWrap.style.backgroundColor = item.avgColor;
+			}
 			const statusSpan = document.createElement("span");
 			statusSpan.className = "media-thumb-status";
 			statusSpan.textContent = "Queued...";
@@ -1045,7 +1209,7 @@ export class MediaController {
 				playBtn = document.createElement("button");
 				playBtn.type = "button";
 				playBtn.className = "btn-secondary btn-sm";
-				playBtn.textContent = item.playingGif ? "Pause GIF" : "Play GIF";
+				playBtn.textContent = item.playingGif ? "Pause" : "Play";
 				playBtn.addEventListener("click", () => this.toggleGifPlayback(card, item, playBtn));
 				actions.appendChild(playBtn);
 			}
@@ -1126,6 +1290,7 @@ export class MediaController {
 			canvas.height = targetH;
 			const ctx = canvas.getContext("2d");
 			ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+			item.avgColor = computeAverageColor(bitmap);
 			bitmap.close();
 			return canvas;
 		} catch {
@@ -1150,6 +1315,7 @@ export class MediaController {
 				canvas.height = targetH;
 				const ctx = canvas.getContext("2d");
 				ctx.drawImage(img, 0, 0, targetW, targetH);
+				item.avgColor = computeAverageColor(img);
 				return canvas;
 			} finally {
 				URL.revokeObjectURL(objUrl);
@@ -1170,6 +1336,9 @@ export class MediaController {
 				const video = document.createElement("video");
 				video.className = "media-thumb-img";
 				video.controls = true;
+				video.loop = true;
+				video.muted = this.allGifsPlaying;
+				video.autoplay = this.allGifsPlaying;
 				video.playsInline = true;
 				video.preload = "metadata";
 				video.src = item.resolvedUrl || item.path;
@@ -1187,6 +1356,10 @@ export class MediaController {
 						video.src = lfsUrl;
 					}
 				});
+				video.addEventListener("loadeddata", () => {
+					item.avgColor = computeAverageColor(video);
+					thumbWrap.style.backgroundColor = item.avgColor;
+				}, { once: true });
 				video.addEventListener("loadedmetadata", () => {
 					item.width = video.videoWidth || 0;
 					item.height = video.videoHeight || 0;
@@ -1285,7 +1458,11 @@ export class MediaController {
 				img.className = "media-thumb-img";
 				img.decoding = "async";
 				img.alt = item.alt || item.name;
-				img.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
+				img.addEventListener("load", () => {
+					item.avgColor = computeAverageColor(img);
+					thumbWrap.style.backgroundColor = item.avgColor;
+					URL.revokeObjectURL(url);
+				}, { once: true });
 				img.addEventListener("error", () => URL.revokeObjectURL(url), { once: true });
 				img.src = url;
 				thumbWrap.innerHTML = "";
@@ -1301,6 +1478,7 @@ export class MediaController {
 
 			const canvas = await this.decodeBlobToThumbnailCanvas(blob, item);
 			item.thumbCanvas = canvas;
+			thumbWrap.style.backgroundColor = item.avgColor || "#000000";
 			thumbWrap.innerHTML = "";
 			if (item.ext === "gif" && item.playingGif) {
 				const img = document.createElement("img");
@@ -1351,15 +1529,31 @@ export class MediaController {
 			thumbWrap.innerHTML = "";
 			thumbWrap.appendChild(img);
 			item.playingGif = true;
-			btn.textContent = "Pause GIF";
+			if (btn) { btn.textContent = "Pause"; }
 		} else {
 			item.playingGif = false;
-			btn.textContent = "Play GIF";
+			if (btn) { btn.textContent = "Play"; }
 			if (item.thumbCanvas) {
 				thumbWrap.innerHTML = "";
 				thumbWrap.appendChild(item.thumbCanvas);
 			}
 		}
+	}
+
+	clampLightboxPan() {
+		if (!this.lightboxStage || !this.lightboxImg || this.lightboxZoom <= 1) {
+			this.lightboxPanX = 0;
+			this.lightboxPanY = 0;
+			return;
+		}
+		const stageW = this.lightboxStage.clientWidth;
+		const stageH = this.lightboxStage.clientHeight;
+		const baseW = this.lightboxImg.offsetWidth || stageW;
+		const baseH = this.lightboxImg.offsetHeight || stageH;
+		const maxX = Math.max(0, (baseW * this.lightboxZoom - stageW) * 0.5);
+		const maxY = Math.max(0, (baseH * this.lightboxZoom - stageH) * 0.5);
+		this.lightboxPanX = Math.min(maxX, Math.max(-maxX, this.lightboxPanX));
+		this.lightboxPanY = Math.min(maxY, Math.max(-maxY, this.lightboxPanY));
 	}
 
 	applyLightboxTransform() {
@@ -1373,16 +1567,29 @@ export class MediaController {
 		}
 	}
 
+	zoomAtPoint(targetZoom, clientX, clientY) {
+		const prevZoom = this.lightboxZoom;
+		const nextZoom = Math.min(6, Math.max(0.5, targetZoom));
+		const snapped = Math.abs(nextZoom - 1) < 0.04 ? 1 : nextZoom;
+		if (snapped > 1 && this.lightboxStage && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+			const rect = this.lightboxStage.getBoundingClientRect();
+			const cx = clientX - (rect.left + rect.width * 0.5);
+			const cy = clientY - (rect.top + rect.height * 0.5);
+			const ratio = snapped / prevZoom;
+			this.lightboxPanX = cx - (cx - this.lightboxPanX) * ratio;
+			this.lightboxPanY = cy - (cy - this.lightboxPanY) * ratio;
+		}
+		this.lightboxZoom = snapped;
+		this.clampLightboxPan();
+		this.lightboxZoomReset.textContent = this.lightboxZoom === 1 ? "Fit" : `${Math.round(this.lightboxZoom * 100)}%`;
+		this.applyLightboxTransform();
+	}
+
 	setLightboxZoom(zoom) {
 		const nextZoom = Math.min(6, Math.max(0.5, zoom));
 		this.lightboxZoom = Math.abs(nextZoom - 1) < 0.04 ? 1 : nextZoom;
-		if (this.lightboxZoom <= 1) {
-			this.lightboxPanX = 0;
-			this.lightboxPanY = 0;
-			this.lightboxZoomReset.textContent = this.lightboxZoom === 1 ? "Fit" : `${Math.round(this.lightboxZoom * 100)}%`;
-		} else {
-			this.lightboxZoomReset.textContent = `${Math.round(this.lightboxZoom * 100)}%`;
-		}
+		this.clampLightboxPan();
+		this.lightboxZoomReset.textContent = this.lightboxZoom === 1 ? "Fit" : `${Math.round(this.lightboxZoom * 100)}%`;
 		this.applyLightboxTransform();
 	}
 
@@ -1394,7 +1601,22 @@ export class MediaController {
 			if (document.exitFullscreen) {
 				document.exitFullscreen().catch(() => {});
 			}
-		} else if (this.lightboxEl.requestFullscreen) {
+			return;
+		}
+		if (this.isFullscreenFallback) {
+			this.isFullscreenFallback = false;
+			this.lightboxEl.classList.remove("is-fullscreen");
+			if (this.lightboxFullscreen) { this.lightboxFullscreen.textContent = "Fullscreen"; }
+			this.clampLightboxPan();
+			this.applyLightboxTransform();
+			return;
+		}
+		this.isFullscreenFallback = true;
+		this.lightboxEl.classList.add("is-fullscreen");
+		if (this.lightboxFullscreen) { this.lightboxFullscreen.textContent = "Exit Fullscreen"; }
+		this.clampLightboxPan();
+		this.applyLightboxTransform();
+		if (this.lightboxEl.requestFullscreen) {
 			this.lightboxEl.requestFullscreen().catch(() => {});
 		}
 	}
@@ -1421,6 +1643,7 @@ export class MediaController {
 		this.activeIndex = -1;
 		const cleanName = srcPath.split("/").pop().split("?")[0] || srcPath;
 		this.standaloneItem = { path: srcPath, name: cleanName, alt: altText || "" };
+		this.lastMediaPath = normalizePath(srcPath);
 		this.lightboxPrev.hidden = true;
 		this.lightboxNext.hidden = true;
 		this.lightboxTitle.textContent = srcPath;
@@ -1495,6 +1718,7 @@ export class MediaController {
 		this.lightboxNext.hidden = false;
 		this.activeIndex = index;
 		const item = this.filteredItems[index];
+		this.lastMediaPath = item.path;
 		const isVideo = VIDEO_EXTENSIONS.has(item.ext);
 		const mediaSrc = item.resolvedUrl || item.path;
 		this.lightboxTitle.textContent = item.path;
@@ -1506,6 +1730,7 @@ export class MediaController {
 			if (this.lightboxImageControls) { this.lightboxImageControls.hidden = true; }
 			if (this.lightboxVideoControls) { this.lightboxVideoControls.hidden = false; }
 			this.lightboxVideo.hidden = false;
+			this.lightboxVideo.loop = true;
 			this.lightboxVideo.dataset.lfsRetryIndex = "0";
 			this.lightboxVideo.onerror = async () => {
 				await this.ensureRepoInfo();
@@ -1609,7 +1834,27 @@ export class MediaController {
 		this.openLightbox(next);
 	}
 
-	closeLightbox() {
+	isLightboxOpen() {
+		return Boolean(this.lightboxEl && !this.lightboxEl.hidden);
+	}
+
+	getActiveMediaPath() {
+		return this.lastMediaPath || "";
+	}
+
+	suspendLightbox() {
+		if (!this.lightboxEl || this.lightboxEl.hidden) {
+			return;
+		}
+		const preserved = this.lastMediaPath;
+		this.closeLightbox(false);
+		this.lastMediaPath = preserved;
+	}
+
+	closeLightbox(notifyRoute = true) {
+		this.isFullscreenFallback = false;
+		this.lightboxEl.classList.remove("is-fullscreen");
+		if (this.lightboxFullscreen) { this.lightboxFullscreen.textContent = "Fullscreen"; }
 		if (document.fullscreenElement === this.lightboxEl && document.exitFullscreen) {
 			document.exitFullscreen().catch(() => {});
 		}
@@ -1628,7 +1873,8 @@ export class MediaController {
 		this.lightboxPrev.hidden = false;
 		this.lightboxNext.hidden = false;
 		this.activeIndex = -1;
-		if (this.onMediaChange) {
+		this.lastMediaPath = "";
+		if (notifyRoute && this.onMediaChange) {
 			this.onMediaChange(null);
 		}
 		if (this.previousFocusEl && typeof this.previousFocusEl.focus === "function") {

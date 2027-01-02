@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" class="no-js">
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="robots" content="noindex, follow">
 	<title>Redirecting - Documentation</title>
 	<style>
 		:root {
@@ -52,8 +53,12 @@
 			border: 1px solid var(--border);
 			text-decoration: none;
 		}
+		html.no-js .js-only-msg {
+			display: none;
+		}
 	</style>
 	<script>
+		document.documentElement.classList.remove("no-js");
 		(function () {
 			try {
 				var theme = localStorage.getItem("site-theme");
@@ -80,6 +85,12 @@
 					targetHash = "#view=dependencies";
 				} else if (lower === "media") {
 					targetHash = "#view=media";
+				} else if (lower === "downloads" || lower === "download" || lower === "releases") {
+					targetHash = "#view=downloads";
+				} else if (lower === "downloads/latest-dev" || lower === "downloads/latest-unstable" || lower === "downloads/dev" || lower === "downloads/unstable") {
+					targetHash = "#view=downloads&tag=latest-dev";
+				} else if (lower === "downloads/latest" || lower === "downloads/latest-stable" || lower === "downloads/stable") {
+					targetHash = "#view=downloads&tag=latest-stable";
 				} else {
 					targetHash = "#doc=" + encodeURIComponent(relPath + ".md");
 				}
@@ -93,8 +104,11 @@
 <body>
 	<div class="box">
 		<h1>Page Not Found</h1>
-		<p>Redirecting to the documentation viewer.</p>
-		<a id="fallback-link" href="./">Return to Documentation</a>
+		<p class="js-only-msg">Redirecting to the documentation viewer.</p>
+		<noscript>
+			<p>JavaScript is disabled, so automatic redirection is unavailable. Use the link below to return to the documentation home.</p>
+		</noscript>
+		<a id="fallback-link" href="https://wartets.github.io/Relativity-Simulator/">Return to Documentation</a>
 	</div>
 	<script>
 		(function () {

@@ -204,6 +204,7 @@ export class AnalysisController {
 		this.docsAudit = null;
 		this.codeStats = null;
 		this.gitLive = null;
+		this.benchmarkResults = [];
 		this.existenceCache = new Map();
 	}
 
@@ -258,6 +259,7 @@ export class AnalysisController {
 			this.depsData = depsData;
 			this.codeStats = depsData ? this.computeCodebaseStats(depsData) : null;
 			this.docsAudit = await this.computeDocumentationAudit(docsList, depsData);
+			this.benchmarkResults = await this.collectBenchmarkResults(docsList);
 			this.loaded = true;
 			this.render();
 			this.fetchLiveGitHubStatus();
@@ -273,21 +275,24 @@ export class AnalysisController {
 		const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
 		const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
 		try {
-			const [repoRes, commitsRes] = await Promise.all([
+			const [repoRes, commitsRes, runsRes] = await Promise.all([
 				fetch(`https://api.github.com/repos/${ownerRepo}`, { signal: ctrl ? ctrl.signal : undefined }),
-				fetch(`https://api.github.com/repos/${ownerRepo}/commits?sha=${encodeURIComponent(branch)}&per_page=10`, { signal: ctrl ? ctrl.signal : undefined })
+				fetch(`https://api.github.com/repos/${ownerRepo}/commits?sha=${encodeURIComponent(branch)}&per_page=10`, { signal: ctrl ? ctrl.signal : undefined }),
+				fetch(`https://api.github.com/repos/${ownerRepo}/actions/runs?per_page=8`, { signal: ctrl ? ctrl.signal : undefined })
 			]);
 			const repoJson = repoRes.ok ? await repoRes.json() : null;
 			const commitsJson = commitsRes.ok ? await commitsRes.json() : null;
+			const runsJson = runsRes.ok ? await runsRes.json() : null;
 			this.gitLive = {
-				available: Boolean(repoJson || commitsJson),
+				available: Boolean(repoJson || commitsJson || runsJson),
 				ownerRepo,
 				branch,
 				repo: repoJson,
-				commits: Array.isArray(commitsJson) ? commitsJson : []
+				commits: Array.isArray(commitsJson) ? commitsJson : [],
+				workflowRuns: (runsJson && Array.isArray(runsJson.workflow_runs)) ? runsJson.workflow_runs : []
 			};
 		} catch {
-			this.gitLive = { available: false, ownerRepo, branch, repo: null, commits: [] };
+			this.gitLive = { available: false, ownerRepo, branch, repo: null, commits: [], workflowRuns: [] };
 		} finally {
 			if (timer !== null) {
 				clearTimeout(timer);
@@ -296,6 +301,60 @@ export class AnalysisController {
 		if (this.loaded && this.activeTab === "overview") {
 			this.render();
 		}
+	}
+
+	async collectBenchmarkResults(docsList) {
+		const entries = (Array.isArray(docsList) ? docsList : []).filter((d) => {
+			const p = normalizePath(d.path).toLowerCase();
+			return p.startsWith("docs/testing/results/") && p.endsWith(".md") && !p.endsWith("readme.md");
+		});
+		const results = [];
+		await Promise.allSettled(entries.map(async (entry) => {
+			try {
+				const raw = await fetchTextFile(entry.path, 8000);
+				const lines = String(raw || "").split(/\r?\n/);
+				const rows = [];
+				let headers = [];
+				let inTable = false;
+				for (const line of lines) {
+					const trimmed = line.trim();
+					if (!trimmed.startsWith("|")) {
+						if (inTable && rows.length > 0) {
+							break;
+						}
+						inTable = false;
+						headers = [];
+						continue;
+					}
+					const cells = trimmed.split("|").slice(1, -1).map((c) => c.trim());
+					if (cells.length < 2) {
+						continue;
+					}
+					if (cells.every((c) => /^:?-{2,}:?$/.test(c))) {
+						inTable = headers.length > 0;
+						continue;
+					}
+					if (!inTable) {
+						headers = cells;
+					} else {
+						const numVal = cells.slice(1).map((c) => Number.parseFloat(c.replace(/[^0-9.\-eE]/g, ""))).find((n) => Number.isFinite(n) && n > 0);
+						rows.push({ cells, numericValue: Number.isFinite(numVal) ? numVal : null });
+					}
+				}
+				if (rows.length > 0) {
+					const maxNum = rows.reduce((m, r) => (r.numericValue && r.numericValue > m ? r.numericValue : m), 0);
+					results.push({
+						path: normalizePath(entry.path),
+						title: entry.title || entry.path.split("/").pop(),
+						headers,
+						rows: rows.slice(0, 12),
+						maxNumeric: maxNum
+					});
+				}
+			} catch {}
+		}));
+		results.sort((a, b) => a.path.localeCompare(b.path));
+		return results;
 	}
 
 	async computeDocumentationAudit(docsList, depsData) {
@@ -832,6 +891,51 @@ export class AnalysisController {
 			}
 		}
 		html += `</div></div></div>`;
+
+		if (this.gitLive && Array.isArray(this.gitLive.workflowRuns) && this.gitLive.workflowRuns.length > 0) {
+			html += `<div class="analysis-panel"><div class="analysis-panel-header"><span>CI/CD Workflow Runs (${this.gitLive.workflowRuns.length})</span></div><div class="analysis-panel-body"><table class="analysis-table"><thead><tr><th>Workflow</th><th>Branch</th><th>Event</th><th>Status</th><th>Commit</th><th>Updated</th></tr></thead><tbody>`;
+			for (const run of this.gitLive.workflowRuns) {
+				if (!this.matchesFilter(`${run.name} ${run.head_branch} ${run.conclusion || run.status}`)) {
+					continue;
+				}
+				const outcome = run.conclusion || run.status || "unknown";
+				const badgeTone = outcome === "success" ? "ok" : (outcome === "failure" || outcome === "timed_out" ? "error" : "warn");
+				const sha = (run.head_sha || "").slice(0, 7);
+				const updated = (run.updated_at || "").slice(0, 16).replace("T", " ");
+				html += `<tr><td><a class="dl-ext-link" href="${escapeHtml(run.html_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(run.name || "-")}</a></td><td class="mono">${escapeHtml(run.head_branch || "-")}</td><td class="mono">${escapeHtml(run.event || "-")}</td><td><span class="analysis-badge analysis-badge-${badgeTone}">${escapeHtml(outcome)}</span></td><td class="mono">${escapeHtml(sha || "-")}</td><td class="mono">${escapeHtml(updated)} UTC</td></tr>`;
+			}
+			html += `</tbody></table></div></div>`;
+		}
+
+		if (this.benchmarkResults && this.benchmarkResults.length > 0) {
+			html += `<div class="analysis-grid-2">`;
+			for (const bench of this.benchmarkResults) {
+				if (!this.matchesFilter(`${bench.title} ${bench.path}`)) {
+					continue;
+				}
+				html += `<div class="analysis-panel"><div class="analysis-panel-header"><span>${escapeHtml(bench.title)}</span><button type="button" class="node-jump-btn" data-open-doc="${escapeHtml(bench.path)}">Open</button></div><div class="analysis-panel-body"><table class="analysis-table"><thead><tr>`;
+				for (const h of bench.headers) {
+					html += `<th>${escapeHtml(h)}</th>`;
+				}
+				if (bench.maxNumeric > 0) {
+					html += `<th>Scale</th>`;
+				}
+				html += `</tr></thead><tbody>`;
+				for (const r of bench.rows) {
+					html += `<tr>`;
+					for (let ci = 0; ci < r.cells.length; ci += 1) {
+						html += `<td${ci > 0 ? ' class="mono"' : ""}>${escapeHtml(r.cells[ci])}</td>`;
+					}
+					if (bench.maxNumeric > 0) {
+						const pct = r.numericValue ? Math.min(100, Math.max(2, (r.numericValue / bench.maxNumeric) * 100)) : 0;
+						html += `<td><div class="analysis-bar-wrap"><div class="analysis-bar-track"><div class="analysis-bar-fill" style="width:${pct.toFixed(1)}%"></div></div></div></td>`;
+					}
+					html += `</tr>`;
+				}
+				html += `</tbody></table></div></div>`;
+			}
+			html += `</div>`;
+		}
 
 		if (cs && cs.dirtyFiles.length > 0) {
 			html += `<div class="analysis-panel"><div class="analysis-panel-header"><span>Working Tree Modified Files (${cs.dirtyFiles.length})</span></div><div class="analysis-panel-body"><table class="analysis-table"><thead><tr><th>Status</th><th>Path</th></tr></thead><tbody>`;

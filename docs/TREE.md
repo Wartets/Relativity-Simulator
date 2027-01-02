@@ -5,7 +5,7 @@ Relativity-Simulator/
 ├── .github/
 │   └── workflows/
 │       ├── ci.yml
-│       └── unstable-release.yml
+│       └── release.yml
 │   
 │
 ├── apps/
@@ -61,8 +61,11 @@ Relativity-Simulator/
 │   │       ├── analysisView.js
 │   │       ├── app.js
 │   │       ├── dependenciesView.js
+│   │       ├── docSearch.js
 │   │       ├── docsLoader.js
+│   │       ├── downloadsView.js
 │   │       ├── graphRenderer.js
+│   │       ├── icons.js
 │   │       ├── markdown.js
 │   │       ├── mediaView.js
 │   │       └── syntaxHighlighter.js

@@ -226,7 +226,69 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 		});
 		html = window.marked.parse(text);
 	} else {
-		html = `<pre>${escapeHtml(text)}</pre>`;
+		const lines = String(text || "").split(/\r?\n/);
+		const out = [];
+		let inCode = false;
+		let inList = false;
+		const formatInline = (s) => escapeHtml(s)
+			.replace(/`([^`]+)`/g, "<code>$1</code>")
+			.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>')
+			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+			.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+		for (const line of lines) {
+			if (/^\s*```/.test(line)) {
+				if (inList) {
+					out.push("</ul>");
+					inList = false;
+				}
+				if (!inCode) {
+					out.push("<pre><code>");
+					inCode = true;
+				} else {
+					out.push("</code></pre>");
+					inCode = false;
+				}
+				continue;
+			}
+			if (inCode) {
+				out.push(`${escapeHtml(line)}\n`);
+				continue;
+			}
+			const h = line.match(/^\s*(#{1,6})\s+(.+)$/);
+			if (h) {
+				if (inList) {
+					out.push("</ul>");
+					inList = false;
+				}
+				const lvl = h[1].length;
+				out.push(`<h${lvl}>${formatInline(h[2])}</h${lvl}>`);
+				continue;
+			}
+			const li = line.match(/^\s*[-*+]\s+(.+)$/);
+			if (li) {
+				if (!inList) {
+					out.push("<ul>");
+					inList = true;
+				}
+				out.push(`<li>${formatInline(li[1])}</li>`);
+				continue;
+			}
+			if (inList) {
+				out.push("</ul>");
+				inList = false;
+			}
+			if (!line.trim()) {
+				continue;
+			}
+			out.push(`<p>${formatInline(line)}</p>`);
+		}
+		if (inCode) {
+			out.push("</code></pre>");
+		}
+		if (inList) {
+			out.push("</ul>");
+		}
+		html = out.join("\n");
 	}
 
 	html = restoreMathBlocks(html, tokens);
@@ -279,6 +341,7 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 		if (cleanPath.endsWith(".mp4") || cleanPath.endsWith(".webm")) {
 			const video = document.createElement("video");
 			video.controls = true;
+			video.loop = true;
 			video.playsInline = true;
 			video.preload = "metadata";
 			video.src = resolvedSrc;
@@ -328,6 +391,7 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 	const videos = container.querySelectorAll("video");
 	for (const video of videos) {
 		video.controls = true;
+		video.loop = true;
 		video.playsInline = true;
 		if (!video.getAttribute("preload")) {
 			video.setAttribute("preload", "metadata");
@@ -350,6 +414,25 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 		validIds.add(el.id.toLowerCase());
 	}
 
+	const selfSiteBases = [];
+	try {
+		const currentBase = new URL("./", window.location.href);
+		selfSiteBases.push(`${currentBase.origin}${currentBase.pathname.replace(/\/+$/, "")}`.toLowerCase());
+	} catch {}
+	const canonicalLink = typeof document !== "undefined" ? document.querySelector('link[rel="canonical"]') : null;
+	if (canonicalLink && canonicalLink.href) {
+		try {
+			const cUrl = new URL(canonicalLink.href);
+			selfSiteBases.push(`${cUrl.origin}${cUrl.pathname.replace(/\/+$/, "")}`.toLowerCase());
+		} catch {}
+	}
+	const repoMatch = String(repoBaseUrl || "").match(/github\.com\/([^/]+)\/([^/]+)/i);
+	if (repoMatch) {
+		const owner = repoMatch[1].toLowerCase();
+		const repo = repoMatch[2].replace(/\.git$/i, "").toLowerCase();
+		selfSiteBases.push(`https://${owner}.github.io/${repo}`);
+	}
+
 	const normalizedRepoBase = String(repoBaseUrl || "").replace(/\/+$/, "").toLowerCase();
 	const links = container.querySelectorAll("a");
 	for (const link of links) {
@@ -359,6 +442,32 @@ export function renderMarkdownDocument(rawMarkdown, currentDocPath, repoBaseUrl 
 		const hrefAttr = link.getAttribute("href");
 		if (!hrefAttr) {
 			continue;
+		}
+		if (/^https?:/i.test(hrefAttr)) {
+			try {
+				const parsed = new URL(hrefAttr, window.location.href);
+				const targetBase = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`.toLowerCase();
+				if (selfSiteBases.includes(targetBase)) {
+					const targetHash = parsed.hash || "#doc=README.md";
+					link.removeAttribute("target");
+					link.removeAttribute("rel");
+					link.setAttribute("href", targetHash);
+					if (targetHash.startsWith("#doc=")) {
+						const params = new URLSearchParams(targetHash.slice(1));
+						const docParam = params.get("doc");
+						const secParam = params.get("section") || "";
+						if (docParam) {
+							link.dataset.docPath = normalizePath(docParam);
+						}
+						if (secParam) {
+							link.dataset.section = secParam;
+						}
+					} else if (targetHash.startsWith("#view=")) {
+						link.dataset.internalHash = targetHash;
+					}
+					continue;
+				}
+			} catch {}
 		}
 		if (/^(?:https?:|mailto:|tel:)/i.test(hrefAttr)) {
 			link.setAttribute("target", "_blank");

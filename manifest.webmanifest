@@ -1,8 +1,8 @@
 {
 	"id": "./",
-	"name": "Project Documentation",
-	"short_name": "Docs",
-	"description": "Project documentation, mathematical reference, media gallery, and interactive dependency graph.",
+	"name": "Relativity-Simulator",
+	"short_name": "Relativity",
+	"description": "Relativity-Simulator documentation, mathematical reference, media gallery, and interactive dependency graph.",
 	"lang": "en",
 	"dir": "ltr",
 	"start_url": "./",
@@ -16,12 +16,31 @@
 	],
 	"background_color": "#0d0f12",
 	"theme_color": "#0d0f12",
+	"prefer_related_applications": false,
 	"icons": [
 		{
 			"src": "resources/icon.png",
 			"sizes": "256x256",
 			"type": "image/png",
 			"purpose": "any maskable"
+		}
+	],
+	"shortcuts": [
+		{
+			"name": "Documentation",
+			"url": "./?doc=docs%2FINDEX.md"
+		},
+		{
+			"name": "Media Gallery",
+			"url": "./?view=media"
+		},
+		{
+			"name": "Dependency Graph",
+			"url": "./?view=dependencies"
+		},
+		{
+			"name": "Downloads",
+			"url": "./?view=downloads"
 		}
 	]
 }

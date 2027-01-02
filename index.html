@@ -1,27 +1,87 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" class="no-js">
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-	<meta name="description" content="Project documentation, mathematical reference, and interactive dependency graph.">
-	<meta name="robots" content="index, follow">
-	<meta name="application-name" content="Project Documentation">
+	<meta name="description" content="Relativity-Simulator (Relativistic Engine): deterministic C++23 and Vulkan GPU simulation and ray-tracing engine for General Relativity, Kerr and Schwarzschild black holes, Post-Newtonian N-body dynamics, GRHD/GRMHD hydrodynamics, and polarized radiative transfer.">
+	<meta name="keywords" content="Relativity-Simulator, Relativistic Engine, General Relativity, Black Hole Raytracing, Geodesic Integrator, Kerr Metric, Schwarzschild Metric, Post-Newtonian Dynamics, GRHD, GRMHD, Polarized Radiative Transfer, Vulkan Compute, Astrophysics Simulation">
+	<meta name="author" content="Wartets">
+	<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+	<meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+	<meta name="application-name" content="Relativity-Simulator">
 	<meta name="color-scheme" content="dark light">
 	<meta id="meta-theme-color" name="theme-color" content="#0d0f12">
+	<meta name="mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-status-bar-style" content="default">
 	<meta property="og:type" content="website">
+	<meta property="og:site_name" content="Relativity-Simulator">
+	<meta property="og:locale" content="en_US">
 	<meta property="og:url" content="https://wartets.github.io/Relativity-Simulator/">
-	<meta property="og:title" content="Project Documentation">
-	<meta property="og:description" content="Project documentation, mathematical reference, and interactive dependency graph.">
+	<meta property="og:title" content="Relativity-Simulator — General Relativity Simulation &amp; Ray-Tracing Engine">
+	<meta property="og:description" content="Deterministic C++23 and Vulkan compute engine for General Relativity, curved spacetime geodesic ray-tracing, Post-Newtonian N-body dynamics, relativistic hydrodynamics, and polarized radiative transfer.">
 	<meta property="og:image" content="https://wartets.github.io/Relativity-Simulator/resources/icon.png">
+	<meta property="og:image:type" content="image/png">
+	<meta property="og:image:width" content="256">
+	<meta property="og:image:height" content="256">
+	<meta property="og:image:alt" content="Relativity-Simulator emblem">
 	<meta name="twitter:card" content="summary">
-	<meta name="twitter:title" content="Project Documentation">
-	<meta name="twitter:description" content="Project documentation, mathematical reference, and interactive dependency graph.">
+	<meta name="twitter:url" content="https://wartets.github.io/Relativity-Simulator/">
+	<meta name="twitter:title" content="Relativity-Simulator — General Relativity Simulation &amp; Ray-Tracing Engine">
+	<meta name="twitter:description" content="Deterministic C++23 and Vulkan compute engine for General Relativity, curved spacetime geodesic ray-tracing, Post-Newtonian N-body dynamics, and polarized radiative transfer.">
 	<meta name="twitter:image" content="https://wartets.github.io/Relativity-Simulator/resources/icon.png">
-	<title>Project Documentation</title>
+	<meta name="twitter:image:alt" content="Relativity-Simulator emblem">
+	<title>Relativity-Simulator — General Relativity Simulation &amp; Ray-Tracing Engine</title>
 	<link rel="canonical" href="https://wartets.github.io/Relativity-Simulator/">
+	<link rel="alternate" type="text/markdown" title="README" href="README.md">
+	<script type="application/ld+json">
+		{
+			"@context": "https://schema.org",
+			"@graph": [
+				{
+					"@type": "WebSite",
+					"@id": "https://wartets.github.io/Relativity-Simulator/#website",
+					"url": "https://wartets.github.io/Relativity-Simulator/",
+					"name": "Relativity-Simulator",
+					"description": "Documentation, mathematical formulation, media gallery, dependency graph, and release downloads for Relativity-Simulator.",
+					"inLanguage": "en",
+					"publisher": {
+						"@type": "Person",
+						"name": "Wartets",
+						"url": "https://github.com/Wartets"
+					}
+				},
+				{
+					"@type": "SoftwareApplication",
+					"@id": "https://wartets.github.io/Relativity-Simulator/#software",
+					"name": "Relativistic Engine (Relativity-Simulator)",
+					"alternateName": "Relativity-Simulator",
+					"applicationCategory": "ScienceApplication",
+					"applicationSubCategory": "Astrophysics and General Relativity Simulation",
+					"operatingSystem": "Windows, Linux, macOS",
+					"license": "https://opensource.org/licenses/MIT",
+					"url": "https://wartets.github.io/Relativity-Simulator/",
+					"downloadUrl": "https://wartets.github.io/Relativity-Simulator/?view=downloads",
+					"codeRepository": "https://github.com/Wartets/Relativity-Simulator",
+					"programmingLanguage": ["C++23", "GLSL", "SPIR-V"],
+					"description": "Deterministic simulation and ray-tracing engine for General Relativity, Post-Newtonian N-body dynamics, relativistic hydrodynamics, and polarized radiative transfer in curved spacetimes.",
+					"image": "https://wartets.github.io/Relativity-Simulator/resources/icon.png",
+					"author": {
+						"@type": "Person",
+						"name": "Wartets",
+						"url": "https://github.com/Wartets"
+					},
+					"offers": {
+						"@type": "Offer",
+						"price": "0",
+						"priceCurrency": "USD"
+					}
+				}
+			]
+		}
+	</script>
 	<script>
+		document.documentElement.classList.remove("no-js");
 		(function () {
 			var p = window.location.pathname || "/";
 			if (p !== "/" && !p.endsWith("/") && !/\.[a-zA-Z0-9]+$/.test(p)) {
@@ -46,20 +106,25 @@
 	<header class="site-header">
 		<div class="header-left">
 			<button type="button" id="sidebar-toggle" class="icon-btn" aria-label="Toggle sidebar" aria-expanded="false">Menu</button>
-			<a href="https://github.com/Wartets/Relativity-Simulator" id="github-repo-link" class="github-link" target="_blank" rel="noopener noreferrer" aria-label="GitHub Repository" title="GitHub Repository">
-				<svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-					<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path>
-				</svg>
-			</a>
-			<a href="#doc=README.md" class="brand-link" id="brand-title">Project Documentation</a>
+			<a href="https://github.com/Wartets/Relativity-Simulator" id="github-repo-link" class="github-link" target="_blank" rel="noopener noreferrer" aria-label="GitHub Repository" title="GitHub Repository" data-icon="github" data-icon-size="18"></a>
+			<a href="#doc=README.md" class="brand-link" id="brand-title-link"><img src="resources/icon.png" alt="" class="brand-icon" width="20" height="20"><span id="brand-title">Relativity-Simulator</span></a>
 			<span class="version-badge" id="project-version-badge" hidden></span>
 		</div>
 		<nav class="header-nav" aria-label="Primary" role="tablist">
 			<button type="button" id="tab-docs" class="nav-tab is-active" data-view="docs" role="tab" aria-selected="true" aria-controls="view-docs" tabindex="0">Documentation</button>
 			<button type="button" id="tab-media" class="nav-tab" data-view="media" role="tab" aria-selected="false" aria-controls="view-media" tabindex="-1">Media</button>
 			<button type="button" id="tab-dependencies" class="nav-tab" data-view="dependencies" role="tab" aria-selected="false" aria-controls="view-dependencies" tabindex="-1">Dependencies</button>
+			<button type="button" id="tab-downloads" class="nav-tab" data-view="downloads" role="tab" aria-selected="false" aria-controls="view-downloads" tabindex="-1">Downloads</button>
+			<noscript>
+				<a class="nav-tab is-active" href="README.md">Documentation</a>
+				<a class="nav-tab" href="assets/media/">Media</a>
+				<a class="nav-tab" href="docs/dependencies.json">Dependencies</a>
+				<a class="nav-tab" href="https://github.com/Wartets/Relativity-Simulator/releases">Downloads</a>
+			</noscript>
 		</nav>
 		<div class="header-right">
+			<span id="offline-badge" class="header-status-badge" hidden>Offline</span>
+			<button type="button" id="sw-update-btn" class="header-update-btn" title="Reload to apply available update" hidden>Update</button>
 			<button type="button" id="theme-toggle" class="btn-secondary" aria-label="Toggle color theme">Light</button>
 		</div>
 	</header>
@@ -78,35 +143,88 @@
 			</div>
 			<div class="panel-body">
 				<div class="filter-bar">
-					<input type="search" id="docs-search" class="search-input" placeholder="Filter files..." aria-label="Filter documentation files">
+					<input type="search" id="docs-search" class="search-input" placeholder="Filter files or search..." aria-label="Filter documentation files">
+					<div class="search-options-row">
+						<button type="button" id="docs-mode-files" class="search-opt-btn is-active" aria-pressed="true" title="Filter file tree">Files</button>
+						<button type="button" id="docs-mode-fulltext" class="search-opt-btn" aria-pressed="false" title="Search across document contents">Full Text</button>
+						<span class="search-options-spacer"></span>
+						<button type="button" id="docs-opt-case" class="search-opt-btn" aria-pressed="false" title="Match case">Aa</button>
+						<button type="button" id="docs-opt-word" class="search-opt-btn" aria-pressed="false" title="Match whole word">W</button>
+						<button type="button" id="docs-opt-regex" class="search-opt-btn" aria-pressed="false" title="Use regular expression">.*</button>
+					</div>
+					<select id="docs-search-scope" class="select-input search-scope-select" aria-label="Search scope" hidden>
+						<option value="all">All documents</option>
+						<option value="group">Current folder</option>
+						<option value="current">Current document</option>
+						<option value="titles">Titles &amp; headings</option>
+					</select>
+					<button type="button" id="docs-fulltext-btn" class="btn-secondary btn-sm" hidden>Search in all docs</button>
 				</div>
 				<div id="docs-nav-loading" class="loading-indicator" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><span>Loading index...</span></div>
-				<nav id="docs-nav-list" class="nav-tree" aria-label="Documentation files"></nav>
+				<nav id="docs-nav-list" class="nav-tree" aria-label="Documentation files">
+					<a class="nav-item" href="?doc=README.md">Relativity-Simulator</a>
+					<a class="nav-item" href="?doc=docs%2FDESCRIPTION.md">System Description</a>
+					<a class="nav-item" href="?doc=docs%2FARCHITECTURE.md">Technical Architecture</a>
+					<a class="nav-item" href="?doc=docs%2FTECHNICAL_MANUAL.md">Technical Manual</a>
+					<a class="nav-item" href="?doc=docs%2FMATHEMATICAL_FORMULATION.md">Mathematical Formulation</a>
+					<a class="nav-item" href="?doc=docs%2FFILE_FORMATS.md">File Formats &amp; I/O</a>
+					<a class="nav-item" href="?doc=docs%2FCLI_REFERENCE.md">CLI &amp; REPL Reference</a>
+					<a class="nav-item" href="?doc=docs%2Ftesting%2FREADME.md">Testing Guide</a>
+					<a class="nav-item" href="?doc=docs%2FINDEX.md">Documentation Index</a>
+					<a class="nav-item" href="?doc=docs%2FTREE.md">Source Tree</a>
+				</nav>
 			</div>
 		</aside>
-		<main class="doc-main">
+		<main class="doc-main" aria-label="Documentation content">
 			<div class="doc-topbar">
 				<div class="doc-topbar-left">
 					<div class="doc-breadcrumb" id="doc-breadcrumb"></div>
 					<div class="doc-stats" id="doc-stats"></div>
 				</div>
 				<div class="doc-topbar-actions">
-					<button type="button" id="doc-copy-permalink" class="doc-action-icon" aria-label="Copy permalink" title="Copy permalink">
-						<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-							<path d="M6.5 9.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1 1"></path>
-							<path d="M9.5 6.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5l1-1"></path>
-						</svg>
-					</button>
-					<a id="doc-open-github" class="doc-action-icon" target="_blank" rel="noopener noreferrer" aria-label="Open source on GitHub" title="Open source on GitHub">
-						<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-							<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path>
-						</svg>
-					</a>
+					<button type="button" id="doc-copy-markdown" class="doc-action-icon" aria-label="Copy raw Markdown" title="Copy raw Markdown" data-icon="copy" data-icon-size="13"></button>
+					<button type="button" id="doc-download-markdown" class="doc-action-icon" aria-label="Download document" title="Download document" data-icon="download" data-icon-size="13"></button>
+					<button type="button" id="doc-print" class="doc-action-icon" aria-label="Print or export PDF" title="Print / Export PDF" data-icon="print" data-icon-size="13"></button>
+					<button type="button" id="doc-copy-permalink" class="doc-action-icon" aria-label="Copy permalink" title="Copy permalink" data-icon="link" data-icon-size="13"></button>
+					<a id="doc-open-github" class="doc-action-icon" target="_blank" rel="noopener noreferrer" aria-label="Open source on GitHub" title="Open source on GitHub" data-icon="github" data-icon-size="13"></a>
 					<button type="button" id="doc-toc-toggle" class="btn-secondary btn-sm mobile-only-btn" aria-label="Open table of contents" aria-expanded="false" aria-controls="docs-toc-panel">Contents</button>
 				</div>
 			</div>
 			<div id="doc-loading" class="loading-indicator" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><span>Loading document...</span></div>
-			<article class="doc-content markdown-body" id="doc-content"></article>
+			<noscript>
+				<div class="noscript-banner">
+					<strong>JavaScript is disabled.</strong> Interactive rendering, math typesetting, search, and the WebGL dependency graph require JavaScript. You can still read the raw documentation files directly:
+					<a href="README.md">README.md</a>,
+					<a href="docs/INDEX.md">docs/INDEX.md</a>,
+					<a href="docs/DESCRIPTION.md">docs/DESCRIPTION.md</a>,
+					<a href="docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</a>,
+					<a href="docs/TECHNICAL_MANUAL.md">docs/TECHNICAL_MANUAL.md</a>,
+					<a href="docs/MATHEMATICAL_FORMULATION.md">docs/MATHEMATICAL_FORMULATION.md</a>,
+					<a href="docs/FILE_FORMATS.md">docs/FILE_FORMATS.md</a>,
+					<a href="docs/CLI_REFERENCE.md">docs/CLI_REFERENCE.md</a>,
+					<a href="https://github.com/Wartets/Relativity-Simulator/releases">GitHub Releases</a>.
+				</div>
+			</noscript>
+			<article class="doc-content markdown-body" id="doc-content">
+				<h1>Relativity-Simulator</h1>
+				<p>Deterministic simulation and ray-tracing engine for General Relativity, Post-Newtonian dynamics, relativistic hydrodynamics, and polarized radiative transfer in curved spacetimes.</p>
+				<h2>Core Documentation</h2>
+				<ul>
+					<li><a href="?doc=docs%2FDESCRIPTION.md">System Description</a> — scientific scope, runtime modes, and validation targets.</li>
+					<li><a href="?doc=docs%2FARCHITECTURE.md">Technical Architecture</a> — subsystem structure, scheduling, concurrency, and precision model.</li>
+					<li><a href="?doc=docs%2FTECHNICAL_MANUAL.md">Technical Manual</a> — component-level implementation and engineering constraints.</li>
+					<li><a href="?doc=docs%2FMATHEMATICAL_FORMULATION.md">Mathematical Formulation</a> — spacetime metrics, transport formalisms, and Post-Newtonian equations.</li>
+					<li><a href="?doc=docs%2FFILE_FORMATS.md">File Formats &amp; I/O</a> — YAML scenarios, FITS/HDF5/VTK formats, SPICE/HORIZONS ingestion, and cluster configuration.</li>
+					<li><a href="?doc=docs%2FCLI_REFERENCE.md">CLI &amp; REPL Reference</a> — interactive commands, headless exporter options, and cluster worker daemon.</li>
+					<li><a href="?doc=docs%2Ftesting%2FREADME.md">Testing Guide</a> — test suite structure and analytical validation benchmarks.</li>
+				</ul>
+				<h2>Interactive Portal Sections</h2>
+				<ul>
+					<li><a href="?view=media">Media Gallery</a> — recorded curved-spacetime renders and trajectory animations.</li>
+					<li><a href="?view=dependencies">Dependency Graph</a> — interactive C++23 and GLSL/SPIR-V source dependency explorer.</li>
+					<li><a href="?view=downloads">Downloads &amp; Releases</a> — prebuilt Windows, Linux, and macOS binaries, checksums, and runtime archives.</li>
+				</ul>
+			</article>
 			<nav id="doc-footer-nav" class="doc-footer-nav" aria-label="Document pagination" hidden></nav>
 		</main>
 		<aside class="sidebar-right" id="docs-toc-panel">
@@ -118,6 +236,13 @@
 			<div class="panel-body">
 				<div class="filter-bar toc-search-bar">
 					<input type="search" id="doc-content-search" class="search-input" placeholder="Search in document..." aria-label="Search in current document">
+					<div class="search-options-row">
+						<button type="button" id="doc-opt-case" class="search-opt-btn" aria-pressed="false" title="Match case">Aa</button>
+						<button type="button" id="doc-opt-word" class="search-opt-btn" aria-pressed="false" title="Match whole word">W</button>
+						<button type="button" id="doc-opt-regex" class="search-opt-btn" aria-pressed="false" title="Use regular expression">.*</button>
+						<span class="search-options-spacer"></span>
+						<button type="button" id="doc-content-search-clear" class="search-opt-btn" title="Clear document search" hidden>Clear</button>
+					</div>
 					<div id="doc-content-search-controls" class="toc-search-controls" hidden>
 						<span id="doc-content-search-count" class="toc-search-count">0 / 0</span>
 						<div class="toc-search-btns">
@@ -182,6 +307,8 @@
 					<button type="button" id="deps-zoom-in" class="btn-secondary btn-sm" aria-label="Zoom in">+</button>
 					<button type="button" id="deps-reset-camera" class="btn-secondary btn-sm">Fit</button>
 					<button type="button" id="deps-rerun-physics" class="btn-secondary btn-sm">Re-run</button>
+					<button type="button" id="deps-reset-defaults" class="btn-secondary btn-sm">Reset</button>
+					<button type="button" id="deps-export-png" class="btn-secondary btn-sm">Export PNG</button>
 					<button type="button" id="deps-overview-btn" class="btn-secondary btn-sm">Summary</button>
 					<button type="button" id="deps-controls-toggle" class="btn-secondary btn-sm mobile-only-btn">Display</button>
 					<button type="button" id="deps-inspector-toggle" class="btn-secondary btn-sm mobile-only-btn" aria-expanded="false" aria-controls="deps-inspector">Inspector</button>
@@ -210,16 +337,16 @@
 						<option value="monochrome">Monochrome</option>
 					</select>
 				</label>
-				<label class="style-control">
-					<span>Spacing</span>
+				<label class="style-control style-control-range">
+					<span class="style-control-head"><span>Spacing</span><span id="deps-spacing-val" class="style-control-value">1.00x</span></span>
 					<input type="range" id="deps-spacing-range" min="0.6" max="2.6" step="0.01" value="1.0">
 				</label>
-				<label class="style-control">
-					<span>Node size</span>
+				<label class="style-control style-control-range">
+					<span class="style-control-head"><span>Node size</span><span id="deps-nodesize-val" class="style-control-value">3.5x</span></span>
 					<input type="range" id="deps-nodesize-range" min="0.5" max="5.0" step="0.01" value="2.0">
 				</label>
-				<label class="style-control">
-					<span>Edge alpha</span>
+				<label class="style-control style-control-range">
+					<span class="style-control-head"><span>Edge alpha</span><span id="deps-edgealpha-val" class="style-control-value">7.0%</span></span>
 					<input type="range" id="deps-edgealpha-range" min="0.01" max="1.0" step="0.01" value="0.07">
 				</label>
 				<label class="checkbox-label">
@@ -243,20 +370,20 @@
 					<input type="checkbox" id="deps-live-physics" checked>
 					<span>Elastic physics</span>
 				</label>
-				<label class="style-control">
-					<span>Repulsion</span>
+				<label class="style-control style-control-range">
+					<span class="style-control-head"><span>Repulsion</span><span id="deps-repulsion-val" class="style-control-value">90.0x</span></span>
 					<input type="range" id="deps-repulsion-range" min="0.2" max="3.0" step="0.01" value="1.0">
 				</label>
-				<label class="style-control">
-					<span>Spring</span>
+				<label class="style-control style-control-range">
+					<span class="style-control-head"><span>Spring</span><span id="deps-spring-val" class="style-control-value">0.40x</span></span>
 					<input type="range" id="deps-spring-range" min="0.2" max="3.0" step="0.01" value="1.0">
 				</label>
-				<label class="style-control">
-					<span>Damping</span>
+				<label class="style-control style-control-range">
+					<span class="style-control-head"><span>Damping</span><span id="deps-damping-val" class="style-control-value">0.5000</span></span>
 					<input type="range" id="deps-damping-range" min="0.50" max="0.95" step="0.01" value="0.82">
 				</label>
-				<label class="style-control">
-					<span>Gravity</span>
+				<label class="style-control style-control-range">
+					<span class="style-control-head"><span>Gravity</span><span id="deps-gravity-val" class="style-control-value">0.25x</span></span>
 					<input type="range" id="deps-gravity-range" min="0.0" max="3.0" step="0.01" value="1.0">
 				</label>
 			</div>
@@ -313,7 +440,7 @@
 					<option value="standard" selected>Standard</option>
 					<option value="large">Large</option>
 				</select>
-				<button type="button" id="media-gif-toggle-all" class="btn-secondary btn-sm">Play All GIFs</button>
+				<button type="button" id="media-gif-toggle-all" class="btn-secondary">Auto Play</button>
 			</div>
 			<div class="toolbar-stats" id="media-toolbar-stats"></div>
 		</div>
@@ -331,15 +458,47 @@
 						<option value="75">75</option>
 					</select>
 				</div>
-				<div class="toolbar-group">
+				<div class="toolbar-group" id="media-page-nav-group">
 					<button type="button" id="media-page-prev" class="btn-secondary btn-sm">Prev</button>
-					<label for="media-page-select" class="toolbar-label">Page</label>
+					<label for="media-page-select" id="media-page-label" class="toolbar-label">Page</label>
 					<select id="media-page-select" class="select-input" aria-label="Select page"></select>
 					<span id="media-page-total" class="toolbar-stats"></span>
 					<button type="button" id="media-page-next" class="btn-secondary btn-sm">Next</button>
 				</div>
 			</div>
 		</div>
+	</section>
+
+	<section id="view-downloads" class="workspace-view" hidden>
+		<aside class="sidebar-left" id="downloads-sidebar">
+			<div class="panel-header">
+				<span class="panel-title-text">Releases</span>
+				<div class="panel-header-actions">
+					<button type="button" class="panel-collapse-btn" data-target="downloads-left" aria-label="Collapse releases panel" title="Collapse releases panel">&lt;</button>
+					<button type="button" class="drawer-close-btn" data-close-drawer="downloads-sidebar" aria-label="Close releases drawer">Close</button>
+				</div>
+			</div>
+			<div class="panel-body">
+				<div class="filter-bar">
+					<input type="search" id="dl-search-input" class="search-input" placeholder="Filter versions, files..." aria-label="Filter releases and assets">
+					<select id="dl-platform-filter" class="select-input" aria-label="Filter by platform">
+						<option value="all">All Platforms</option>
+						<option value="windows">Windows x64</option>
+						<option value="linux">Linux x64</option>
+						<option value="macos">macOS Universal</option>
+					</select>
+					<select id="dl-type-filter" class="select-input" aria-label="Filter by channel">
+						<option value="all">All Releases &amp; Tags</option>
+						<option value="stable">Stable Only</option>
+						<option value="dev">Development Only</option>
+						<option value="tags">Tags Only</option>
+					</select>
+					<button type="button" id="dl-refresh-btn" class="btn-secondary">Refresh</button>
+				</div>
+				<nav id="downloads-nav-list" class="nav-tree" aria-label="Release versions"></nav>
+			</div>
+		</aside>
+		<main class="downloads-main" id="downloads-main" aria-label="Releases and downloads"></main>
 	</section>
 
 	<section id="view-analysis" class="workspace-view" hidden></section>
@@ -379,7 +538,7 @@
 		</div>
 		<div class="media-lightbox-stage" id="media-lightbox-stage">
 			<img id="media-lightbox-img" alt="" draggable="false">
-			<video id="media-lightbox-video" controls playsinline preload="metadata" hidden></video>
+			<video id="media-lightbox-video" controls loop playsinline preload="metadata" hidden></video>
 		</div>
 		<div id="media-lightbox-meta" class="media-lightbox-meta"></div>
 	</div>

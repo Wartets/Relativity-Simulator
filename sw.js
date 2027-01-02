@@ -1,20 +1,33 @@
-const CACHE_NAME = "docs-offline-v3";
+const CACHE_NAME = "docs-offline-v4";
 const SHELL_ASSETS = [
 	"./",
 	"index.html",
+	"404.html",
 	"manifest.webmanifest",
+	"resources/icon.png",
+	"resources/cluster_worker.png",
+	"resources/headless_exporter.png",
 	"assets/site/css/style.css",
 	"assets/site/js/app.js",
+	"assets/site/js/icons.js",
 	"assets/site/js/docsLoader.js",
+	"assets/site/js/docSearch.js",
 	"assets/site/js/markdown.js",
 	"assets/site/js/syntaxHighlighter.js",
 	"assets/site/js/dependenciesView.js",
 	"assets/site/js/graphRenderer.js",
 	"assets/site/js/mediaView.js",
+	"assets/site/js/downloadsView.js",
 	"https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css",
 	"https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js",
 	"https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"
 ];
+
+self.addEventListener("message", (event) => {
+	if (event.data && event.data.type === "SKIP_WAITING") {
+		self.skipWaiting();
+	}
+});
 
 self.addEventListener("install", (event) => {
 	event.waitUntil(
@@ -22,7 +35,7 @@ self.addEventListener("install", (event) => {
 			return Promise.allSettled(
 				SHELL_ASSETS.map((url) => cache.add(url))
 			);
-		}).then(() => self.skipWaiting())
+		})
 	);
 });
 

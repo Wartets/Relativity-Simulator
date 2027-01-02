@@ -215,7 +215,11 @@ export async function discoverDocumentation(onProgress = null) {
 		"docs/TREE.md",
 		"CONTRIBUTING.md",
 		"CODE_OF_CONDUCT.md",
-		"LICENSE"
+		"LICENSE",
+		"assets/fonts/CommitMonoV143/license.txt",
+		"assets/textures/sky/eso/LICENCE.txt",
+		"assets/textures/sky/ambientcg/LICENCE.txt",
+		"assets/textures/solarsystemscope/LICENCE.txt"
 	];
 	const visited = new Set();
 

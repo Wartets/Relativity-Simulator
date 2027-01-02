@@ -1827,6 +1827,36 @@ export class DependencyGraphRenderer {
 		ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 		ctx.clearRect(0, 0, this.width, this.height);
 
+		if (!this.glReady && this.nodes.length > 0) {
+			ctx.save();
+			ctx.translate(this.panX, this.panY);
+			ctx.scale(this.zoom, this.zoom);
+			const edgeAlpha = Math.max(0.05, this.styleOptions.edgeAlpha);
+			ctx.lineWidth = 1 / Math.max(this.zoom, 0.25);
+			ctx.strokeStyle = this.isDark ? `rgba(139, 148, 158, ${edgeAlpha})` : `rgba(87, 96, 106, ${edgeAlpha})`;
+			for (const e of this.edges) {
+				const a = this.nodeByPath.get(e.from);
+				const b = this.nodeByPath.get(e.to);
+				if (!a || !b) {
+					continue;
+				}
+				ctx.beginPath();
+				ctx.moveTo(a.x, a.y);
+				ctx.lineTo(b.x, b.y);
+				ctx.stroke();
+			}
+			const nodeScale = this.styleOptions.nodeScale;
+			for (const n of this.nodes) {
+				const r = n.radius * nodeScale;
+				const rgb = this.getNodeBasePaletteRgb(n);
+				ctx.fillStyle = rgbToCss(rgb, n.path === this.selectedPath ? 1 : 0.88);
+				ctx.beginPath();
+				ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.restore();
+		}
+
 		if (this.styleOptions.showClusters && this.clusters.length > 0) {
 			ctx.font = "600 11px -apple-system, BlinkMacSystemFont, sans-serif";
 			ctx.textBaseline = "top";
